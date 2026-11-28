@@ -46,6 +46,7 @@
 use tess_core::geometry::{BBox, Polygon, Vec2};
 use tess_core::params::{ParamSet, ParamSpec};
 use tess_core::symmetry::{LatticeKind, SymmetryMeta, WallpaperGroup};
+use tess_core::svg::InsetSpec;
 use tess_core::TilingCategory;
 use tess_core::tiling::{Query, Tile, Tiling, TilingResult};
 
@@ -349,6 +350,55 @@ impl Tiling for ChairTiling {
             periodic: None,
             message: None,
         }
+    }
+
+    /// D4 `--prototile-insets`: for each emitted chair, draw its four
+    /// substitution children inside the parent's own frame. The emitted
+    /// tile is reconstructed (orientation from `seed`, side/position from
+    /// the cell-frame polygon), inflated 2× about its cell corner (the
+    /// λ×-up trick: `children()` requires an even side), and each child
+    /// rescaled 1/2 about that corner — an exact cover of the emitted
+    /// parent at child scale.
+    fn prototile_insets(&self, tiles: &[Tile], params: &ParamSet) -> Vec<InsetSpec> {
+        let map = similarity_map(params);
+        let inv = map.inverse();
+        let mut out = Vec::new();
+        for (i, t) in tiles.iter().enumerate() {
+            let cell = t.poly.transform(&inv);
+            let v0 = cell.pts[0];
+            let o = t.seed as u8 - 1;
+            // First edge v0→v1 is 2s along an axis, so s = |Δ|/2.
+            let v1 = cell.pts[1];
+            let s = ((v1.x - v0.x).abs().max((v1.y - v0.y).abs()) / 2.0).round() as i64;
+            let (sx, sy) = match o {
+                0 => (0.0, 0.0),
+                1 => (2.0 * s as f64, 0.0),
+                2 => (2.0 * s as f64, 2.0 * s as f64),
+                _ => (0.0, 2.0 * s as f64),
+            };
+            let x = (v0.x - sx).round() as i64;
+            let y = (v0.y - sy).round() as i64;
+            let inflated = Chair { o, x, y, s: 2 * s };
+            for ch in inflated.children() {
+                let pts: Vec<Vec2> = ch
+                    .poly()
+                    .pts
+                    .iter()
+                    .map(|&p| {
+                        Vec2::new(
+                            x as f64 + (p.x - x as f64) * 0.5,
+                            y as f64 + (p.y - y as f64) * 0.5,
+                        )
+                    })
+                    .collect();
+                out.push(InsetSpec {
+                    parent: i as u32,
+                    proto: 0,
+                    poly: Polygon::from_slice(&pts).transform(&map),
+                });
+            }
+        }
+        out
     }
 }
 

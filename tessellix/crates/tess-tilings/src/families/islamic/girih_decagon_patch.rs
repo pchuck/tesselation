@@ -42,6 +42,7 @@ use tess_core::symmetry::{LatticeKind, SymmetryMeta, WallpaperGroup};
 use tess_core::TilingCategory;
 use tess_core::tiling::{Query, Tile, Tiling, TilingResult};
 use tess_core::view::ColorMode;
+use tess_core::svg::InsetSpec;
 
 use crate::lattice::{similarity_map, SIMILARITY_PARAMS};
 
@@ -925,6 +926,52 @@ impl Tiling for GirihDecagonPatchTiling {
             message: None,
         }
     }
+
+    /// D4 `--prototile-insets`: for each of the 11 large (level-1) tiles,
+    /// draw the substitution children (`children(LARGE[slot])` — the
+    /// `real_table` interior dissection, NOT the boundary trio) inside the
+    /// large tile's own frame. The decagon (slot 0) tiles into 181 small
+    /// girih tiles; each edge-adjacent bow-tie (slots 1..=10) tiles into 25.
+    /// `children()` and `poly_pts()` share the unit-edge child frame, so
+    /// each child is `poly_pts(ch)` mapped to world. The parent is identified
+    /// by its LARGE slot index 0..=10 (a synthetic parent id distinct from
+    /// the emitted-tile index, which carries no positional info for this
+    /// finite patch). A large tile is culled when its own float world aabb
+    /// does not intersect the union aabb of the emitted tiles (children tile
+    /// the large-tile interior, so they lie inside that aabb).
+    fn prototile_insets(&self, tiles: &[Tile], params: &ParamSet) -> Vec<InsetSpec> {
+        if tiles.is_empty() {
+            return Vec::new();
+        }
+        let map = similarity_map(params);
+        // Union aabb of the emitted tiles (world space).
+        let mut ub = tiles[0].poly.aabb();
+        for t in &tiles[1..] {
+            ub = ub.union(t.poly.aabb());
+        }
+        let mut out = Vec::new();
+        for (slot, lt) in LARGE.iter().enumerate() {
+            // Float world aabb of this large tile (large_verts -> pval -> map).
+            let lv: Vec<Vec2> = large_verts(lt)
+                .iter()
+                .map(|&v| {
+                    let (x, y) = pval(v);
+                    Vec2::new(x, y)
+                })
+                .collect();
+            if !Polygon::from_slice(&lv).transform(&map).aabb().intersects(ub) {
+                continue;
+            }
+            for ch in children(lt) {
+                out.push(InsetSpec {
+                    parent: slot as u32,
+                    proto: proto_of(ch.ty),
+                    poly: Polygon::from_slice(&poly_pts(&ch)).transform(&map),
+                });
+            }
+        }
+        out
+    }
 }
 
 #[cfg(test)]
@@ -1530,5 +1577,67 @@ mod tests {
             j += 1;
         }
         assert_eq!((n_cov, over, gap), (61625, 0, 0));
+    }
+
+    /// D4: the hook's per-slot census is the exact substitution census
+    /// (decagon slot 0 → 181, each bow slot 1..=10 → 25, total 431 for
+    /// the full patch), and per slot every interior child lies inside
+    /// (boundary inclusive) the large-tile's **inflated** outline. The
+    /// children live in the inflated frame (`IF*large_verts` — a
+    /// homothety about the origin, `kval(IFK) ≈ 8.472`), NOT the unit
+    /// frame, so the containment is checked against the inflated
+    /// outline. `children()` is the interior dissection only (the 180
+    /// boundary trio tiles fill the outer band separately), so no
+    /// full-tile area sum is asserted here. The containment here is the
+    /// check the registry-level export test cannot make: the hook's
+    /// `parent` id is the LARGE slot, not an emitted-tile index.
+    #[test]
+    fn prototile_insets_exact_per_large_tile() {
+        let t = GirihDecagonPatchTiling;
+        let p = ParamSet::default_for(t.params());
+        let r = t.generate(
+            &p,
+            &Query {
+                region: BBox::new(Vec2::new(-100.0, -100.0), Vec2::new(100.0, 100.0)),
+            },
+        );
+        assert!(r.message.is_none(), "{:?}", r.message);
+        assert_eq!(r.tiles.len(), 611, "the full patch is in view");
+
+        let insets = t.prototile_insets(&r.tiles, &p);
+        let mut per_slot = [0usize; 11];
+        for ins in &insets {
+            per_slot[ins.parent as usize] += 1;
+        }
+        assert_eq!(per_slot[0], 181, "decagon slot census");
+        for s in 1..11 {
+            assert_eq!(per_slot[s], 25, "bow slot {s} census");
+        }
+        assert_eq!(insets.len(), 431, "total slot census");
+
+        for (slot, lt) in LARGE.iter().enumerate() {
+            // The inflated large-tile outline: the substitution children
+            // tile `IF * large_verts(slot)` (homothety about the origin).
+            let outline: Vec<Vec2> = large_verts(lt)
+                .iter()
+                .map(|&v| {
+                    let iv = (kmul(IFK, v.0), kmul(IFK, v.1));
+                    let (x, y) = pval(iv);
+                    Vec2::new(x, y)
+                })
+                .collect();
+            let parent = Polygon::from_slice(&outline);
+            for ch in children(lt) {
+                let pts = poly_pts(&ch);
+                for pt in &pts {
+                    assert!(
+                        parent.contains(*pt),
+                        "slot {slot}: child vertex ({:.9},{:.9}) outside the inflated large-tile outline",
+                        pt.x,
+                        pt.y
+                    );
+                }
+            }
+        }
     }
 }

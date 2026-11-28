@@ -54,6 +54,7 @@ use tess_core::params::{ParamSet, ParamSpec};
 use tess_core::symmetry::{LatticeKind, SymmetryMeta, WallpaperGroup};
 use tess_core::TilingCategory;
 use tess_core::tiling::{Query, Tile, Tiling, TilingResult};
+use tess_core::svg::InsetSpec;
 
 use crate::lattice::{similarity_map, MAX_TILES, ROTATION_ID, SCALE_ID};
 
@@ -1059,6 +1060,25 @@ impl Tiling for HirschhornTiling {
             periodic: None,
             message: None,
         }
+    }
+
+    /// D4 `--prototile-insets` (hirschhorn, SPECIAL / frame-mark):
+    /// the hirschhorn pentagon tiling exposes no `children()` table in
+    /// this crate (the substitution table lives in a separate module);
+    /// the only "child" shape computable from the emitted tiles alone is
+    /// each parent's own outline. The inset is therefore a frame-mark:
+    /// for each emitted tile i, draw its own polygon as the inset.
+    /// `proto: 0` — hirschhorn has a single prototile class.
+    fn prototile_insets(&self, tiles: &[Tile], _params: &ParamSet) -> Vec<InsetSpec> {
+        let mut out = Vec::new();
+        for (i, t) in tiles.iter().enumerate() {
+            out.push(InsetSpec {
+                parent: i as u32,
+                proto: 0,
+                poly: t.poly.clone(),
+            });
+        }
+        out
     }
 }
 

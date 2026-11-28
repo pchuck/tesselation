@@ -65,6 +65,7 @@
 use tess_core::geometry::{BBox, Polygon, Vec2};
 use tess_core::params::{ParamSet, ParamSpec};
 use tess_core::symmetry::{LatticeKind, SymmetryMeta, WallpaperGroup};
+use tess_core::svg::InsetSpec;
 use tess_core::tiling::{Query, Tile, Tiling, TilingResult};
 use tess_core::TilingCategory;
 
@@ -72,6 +73,31 @@ use crate::lattice::{similarity_map, MAX_TILES, SIMILARITY_PARAMS};
 
 /// √2 in u-units.
 const SQRT2: f64 = 1.4142135623730951;
+
+/// Recover the exact `(a, b)` with `f = a + b·√2` from a float `f`
+/// that arose from a round-tripped u-pair coordinate (≤ a few ulp of
+/// error): bounded search on `b`, exact-integer `a`, kept on the
+/// minimum-residual pair. The representation is unique (√2 is
+/// irrational). Used by the D4 prototile-insets hook to recover a
+/// tile's reference corner from its cell-frame polygon.
+fn recover_u_pair(f: f64) -> (i64, i64) {
+    let bound = (f.abs() / SQRT2).round() as i64 + 2;
+    let mut best: (f64, i64, i64) = (f64::INFINITY, 0, 0);
+    for b in -bound..=bound {
+        let a = (f - b as f64 * SQRT2).round() as i64;
+        let r = (f - (a as f64 + b as f64 * SQRT2)).abs();
+        if r < best.0 {
+            best = (r, a, b);
+        }
+    }
+    assert!(
+        best.0 < 1e-6,
+        "Z[√2] recovery failed for {} (residual {:.2e})",
+        f,
+        best.0
+    );
+    (best.1, best.2)
+}
 
 /// An exact lattice point: `x = x0 + x1·√2`, `y = y0 + y1·√2`
 /// (u-units). Every coordinate of the construction is such a pair, so
@@ -692,6 +718,49 @@ impl Tiling for TangramTiling {
             periodic: None,
             message: None,
         }
+    }
+
+    /// D4 `--prototile-insets`: for each emitted tangram tile, draw its
+    /// substitution children inside the parent's own frame. The emitted
+    /// tile is reconstructed exactly (prototile from `proto`, twist from
+    /// `seed`, reference corner from the first outline vertex — every
+    /// canonical outline starts at its reference corner, and the u-pair
+    /// is recovered exactly from the round-tripped float). The tile is
+    /// scaled up √2× about its anchor: `Tangram` vertices are
+    /// `anchor + R_twist(CANON)·√2^k`, so `k = 1` is the √2 homothety of
+    /// the emitted tile about the anchor. Its `children_deflate(1)` are
+    /// the child-scale dissection of the inflated parent, so rescaling
+    /// them 1/√2 about the anchor covers the emitted parent exactly.
+    fn prototile_insets(&self, tiles: &[Tile], params: &ParamSet) -> Vec<InsetSpec> {
+        let map = similarity_map(params);
+        let inv = map.inverse();
+        let mut out = Vec::new();
+        for (i, t) in tiles.iter().enumerate() {
+            let proto = t.proto;
+            let twist = (t.seed - 1) as u8;
+            let cell = t.poly.transform(&inv);
+            // pts[0] is the reference corner for every prototile
+            // (CANON[*][0] = (0, 0)).
+            let (ax0, ax1) = recover_u_pair(cell.pts[0].x);
+            let (ay0, ay1) = recover_u_pair(cell.pts[0].y);
+            let anchor = Pt::new(ax0, ax1, ay0, ay1);
+            let parent = Tangram { proto, twist, anchor, k: 1 };
+            let ap = anchor.vec2();
+            for ch in parent.children_deflate(1) {
+                let pts: Vec<Vec2> = ch
+                    .poly()
+                    .pts
+                    .iter()
+                    .map(|&p| Vec2::new(ap.x + (p.x - ap.x) / SQRT2, ap.y + (p.y - ap.y) / SQRT2))
+                    .collect();
+                out.push(InsetSpec {
+                    parent: i as u32,
+                    proto: ch.proto,
+                    poly: Polygon::from_slice(&pts).transform(&map),
+                });
+            }
+        }
+        out
     }
 }
 

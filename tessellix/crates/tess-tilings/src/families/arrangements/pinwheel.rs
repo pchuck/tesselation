@@ -52,6 +52,7 @@
 use tess_core::geometry::{BBox, Polygon, Vec2};
 use tess_core::params::{ParamSet, ParamSpec};
 use tess_core::symmetry::{LatticeKind, SymmetryMeta, WallpaperGroup};
+use tess_core::svg::InsetSpec;
 use tess_core::TilingCategory;
 use tess_core::tiling::{Query, Tile, Tiling, TilingResult};
 
@@ -369,6 +370,34 @@ impl Tiling for PinwheelTiling {
             periodic: None,
             message: None,
         }
+    }
+
+    /// D4 `--prototile-insets`: for each emitted triangle, draw its
+    /// five substitution children inside the parent's own frame. The
+    /// emitted polygon is `(p, q, r)` in vertex order, so the parent
+    /// triangle is recovered directly, and its `children()` (always
+    /// valid — the substitution is scale-free, at 1/√5 of the parent's
+    /// scale) are already the child-scale dissection of the parent.
+    fn prototile_insets(&self, tiles: &[Tile], params: &ParamSet) -> Vec<InsetSpec> {
+        let map = similarity_map(params);
+        let inv = map.inverse();
+        let mut out = Vec::new();
+        for (i, t) in tiles.iter().enumerate() {
+            let cell = t.poly.transform(&inv);
+            let tri = Tri {
+                p: cell.pts[0],
+                q: cell.pts[1],
+                r: cell.pts[2],
+            };
+            for ch in tri.children() {
+                out.push(InsetSpec {
+                    parent: i as u32,
+                    proto: 0,
+                    poly: ch.poly().transform(&map),
+                });
+            }
+        }
+        out
     }
 }
 

@@ -61,6 +61,7 @@
 use tess_core::geometry::{BBox, Polygon, Vec2};
 use tess_core::params::{ParamSet, ParamSpec};
 use tess_core::symmetry::{LatticeKind, SymmetryMeta, WallpaperGroup};
+use tess_core::svg::InsetSpec;
 use tess_core::tiling::{Query, Tile, Tiling, TilingResult};
 use tess_core::TilingCategory;
 
@@ -78,6 +79,25 @@ const S3: f64 = 1.7320508075688772;
 /// Render a Z[√3] value as a float (exact for all pairs that occur).
 fn zf(v: Z) -> f64 {
     v.0 as f64 + v.1 as f64 * S3
+}
+
+/// Recover the exact Z[√3] pair `(i, j)` for a float `f = i + j·√3`
+/// that arose from a round-tripped lattice coordinate (≤ 1 ulp error):
+/// bounded search on `j`, exact-integer `i`, kept on the minimum-
+/// residual pair. Used by the D4 prototile-insets hook to recover the
+/// chair's bounding-box translation from its cell-frame polygon.
+fn recover_z(f: f64) -> Z {
+    let bound = (f.abs() / S3).round() as i64 + 2;
+    let mut best: (f64, Z) = (f64::INFINITY, (0, 0));
+    for j in -bound..=bound {
+        let i = (f - j as f64 * S3).round() as i64;
+        let r = (f - (i as f64 + j as f64 * S3)).abs();
+        if r < best.0 {
+            best = (r, (i, j));
+        }
+    }
+    assert!(best.0 < 1e-6, "Z[√3] recovery failed for {} (residual {:.2e})", f, best.0);
+    best.1
 }
 
 fn zadd(a: Z, b: Z) -> Z {
@@ -635,6 +655,46 @@ impl Tiling for PregnantChairTiling {
             periodic: None,
             message: None,
         }
+    }
+
+    /// D4 `--prototile-insets`: for each emitted chair, draw its
+    /// substitution children inside the parent's own frame. The
+    /// `children()` of a unit chair tile the √3-inflated frame
+    /// `R(m)(√3·K0_kind) + √3·T` — the √3-about-the-origin image of the
+    /// unit parent — so the unit dissection is each child rescaled 1/√3
+    /// about the cell origin. The chair is reconstructed from the
+    /// emitted tile: `kind` from `proto`, `m` from `seed`, and the
+    /// bounding-box translation `(tx, ty)` recovered exactly from the
+    /// first outline vertex (the round-tripped Z[√3] coordinates).
+    fn prototile_insets(&self, tiles: &[Tile], params: &ParamSet) -> Vec<InsetSpec> {
+        let map = similarity_map(params);
+        let inv = map.inverse();
+        let mut out = Vec::new();
+        for (i, t) in tiles.iter().enumerate() {
+            let kind = t.proto;
+            let m = (t.seed - 1) as u8;
+            let cell = t.poly.transform(&inv);
+            // cell.pts[0] = R(m)(outline[0]) + T rendered as floats.
+            let outline = if kind == 0 { &L_OUTLINE } else { &S_OUTLINE };
+            let (rx, ry) = rm(m, outline[0]);
+            let tx = recover_z(cell.pts[0].x - zf(rx));
+            let ty = recover_z(cell.pts[0].y - zf(ry));
+            let parent = Chair { kind, m, tx, ty };
+            for ch in parent.children() {
+                let pts: Vec<Vec2> = ch
+                    .poly()
+                    .pts
+                    .iter()
+                    .map(|&p| Vec2::new(p.x / S3, p.y / S3))
+                    .collect();
+                out.push(InsetSpec {
+                    parent: i as u32,
+                    proto: ch.kind,
+                    poly: Polygon::from_slice(&pts).transform(&map),
+                });
+            }
+        }
+        out
     }
 }
 

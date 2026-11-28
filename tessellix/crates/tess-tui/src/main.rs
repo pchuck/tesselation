@@ -164,6 +164,26 @@
 //!                                  decoration replaces the tiling render)
 //!                                  and --dual-overlay (the marks name the
 //!                                  copies of one single-tiling render).
+//!     [--prototile-insets]       prototile-inset overlay for the 14 shaped
+//!                                  Nonperiodic cards — inside each parent
+//!                                  tile, draw the substitution children the
+//!                                  card's own children()/child-table
+//!                                  encodes at child scale, in a violet
+//!                                  stroke at 0.6× the base tile-border
+//!                                  weight, appended as one marked group
+//!                                  (data-prototile-insets="true") after the
+//!                                  marks group; each path carries
+//!                                  data-parent + data-proto. The 4
+//!                                  degenerate cards (domino,
+//!                                  period-doubling, period-tripling,
+//!                                  thue-morse) and every non-shape card emit
+//!                                  nothing. A byte-for-byte no-op when the
+//!                                  flag is off and on any card without a
+//!                                  shaped dissection. Mutually exclusive
+//!                                  with --decoration (the decoration
+//!                                  replaces the tiling render) and
+//!                                  --dual-overlay (the two-group overlay
+//!                                  render would silently drop the insets).
 //!   tess-tui explore --tiling ID  deterministic δ/θ sweep + leaderboard
 //!     (docs/briefs/pic-explorer.md). Emits a JSON leaderboard plus an
 //!     optional CSV and a top-K SVG gallery.
@@ -249,6 +269,14 @@ struct ExportArgs {
     /// only the families that own a copy-identity model (the IH cards)
     /// draw anything; any other card renders byte-identical.
     tile_marks: bool,
+    /// `--prototile-insets`: prototile-inset overlay for the 14 shaped
+    /// Nonperiodic cards (D4) — inside each parent tile, the outlines of
+    /// the substitution children its `children()`/child-table encodes, in
+    /// violet at 0.6× the base tile-border stroke, as one group
+    /// (`data-prototile-insets="true"`, `data-parent`/`data-proto` per
+    /// path) after the marks group. Degenerate cards (no child table)
+    /// emit nothing; byte-identical to the C4 render when off.
+    prototile_insets: bool,
 }
 
 /// Parse a float CLI value, rejecting NaN and infinities: they would
@@ -394,6 +422,7 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
         highlight_reflected: false,
         large_tile_outline: false,
         tile_marks: false,
+        prototile_insets: false,
     };
     let mut i = 0;
     let mut band_w_seen = false;
@@ -466,6 +495,7 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
             "--symmetry-overlay" => a.symmetry_overlay = true,
             "--vertex-orbits" => a.vertex_orbits = true,
             "--tile-marks" => a.tile_marks = true,
+            "--prototile-insets" => a.prototile_insets = true,
             "--center" => {
                 let v = next(&mut i)?;
                 let (x_s, y_s) = v.split_once(',').ok_or_else(|| {
@@ -610,6 +640,18 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
     if a.tile_marks && a.dual_overlay {
         return Err(
             "--tile-marks is not applicable with --dual-overlay (the marks name the copies of one single-tiling render; the two-group overlay render would silently drop them)"
+                .into(),
+        );
+    }
+    if a.prototile_insets && a.decoration.is_some() {
+        return Err(
+            "--prototile-insets is not applicable with --decoration (the decoration replaces the tiling render)"
+                .into(),
+        );
+    }
+    if a.prototile_insets && a.dual_overlay {
+        return Err(
+            "--prototile-insets is not applicable with --dual-overlay (the two-group overlay render would silently drop the insets)"
                 .into(),
         );
     }
@@ -839,6 +881,15 @@ fn export(args: &[String]) -> Result<(), String> {
     } else {
         None
     };
+    // Prototile insets (D4): inside each parent tile, the outlines of its
+    // substitution children, built through the tiling hook. Only the 14
+    // shaped Nonperiodic cards place anything; every other card returns
+    // an empty list, and `None` here is byte-identical to the C4 render.
+    let insets: Option<Vec<tess_core::svg::InsetSpec>> = if a.prototile_insets {
+        Some(tiling.prototile_insets(&result.tiles, &params))
+    } else {
+        None
+    };
     // Decoration styles (Kaplan §3.7) replace the tiling render with
     // paper + decorated walls. The gates run on the view region itself:
     // the coverage contract keeps every unshared host edge (the source
@@ -868,7 +919,7 @@ fn export(args: &[String]) -> Result<(), String> {
             render_dual_overlay(&a, &region, &result.tiles, &walls, &params)?
         }
         None => (
-            tess_core::svg::render_svg_with_walls_orbits_aperiodic_marks(
+            tess_core::svg::render_svg_with_walls_orbits_aperiodic_marks_insets(
                 &result.tiles,
                 &region,
                 a.mode,
@@ -879,6 +930,7 @@ fn export(args: &[String]) -> Result<(), String> {
                 orbits.as_deref(),
                 aperiodic,
                 marks.as_deref(),
+                insets.as_deref(),
             ),
             0,
         ),
@@ -2355,6 +2407,7 @@ mod tests_export_contract {
             ("lightened accent of their own mode color", "--highlight-reflected"),
             ("large tile of an aperiodic family", "--large-tile-outline"),
             ("copy across that edge", "--tile-marks"),
+            ("prototile-inset overlay for the 14 shaped", "--prototile-insets"),
             ("output SVG file", "--out"),
         ];
         let mut documented: Vec<String> = Vec::new();
@@ -2374,7 +2427,8 @@ mod tests_export_contract {
             "--param", "--mode", "--strapwork", "--deform", "--decoration",
             "--band-w", "--medallion-weave", "--motif", "--highlight-supertiles", "--mirror",
             "--dual-overlay", "--symmetry-overlay", "--vertex-orbits",
-            "--highlight-reflected", "--large-tile-outline", "--tile-marks", "--out", "-o",
+            "--highlight-reflected", "--large-tile-outline", "--tile-marks",
+            "--prototile-insets", "--out", "-o",
         ];
         for flag in expected {
             assert!(
@@ -2419,6 +2473,7 @@ mod tests_export_contract {
             (&["--tiling", "hat", "--highlight-reflected"], "--highlight-reflected"),
             (&["--tiling", "hat", "--large-tile-outline"], "--large-tile-outline"),
             (&["--tiling", "ih1-p1-hexagon", "--tile-marks"], "--tile-marks"),
+            (&["--tiling", "hat", "--prototile-insets"], "--prototile-insets"),
             (&["--tiling", "square", "--out", "a.svg"], "--out"),
             (&["--tiling", "square", "-o", "b.svg"], "-o"),
         ];
@@ -2940,6 +2995,23 @@ mod tests_export_contract {
             !defaults.tile_marks,
             "docs/USAGE.md line {line_no} (--tile-marks default): default should be off, got {}",
             defaults.tile_marks
+        );
+
+        // --prototile-insets default off (D4).
+        let (line_no, _line, cells) = export_table_row(
+            &doc,
+            "prototile-inset overlay for the 14 shaped",
+            "docs/USAGE.md: --prototile-insets default pin",
+        );
+        assert_eq!(
+            cells[2], "off",
+            "docs/USAGE.md line {line_no} (--prototile-insets default): documented default {:?}",
+            cells[2]
+        );
+        assert!(
+            !defaults.prototile_insets,
+            "docs/USAGE.md line {line_no} (--prototile-insets default): default should be off, got {}",
+            defaults.prototile_insets
         );
 
         // --band-w default 0.1 (the "requires --decoration" requirement is
@@ -3999,6 +4071,38 @@ mod tests {
         assert!(
             err.contains("--tile-marks") && err.contains("--decoration"),
             "--tile-marks × --decoration must name both flags, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn prototile_insets_flag_parses_and_defaults_off() {
+        let a = parse_export(&args(&["--tiling", "hat", "--prototile-insets"]))
+            .expect("flag parses");
+        assert!(a.prototile_insets, "the flag must set the export arg");
+        let d = parse_export(&args(&["--tiling", "hat"])).expect("defaults");
+        assert!(!d.prototile_insets, "the flag defaults off");
+    }
+
+    #[test]
+    fn prototile_insets_conflicts_are_named_parse_errors() {
+        // Documented as mutually exclusive with --decoration and
+        // --dual-overlay; both must be named parse errors, never silent.
+        let err = parse_export(&args(&[
+            "--tiling", "hat", "--dual-overlay", "--prototile-insets",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("--prototile-insets") && err.contains("--dual-overlay"),
+            "--prototile-insets × --dual-overlay must name both flags, got {err:?}"
+        );
+        let err = parse_export(&args(&[
+            "--tiling", "hat", "--strapwork", "45", "--decoration", "fill",
+            "--prototile-insets",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("--prototile-insets") && err.contains("--decoration"),
+            "--prototile-insets × --decoration must name both flags, got {err:?}"
         );
     }
 

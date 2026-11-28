@@ -276,6 +276,16 @@ pub struct GuiApp {
     /// and painted as open polylines trailing every grout line. Off adds no
     /// shape at all; non-isohedral cards emit an empty list.
     tile_marks: bool,
+    /// Render-canvas toggle: prototile-inset overlay for the 14 shaped
+    /// Nonperiodic cards (D4's `--prototile-insets` in the canvas
+    /// vocabulary) — inside each parent tile, the substitution children's
+    /// outlines at child scale. Built through the same
+    /// [`Tiling::prototile_insets`](tess_core::tiling::Tiling::prototile_insets)
+    /// hook the SVG renderer consumes — one dissection model, two
+    /// renderers — and painted as violet closed polylines inside every
+    /// grout line. Off adds no shape at all; degenerate / non-shape cards
+    /// emit an empty list.
+    prototile_insets: bool,
     /// Diagnostics for the headless selector test: each preview-band
     /// mode label's `(mode, rect)` recorded by the last
     /// `draw_preview_mode_row` pass (`None` = the `default` label).
@@ -834,6 +844,7 @@ impl GuiApp {
             highlight_reflected: false,
             large_tile_outline: false,
             tile_marks: false,
+            prototile_insets: false,
             preview_mode_rects: Vec::new(),
             center_input: String::new(),
             center_set_rect: None,
@@ -1374,6 +1385,13 @@ impl GuiApp {
                             "Dot the isohedral (IH) cards with their copies map: an aspect-class \
                              glyph per copy plus an arrow per edge naming the copy across it — \
                              the canvas twin of --tile-marks (same identity model as the SVG)",
+                        );
+                    ui.checkbox(&mut self.prototile_insets, "prototile insets")
+                        .on_hover_text(
+                            "Inside each parent tile of the 14 shaped Nonperiodic cards, draw \
+                             the substitution children's outlines at child scale in violet — \
+                             the canvas twin of --prototile-insets (same dissection model \
+                             as the SVG)",
                         );
                     ui.separator();
                     // Physical zoom cluster (wheel/pinch don't arrive on
@@ -2445,6 +2463,38 @@ impl GuiApp {
                 painter.add(egui::Shape::line(screen, stroke));
             }
         }
+        // D4 prototile insets (the `prototile_insets` toggle): built
+        // through the same `Tiling::prototile_insets` hook the SVG export
+        // consumes — one dissection model, two renderers, so the canvas
+        // and the SVG can never drift on *which* children exist. Closed
+        // polylines (each child's outline) at the shared
+        // `PROTOTILE_INSET_STROKE_FACTOR` × the base grout width, in the
+        // shared violet accent, trailing every grout line. Off adds no
+        // shape at all; degenerate / non-shape cards emit an empty list.
+        if self.prototile_insets {
+            let insets =
+                self.app.tiling().prototile_insets(&result.tiles, self.app.params());
+            for ins in insets {
+                let pts = &ins.poly.pts;
+                // Same law as the SVG's inset pass: fewer than 3 vertices
+                // (or any non-finite coordinate) drops the whole child
+                // outline (never a partial polyline).
+                if pts.len() < 3
+                    || pts
+                        .iter()
+                        .any(|p| !p.x.is_finite() || !p.y.is_finite())
+                {
+                    continue;
+                }
+                let (r, g, b) = paint::rgb(tess_core::svg::PROTOTILE_INSET_ACCENT);
+                let stroke =
+                    egui::Stroke::new(tess_core::svg::PROTOTILE_INSET_STROKE_FACTOR as f32, {
+                        egui::Color32::from_rgb(r, g, b)
+                    });
+                let screen: Vec<egui::Pos2> = pts.iter().map(|p| to_screen(*p)).collect();
+                painter.add(egui::Shape::closed_line(screen, stroke));
+            }
+        }
     }
 
     fn draw_params(&mut self, ui: &mut egui::Ui) {
@@ -2601,6 +2651,7 @@ mod tests {
             highlight_reflected: false,
             large_tile_outline: false,
             tile_marks: false,
+            prototile_insets: false,
             preview_mode_rects: Vec::new(),
             center_input: String::new(),
             center_set_rect: None,
@@ -4324,6 +4375,89 @@ mod tests {
         gui.tile_marks = true;
         let sq_on = pass(&mut gui);
         assert_eq!(sq_on, sq_off, "square: no copy identity, no shapes");
+    }
+
+    /// D4 canvas insets, pinned headlessly on the emitted shape list:
+    /// `prototile_insets` off = the exact pre-toggle list; on = one CLOSED
+    /// `Shape::line` per substitution child trailing every other shape, in
+    /// the shared violet `PROTOTILE_INSET_ACCENT` at the shared
+    /// `PROTOTILE_INSET_STROKE_FACTOR` width. The addition matches the
+    /// shared `Tiling::prototile_insets` hook exactly — one dissection
+    /// model, two renderers, so the canvas can never diverge from the SVG
+    /// in *which* children exist — and a degenerate card adds nothing at
+    /// all.
+    #[test]
+    fn canvas_prototile_insets_shape_list() {
+        fn walk(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
+            match shape {
+                egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
+                s => out.push(s.clone()),
+            }
+        }
+        let pass = |gui: &mut super::GuiApp| -> Vec<egui::Shape> {
+            let ctx = egui::Context::default();
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let out = ctx.run(input, |ctx| gui.draw_canvas(ctx));
+            let mut shapes = Vec::new();
+            for cs in &out.shapes {
+                walk(&cs.shape, &mut shapes);
+            }
+            shapes
+        };
+
+        let mut gui = super::GuiApp::new();
+        assert!(!gui.prototile_insets, "the insets toggle defaults off");
+        gui.app.select_id("chair");
+        let off = pass(&mut gui);
+        // The shared hook's own output over the very same cached result —
+        // the cross-renderer count-and-order authority.
+        let insets = {
+            let r = &gui.render_cache.as_ref().unwrap().result;
+            assert!(r.message.is_none(), "default chair view refused: {:?}", r.message);
+            gui.app.tiling().prototile_insets(&r.tiles, gui.app.params())
+        };
+        let expect = insets.iter().filter(|i| i.poly.pts.len() >= 3).count();
+        assert!(expect > 0, "the chair view must place insets");
+
+        gui.prototile_insets = true;
+        let on = pass(&mut gui);
+        assert_eq!(on.len(), off.len() + expect, "one closed polyline per child");
+        assert_eq!(
+            &on[..off.len()],
+            &off[..],
+            "the insets must be a pure append: nothing before them changes"
+        );
+        let (r, g, b) = super::paint::rgb(tess_core::svg::PROTOTILE_INSET_ACCENT);
+        let want_color = egui::epaint::ColorMode::Solid(egui::Color32::from_rgb(r, g, b));
+        for s in &on[off.len()..] {
+            match s {
+                egui::Shape::Path(p) => {
+                    assert!(p.closed, "insets are closed polylines");
+                    assert_eq!(
+                        p.stroke.width,
+                        tess_core::svg::PROTOTILE_INSET_STROKE_FACTOR as f32,
+                        "shared stroke factor"
+                    );
+                    assert_eq!(
+                        p.stroke.color, want_color,
+                        "insets are the shared violet accent"
+                    );
+                }
+                other => panic!("the insets layer adds only line shapes, got {other:?}"),
+            }
+        }
+
+        // Degenerate card: the toggle is a canvas no-op.
+        gui.app.select_id("domino");
+        gui.prototile_insets = false;
+        let dm_off = pass(&mut gui);
+        gui.prototile_insets = true;
+        let dm_on = pass(&mut gui);
+        assert_eq!(dm_on, dm_off, "domino: no child table, no shapes");
     }
 
     /// `cache_key` is exactly the geometry the generator reads —

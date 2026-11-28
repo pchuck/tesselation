@@ -150,6 +150,16 @@ struct Tui {
     /// line state matching the export flag's vocabulary only. Off by
     /// default, and toggling it never dirties the canvas.
     tile_marks: bool,
+    /// Render-canvas toggle `i`: prototile-inset state for the 14 shaped
+    /// Nonperiodic cards (D4's `--prototile-insets` in the canvas
+    /// vocabulary). The canvas deliberately draws nothing for this
+    /// toggle: the raster is a per-cell palette model (tile fills plus
+    /// border/outline sentinels), and vector child outlines at 0.6× the
+    /// border stroke do not survive cell quantization. The toggle
+    /// therefore carries the status-line state matching the export
+    /// flag's vocabulary only. Off by default, and toggling it never
+    /// dirties the canvas.
+    prototile_insets: bool,
     border256: u8,
     gap256: u8,
     /// Last rendered canvas size; pans scale with it.
@@ -256,6 +266,7 @@ impl Tui {
             highlight_reflected: false,
             large_tile_outline: false,
             tile_marks: false,
+            prototile_insets: false,
             border256: paint::rgb_to_256(paint::BORDER),
             gap256: 124,
             canvas_size: (0, 0),
@@ -648,6 +659,11 @@ impl Tui {
                     // Status-line state only — the raster never consumes
                     // the marks (see the field docs), so no dirty flag.
                     self.tile_marks = !self.tile_marks;
+                }
+                KeyCode::Char('i') => {
+                    // Status-line state only — the raster never consumes
+                    // the insets (see the field docs), so no dirty flag.
+                    self.prototile_insets = !self.prototile_insets;
                 }
                 KeyCode::Char('r') => {
                     self.app.reset_view();
@@ -1290,8 +1306,11 @@ fn render_render_view(frame: &mut Frame, tui: &mut Tui, area: Rect) {
     if tui.tile_marks {
         aperiodic_flags.push_str(" · m:tile-marks");
     }
+    if tui.prototile_insets {
+        aperiodic_flags.push_str(" · i:prototile-insets");
+    }
     let status = format!(
-        " {} [{}] · {} · tiles {}{} │ esc back · ←/→ prev/next · hjkl pan · +/- zoom · c/d color cycle/reset · f/o/m aperiodic toggles · r reset · p params",
+        " {} [{}] · {} · tiles {}{} │ esc back · ←/→ prev/next · hjkl pan · +/- zoom · c/d color cycle/reset · f/o/m/i aperiodic toggles · r reset · p params",
         t.name(),
         t.id(),
         result.symmetry.group,
@@ -1449,6 +1468,7 @@ mod tests {
             highlight_reflected: false,
             large_tile_outline: false,
             tile_marks: false,
+            prototile_insets: false,
             border256: paint::rgb_to_256(paint::BORDER),
             gap256: 124,
             canvas_size: (0, 0),
@@ -2913,6 +2933,35 @@ mod tests {
         term.draw(|f| render(f, &mut tui)).unwrap();
         let text = buffer_text(&term);
         assert!(!text.contains("m:tile-marks"), "off flag adds no status segment: {text}");
+    }
+
+    #[test]
+    fn prototile_insets_toggle_key_and_status() {
+        // D4 TUI exposure: 'i' toggles the flag and its status fragment.
+        // The canvas deliberately never consumes the insets (per-cell
+        // palette model — see the field docs), pinned here so the raster
+        // can never silently change under this key.
+        let mut tui = fresh_tui();
+        assert!(!tui.prototile_insets, "the prototile-insets toggle defaults off");
+        tui.app.select_id("chair");
+        tui.mode = Mode::Render;
+        let off = canvas_bgs(&mut tui);
+        key(&mut tui, KeyCode::Char('i'));
+        assert!(tui.prototile_insets, "'i' turns the prototile-insets toggle on");
+        assert_eq!(
+            canvas_bgs(&mut tui),
+            off,
+            "the canvas ignores the insets (documented deviation: no raster arm)"
+        );
+        let mut term = Terminal::new(TestBackend::new(120, 40)).unwrap();
+        term.draw(|f| render(f, &mut tui)).unwrap();
+        let text = buffer_text(&term);
+        assert!(text.contains("i:prototile-insets"), "status must show the on flag: {text}");
+        key(&mut tui, KeyCode::Char('i'));
+        assert!(!tui.prototile_insets, "'i' toggles back off");
+        term.draw(|f| render(f, &mut tui)).unwrap();
+        let text = buffer_text(&term);
+        assert!(!text.contains("i:prototile-insets"), "off flag adds no status segment: {text}");
     }
 
     #[test]

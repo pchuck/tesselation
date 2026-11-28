@@ -62,6 +62,7 @@ use tess_core::params::{ParamSet, ParamSpec};
 use tess_core::symmetry::{LatticeKind, SymmetryMeta, WallpaperGroup};
 use tess_core::tiling::{Query, Tile, Tiling, TilingResult};
 use tess_core::TilingCategory;
+use tess_core::svg::InsetSpec;
 
 use crate::lattice::{similarity_map, MAX_TILES, SIMILARITY_PARAMS};
 
@@ -288,6 +289,57 @@ impl Tiling for HalfHexTiling {
             periodic: None,
             message: None,
         }
+    }
+
+    /// D4 `--prototile-insets`: for each emitted half-hex, draw its four
+    /// substitution children inside the parent's own frame. The parent
+    /// is recovered exactly from the emitted tile: the rotation class is
+    /// `seed` (0..=5), the depth is `level` (hence the recentering
+    /// `(sh_u, sh_v) = (5·2^(d−2), 3·2^(d−2))`), and the `(u, v)`
+    /// lattice position is read off vertex 0 (every base starts at the
+    /// origin) by inverting the recentered `(x, Y)` frame and rounding.
+    /// The pinned rule places the four children at `(2u+du, 2v+dv)` in
+    /// the 2×-inflated frame about the lattice origin, so each child
+    /// vertex is rescaled 1/2 about the origin to fit the unit parent —
+    /// the four children then exactly tile the parent frame.
+    fn prototile_insets(&self, tiles: &[Tile], params: &ParamSet) -> Vec<InsetSpec> {
+        let map = similarity_map(params);
+        let inv = map.inverse();
+        let mut out = Vec::new();
+        for (i, t) in tiles.iter().enumerate() {
+            let k = t.seed as u8;
+            let d = t.level as i64;
+            let sh_u = 5i64 << (d - 2);
+            let sh_v = 3i64 << (d - 2);
+            let cell = t.poly.transform(&inv);
+            // Vertex 0 is the tile's `(c.u, c.v)` (base vertex 0 is the
+            // origin). Inverting the emit frame:
+            //   x = ((u+v) − (sh_u+sh_v))/2, Y = ((u−v) − (sh_u−sh_v))·√3/2
+            // gives u = x + Y/√3 + sh_u, v = x − Y/√3 + sh_v.
+            let x0 = cell.pts[0].x;
+            let y0 = cell.pts[0].y;
+            let uu = (x0 + y0 / sq3()).round() as i64 + sh_u;
+            let vv = (x0 - y0 / sq3()).round() as i64 + sh_v;
+            for &(cls, du, dv) in &RULES[k as usize] {
+                let base = &BASES[cls as usize];
+                let pts: Vec<Vec2> = base.iter().map(|&(bu, bv)| {
+                    // 2×-frame child lattice vertex, rescaled 1/2 about
+                    // the lattice origin to sit inside the unit parent.
+                    let cu = 0.5 * (2.0 * uu as f64 + du as f64 + bu as f64);
+                    let cv = 0.5 * (2.0 * vv as f64 + dv as f64 + bv as f64);
+                    Vec2::new(
+                        (cu + cv - (sh_u + sh_v) as f64) * 0.5,
+                        (cu - cv - (sh_u - sh_v) as f64) * 0.5 * sq3(),
+                    )
+                }).collect();
+                out.push(InsetSpec {
+                    parent: i as u32,
+                    proto: 0,
+                    poly: Polygon::from_slice(&pts).transform(&map),
+                });
+            }
+        }
+        out
     }
 }
 

@@ -146,6 +146,32 @@ pub struct TileMark {
     pub pts: Vec<Vec2>,
 }
 
+/// One inset polygon of the D4 `--prototile-insets` overlay: a
+/// substitution child of a parent tile's prototile, placed in world
+/// coordinates by the family's
+/// [`Tiling::prototile_insets`](crate::tiling::Tiling::prototile_insets)
+/// hook — the card's dissection, drawn inside the parent's own frame at
+/// child scale.
+///
+/// A pure renderer type, like [`TileMark`]: `tess-core` knows nothing
+/// about substitution rules, so the insets are built by the family that
+/// owns the dissection (reconstructing each parent from the emitted
+/// `Tile`'s `proto`/`seed`/`poly` and running its own `children()` rule)
+/// and handed to the renderer already placed.
+///
+/// * `parent` — index of the owning parent tile in the emitted slice (the
+///   girih-decagon patch's synthetic large-slot indices excepted: that
+///   card's hook defines the semantics, the renderer just reports them).
+/// * `proto` — the child's proto class in the family's own `u8` taxonomy.
+/// * `poly` — the child's outline in world coordinates (finite, ≥3
+///   vertices; a degenerate polygon is dropped, never partially emitted).
+#[derive(Clone, Debug, PartialEq)]
+pub struct InsetSpec {
+    pub parent: u32,
+    pub proto: u8,
+    pub poly: Polygon,
+}
+
 /// Path data (SVG `d`) for a tile's polygon, or `None` for degenerate
 /// tiles. Shared by the fill pass and the outline pass(es) so both emit
 /// identical geometry.
@@ -615,17 +641,20 @@ pub fn render_svg_with_walls_orbits_aperiodic(
     )
 }
 
-/// Full single-tiling render entry (C4, extending the Landing B entry):
-/// everything [`render_svg_with_walls_orbits_aperiodic`] takes, plus the
-/// optional per-tile identity-marks group ([`TileMark`]). The group is
-/// appended after the walls and **before** the symmetry overlay and the
-/// vertex-orbit dots, so the identity marks read as part of the tiling and
-/// the geometric annotation layers stay on top of them.
+/// Full single-tiling render entry (D4, extending the C4 entry):
+/// everything [`render_svg_with_walls_orbits_aperiodic_marks`] takes,
+/// plus the optional prototile-inset group ([`InsetSpec`]) — the
+/// substitution dissection of each shaped prototile, drawn inside its
+/// parent cell. The group is appended after the tile-marks group and
+/// **before** the symmetry overlay and the vertex-orbit dots, so the
+/// insets read as part of the tiling and the geometric annotation layers
+/// stay on top of them.
 ///
-/// `marks == None` is byte-identical to [`render_svg_with_walls_orbits_aperiodic`]
-/// for every input, and `Some(&[])` is the same no-op (an empty mark list
-/// emits no group) — the off-state contract every entry in this file holds.
-pub fn render_svg_with_walls_orbits_aperiodic_marks(
+/// `insets == None` is byte-identical to
+/// [`render_svg_with_walls_orbits_aperiodic_marks`] for every input, and
+/// `Some(&[])` is the same no-op (an empty inset list emits no group) —
+/// the off-state contract every entry in this file holds.
+pub fn render_svg_with_walls_orbits_aperiodic_marks_insets(
     tiles: &[Tile],
     bbox: &BBox,
     mode: ColorMode,
@@ -636,6 +665,7 @@ pub fn render_svg_with_walls_orbits_aperiodic_marks(
     orbits: Option<&[VertexOrbit]>,
     toggles: AperiodicToggles,
     marks: Option<&[TileMark]>,
+    insets: Option<&[InsetSpec]>,
 ) -> String {
     let mut s = svg_scaffold(bbox);
     s.push_str(&svg_body_aperiodic(
@@ -650,6 +680,9 @@ pub fn render_svg_with_walls_orbits_aperiodic_marks(
     if let Some(ms) = marks {
         append_tile_marks(&mut s, ms, bbox, mirror);
     }
+    if let Some(is) = insets {
+        append_prototile_insets(&mut s, is, bbox, mirror);
+    }
     if let Some(ov) = overlay {
         append_symmetry_overlay(&mut s, ov, bbox);
     }
@@ -658,6 +691,44 @@ pub fn render_svg_with_walls_orbits_aperiodic_marks(
     }
     s.push_str(svg_close());
     s
+}
+
+/// Full single-tiling render entry (C4, extending the Landing B entry):
+/// everything [`render_svg_with_walls_orbits_aperiodic`] takes, plus the
+/// optional per-tile identity-marks group ([`TileMark`]). The group is
+/// appended after the walls and **before** the symmetry overlay and the
+/// vertex-orbit dots, so the identity marks read as part of the tiling and
+/// the geometric annotation layers stay on top of them.
+///
+/// `marks == None` is byte-identical to [`render_svg_with_walls_orbits_aperiodic`]
+/// for every input, and `Some(&[])` is the same no-op (an empty mark list
+/// emits no group) — the off-state contract every entry in this file holds.
+/// Delegates to the D4 entry with `insets = None`.
+pub fn render_svg_with_walls_orbits_aperiodic_marks(
+    tiles: &[Tile],
+    bbox: &BBox,
+    mode: ColorMode,
+    walls: &[Wall],
+    highlight_supertiles: bool,
+    mirror: bool,
+    overlay: Option<&SymmetryOverlay>,
+    orbits: Option<&[VertexOrbit]>,
+    toggles: AperiodicToggles,
+    marks: Option<&[TileMark]>,
+) -> String {
+    render_svg_with_walls_orbits_aperiodic_marks_insets(
+        tiles,
+        bbox,
+        mode,
+        walls,
+        highlight_supertiles,
+        mirror,
+        overlay,
+        orbits,
+        toggles,
+        marks,
+        None,
+    )
 }
 
 /// Primal + dual in one frame (C2): two groups inside one `<svg>` —
@@ -933,6 +1004,22 @@ fn append_vertex_orbits(s: &mut String, orbits: &[VertexOrbit], bbox: &BBox, mir
 /// same `0.001` as the base stroke.
 pub const TILE_MARK_STROKE_FACTOR: f64 = 0.75;
 
+/// Accent colour of the D4 prototile-insets group: violet. Deliberately
+/// a hue no tiling ramp uses and distinct from every annotation accent
+/// already in the file ([`OVERLAY_CELL_GOLD`], [`OVERLAY_ROT_ROSE`],
+/// [`OVERLAY_MIRROR_GREEN`], [`OVERLAY_GLIDE_CYAN`], [`ORBIT_A`],
+/// [`ORBIT_B`], [`LARGE_TILE_ACCENT`], the C4 mark colours), so the
+/// dissection lines stay readable when the flag composes with
+/// `--symmetry-overlay` or `--vertex-orbits`.
+pub const PROTOTILE_INSET_ACCENT: u32 = 0x8B5CF6;
+
+/// Stroke weight of the [`InsetSpec`] group, as a factor of the base
+/// tile-border stroke (`0.004·min(w, h)`, `svg_body`): 0.6× keeps the
+/// dissection lines thinner than the grout they sit inside, so an inset
+/// reads as an annotation within its parent tile rather than as another
+/// wall. Floored at the same `0.001` as the base stroke.
+pub const PROTOTILE_INSET_STROKE_FACTOR: f64 = 0.6;
+
 /// Emit the `<g data-tile-marks="true">` block (C4): one `<path>` per mark,
 /// in the builder's order (per emitted tile: the glyph, then edges 0..n) —
 /// the builder is deterministic, so the group is byte-reproducible. Every
@@ -978,6 +1065,59 @@ fn append_tile_marks(s: &mut String, marks: &[TileMark], bbox: &BBox, mirror: bo
             r#"<path data-mark="{}" data-aspect="{}"{pair_attr} stroke="rgb({},{},{})" stroke-width="{:.4}" d="{d}"/>"#,
             m.kind.attr(),
             m.aspect,
+            r,
+            g,
+            b,
+            stroke
+        ));
+    }
+    s.push_str("</g>");
+}
+
+/// Emit the `<g data-prototile-insets="true">` block (D4): one `<path>`
+/// per inset spec, in the builder's order (per parent tile, the
+/// substitution children in the family's own dissection order) — the
+/// builder is deterministic, so the group is byte-reproducible. Every
+/// path carries `data-parent` and `data-proto`, so a census can be parsed
+/// straight out of the SVG. Inset polygons with fewer than three finite
+/// vertices are dropped by [`deco_d`] (never emitted as a partial path).
+///
+/// [mirror = true]: every point is reflected about the frame center
+/// (`x → 2·cx − x`) like the tile, wall and orbit passes, so the insets
+/// track the mirrored geometry instead of an SVG `transform`. Empty
+/// `insets` emits nothing.
+fn append_prototile_insets(s: &mut String, insets: &[InsetSpec], bbox: &BBox, mirror: bool) {
+    if insets.is_empty() {
+        return;
+    }
+    let w = bbox.size().x;
+    let h = bbox.size().y;
+    let stroke = (PROTOTILE_INSET_STROKE_FACTOR * 0.004 * w.min(h)).max(0.001);
+    let cx = bbox.center().x;
+    let (r, g, b) = rgb(PROTOTILE_INSET_ACCENT);
+    s.push_str(
+        r#"<g data-prototile-insets="true" fill="none" stroke-linecap="round" stroke-linejoin="round">"#,
+    );
+    for ins in insets {
+        let pts: Vec<Vec2> = if mirror {
+            ins.poly
+                .pts
+                .iter()
+                .map(|p| mirror_point(*p, cx))
+                .collect()
+        } else {
+            ins.poly.pts.clone()
+        };
+        if pts.len() < 3 {
+            continue;
+        }
+        let Some(d) = deco_d(&pts, true) else {
+            continue;
+        };
+        s.push_str(&format!(
+            r#"<path data-parent="{}" data-proto="{}" stroke="rgb({},{},{})" stroke-width="{:.4}" d="{d}"/>"#,
+            ins.parent,
+            ins.proto,
             r,
             g,
             b,
@@ -3050,6 +3190,275 @@ mod tests {
         assert_eq!(
             mir.matches(r#"<path data-mark="#).count(),
             3,
+            "mirroring drops nothing extra"
+        );
+    }
+
+    /// Sample D4 insets: two parents, three specs — the last degenerate
+    /// (two points) to pin the drop rule.
+    fn sample_insets() -> Vec<InsetSpec> {
+        let poly = |pts: &[(f64, f64)]| {
+            Polygon::from_slice(&pts.iter().map(|&(x, y)| pt(x, y)).collect::<Vec<_>>())
+        };
+        vec![
+            InsetSpec {
+                parent: 0,
+                proto: 0,
+                poly: poly(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]),
+            },
+            InsetSpec {
+                parent: 0,
+                proto: 1,
+                poly: poly(&[(1.0, 0.0), (2.0, 0.0), (2.0, 1.0), (1.0, 1.0)]),
+            },
+            InsetSpec {
+                parent: 1,
+                proto: 0,
+                poly: poly(&[(2.0, 1.0), (2.5, 1.0)]), // degenerate: dropped
+            },
+        ]
+    }
+
+    /// The off-state contract, composed with every other layer: with
+    /// `insets = None` (and with `Some(&[])`) the new entry is
+    /// byte-identical to [`render_svg_with_walls_orbits_aperiodic_marks`] —
+    /// walls, overlay, orbits, marks and non-default toggles all present —
+    /// and carries no `data-prototile-insets` markup.
+    #[test]
+    fn insets_off_output_is_byte_identical_through_every_layer() {
+        let tiles = two_class_tiles();
+        let ws = walls(&tiles, 45.0);
+        assert!(!ws.is_empty(), "need a non-empty wall set");
+        let ov = synth_overlay();
+        let orbits = vertex_orbits(&tiles);
+        let bbox = BBox::new(pt(0.0, 0.0), pt(3.0, 3.0));
+        let toggles = AperiodicToggles {
+            highlight_reflected: true,
+            large_tile_outline: true,
+        };
+        let marks = sample_marks();
+        let legacy = render_svg_with_walls_orbits_aperiodic_marks(
+            &tiles,
+            &bbox,
+            ColorMode::Pattern,
+            &ws,
+            true,
+            false,
+            Some(&ov),
+            Some(&orbits),
+            toggles,
+            Some(&marks),
+        );
+        let none = render_svg_with_walls_orbits_aperiodic_marks_insets(
+            &tiles,
+            &bbox,
+            ColorMode::Pattern,
+            &ws,
+            true,
+            false,
+            Some(&ov),
+            Some(&orbits),
+            toggles,
+            Some(&marks),
+            None,
+        );
+        let empty = render_svg_with_walls_orbits_aperiodic_marks_insets(
+            &tiles,
+            &bbox,
+            ColorMode::Pattern,
+            &ws,
+            true,
+            false,
+            Some(&ov),
+            Some(&orbits),
+            toggles,
+            Some(&marks),
+            Some(&[]),
+        );
+        assert_eq!(none, legacy, "None insets must be the C4 bytes");
+        assert_eq!(empty, none, "Some(&[]) must be byte-identical to None");
+        assert!(
+            !none.contains("data-prototile-insets"),
+            "no inset markup when off"
+        );
+        // Mirror composes too: both entries mirror identically with no
+        // insets.
+        let legacy_m = render_svg_with_walls_orbits_aperiodic_marks(
+            &tiles,
+            &bbox,
+            ColorMode::Pattern,
+            &ws,
+            true,
+            true,
+            Some(&ov),
+            Some(&orbits),
+            toggles,
+            Some(&marks),
+        );
+        let none_m = render_svg_with_walls_orbits_aperiodic_marks_insets(
+            &tiles,
+            &bbox,
+            ColorMode::Pattern,
+            &ws,
+            true,
+            true,
+            Some(&ov),
+            Some(&orbits),
+            toggles,
+            Some(&marks),
+            None,
+        );
+        assert_eq!(none_m, legacy_m, "mirrored off-state must be byte-identical too");
+    }
+
+    /// On-state structure: exactly one group, placed after the tile-marks
+    /// group (and the walls) and before the symmetry overlay and the
+    /// vertex-orbit dots; with the group stripped the document is
+    /// byte-identical to the off render.
+    #[test]
+    fn insets_on_group_structure_and_zorder() {
+        let tiles = two_class_tiles();
+        let ws = walls(&tiles, 45.0);
+        let ov = synth_overlay();
+        let orbits = vertex_orbits(&tiles);
+        let bbox = BBox::new(pt(0.0, 0.0), pt(3.0, 3.0));
+        let marks = sample_marks();
+        let insets = sample_insets();
+        let off = render_svg_with_walls_orbits_aperiodic_marks(
+            &tiles,
+            &bbox,
+            ColorMode::Pattern,
+            &ws,
+            false,
+            false,
+            Some(&ov),
+            Some(&orbits),
+            AperiodicToggles::default(),
+            Some(&marks),
+        );
+        let on = render_svg_with_walls_orbits_aperiodic_marks_insets(
+            &tiles,
+            &bbox,
+            ColorMode::Pattern,
+            &ws,
+            false,
+            false,
+            Some(&ov),
+            Some(&orbits),
+            AperiodicToggles::default(),
+            Some(&marks),
+            Some(&insets),
+        );
+
+        let opener = r#"<g data-prototile-insets="true""#;
+        assert_eq!(on.matches(opener).count(), 1, "exactly one insets group");
+        let idx = on.find(opener).unwrap();
+        // The group holds only self-closing paths, so the first `</g>`
+        // after the opener is its own close.
+        let close = on[idx..].find("</g>").unwrap() + idx + "</g>".len();
+        assert_eq!(
+            on[..idx].to_string() + &on[close..],
+            off,
+            "on minus the insets group must be the off bytes"
+        );
+
+        // Z-order: walls (3 × min side thicker than the base stroke: its
+        // width here is 0.0360) < marks < insets < overlay < vertex orbits.
+        let idx_walls = on.find(r#"stroke-width="0.0360""#).expect("wall group");
+        let idx_marks = on.find(r#"<g data-tile-marks="true""#).unwrap();
+        let idx_overlay = on.find(r#"<g data-symmetry-overlay="true""#).unwrap();
+        let idx_orbits = on.find(r#"<g data-vertex-orbits="true">"#).unwrap();
+        assert!(idx_walls < idx_marks, "marks paint over the walls");
+        assert!(idx_marks < idx, "insets paint over the marks");
+        assert!(idx < idx_overlay, "the symmetry overlay stays on top of the insets");
+        assert!(idx_overlay < idx_orbits, "the documented group order holds");
+    }
+
+    /// Inset-level attributes, color, stroke weight, path data, and
+    /// mirror: one `<path>` per non-degenerate inset with `data-parent`
+    /// and `data-proto`, the violet accent, stroke
+    /// `0.6 × 0.004 × min(w, h)`, exact `M..L..Z` data — and with
+    /// `mirror`, every x reflected about the frame center.
+    #[test]
+    fn insets_group_census_attributes_and_mirror() {
+        let tiles = mixed_level_tiles();
+        let bbox = BBox::new(pt(-1.0, -1.0), pt(3.0, 2.0)); // min side 3
+        let insets = sample_insets();
+        let (r, g, b) = rgb(PROTOTILE_INSET_ACCENT);
+        let svg = render_svg_with_walls_orbits_aperiodic_marks_insets(
+            &tiles,
+            &bbox,
+            ColorMode::Single,
+            &[],
+            false,
+            false,
+            None,
+            None,
+            AperiodicToggles::default(),
+            None,
+            Some(&insets),
+        );
+        // The degenerate inset is dropped: two paths, not three.
+        assert_eq!(
+            svg.matches(r#"<path data-parent="#).count(),
+            2,
+            "degenerate inset dropped"
+        );
+        assert_eq!(svg.matches(r#"data-parent="0""#).count(), 2, "parent 0 has two children");
+        assert_eq!(
+            svg.matches(r#"data-proto="0""#).count(),
+            1,
+            "parent 1's only child (proto 0) is degenerate"
+        );
+        assert_eq!(svg.matches(r#"data-proto="1""#).count(), 1, "one proto-1 child");
+
+        // Stroke weight: 0.6 × 0.004 × 3 = 0.0072 on every inset.
+        assert_eq!(
+            svg.matches(r#"stroke-width="0.0072""#).count(),
+            2,
+            "inset stroke weight"
+        );
+        assert!(
+            svg.contains(&format!(r#"stroke="rgb({r},{g},{b})""#)),
+            "violet accent"
+        );
+
+        // Exact path data (the two surviving rings, closed with Z).
+        assert!(
+            svg.contains(r#"d="M0.0000 0.0000L1.0000 0.0000L1.0000 1.0000L0.0000 1.0000Z""#),
+            "inset 0 path data: {svg}"
+        );
+        assert!(
+            svg.contains(r#"d="M1.0000 0.0000L2.0000 0.0000L2.0000 1.0000L1.0000 1.0000Z""#),
+            "inset 1 path data: {svg}"
+        );
+
+        // Mirror about cx = 1.0 (x → 2 − x): the two unit squares swap
+        // images.
+        let mir = render_svg_with_walls_orbits_aperiodic_marks_insets(
+            &tiles,
+            &bbox,
+            ColorMode::Single,
+            &[],
+            false,
+            true,
+            None,
+            None,
+            AperiodicToggles::default(),
+            None,
+            Some(&insets),
+        );
+        assert!(
+            mir.contains(r#"d="M2.0000 0.0000L1.0000 0.0000L1.0000 1.0000L2.0000 1.0000Z""#),
+            "mirrored inset 0: {mir}"
+        );
+        assert!(
+            mir.contains(r#"d="M1.0000 0.0000L0.0000 0.0000L0.0000 1.0000L1.0000 1.0000Z""#),
+            "mirrored inset 1: {mir}"
+        );
+        assert_eq!(
+            mir.matches(r#"<path data-parent="#).count(),
+            2,
             "mirroring drops nothing extra"
         );
     }

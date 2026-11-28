@@ -62,6 +62,7 @@
 use tess_core::geometry::{BBox, Polygon, Vec2};
 use tess_core::params::{ParamSpec, ParamSet};
 use tess_core::symmetry::{LatticeKind, SymmetryMeta, WallpaperGroup};
+use tess_core::svg::InsetSpec;
 use tess_core::TilingCategory;
 use tess_core::tiling::{Query, Tile, Tiling, TilingResult};
 
@@ -719,6 +720,67 @@ impl Tiling for PentiamondAcFactor3Tiling {
             periodic: None,
             message: None,
         }
+    }
+
+    /// D4 `--prototile-insets`: for each emitted pentiamond, draw its
+    /// substitution children inside the parent's own frame. The emitted
+    /// tile is reconstructed (prototile from `proto`, pose from `seed`,
+    /// homothety center from the lex-min lattice vertex of the
+    /// cell-frame polygon), inflated λ× about that center (the λ×-up
+    /// trick: `children()` requires a side divisible by λ), and each
+    /// child rescaled 1/λ about that center — an exact cover of the
+    /// emitted parent at child scale. The λ× parent at `t` is the λ×
+    /// homothetic image of the unit tile at `t` about its homothety
+    /// center, so the rescale inverts it exactly.
+    fn prototile_insets(&self, tiles: &[Tile], params: &ParamSet) -> Vec<InsetSpec> {
+        let map = similarity_map(params);
+        let inv = map.inverse();
+        let mut out = Vec::new();
+        for (i, t) in tiles.iter().enumerate() {
+            let letter = t.proto;
+            let g = (t.seed - 1) as u8;
+            let cell = t.poly.transform(&inv);
+            // The tile's homothety center is its lex-min (q, r) lattice
+            // vertex — a boundary corner, hence present in the corners
+            // list (see the module's v0_prime docs).
+            let mut h: Option<(i64, i64)> = None;
+            for p in &cell.pts {
+                let r = (p.y / H).round() as i64;
+                let q = (p.x - 0.5 * r as f64).round() as i64;
+                if h.map_or(true, |w| (q, r) < w) {
+                    h = Some((q, r));
+                }
+            }
+            let (hq, hr) = h.expect("emitted tile has vertices");
+            let v0 = v0_prime(letter, g);
+            let parent = Pentiamond {
+                letter,
+                g,
+                side: LAM,
+                t: (hq - v0.0, hr - v0.1),
+            };
+            let hc = Vec2::new(hq as f64 + 0.5 * hr as f64, H * hr as f64);
+            let lam = LAM as f64;
+            for ch in parent.children() {
+                let pts: Vec<Vec2> = ch
+                    .poly()
+                    .pts
+                    .iter()
+                    .map(|&p| {
+                        Vec2::new(
+                            hc.x + (p.x - hc.x) / lam,
+                            hc.y + (p.y - hc.y) / lam,
+                        )
+                    })
+                    .collect();
+                out.push(InsetSpec {
+                    parent: i as u32,
+                    proto: ch.letter,
+                    poly: Polygon::from_slice(&pts).transform(&map),
+                });
+            }
+        }
+        out
     }
 }#[cfg(test)]
 mod tests {
@@ -1550,5 +1612,54 @@ mod tests {
             Some("too many tiles for this view — zoom in"),
             "area guard"
         );
+    }
+
+    /// D4: the hook's per-parent children are the 1/λ-deflated unit
+    /// dissection — every child vertex lies on the 1/λ-subdivided (q, r)
+    /// lattice (the children are unit pentiamonds deflated 1/λ about the
+    /// tile's lex-min lattice vertex), and the per-parent child-area sum
+    /// equals the parent area (f64, relative 1e-9). Containment and
+    /// distinctness are pinned by the registry-level export test.
+    #[test]
+    fn prototile_insets_lattice_exact() {
+        let t = PentiamondAcFactor3Tiling;
+        let p = ParamSet::default_for(t.params());
+        let r = t.generate(&p, &Query { region: BBox::new(v2(-15.0, -10.0), v2(15.0, 10.0)) });
+        assert!(r.message.is_none(), "{:?}", r.message);
+        let insets = t.prototile_insets(&r.tiles, &p);
+        assert_eq!(insets.len(), (LAM * LAM) as usize * r.tiles.len(), "census");
+
+        let inv = similarity_map(&p).inverse();
+        let lam = LAM as f64;
+        let mut area_sum: BTreeMap<u32, f64> = BTreeMap::new();
+        for ins in &insets {
+            let cell = ins.poly.transform(&inv);
+            *area_sum.entry(ins.parent).or_insert(0.0) += cell.area().abs();
+            for pt in &cell.pts {
+                let r_ = pt.y / H;
+                let q_ = pt.x - 0.5 * r_;
+                let rr = (r_ * lam).round();
+                let qq = (q_ * lam).round();
+                assert!(
+                    (r_ * lam - rr).abs() < 1e-9,
+                    "child r*LAM {:.12} not lattice-exact (parent {})",
+                    r_ * lam,
+                    ins.parent
+                );
+                assert!(
+                    (q_ * lam - qq).abs() < 1e-9,
+                    "child q*LAM {:.12} not lattice-exact (parent {})",
+                    q_ * lam,
+                    ins.parent
+                );
+            }
+        }
+        for (&parent, &sum) in &area_sum {
+            let pa = r.tiles[parent as usize].poly.area().abs();
+            assert!(
+                (sum - pa).abs() <= 1e-9 * pa,
+                "parent {parent}: child area sum {sum:.9} != parent area {pa:.9}"
+            );
+        }
     }
 }

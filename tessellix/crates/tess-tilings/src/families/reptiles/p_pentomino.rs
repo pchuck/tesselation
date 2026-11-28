@@ -48,6 +48,7 @@
 use tess_core::geometry::{BBox, Polygon, Vec2};
 use tess_core::params::{ParamSet, ParamSpec};
 use tess_core::symmetry::{LatticeKind, SymmetryMeta, WallpaperGroup};
+use tess_core::svg::InsetSpec;
 use tess_core::TilingCategory;
 use tess_core::tiling::{Query, Tile, Tiling, TilingResult};
 
@@ -357,6 +358,53 @@ impl Tiling for PentPentominoTiling {
             periodic: None,
             message: None,
         }
+    }
+
+    /// D4 `--prototile-insets`: for each emitted P, draw its four
+    /// substitution children inside the parent's own frame. The emitted
+    /// tile is reconstructed (class from `seed`, bounding-box origin and
+    /// side from the cell-frame polygon), inflated 2× about its
+    /// bounding-box origin (the λ×-up trick: `children()` requires an even
+    /// side), and each child rescaled 1/2 about that origin — an exact
+    /// cover of the emitted parent at child scale.
+    fn prototile_insets(&self, tiles: &[Tile], params: &ParamSet) -> Vec<InsetSpec> {
+        let map = similarity_map(params);
+        let inv = map.inverse();
+        let mut out = Vec::new();
+        for (i, t) in tiles.iter().enumerate() {
+            let c = (t.seed - 1) as u8;
+            let cell = t.poly.transform(&inv);
+            let ab = cell.aabb();
+            // Even classes are 3s wide, odd 2s wide — the outline spans
+            // its bounding box exactly.
+            let s = if c % 2 == 0 {
+                (ab.size().x / 3.0).round() as i64
+            } else {
+                (ab.size().x / 2.0).round() as i64
+            };
+            let x = ab.min.x.round() as i64;
+            let y = ab.min.y.round() as i64;
+            let inflated = Pent { c, x, y, s: 2 * s };
+            for ch in inflated.children() {
+                let pts: Vec<Vec2> = ch
+                    .poly()
+                    .pts
+                    .iter()
+                    .map(|&p| {
+                        Vec2::new(
+                            x as f64 + 0.5 * (p.x - x as f64),
+                            y as f64 + 0.5 * (p.y - y as f64),
+                        )
+                    })
+                    .collect();
+                out.push(InsetSpec {
+                    parent: i as u32,
+                    proto: 0,
+                    poly: Polygon::from_slice(&pts).transform(&map),
+                });
+            }
+        }
+        out
     }
 }
 

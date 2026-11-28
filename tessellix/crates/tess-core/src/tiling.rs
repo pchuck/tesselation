@@ -223,6 +223,26 @@ pub trait Tiling {
     fn tile_marks(&self, _tiles: &[Tile], _params: &crate::params::ParamSet) -> Vec<crate::svg::TileMark> {
         Vec::new()
     }
+
+    /// Prototile-inset overlay for the shaped substitution cards (D4's
+    /// `--prototile-insets`): for each parent tile, the substitution
+    /// children of that tile's prototile placed inside the parent's own
+    /// frame at child scale — the card's dissection, drawn inside every
+    /// emitted copy. The insets arrive already placed in world
+    /// coordinates ([`InsetSpec`](crate::svg::InsetSpec)): the tiles come
+    /// exactly as this generator emitted them for the render (the same
+    /// "one source of truth" reason [`Tiling::extra_walls`] receives them),
+    /// so a family that knows its own dissection places the child
+    /// outlines on the polygons it already produced. Defaults to empty:
+    /// every family without a substitution model renders nothing,
+    /// byte-identical.
+    fn prototile_insets(
+        &self,
+        _tiles: &[Tile],
+        _params: &crate::params::ParamSet,
+    ) -> Vec<crate::svg::InsetSpec> {
+        Vec::new()
+    }
 }
 
 // Re-export for convenience in trait signature.

@@ -68,6 +68,7 @@
 use tess_core::geometry::{BBox, Polygon, Vec2};
 use tess_core::params::{ParamSet, ParamSpec};
 use tess_core::symmetry::{LatticeKind, SymmetryMeta, WallpaperGroup};
+use tess_core::svg::InsetSpec;
 use tess_core::TilingCategory;
 use tess_core::tiling::{Query, Tile, Tiling, TilingResult};
 
@@ -473,6 +474,46 @@ impl Tiling for SphinxTiling {
             periodic: None,
             message: None,
         }
+    }
+
+    /// D4 `--prototile-insets`: for each emitted sphinx, draw its four
+    /// substitution children inside the parent's own frame. The emitted
+    /// tile is reconstructed (orientation class from `seed`, anchor
+    /// corner from the cell-frame polygon), inflated 2× about its lattice
+    /// anchor (the λ×-up trick: `children()` requires an even side), and
+    /// each child rescaled 1/2 about that anchor — an exact cover of the
+    /// emitted parent at child scale.
+    fn prototile_insets(&self, tiles: &[Tile], params: &ParamSet) -> Vec<InsetSpec> {
+        let map = similarity_map(params);
+        let inv = map.inverse();
+        let mut out = Vec::new();
+        for (i, t) in tiles.iter().enumerate() {
+            let cls = (t.seed - 1) as u8;
+            let cell = t.poly.transform(&inv);
+            // The anchor is the canonical outline's (0,0) corner (index
+            // 4); mirrored classes reverse the outline, moving it to 0.
+            let mirrored = mat_det(SYMS[cls as usize]) < 0;
+            let a_idx = if mirrored { 0 } else { 4 };
+            let a = cell.pts[a_idx];
+            // The 2× parent at the lattice origin: same orientation,
+            // anchor (0,0) — its children rescaled 1/2 about (0,0) are
+            // the canonical unit dissection, translated to `a`.
+            let parent = Sphinx { cls, q: 0, r: 0, s: 2 };
+            for ch in parent.children() {
+                let pts: Vec<Vec2> = ch
+                    .poly()
+                    .pts
+                    .iter()
+                    .map(|&p| Vec2::new(a.x + 0.5 * p.x, a.y + 0.5 * p.y))
+                    .collect();
+                out.push(InsetSpec {
+                    parent: i as u32,
+                    proto: 0,
+                    poly: Polygon::from_slice(&pts).transform(&map),
+                });
+            }
+        }
+        out
     }
 }
 
