@@ -7,7 +7,7 @@ per-orbit polylines so tiles stay polygons and the coverage contracts
 hold. The "Escher arc" (PROPOSED.md §13); design doc:
 [docs/isohedral-generator-design.md](../isohedral-generator-design.md).
 
-Data attribution: the five shipped instances are Tactile incidence-symbol
+Data attribution: the six shipped instances are Tactile incidence-symbol
 data — the incidence symbols are fitted against Tactile's records (see
 the design doc §2.1). The Tactile credit lives on this page rather than on
 the cards; an About panel carrying the full credits is planned later.
@@ -19,18 +19,20 @@ Adding a tiling here touches only this family: `families/isohedral.rs`
 `lattice_tilings` entries) plus the new module and its doc row below.
 Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 
-## Implemented (5 tilings)
+## Implemented (6 tilings)
 
 | id | IH type | topology | group | notes |
 |---|---|---|---|---|
 | `ih1-p1-hexagon` | IH1 | 6³ honeycomb (dual: triangular) | p1 | unconstrained hexagon; 3 freeform (J) edge orbits; 4 shape params; 1 aspect |
 | `ih6-pgg-hexagon` | IH6 | 6³ honeycomb (dual: triangular) | pgg | 2 rotation-paired (U) + 2 freeform (J) orbits; 5 shape params; 4 aspects |
 | `ih7-p3-hexagon` | IH7 | 6³ honeycomb (dual: triangular) | p3 | 3 freeform (J) orbits with showpiece curves; record in Q(√3); 2 shape params; 3 aspects |
+| `ih10-p3-hexagon` | IH10 | 6³ honeycomb (dual: triangular) | p3 | regular hexagon: no shape freedom (np=0, exact regular vertex set in Q(√3)); 1 freeform (J) orbit with the variant arc (keeps tilesym c3 — canonical arcs would over-realize); 1 aspect |
 | `ih27-pgg-pentagon` | IH27 | Cairo V3.3.4.3.4 (dual: snub square) | pgg | pentagon; 1 U + 2 J orbits; 3 shape params; 4 aspects; isohedral variant — deliberate edge deformation, not a pentagon type |
 | `ih29-p4g-pentagon` | IH29 | Cairo V3.3.4.3.4 (dual: snub square) | p4g | pentagon; Klein-paired base orbit (straight edge) + J orbit; 1 shape param; 4 aspects; isohedral variant — deliberate edge deformation, not a pentagon type |
 
-All five are 1-isohedral realizations pinned at exact rational parameter
-values (IH7's fitted coefficients are the `Q(√3)` ones); the engine
+All six are 1-isohedral realizations pinned at exact rational parameter
+values (IH7's fitted coefficients are the `Q(√3)` ones; IH10 has np=0 —
+no shape parameters at all, the vertex set itself is pinned exact); the engine
 also accepts arbitrary float parameters — off-default floats are
 quantized to the 2⁻²⁰ grid and handled exactly there
 (`engine.rs::resolve_params`).
@@ -46,6 +48,7 @@ IH27/IH29 incidence structure.
 - [`ih1-p1-hexagon`](../tilings/ih1-p1-hexagon.md) — IH1, p1, generic hexagon on the 6³ net
 - [`ih6-pgg-hexagon`](../tilings/ih6-pgg-hexagon.md) — IH6, pgg, U/J hexagon on the 6³ net
 - [`ih7-p3-hexagon`](../tilings/ih7-p3-hexagon.md) — IH7, p3, showpiece hexagon in Q(√3)
+- [`ih10-p3-hexagon`](../tilings/ih10-p3-hexagon.md) — IH10, p3, the regular hexagon on the 6³ net (np=0; variant J arc)
 - [`ih27-pgg-pentagon`](../tilings/ih27-pgg-pentagon.md) — IH27, pgg, pentagon on the Cairo net
 - [`ih29-p4g-pentagon`](../tilings/ih29-p4g-pentagon.md) — IH29, p4g, pentagon with a straight base edge
 

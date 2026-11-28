@@ -944,12 +944,12 @@ impl GuiApp {
                 ui.label(format!("v{}", env!("CARGO_PKG_VERSION")));
                 ui.separator();
                 ui.label(egui::RichText::new("Data attributions").strong());
-                // Kaplan/Tactile: the five shipped isohedral instances
+                // Kaplan/Tactile: the six shipped isohedral instances
                 // are transcribed Tactile incidence-symbol data (the
-                // credit lives here; the cards carry none). The five
+                // credit lives here; the cards carry none). The six
                 // IH tiles each carry their own docs/tilings/*.md.
                 ui.label(
-                    "Kaplan/Tactile incidence-symbol data — the five shipped isohedral (IH) instances \
+                    "Kaplan/Tactile incidence-symbol data — the six shipped isohedral (IH) instances \
                      (docs/families/isohedral.md)",
                 );
                 ui.label(
@@ -3358,15 +3358,15 @@ mod tests {
     /// (120x90): probe → shrink-retry window → raster → texture
     /// handle. Generation must not panic, and exactly one texture
     /// handle must be cached per registry id. The count assert is
-    /// pinned to 170, so a registry change fails loudly right here.
+    /// pinned to 171, so a registry change fails loudly right here.
     #[test]
     fn card_generation_sweep_covers_full_registry() {
         let registry = tess_tilings::registry();
         let ids: Vec<&'static str> = registry.iter().map(|t| t.id()).collect();
         assert_eq!(
             ids.len(),
-            170,
-            "sweep must enumerate the full registry — {} ids, expected 170",
+            171,
+            "sweep must enumerate the full registry — {} ids, expected 171",
             ids.len()
         );
 

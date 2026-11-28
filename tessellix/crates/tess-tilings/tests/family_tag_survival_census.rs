@@ -2,9 +2,9 @@
 //! generator, the tagged-card set is exactly pinned, and `mirror_tiles`
 //! forwards both new fields.
 //!
-//! Tagged set (47 cards, derived programmatically from the registry):
+//! Tagged set (48 cards, derived programmatically from the registry):
 //! 4 Penrose + 4 Andritz + 11 Uniform (archimedean) + 20 Two-Uniform
-//! (kuniform) + 5 Isohedral gallery cards (all Landing A) + the 3 aperiodic
+//! (kuniform) + 6 Isohedral gallery cards (all Landing A) + the 3 aperiodic
 //! cards `hat`/`turtle`/`spectre` (Landing B). Kuniform
 //! *duals* register under the Duals-&-variants tab (category Laves) and
 //! are untagged by contract (SPEC §polygon-type rule: "both duals of
@@ -63,10 +63,11 @@ const TWO_UNIFORM: [&str; 20] = [
     "kuniform-n7",
     "kuniform-n6",
 ];
-const ISOHEDRAL: [&str; 5] = [
+const ISOHEDRAL: [&str; 6] = [
     "ih1-p1-hexagon",
     "ih6-pgg-hexagon",
     "ih7-p3-hexagon",
+    "ih10-p3-hexagon",
     "ih27-pgg-pentagon",
     "ih29-p4g-pentagon",
 ];
@@ -133,7 +134,7 @@ fn preview_tiles(t: &dyn Tiling) -> Vec<tess_core::tiling::Tile> {
 #[test]
 fn family_tag_survives_every_generator() {
     let r = tess_tilings::registry();
-    assert_eq!(r.len(), 170, "registry size pin (Landing A base)");
+    assert_eq!(r.len(), 171, "registry size pin (Landing A base)");
     let mut tagged_cards = 0;
     for t in r.iter() {
         let want = expected_family(t.id());
@@ -177,7 +178,7 @@ fn family_tag_survives_every_generator() {
             }
         }
     }
-    assert_eq!(tagged_cards, 47, "exactly 47 family-tagged cards");
+    assert_eq!(tagged_cards, 48, "exactly 48 family-tagged cards");
 }
 
 /// The hat card's `reflected` set is non-empty and non-total: the flag

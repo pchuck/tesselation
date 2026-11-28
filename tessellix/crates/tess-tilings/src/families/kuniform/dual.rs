@@ -198,7 +198,7 @@ pub fn dual(primal: &LatticeTiling) -> Option<LatticeTiling> {
 /// export) uses this table as the primal group, then applies [`dual`] to
 /// it for the dual group.
 ///
-/// Returns `None` for the 5 isohedral (`ih*`) cards — `IhTiling`-based,
+/// Returns `None` for the 6 isohedral (`ih*`) cards — `IhTiling`-based,
 /// not `LatticeTiling` — and for anything outside the 31-id set, so the
 /// caller can emit a named refusal instead of a silent drop. The
 /// `uniform`/`laves` arms are feature-gated like the sibling test
@@ -978,7 +978,7 @@ mod dual_tests {
 
     /// Every dualizable card id resolves to its card's own table — the
     /// primal group — and the lookup names exactly the 31 cards the
-    /// overlay may render. The 5 isohedral cards (ih*) and anything else
+    /// overlay may render. The 6 isohedral cards (ih*) and anything else
     /// return None, so the CLI emits a named refusal.
     #[cfg(all(feature = "uniform", feature = "laves"))]
     #[test]
@@ -1003,7 +1003,7 @@ mod dual_tests {
         }
         for id in [
             "ih1-p1-hexagon", "ih6-pgg-hexagon", "ih7-p3-hexagon",
-            "ih27-pgg-pentagon", "ih29-p4g-pentagon",
+            "ih10-p3-hexagon", "ih27-pgg-pentagon", "ih29-p4g-pentagon",
             "square-2", "not-a-real-id",
         ] {
             assert!(dual_primal_for(id).is_none(), "{id}: must not resolve");

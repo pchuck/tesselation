@@ -6,7 +6,7 @@
 //!
 //! Pins:
 //! - per IH card, the distinct orbit classes equal the engine's aspect
-//!   count (NA): ih1 → 1, ih7 → 3, ih6/ih27/ih29 → 4;
+//!   count (NA): ih1/ih10 → 1, ih7 → 3, ih6/ih27/ih29 → 4;
 //! - `orbit_class` is `Some(seed)` for EVERY isohedral tile (any seed is
 //!   a legal orbit label), and `None` for every non-isohedral tile in
 //!   the whole registry (the seed overload must never leak);
@@ -23,10 +23,11 @@ use tess_core::raster;
 use tess_core::tiling::{FamilyTag, Query};
 use tess_core::view::ColorMode;
 
-/// The five shipped IH cards with their engine aspect count (NA).
-const IH_CARDS: [(&str, usize); 5] = [
+/// The six shipped IH cards with their engine aspect count (NA).
+const IH_CARDS: [(&str, usize); 6] = [
     ("ih1-p1-hexagon", 1),
     ("ih7-p3-hexagon", 3),
+    ("ih10-p3-hexagon", 1),
     ("ih6-pgg-hexagon", 4),
     ("ih27-pgg-pentagon", 4),
     ("ih29-p4g-pentagon", 4),
@@ -96,9 +97,9 @@ fn orbit_class_is_some_seed_for_every_ih_tile_registry_wide() {
             }
         }
     }
-    // All five shipped IH cards are covered (they are the registry's only
+    // All six shipped IH cards are covered (they are the registry's only
     // IH-taggable generators outside the duals).
-    assert!(ih_cards >= IH_CARDS.len(), "expected the 5 IH cards, saw {ih_cards}");
+    assert!(ih_cards >= IH_CARDS.len(), "expected the 6 IH cards, saw {ih_cards}");
 }
 
 #[test]

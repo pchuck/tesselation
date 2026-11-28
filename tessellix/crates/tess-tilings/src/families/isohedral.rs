@@ -21,11 +21,13 @@ pub(crate) mod instance;
 pub(crate) mod marks;
 
 mod data_ih1;
+mod data_ih10;
 mod data_ih27;
 mod data_ih29;
 mod data_ih6;
 mod data_ih7;
 mod ih1;
+mod ih10;
 mod ih27;
 mod ih29;
 mod ih6;
@@ -36,6 +38,7 @@ pub fn register(mut r: Registry) -> Registry {
     r = r.register(ih1::TILING);
     r = r.register(ih6::TILING);
     r = r.register(ih7::TILING);
+    r = r.register(ih10::TILING);
     r = r.register(ih27::TILING);
     r = r.register(ih29::TILING);
     r
@@ -50,9 +53,10 @@ pub fn register(mut r: Registry) -> Registry {
 /// the IH type number lives in the `method` text ("`IH<n> incidence
 /// symbol`"), and the 1-isohedral and dual facts are documented in the
 /// family doc and per-tiling docs. Topologies verified by dual census
-/// (design doc §6): IH1/6/7 on the 6³ honeycomb net (dual: triangular),
-/// IH27/29 on the Cairo net V3.3.4.3.4 (dual: snub square), so all five
-/// take primary Isohedral and a Laves secondary; the two Cairo-net
+/// (design doc §6): IH1/6/7/10 on the 6³ honeycomb net (dual:
+/// triangular), IH27/29 on the Cairo net V3.3.4.3.4 (dual: snub
+/// square), so all six take primary Isohedral and a Laves secondary;
+/// the two Cairo-net
 /// templates (ih27/ih29) are isohedral variants — deliberate edge
 /// deformations, not pentagon types — so they carry no PentagonTypes
 /// secondary. The Wallpaper tab is never touched — these are
@@ -74,6 +78,12 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
         },
         "ih7-p3-hexagon" => TilingClass {
             method: Some("IH7 incidence symbol"),
+            dual_of: None,
+            translational: Some("periodic"),
+            ..laves(&["Laves"], "V3.3.3.3.3.3", "triangular")
+        },
+        "ih10-p3-hexagon" => TilingClass {
+            method: Some("IH10 incidence symbol"),
             dual_of: None,
             translational: Some("periodic"),
             ..laves(&["Laves"], "V3.3.3.3.3.3", "triangular")
@@ -111,6 +121,7 @@ mod census {
         "ih1-p1-hexagon",
         "ih6-pgg-hexagon",
         "ih7-p3-hexagon",
+        "ih10-p3-hexagon",
         "ih27-pgg-pentagon",
         "ih29-p4g-pentagon",
     ];
@@ -120,7 +131,7 @@ mod census {
         let r = register(Registry::new());
         assert_eq!(
             r.len(),
-            5,
+            6,
             "isohedral family census — update when adding a tiling to this family"
         );
         let have: BTreeSet<&str> = r.iter().map(|t| t.id()).collect();

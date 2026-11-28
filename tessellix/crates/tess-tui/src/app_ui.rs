@@ -1501,11 +1501,11 @@ mod tests {
         assert_eq!(tui.tabs.len(), 11, "one tab per TilingCategory::ALL entry");
         // Multi-tab membership (M76): a tiling appears in its primary
         // tab plus every secondary tab, so the tab sizes sum to the
-        // 189 memberships of the 170 registered tilings, not to 170.
+        // 191 memberships of the 171 registered tilings, not to 171.
         let total: usize = tui.tabs.iter().map(|t| t.cards.len()).sum();
-        assert_eq!(total, 189, "170 tilings carry 189 tab memberships");
+        assert_eq!(total, 191, "171 tilings carry 191 tab memberships");
         let counts: Vec<usize> = tui.tabs.iter().map(|t| t.cards.len()).collect();
-        assert_eq!(counts, vec![11, 20, 36, 17, 15, 5, 30, 8, 23, 6, 18]);
+        assert_eq!(counts, vec![11, 20, 37, 17, 15, 6, 30, 8, 23, 6, 18]);
     }
 
     #[test]
@@ -1574,10 +1574,10 @@ mod tests {
         for (label, n) in [
             ("Uniform", 11),
 ("Two-Uniform", 20),
-            ("Duals & variants", 36),
+            ("Duals & variants", 37),
             ("Wallpaper", 17),
 ("Pentagon Types", 15),
-("Isohedral", 5),
+("Isohedral", 6),
 ("Islamic", 30),
             ("Bonds & dissections", 8),
             ("Quasiperiodic", 23),
@@ -1649,7 +1649,7 @@ mod tests {
     /// landing (the Laves tab returns `""` until it lands). This pin
     /// therefore asserts the contract, not the keys — at HEAD it pins
     /// zero headers, and the moment the extension lands it pins the
-    /// three contiguous runs in order (11 band / 5 isohedral variants /
+    /// three contiguous runs in order (11 band / 6 isohedral variants /
     /// 20 2-uniform duals) with zero TUI-side changes.
     #[test]
     fn laves_grid_plan_surfaces_tess_core_section_keys() {
@@ -2448,7 +2448,7 @@ mod tests {
             .iter()
             .position(|t| t.category == TilingCategory::Laves)
             .unwrap()];
-        assert_eq!(lv.cards.len(), 36);
+        assert_eq!(lv.cards.len(), 37);
         let ranks: Vec<Option<u8>> = lv.cards.iter().map(|c| c.class.laves_rank).collect();
         let sorted = ranks.windows(2).all(|w| w[0] <= w[1]);
         assert!(sorted, "laves_rank must be non-decreasing: {ranks:?}");

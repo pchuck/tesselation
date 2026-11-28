@@ -441,11 +441,11 @@ mod tests {
         let sizes: Vec<usize> = tabs.iter().map(|t| t.cards.len()).collect();
         assert_eq!(
             sizes,
-vec![11, 20, 36, 17, 15, 5, 30, 8, 23, 6, 18],
+vec![11, 20, 37, 17, 15, 6, 30, 8, 23, 6, 18],
             "per-tab census (update when adding tilings)"
         );
-        assert_eq!(r.len(), 170, "built-in tiling count (update when adding tilings)");
-        assert_eq!(memberships, 189, "membership census (update when adding tilings)");
+        assert_eq!(r.len(), 171, "built-in tiling count (update when adding tilings)");
+        assert_eq!(memberships, 191, "membership census (update when adding tilings)");
 
         // The Wallpaper tab is the group catalog: exactly one card per
         // represented group, and the represented groups are precisely
@@ -864,10 +864,10 @@ vec![11, 20, 36, 17, 15, 5, 30, 8, 23, 6, 18],
             "docs/INDEX.md (line {line_no}): eleven-families-with-doc-links word form"
         );
 
-        // "170 files" — the per-tiling-documents count.
+        // "171 files" — the per-tiling-documents count.
         let anchor_pos = unique_anchor(
             &index,
-            "170 files",
+            "171 files",
             "docs/INDEX.md: per-tiling-documents total pin",
         );
         let line_no = anchor_line(&index, anchor_pos);
@@ -1305,7 +1305,7 @@ vec![11, 20, 36, 17, 15, 5, 30, 8, 23, 6, 18],
     /// both tokens. Pinned against the registry, never against a
     /// hand-maintained table: a doc that loses a token, an extra token, or a
     /// stale token (or a registry symmetry change that no doc reflects)
-    /// fails here with the id and the mismatch. Covers all 170 registered
+    /// fails here with the id and the mismatch. Covers all 171 registered
     /// tilings.
     #[test]
     fn tiling_docs_metadata_tokens_match_registry() {
@@ -1314,7 +1314,7 @@ vec![11, 20, 36, 17, 15, 5, 30, 8, 23, 6, 18],
         let r = super::registry();
         assert_eq!(
             r.len(),
-            170,
+            171,
             "registry census (this tier covers all registered docs)"
         );
         let n_docs = std::fs::read_dir(&docs_dir)

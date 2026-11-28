@@ -339,7 +339,7 @@ mod tests {
 
     use super::*;
     use crate::families::isohedral::instance::region;
-    use crate::families::isohedral::{ih1, ih27, ih29, ih6, ih7};
+    use crate::families::isohedral::{ih1, ih10, ih27, ih29, ih6, ih7};
     use crate::lattice::ROTATION_ID;
 
     /// One shipped card: its record, the shape parameters it declares, and
@@ -351,7 +351,7 @@ mod tests {
         tiling: &'static dyn Tiling,
     }
 
-    /// The five shipped cards. `DATA`/`SHAPE_IDS`/`DEFAULTS` are private to
+    /// The six shipped cards. `DATA`/`SHAPE_IDS`/`DEFAULTS` are private to
     /// each instance module, but the `Tiling` record carries all three as
     /// `&'static` fields, so reading them off the concrete const is the
     /// one honest path (the exact table the generator ran on).
@@ -374,6 +374,12 @@ mod tests {
                 defaults: ih7::TILING.defaults,
                 ids: ih7::TILING.shape_ids,
                 tiling: &ih7::TILING,
+            },
+            Card {
+                d: ih10::TILING.data,
+                defaults: ih10::TILING.defaults,
+                ids: ih10::TILING.shape_ids,
+                tiling: &ih10::TILING,
             },
             Card {
                 d: ih27::TILING.data,
@@ -520,9 +526,9 @@ mod tests {
             }
             census.push((c.tiling.id(), na, nv, iso, m.len()));
         }
-        // The per-card NA fact the deliverable pins: 1 / 4 / 3 / 4 / 4.
+        // The per-card NA fact the deliverable pins: 1 / 4 / 3 / 1 / 4 / 4.
         let na_only: Vec<usize> = census.iter().map(|x| x.1).collect();
-        assert_eq!(na_only, vec![1, 4, 3, 4, 4]);
+        assert_eq!(na_only, vec![1, 4, 3, 1, 4, 4]);
     }
 
     /// The table invariants the arrow model rests on, read straight from

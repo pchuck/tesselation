@@ -247,8 +247,8 @@ pub fn section_key(tab_category: TilingCategory, card: &CardMeta) -> &'static st
 /// of the rank-1 band:
 ///
 /// * **isohedral variants** — rank-1 cards that declare no dual
-///   partner (`dual_of: None`): the five isohedral-family secondaries
-///   (ih1/ih6/ih7/ih27/ih29). They must take precedence over the rank
+///   partner (`dual_of: None`): the six isohedral-family secondaries
+///   (ih1/ih6/ih7/ih10/ih27/ih29). They must take precedence over the rank
 ///   banding because they carry rank 1; a rank-1 card that declares a
 ///   dual partner is a Catalan dual, not an isohedral variant.
 /// * **self-dual regulars & Catalan duals** — rank 0 (the self-dual
@@ -947,9 +947,9 @@ mod tests {
 
     /// A fixture mirroring the real Laves tab's shape (not the same
     /// tilings): 3 rank-0 self-dual regulars, 8 rank-1 Catalan
-    /// primaries (dual partner declared), 5 rank-1 isohedral-family
+    /// primaries (dual partner declared), 6 rank-1 isohedral-family
     /// secondaries (no dual partner declared) and 20 rank-2 2-uniform
-    /// duals — 36 cards in within-tab order, so the stable rank sort
+    /// duals — 37 cards in within-tab order, so the stable rank sort
     /// yields rank 0, then rank-1 primaries, then the isohedral
     /// variants, then rank 2. Synthetic ids, leaked once per fixture
     /// (never shown to the user).
@@ -1003,7 +1003,7 @@ mod tests {
             r = r_out;
             facts.push((id, class));
         }
-        for i in 0..5 {
+        for i in 0..6 {
             let (r_out, id, class) = laves_card(r, "ih", i);
             r = r_out;
             facts.push((id, class));
@@ -1055,10 +1055,10 @@ mod tests {
                 k => panic!("{}: unexpected section header {k}", c.id),
             }
         }
-        assert_eq!(isohedral, 5, "the five isohedral-family secondaries");
+        assert_eq!(isohedral, 6, "the six isohedral-family secondaries");
         assert_eq!(band, 11, "3 self-dual regulars + 8 Catalan primaries");
         assert_eq!(duals, 20, "the 2-uniform duals");
-        assert_eq!(lv.cards.len(), 36);
+        assert_eq!(lv.cards.len(), 37);
     }
 
     #[test]
@@ -1105,7 +1105,7 @@ mod tests {
             runs,
             vec![
                 ("self-dual regulars & Catalan duals", 11),
-                ("isohedral variants", 5),
+                ("isohedral variants", 6),
                 ("2-uniform duals", 20),
             ],
             "exactly three contiguous runs, in first-appearance order"

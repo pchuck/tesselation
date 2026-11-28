@@ -639,7 +639,7 @@ fn render_dual_overlay(
 ) -> Result<(String, usize), String> {
     let card = tess_tilings::dual::dual_primal_for(&a.tiling).ok_or_else(|| {
         format!(
-            "card '{}' is not dualizable: --dual-overlay renders a card + its centroid dual, available for the 31 Laves/dual-and-regular LatticeTiling cards (see `tess-tui list`); the 5 isohedral cards and non-lattice cards carry no centroid dual",
+            "card '{}' is not dualizable: --dual-overlay renders a card + its centroid dual, available for the 31 Laves/dual-and-regular LatticeTiling cards (see `tess-tui list`); the 6 isohedral cards and non-lattice cards carry no centroid dual",
             a.tiling
         )
     })?;
@@ -3907,12 +3907,14 @@ mod tests {
             "square: --tile-marks composes as a byte no-op"
         );
 
-        // (card id, nv, na) — the shipped IH records; na pins the NA census
-        // 1 / 4 / 3 / 4 / 4 the C4 design names.
+        // (card id, nv, na) — the shipped IH records; na pins each record's
+        // aspect count (the C4 design names 1/4/3/4/4 for IH1/6/7/27/29;
+        // IH10 adds the np=0 record with na=1).
         for (id, nv, na) in [
             ("ih1-p1-hexagon", 6usize, 1usize),
             ("ih6-pgg-hexagon", 6, 4),
             ("ih7-p3-hexagon", 6, 3),
+            ("ih10-p3-hexagon", 6, 1),
             ("ih27-pgg-pentagon", 5, 4),
             ("ih29-p4g-pentagon", 5, 4),
         ] {
