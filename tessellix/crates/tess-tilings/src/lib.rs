@@ -258,8 +258,7 @@ mod tests {
         // Membership census 189 = 170 primaries + 19 secondaries
         // (3 regular Laves + 5 isohedral->Laves + 9 Wallpaper
         // + 2 typed PentagonTypes: cairo-pentagonal (type 4)
-        // and floret-pentagonal (type 5), M122 + 2 untyped
-        // PentagonTypes: ih27/ih29).
+        // and floret-pentagonal (type 5), M122).
         // History: M50 16 Wallpaper under default features -> M55 17
         // (pentagon-15) -> M59 20 (pentagon-9) -> M60 21 (pentagon-11)
         // -> M62 22 (pentagon-12) -> M63 23 (pentagon-10) -> M64 24
