@@ -18,6 +18,7 @@ use tess_core::classify::TilingClass;
 pub(crate) mod engine;
 pub(crate) mod field;
 pub(crate) mod instance;
+pub(crate) mod marks;
 
 mod data_ih1;
 mod data_ih27;

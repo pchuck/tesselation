@@ -35,8 +35,10 @@ pub(crate) struct TypeData {
     /// edge as (aspect', di, dj, edge'). Derived in the spike by exact
     /// geometric edge matching and BFS-verified; valid at every lattice
     /// position (design doc §1.1). Read by the shared-edge and
-    /// pairing-D batteries; generation culls geometrically instead.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// pairing-D batteries, and outside tests by the tile-marks builder
+    /// (C4, `marks.rs`), which resolves every edge's neighbour copy from
+    /// the `(aspect, di, dj, edge)` quad; generation culls geometrically
+    /// instead and never touches it.
     pub adj: &'static [(usize, i64, i64, usize)],
     /// The pinned exact parameters of the shipped instance.
     pub params: &'static [Q],
@@ -359,6 +361,23 @@ pub(crate) fn resolve_params(
         .collect()
 }
 
+/// The aspect class of an emitted tile, or `None` for a tile this engine
+/// did not emit.
+///
+/// The seed contract: an isohedral tile's aspect-class index is packed into
+/// [`Tile::seed`](tess_core::tiling::Tile::seed) at emission
+/// (`generate_tiles` below, re-wrapped by `instance.rs`), because a copy of
+/// the prototile *is* an aspect plus a lattice translate and the shared
+/// `Tile` record carries no aspect field. `seed` means something else for
+/// every other family — the pattern-coloring seed — so every read of it as
+/// an aspect class must go through this gate: reading an untagged tile's
+/// seed as an aspect would read noise. The one reader outside this module is
+/// the tile-marks builder (`marks.rs`); colors keep their own, unrelated
+/// `seed` contract.
+pub(crate) fn aspect_of(tile: &tess_core::tiling::Tile) -> Option<usize> {
+    (tile.family == tess_core::tiling::FamilyTag::Isohedral).then_some(tile.seed as usize)
+}
+
 /// Generation core shared by all instances: build the exact geometry at
 /// the resolved parameters, emit every tile of the (aspect, lattice)
 /// family intersecting the region (view map applied at emission), and
@@ -452,6 +471,8 @@ pub(crate) fn generate_tiles(
                 let t = tile_transform(&g, a, i, j);
                 let poly = tile_polygon(d, &g, &t).transform(&view_map);
                 if poly.aabb().intersects(*region) {
+                    // `seed` carries the aspect class of the copy (contract:
+                    // `aspect_of`), nothing else reads it as such.
                     out.push((poly, a as u32));
                 }
             }

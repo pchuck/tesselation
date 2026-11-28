@@ -93,6 +93,59 @@ pub fn large_tile_outlined(tile: &Tile) -> bool {
     }
 }
 
+/// Which class of mark a [`TileMark`] is (C4). The attribute name emitted
+/// in the SVG (`data-mark`) is the lowercase form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TileMarkKind {
+    /// The aspect-class glyph: a star of `aspect + 1` rays centred on the
+    /// tile, spoke 0 along the copy's own aspect x-axis.
+    Glyph,
+    /// An edge-pair arrow: from the edge's chord midpoint toward the
+    /// neighbour copy across that edge, with a single barb.
+    Pair,
+}
+
+impl TileMarkKind {
+    /// The `data-mark` attribute value.
+    pub fn attr(self) -> &'static str {
+        match self {
+            TileMarkKind::Glyph => "glyph",
+            TileMarkKind::Pair => "pair",
+        }
+    }
+}
+
+/// One polyline of the C4 tile-marks overlay (`data-tile-marks`): a
+/// per-tile identity mark of an isohedral card — which aspect class the
+/// copy belongs to, and which copy its neighbour across each edge is.
+///
+/// A pure renderer type, like [`SymmetryOverlay`] and [`VertexOrbit`]:
+/// `tess-core` knows nothing about isohedral type records, so the marks are
+/// built by the family that owns them
+/// (`tess_tilings::families::isohedral::marks`, reached through the
+/// [`Tiling::tile_marks`](crate::tiling::Tiling::tile_marks) hook) and
+/// handed to the renderer already placed in world coordinates.
+///
+/// * `aspect` — 0-based aspect-class index of the tile this mark belongs to.
+/// * `edge` / `paired` — for [`TileMarkKind::Pair`]: the edge index on this
+///   tile and the edge index of the neighbour's matched edge;
+///   `u8::MAX` for a glyph.
+/// * `reversed` — for a pair mark: the pairing reverses orientation
+///   (the neighbour copy is met through a reflection-type edge map).
+/// * `color` — packed `0xRRGGBB` stroke color, decided by the builder.
+/// * `pts` — the polyline in world coordinates (at least two finite
+///   points, or the renderer drops the mark).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TileMark {
+    pub aspect: u8,
+    pub kind: TileMarkKind,
+    pub edge: u8,
+    pub paired: u8,
+    pub reversed: bool,
+    pub color: u32,
+    pub pts: Vec<Vec2>,
+}
+
 /// Path data (SVG `d`) for a tile's polygon, or `None` for degenerate
 /// tiles. Shared by the fill pass and the outline pass(es) so both emit
 /// identical geometry.
@@ -548,6 +601,42 @@ pub fn render_svg_with_walls_orbits_aperiodic(
     orbits: Option<&[VertexOrbit]>,
     toggles: AperiodicToggles,
 ) -> String {
+    render_svg_with_walls_orbits_aperiodic_marks(
+        tiles,
+        bbox,
+        mode,
+        walls,
+        highlight_supertiles,
+        mirror,
+        overlay,
+        orbits,
+        toggles,
+        None,
+    )
+}
+
+/// Full single-tiling render entry (C4, extending the Landing B entry):
+/// everything [`render_svg_with_walls_orbits_aperiodic`] takes, plus the
+/// optional per-tile identity-marks group ([`TileMark`]). The group is
+/// appended after the walls and **before** the symmetry overlay and the
+/// vertex-orbit dots, so the identity marks read as part of the tiling and
+/// the geometric annotation layers stay on top of them.
+///
+/// `marks == None` is byte-identical to [`render_svg_with_walls_orbits_aperiodic`]
+/// for every input, and `Some(&[])` is the same no-op (an empty mark list
+/// emits no group) — the off-state contract every entry in this file holds.
+pub fn render_svg_with_walls_orbits_aperiodic_marks(
+    tiles: &[Tile],
+    bbox: &BBox,
+    mode: ColorMode,
+    walls: &[Wall],
+    highlight_supertiles: bool,
+    mirror: bool,
+    overlay: Option<&SymmetryOverlay>,
+    orbits: Option<&[VertexOrbit]>,
+    toggles: AperiodicToggles,
+    marks: Option<&[TileMark]>,
+) -> String {
     let mut s = svg_scaffold(bbox);
     s.push_str(&svg_body_aperiodic(
         tiles,
@@ -558,6 +647,9 @@ pub fn render_svg_with_walls_orbits_aperiodic(
         toggles,
     ));
     s.push_str(&svg_walls(walls, bbox, mirror));
+    if let Some(ms) = marks {
+        append_tile_marks(&mut s, ms, bbox, mirror);
+    }
     if let Some(ov) = overlay {
         append_symmetry_overlay(&mut s, ov, bbox);
     }
@@ -826,6 +918,71 @@ fn append_vertex_orbits(s: &mut String, orbits: &[VertexOrbit], bbox: &BBox, mir
             ));
         }
         s.push_str("</g>");
+    }
+    s.push_str("</g>");
+}
+
+// ──────────────────────────────────────────────────────────────────────────
+// Tile identity marks (C4).
+// ──────────────────────────────────────────────────────────────────────────
+
+/// Stroke weight of the [`TileMark`] group, as a factor of the base
+/// tile-border stroke (`0.004·min(w, h)`, `svg_body`): 0.75× keeps the
+/// identity marks thinner than the grout they cross, so an arrow reads as
+/// an annotation on the wall rather than as another wall. Floored at the
+/// same `0.001` as the base stroke.
+pub const TILE_MARK_STROKE_FACTOR: f64 = 0.75;
+
+/// Emit the `<g data-tile-marks="true">` block (C4): one `<path>` per mark,
+/// in the builder's order (per emitted tile: the glyph, then edges 0..n) —
+/// the builder is deterministic, so the group is byte-reproducible. Every
+/// path carries `data-mark` (kind), `data-aspect` and, for pair arrows,
+/// `data-edge` / `data-pair` / `data-reversed`, so a census can be parsed
+/// straight out of the SVG. Marks with fewer than two finite points are
+/// dropped by [`deco_d`] (never emitted as a partial path).
+///
+/// [mirror = true]: every point is reflected about the frame center
+/// (`x → 2·cx − x`) like the tile, wall and orbit passes, so the marks track
+/// the mirrored geometry instead of an SVG `transform`. Empty `marks` emits
+/// nothing.
+fn append_tile_marks(s: &mut String, marks: &[TileMark], bbox: &BBox, mirror: bool) {
+    if marks.is_empty() {
+        return;
+    }
+    let w = bbox.size().x;
+    let h = bbox.size().y;
+    let stroke = (TILE_MARK_STROKE_FACTOR * 0.004 * w.min(h)).max(0.001);
+    let cx = bbox.center().x;
+    s.push_str(
+        r#"<g data-tile-marks="true" fill="none" stroke-linecap="round" stroke-linejoin="round">"#,
+    );
+    for m in marks {
+        let pts: Vec<Vec2> = if mirror {
+            m.pts.iter().map(|p| mirror_point(*p, cx)).collect()
+        } else {
+            m.pts.clone()
+        };
+        let Some(d) = deco_d(&pts, false) else {
+            continue;
+        };
+        let (r, g, b) = rgb(m.color);
+        let pair_attr = if m.kind == TileMarkKind::Pair {
+            format!(
+                r#" data-edge="{}" data-pair="{}" data-reversed="{}""#,
+                m.edge, m.paired, m.reversed
+            )
+        } else {
+            String::new()
+        };
+        s.push_str(&format!(
+            r#"<path data-mark="{}" data-aspect="{}"{pair_attr} stroke="rgb({},{},{})" stroke-width="{:.4}" d="{d}"/>"#,
+            m.kind.attr(),
+            m.aspect,
+            r,
+            g,
+            b,
+            stroke
+        ));
     }
     s.push_str("</g>");
 }
@@ -2579,5 +2736,277 @@ mod tests {
         let idx_overlay = on_ov.find(r#"<g data-symmetry-overlay="true""#).unwrap();
         let idx_outline_ov = on_ov.find(r#"<g data-large-tile-outline="true""#).unwrap();
         assert!(idx_outline_ov < idx_overlay, "the annotation overlays stay on top");
+    }
+
+    // ---- tile identity marks (C4) ---------------------------------------
+
+    /// Three hand-built marks: one glyph (aspect 0) and two pair arrows
+    /// (aspect 1, edges 0 and 3, one reversal each way), with known
+    /// coordinates, plus one degenerate mark the renderer must drop.
+    fn sample_marks() -> Vec<TileMark> {
+        vec![
+            TileMark {
+                aspect: 0,
+                kind: TileMarkKind::Glyph,
+                edge: u8::MAX,
+                paired: u8::MAX,
+                reversed: false,
+                color: 0x7C3AED,
+                pts: vec![pt(1.0, 1.0), pt(1.5, 1.0), pt(1.0, 1.0), pt(1.0, 1.5)],
+            },
+            TileMark {
+                aspect: 1,
+                kind: TileMarkKind::Pair,
+                edge: 0,
+                paired: 2,
+                reversed: false,
+                color: 0x111827,
+                pts: vec![pt(2.0, 0.5), pt(2.25, 0.75), pt(2.1, 0.9)],
+            },
+            TileMark {
+                aspect: 1,
+                kind: TileMarkKind::Pair,
+                edge: 3,
+                paired: 1,
+                reversed: true,
+                color: 0x9D174D,
+                pts: vec![pt(0.5, 2.0), pt(0.5, 2.5), pt(0.3, 2.4)],
+            },
+            TileMark {
+                aspect: 2,
+                kind: TileMarkKind::Pair,
+                edge: 4,
+                paired: 4,
+                reversed: false,
+                color: 0x155E75,
+                pts: vec![pt(2.5, 2.5)], // degenerate: dropped, never a partial path
+            },
+        ]
+    }
+
+    /// The off-state contract, composed with every other layer: with
+    /// `marks = None` (and with `Some(&[])`) the new entry is byte-identical
+    /// to [`render_svg_with_walls_orbits_aperiodic`] — walls, overlay,
+    /// orbits and non-default toggles all present — and carries no
+    /// `data-tile-marks` markup.
+    #[test]
+    fn marks_off_output_is_byte_identical_through_every_layer() {
+        let tiles = two_class_tiles();
+        let ws = walls(&tiles, 45.0);
+        assert!(!ws.is_empty(), "need a non-empty wall set");
+        let ov = synth_overlay();
+        let orbits = vertex_orbits(&tiles);
+        let bbox = BBox::new(pt(0.0, 0.0), pt(3.0, 3.0));
+        let toggles = AperiodicToggles {
+            highlight_reflected: true,
+            large_tile_outline: true,
+        };
+        let legacy = render_svg_with_walls_orbits_aperiodic(
+            &tiles,
+            &bbox,
+            ColorMode::Pattern,
+            &ws,
+            true,
+            false,
+            Some(&ov),
+            Some(&orbits),
+            toggles,
+        );
+        let none = render_svg_with_walls_orbits_aperiodic_marks(
+            &tiles,
+            &bbox,
+            ColorMode::Pattern,
+            &ws,
+            true,
+            false,
+            Some(&ov),
+            Some(&orbits),
+            toggles,
+            None,
+        );
+        let empty = render_svg_with_walls_orbits_aperiodic_marks(
+            &tiles,
+            &bbox,
+            ColorMode::Pattern,
+            &ws,
+            true,
+            false,
+            Some(&ov),
+            Some(&orbits),
+            toggles,
+            Some(&[]),
+        );
+        assert_eq!(none, legacy, "None marks must be the Landing B bytes");
+        assert_eq!(empty, none, "Some(&[]) must be byte-identical to None");
+        assert!(
+            !none.contains("data-tile-marks"),
+            "no mark markup when off"
+        );
+        // Mirror composes too: both entries mirror identically with no marks.
+        let legacy_m = render_svg_with_walls_orbits_aperiodic(
+            &tiles,
+            &bbox,
+            ColorMode::Pattern,
+            &ws,
+            true,
+            true,
+            Some(&ov),
+            Some(&orbits),
+            toggles,
+        );
+        let none_m = render_svg_with_walls_orbits_aperiodic_marks(
+            &tiles,
+            &bbox,
+            ColorMode::Pattern,
+            &ws,
+            true,
+            true,
+            Some(&ov),
+            Some(&orbits),
+            toggles,
+            None,
+        );
+        assert_eq!(none_m, legacy_m, "mirrored off-state must be byte-identical too");
+    }
+
+    /// On-state structure: exactly one group, placed after the wall group
+    /// and before the symmetry overlay and the vertex-orbit dots; with the
+    /// group stripped the document is byte-identical to the off render.
+    #[test]
+    fn marks_on_group_structure_and_zorder() {
+        let tiles = two_class_tiles();
+        let ws = walls(&tiles, 45.0);
+        let ov = synth_overlay();
+        let orbits = vertex_orbits(&tiles);
+        let bbox = BBox::new(pt(0.0, 0.0), pt(3.0, 3.0));
+        let marks = sample_marks();
+        let off = render_svg_with_walls_orbits_aperiodic_marks(
+            &tiles,
+            &bbox,
+            ColorMode::Pattern,
+            &ws,
+            false,
+            false,
+            Some(&ov),
+            Some(&orbits),
+            AperiodicToggles::default(),
+            None,
+        );
+        let on = render_svg_with_walls_orbits_aperiodic_marks(
+            &tiles,
+            &bbox,
+            ColorMode::Pattern,
+            &ws,
+            false,
+            false,
+            Some(&ov),
+            Some(&orbits),
+            AperiodicToggles::default(),
+            Some(&marks),
+        );
+
+        let opener = r#"<g data-tile-marks="true""#;
+        assert_eq!(on.matches(opener).count(), 1, "exactly one marks group");
+        let idx = on.find(opener).unwrap();
+        // The group holds only self-closing paths, so the first `</g>`
+        // after the opener is its own close.
+        let close = on[idx..].find("</g>").unwrap() + idx + "</g>".len();
+        assert_eq!(
+            on[..idx].to_string() + &on[close..],
+            off,
+            "on minus the marks group must be the off bytes"
+        );
+
+        // Z-order: walls (3 × min side thicker than the base stroke: its
+        // width here is 0.0360) < marks < overlay < vertex orbits.
+        let idx_walls = on.find(r#"stroke-width="0.0360""#).expect("wall group");
+        let idx_overlay = on.find(r#"<g data-symmetry-overlay="true""#).unwrap();
+        let idx_orbits = on.find(r#"<g data-vertex-orbits="true">"#).unwrap();
+        assert!(idx_walls < idx, "marks paint over the walls");
+        assert!(idx < idx_overlay, "the symmetry overlay stays on top of the marks");
+        assert!(idx_overlay < idx_orbits, "the documented group order holds");
+    }
+
+    /// Mark-level attributes, colors, stroke weight, path data, and mirror:
+    /// one `<path>` per non-degenerate mark with `data-mark` / `data-aspect`
+    /// (plus `data-edge` / `data-pair` / `data-reversed` on pairs), the
+    /// builder's color verbatim, stroke `0.75 × 0.004 × min(w, h)`, exact
+    /// `M..L..` data — and with `mirror`, every x reflected about the frame
+    /// center.
+    #[test]
+    fn marks_group_census_attributes_and_mirror() {
+        let tiles = mixed_level_tiles();
+        let bbox = BBox::new(pt(-1.0, -1.0), pt(3.0, 2.0)); // min side 3
+        let marks = sample_marks();
+        let svg = render_svg_with_walls_orbits_aperiodic_marks(
+            &tiles,
+            &bbox,
+            ColorMode::Single,
+            &[],
+            false,
+            false,
+            None,
+            None,
+            AperiodicToggles::default(),
+            Some(&marks),
+        );
+        // The degenerate mark is dropped: three paths, not four.
+        assert_eq!(svg.matches(r#"<path data-mark="#).count(), 3, "degenerate mark dropped");
+        assert_eq!(svg.matches(r#"data-mark="glyph""#).count(), 1, "one glyph");
+        assert_eq!(svg.matches(r#"data-mark="pair""#).count(), 2, "two pair arrows");
+        // A glyph carries no edge slot; pairs carry the full quad.
+        let g_idx = svg.find(r#"data-mark="glyph""#).unwrap();
+        let g_end = svg[g_idx..].find("/>").unwrap() + g_idx;
+        let g_path = &svg[g_idx..g_end];
+        assert!(!g_path.contains("data-edge"), "glyph carries no edge attribute");
+        assert!(g_path.contains(r#"data-aspect="0""#), "glyph names its aspect");
+        let p_idx = svg.find(r#"data-mark="pair""#).unwrap();
+        let p_end = svg[p_idx..].find("/>").unwrap() + p_idx;
+        let p_path = &svg[p_idx..p_end];
+        assert!(p_path.contains(r#"data-aspect="1""#), "pair names its aspect");
+        assert!(p_path.contains(r#"data-edge="0""#), "pair names its edge");
+        assert!(p_path.contains(r#"data-pair="2""#), "pair names the matched edge");
+        assert!(p_path.contains(r#"data-reversed="false""#), "reversal attribute present");
+        assert!(svg.contains(r#"data-reversed="true""#), "reversal flips");
+
+        // Stroke weight: 0.75 × 0.004 × 3 = 0.0090 on every mark.
+        assert_eq!(svg.matches(r#"stroke-width="0.0090""#).count(), 3, "mark stroke weight");
+
+        // Colors verbatim.
+        let (r1, g1, b1) = rgb(0x7C3AED);
+        let (r2, g2, b2) = rgb(0x111827);
+        let (r3, g3, b3) = rgb(0x9D174D);
+        assert!(svg.contains(&format!(r#"stroke="rgb({r1},{g1},{b1})""#)), "glyph color");
+        assert!(svg.contains(&format!(r#"stroke="rgb({r2},{g2},{b2})""#)), "pair 0 color");
+        assert!(svg.contains(&format!(r#"stroke="rgb({r3},{g3},{b3})""#)), "pair 3 color");
+
+        // Exact path data of the glyph (center → tip → center → tip).
+        assert!(
+            svg.contains(r#"d="M1.0000 1.0000L1.5000 1.0000L1.0000 1.0000L1.0000 1.5000""#),
+            "glyph path data: {svg}"
+        );
+
+        // Mirror: the glyph reflects about cx = 1.0 (x → 2 − x), y untouched.
+        let mir = render_svg_with_walls_orbits_aperiodic_marks(
+            &tiles,
+            &bbox,
+            ColorMode::Single,
+            &[],
+            false,
+            true,
+            None,
+            None,
+            AperiodicToggles::default(),
+            Some(&marks),
+        );
+        assert!(
+            mir.contains(r#"d="M1.0000 1.0000L0.5000 1.0000L1.0000 1.0000L1.0000 1.5000""#),
+            "mirrored glyph path data: {mir}"
+        );
+        assert_eq!(
+            mir.matches(r#"<path data-mark="#).count(),
+            3,
+            "mirroring drops nothing extra"
+        );
     }
 }

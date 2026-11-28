@@ -254,6 +254,14 @@ pub struct GuiApp {
     /// orange accent — the canvas twin of the TUI's `o` key and the
     /// export's `--large-tile-outline`. Off adds no shape at all.
     large_tile_outline: bool,
+    /// Render-canvas toggle: per-tile identity marks on the isohedral
+    /// cards (aspect-class glyphs + edge-pair arrows) — the canvas twin of
+    /// the TUI's `m` key and the export's `--tile-marks`. Built through the
+    /// same [`Tiling::tile_marks`](tess_core::tiling::Tiling::tile_marks)
+    /// hook the SVG renderer consumes — one identity model, two renderers —
+    /// and painted as open polylines trailing every grout line. Off adds no
+    /// shape at all; non-isohedral cards emit an empty list.
+    tile_marks: bool,
     /// Diagnostics for the headless selector test: each preview-band
     /// mode label's `(mode, rect)` recorded by the last
     /// `draw_preview_mode_row` pass (`None` = the `default` label).
@@ -753,6 +761,7 @@ impl GuiApp {
             preview_mode: None,
             highlight_reflected: false,
             large_tile_outline: false,
+            tile_marks: false,
             preview_mode_rects: Vec::new(),
         }
     }
@@ -1229,6 +1238,12 @@ impl GuiApp {
                         .on_hover_text(
                             "Fill reflected (mirror-image) tiles in a lightened accent of \
                              their own mode color — the canvas twin of --highlight-reflected",
+                        );
+                    ui.checkbox(&mut self.tile_marks, "tile marks")
+                        .on_hover_text(
+                            "Dot the isohedral (IH) cards with their copies map: an aspect-class \
+                             glyph per copy plus an arrow per edge naming the copy across it — \
+                             the canvas twin of --tile-marks (same identity model as the SVG)",
                         );
                     ui.separator();
                     // Physical zoom cluster (wheel/pinch don't arrive on
@@ -2099,6 +2114,34 @@ impl GuiApp {
         for screen in &accent_pts {
             painter.add(egui::Shape::closed_line(screen.clone(), accent));
         }
+        // C4 tile marks (the `tile_marks` toggle): built through the same
+        // `Tiling::tile_marks` hook the SVG export consumes — one identity
+        // model, two renderers, so the canvas and the SVG can never drift
+        // on *which* marks exist. Open polylines (glyph ray stars, edge-pair
+        // shaft + barb) at the shared `TILE_MARK_STROKE_FACTOR` × the base
+        // grout width, each in its own mark color, trailing every grout.
+        // Off adds no shape at all; non-isohedral cards emit an empty list.
+        if self.tile_marks {
+            let marks = self.app.tiling().tile_marks(&result.tiles, self.app.params());
+            for m in marks {
+                // Same law as the SVG's `deco_d`: any non-finite coordinate
+                // drops the whole mark (never a partial polyline).
+                if m.pts.len() < 2
+                    || m.pts
+                        .iter()
+                        .any(|p| !p.x.is_finite() || !p.y.is_finite())
+                {
+                    continue;
+                }
+                let (r, g, b) = paint::rgb(m.color);
+                let stroke =
+                    egui::Stroke::new(tess_core::svg::TILE_MARK_STROKE_FACTOR as f32, {
+                        egui::Color32::from_rgb(r, g, b)
+                    });
+                let screen: Vec<egui::Pos2> = m.pts.iter().map(|p| to_screen(*p)).collect();
+                painter.add(egui::Shape::line(screen, stroke));
+            }
+        }
     }
 
     fn draw_params(&mut self, ui: &mut egui::Ui) {
@@ -2254,6 +2297,7 @@ mod tests {
             preview_mode: None,
             highlight_reflected: false,
             large_tile_outline: false,
+            tile_marks: false,
             preview_mode_rects: Vec::new(),
         }
     }
@@ -3877,6 +3921,104 @@ mod tests {
             !sq_on.iter().any(|s| matches!(s, egui::Shape::Path(p) if p.stroke.color == egui::epaint::ColorMode::Solid(accent32))),
             "square: no accent strokes"
         );
+    }
+
+    /// C4 canvas marks, pinned headlessly on the emitted shape list:
+    /// `tile_marks` off = the exact pre-toggle list; on = one open (never
+    /// closed) `Shape::line` per mark trailing every other shape, in each
+    /// mark's own color at the shared `TILE_MARK_STROKE_FACTOR` width. The
+    /// addition matches the shared `Tiling::tile_marks` hook exactly —
+    /// one identity model, two renderers, so the canvas can never diverge
+    /// from the SVG in *which* marks exist — and an untagged card adds
+    /// nothing at all.
+    #[test]
+    fn canvas_tile_marks_shape_list() {
+        fn walk(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
+            match shape {
+                egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
+                s => out.push(s.clone()),
+            }
+        }
+        let pass = |gui: &mut super::GuiApp| -> Vec<egui::Shape> {
+            let ctx = egui::Context::default();
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let out = ctx.run(input, |ctx| gui.draw_canvas(ctx));
+            let mut shapes = Vec::new();
+            for cs in &out.shapes {
+                walk(&cs.shape, &mut shapes);
+            }
+            shapes
+        };
+
+        let mut gui = super::GuiApp::new();
+        assert!(!gui.tile_marks, "the marks toggle defaults off");
+        gui.app.select_id("ih1-p1-hexagon");
+        let off = pass(&mut gui);
+        // The shared hook's own output over the very same cached result —
+        // the cross-renderer count-and-order authority.
+        let marks = {
+            let r = &gui.render_cache.as_ref().unwrap().result;
+            assert!(r.message.is_none(), "default ih1 view refused: {:?}", r.message);
+            gui.app.tiling().tile_marks(&r.tiles, gui.app.params())
+        };
+        let expect = marks.iter().filter(|m| m.pts.len() >= 2).count();
+        assert!(expect > 0, "the ih1 view must place marks");
+        let glyphs = marks
+            .iter()
+            .filter(|m| matches!(m.kind, tess_core::svg::TileMarkKind::Glyph))
+            .count();
+        assert!(glyphs > 0, "the census must include glyphs");
+
+        gui.tile_marks = true;
+        let on = pass(&mut gui);
+        assert_eq!(on.len(), off.len() + expect, "one open polyline per mark");
+        assert_eq!(
+            &on[..off.len()],
+            &off[..],
+            "the marks must be a pure append: nothing before them changes"
+        );
+        for s in &on[off.len()..] {
+            match s {
+                egui::Shape::Path(p) => {
+                    assert!(!p.closed, "marks are open polylines");
+                    assert_eq!(
+                        p.stroke.width,
+                        tess_core::svg::TILE_MARK_STROKE_FACTOR as f32,
+                        "shared stroke factor"
+                    );
+                }
+                other => panic!("the marks layer adds only line shapes, got {other:?}"),
+            }
+        }
+        // Colors ride in document order, straight from each mark.
+        let got: Vec<egui::epaint::ColorMode> = on[off.len()..]
+            .iter()
+            .map(|s| match s {
+                egui::Shape::Path(p) => p.stroke.color.clone(),
+                _ => unreachable!(),
+            })
+            .collect();
+        let want: Vec<egui::epaint::ColorMode> = marks
+            .iter()
+            .filter(|m| m.pts.len() >= 2)
+            .map(|m| {
+                let (r, g, b) = super::paint::rgb(m.color);
+                egui::epaint::ColorMode::Solid(egui::Color32::from_rgb(r, g, b))
+            })
+            .collect();
+        assert_eq!(got, want, "mark colors must match the hook, in order");
+
+        // Untagged card: the toggle is a canvas no-op.
+        gui.app.select_id("square");
+        gui.tile_marks = false;
+        let sq_off = pass(&mut gui);
+        gui.tile_marks = true;
+        let sq_on = pass(&mut gui);
+        assert_eq!(sq_on, sq_off, "square: no copy identity, no shapes");
     }
 
     /// `cache_key` is exactly the geometry the generator reads —

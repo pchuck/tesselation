@@ -138,6 +138,15 @@ struct Tui {
     /// tiles (Landing B's `--large-tile-outline` for the canvas). Off by
     /// default.
     large_tile_outline: bool,
+    /// Render-canvas toggle `m`: per-tile identity marks for the isohedral
+    /// cards (C4's `--tile-marks` in the canvas vocabulary). The canvas
+    /// deliberately draws nothing for this toggle: the raster is a per-cell
+    /// palette model (tile fills plus border/outline sentinels), and vector
+    /// glyphs and edge-pair arrows with per-aspect/per-orbit colors do not
+    /// survive cell quantization. The toggle therefore carries the status-
+    /// line state matching the export flag's vocabulary only. Off by
+    /// default, and toggling it never dirties the canvas.
+    tile_marks: bool,
     border256: u8,
     gap256: u8,
     /// Last rendered canvas size; pans scale with it.
@@ -237,6 +246,7 @@ impl Tui {
             outline256,
             highlight_reflected: false,
             large_tile_outline: false,
+            tile_marks: false,
             border256: paint::rgb_to_256(paint::BORDER),
             gap256: 124,
             canvas_size: (0, 0),
@@ -623,6 +633,11 @@ impl Tui {
                 KeyCode::Char('o') => {
                     self.large_tile_outline = !self.large_tile_outline;
                     self.dirty = true;
+                }
+                KeyCode::Char('m') => {
+                    // Status-line state only — the raster never consumes
+                    // the marks (see the field docs), so no dirty flag.
+                    self.tile_marks = !self.tile_marks;
                 }
                 KeyCode::Char('r') => {
                     self.app.reset_view();
@@ -1260,8 +1275,11 @@ fn render_render_view(frame: &mut Frame, tui: &mut Tui, area: Rect) {
     if tui.large_tile_outline {
         aperiodic_flags.push_str(" · o:large-outline");
     }
+    if tui.tile_marks {
+        aperiodic_flags.push_str(" · m:tile-marks");
+    }
     let status = format!(
-        " {} [{}] · {} · tiles {}{} │ esc back · ←/→ prev/next · hjkl pan · +/- zoom · c/d color cycle/reset · f/o aperiodic toggles · r reset · p params",
+        " {} [{}] · {} · tiles {}{} │ esc back · ←/→ prev/next · hjkl pan · +/- zoom · c/d color cycle/reset · f/o/m aperiodic toggles · r reset · p params",
         t.name(),
         t.id(),
         result.symmetry.group,
@@ -1412,6 +1430,7 @@ mod tests {
             outline256,
             highlight_reflected: false,
             large_tile_outline: false,
+            tile_marks: false,
             border256: paint::rgb_to_256(paint::BORDER),
             gap256: 124,
             canvas_size: (0, 0),
@@ -2846,6 +2865,35 @@ mod tests {
             text.contains(&format!("(tab {n}/{n})")),
             "last tab must show n/n, not a hardcoded denominator: {text}"
         );
+}
+
+    #[test]
+    fn tile_marks_toggle_key_and_status() {
+        // C4 TUI exposure: 'm' toggles the flag and its status fragment.
+        // The canvas deliberately never consumes the marks (per-cell
+        // palette model — see the field docs), pinned here so the raster
+        // can never silently change under this key.
+        let mut tui = fresh_tui();
+        assert!(!tui.tile_marks, "the tile-marks toggle defaults off");
+        tui.app.select_id("ih1-p1-hexagon");
+        tui.mode = Mode::Render;
+        let off = canvas_bgs(&mut tui);
+        key(&mut tui, KeyCode::Char('m'));
+        assert!(tui.tile_marks, "'m' turns the tile-marks toggle on");
+        assert_eq!(
+            canvas_bgs(&mut tui),
+            off,
+            "the canvas ignores the marks (documented deviation: no raster arm)"
+        );
+        let mut term = Terminal::new(TestBackend::new(120, 40)).unwrap();
+        term.draw(|f| render(f, &mut tui)).unwrap();
+        let text = buffer_text(&term);
+        assert!(text.contains("m:tile-marks"), "status must show the on flag: {text}");
+        key(&mut tui, KeyCode::Char('m'));
+        assert!(!tui.tile_marks, "'m' toggles back off");
+        term.draw(|f| render(f, &mut tui)).unwrap();
+        let text = buffer_text(&term);
+        assert!(!text.contains("m:tile-marks"), "off flag adds no status segment: {text}");
     }
 
     #[test]

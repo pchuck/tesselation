@@ -209,6 +209,18 @@ pub trait Tiling {
     fn extra_walls(&self, _tiles: &[Tile], _region: &BBox) -> Vec<Wall> {
         Vec::new()
     }
+
+    /// Per-tile identity marks for the C4 `--tile-marks` overlay (see
+    /// [`TileMark`](crate::svg::TileMark)): the tiles arrive exactly as
+    /// this generator emitted them for the render, so a family that knows
+    /// what its copies *are* (which aspect class, which copy sits across
+    /// each edge) can place the annotation geometry on the polygons it
+    /// already produced — the same "one source of truth" reason
+    /// [`Tiling::extra_walls`] receives the tiles. Defaults to empty: every
+    /// family without a copy-identity model renders no marks, byte-identical.
+    fn tile_marks(&self, _tiles: &[Tile], _params: &crate::params::ParamSet) -> Vec<crate::svg::TileMark> {
+        Vec::new()
+    }
 }
 
 // Re-export for convenience in trait signature.

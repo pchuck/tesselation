@@ -1,0 +1,809 @@
+//! Per-tile identity marks (C4): the "copies map" overlay for the isohedral
+//! cards.
+//!
+//! # What is drawn
+//!
+//! Every emitted copy of the prototile gets
+//!
+//! * one **aspect glyph** — a star of `aspect + 1` rays centred on the tile,
+//!   spoke 0 along that aspect's own x-axis, stroked in the aspect class's
+//!   color. The ray count names the class (aspect 0 → 1 ray, aspect 3 → 4
+//!   rays); the orientation ties the glyph to the copy rather than to the
+//!   page.
+//! * one **edge-pair arrow per edge** — from the edge's chord midpoint
+//!   toward the neighbour copy across that edge, with a single barb. Its
+//!   color names the edge *orbit* (`sid`), so the two arrows that meet on a
+//!   shared boundary always match, and the barb swings to the left when the
+//!   pairing preserves orientation and to the right when it reverses it.
+//!
+//! # Where the numbers come from
+//!
+//! One source of truth: the same pinned [`TypeData`] the generator ran on.
+//! [`build`] re-resolves the parameters ([`engine::resolve_params`], the
+//! documented float→exact rule) and rebuilds the exact geometry, then reads
+//!
+//! * `TypeData::adj` — the `(aspect, di, dj, edge)` pairing quad: which copy
+//!   sits across edge `k`, and which of its edges is matched;
+//! * `TypeData::sid` — the edge-orbit index (the arrow color);
+//! * `TypeData::ori` — the flip flags (the pairing's orientation reversal);
+//! * the per-aspect base polygons — their centroids give the *exact*
+//!   copy-to-copy offsets, so an arrow points at the neighbour's centroid by
+//!   construction (a deliberate refinement of the recon sketch's
+//!   `di·t1 + dj·t2 + (A_a′ − A_a)(0)`, which is an origin-to-origin offset
+//!   and only coincides with the centroid direction when the two aspects
+//!   share a linear part);
+//! * the emitted polygon — centroid, edge chord midpoint, tile scale.
+//!
+//! Per-`(aspect, edge)` data is computed once (it is copy-invariant: the
+//! copy transform is a translation composed with an isometry, so the
+//! neighbour *direction* does not depend on `(i, j)`); per-tile data comes
+//! straight from the polygon the generator emitted, which is already view
+//! mapped. Deviations from "off" are therefore impossible in the direction
+//! arithmetic — and [`tests::mark_arrows_track_the_emitted_neighbours`]
+//! checks the arrow against the neighbour tile that is actually on screen.
+
+use tess_core::geometry::Vec2;
+use tess_core::params::{ParamId, ParamSet};
+use tess_core::svg::{TileMark, TileMarkKind};
+use tess_core::tiling::Tile;
+
+use crate::lattice::similarity_map;
+
+use super::engine;
+use super::engine::TypeData;
+
+/// Glyph stroke colors, indexed by aspect class (wrapping). Chosen from the
+/// cool-to-warm end of the palette at full saturation: they sit *inside* a
+/// tile fill, so they need body, and none of them repeats an existing
+/// annotation accent (`svg::OVERLAY_*`, `svg::ORBIT_A`/`ORBIT_B`,
+/// `svg::LARGE_TILE_ACCENT`, `svg::DECOR_*`).
+pub const MARK_ASPECT_COLORS: [u32; 6] = [
+    0x7C3AED, // violet
+    0x1D4ED8, // blue
+    0x0891B2, // cyan
+    0x059669, // emerald
+    0xB45309, // amber
+    0xBE123C, // crimson
+];
+
+/// Edge-orbit arrow stroke colors, indexed by the orbit's rank in `sid`
+/// (wrapping). Deliberately darker than [`MARK_ASPECT_COLORS`]: arrows cross
+/// the grout, and the dark ink family stays distinguishable from the bright
+/// grout-derived accents the composing flags (`--symmetry-overlay`,
+/// `--vertex-orbits`, `--large-tile-outline`) paint.
+pub const MARK_EDGE_COLORS: [u32; 4] = [
+    0x111827, // ink
+    0x9D174D, // dark magenta
+    0x155E75, // dark teal
+    0x3F6212, // dark olive
+];
+
+/// Glyph ray length as a factor of the tile's mean vertex radius.
+const GLYPH_RAY: f64 = 0.42;
+/// Half-shaft length of an edge arrow, same factor.
+const ARROW_HALF: f64 = 0.22;
+/// Barb length as a factor of the half-shaft.
+const BARB: f64 = 0.6;
+/// Barb opening: the barb leaves the arrowhead at ±150° from the shaft
+/// direction, i.e. it trails back along the arrow like a fletching.
+const BARB_ANGLE: f64 = 150.0 * std::f64::consts::PI / 180.0;
+
+/// Signed-area centroid of a closed polygon (affine-equivariant, which is
+/// what makes the neighbour offsets below exact); falls back to the vertex
+/// mean when the polygon is degenerate (zero area).
+fn centroid(pts: &[Vec2]) -> Vec2 {
+    let n = pts.len();
+    if n == 0 {
+        return Vec2::ZERO;
+    }
+    let mut a2 = 0.0;
+    let mut sx = 0.0;
+    let mut sy = 0.0;
+    for i in 0..n {
+        let p = pts[i];
+        let q = pts[(i + 1) % n];
+        let cr = p.x * q.y - p.y * q.x;
+        a2 += cr;
+        sx += (p.x + q.x) * cr;
+        sy += (p.y + q.y) * cr;
+    }
+    if !a2.is_finite() || a2.abs() < 1e-12 {
+        let (mut mx, mut my) = (0.0, 0.0);
+        for p in pts {
+            mx += p.x;
+            my += p.y;
+        }
+        return Vec2::new(mx / n as f64, my / n as f64);
+    }
+    Vec2::new(sx / (3.0 * a2), sy / (3.0 * a2))
+}
+
+/// Mean distance from `c` to the polygon's vertices — the tile's radius,
+/// which every mark size below scales by (so marks scale with zoom, like
+/// the tiles themselves).
+fn radius(pts: &[Vec2], c: Vec2) -> f64 {
+    if pts.is_empty() {
+        return 0.0;
+    }
+    pts.iter().map(|p| (*p - c).length()).sum::<f64>() / pts.len() as f64
+}
+
+/// The marks of the isohedral tiles of one view.
+///
+/// `params` must be the parameter set the tiles were generated with (the
+/// view map is re-derived from it, exactly as `IhTiling::generate` does).
+/// Tiles this engine did not emit — anything whose
+/// [`family`](tess_core::tiling::Tile::family) is not
+/// [`Isohedral`](tess_core::tiling::FamilyTag::Isohedral), an aspect index
+/// outside the record, a polygon whose per-edge point counts do not add up —
+/// are skipped rather than guessed at, so the overlay never draws a mark
+/// whose identity it cannot name. The output order is deterministic: per
+/// emitted tile, the glyph, then edges `0..nv`.
+pub(crate) fn build(
+    d: &TypeData,
+    defaults: &[f64],
+    ids: &[ParamId],
+    params: &ParamSet,
+    tiles: &[Tile],
+) -> Vec<TileMark> {
+    // Per-edge emitted point counts: the assembly (engine::tile_polygon)
+    // skips each edge's first canon point, because the previous edge ends
+    // exactly there.
+    let counts: Vec<usize> = (0..d.nv).map(|k| d.curves[d.sid[k]].len() / 2 - 1).collect();
+    if counts.iter().any(|&c| c == 0) {
+        return Vec::new(); // a one-point edge orbit cannot carry a walkable span
+    }
+    let total: usize = counts.iter().sum();
+
+    let p = engine::resolve_params(d, defaults, params, ids);
+    let g = engine::build_geom(d, &p);
+    let map = similarity_map(params);
+    // The view map is a pure scale+rotation (`lattice::similarity_map`), so
+    // `m` is its whole action on directions; `lin` states that explicitly
+    // rather than relying on the (absent) translation cancelling.
+    let lin = |v: Vec2| {
+        Vec2::new(
+            map.m[0][0] * v.x + map.m[0][1] * v.y,
+            map.m[1][0] * v.x + map.m[1][1] * v.y,
+        )
+    };
+    let unit = |v: Vec2| {
+        let l = v.length();
+        if l > 1e-12 {
+            Vec2::new(v.x / l, v.y / l)
+        } else {
+            Vec2::ZERO
+        }
+    };
+
+    // Base polygon centroid of every aspect, in *cell* coordinates (the
+    // polygon `engine::tile_polygon` assembles, before the view map). A
+    // copy of aspect `a` at lattice position (i, j) is that base polygon
+    // translated by i·t1 + j·t2 and then view-mapped, and a centroid is
+    // affine-equivariant, so the neighbour across edge k sits at the cell
+    // offset `di·t1 + dj·t2 + (base[a′] − base[a])` — mapped once through
+    // the view linear part below. (This is the exact statement of what the
+    // arrow points along; the test battery re-derives it against the
+    // emitted tiles.)
+    let base: Vec<Vec2> = (0..d.na)
+        .map(|a| centroid(&engine::tile_polygon(d, &g, &g.aspects[a]).pts))
+        .collect();
+    let t1 = Vec2::new(g.t1.0.to_f64(), g.t1.1.to_f64());
+    let t2 = Vec2::new(g.t2.0.to_f64(), g.t2.1.to_f64());
+
+    // Edge-orbit rank: `sid` numbers edge orbits sparsely (e.g. IH27 uses
+    // orbits 0,1,2 across 5 edges); rank them by first occurrence so the
+    // color index is dense and stable.
+    let mut orbits: Vec<usize> = Vec::new();
+    for k in 0..d.nv {
+        if !orbits.contains(&d.sid[k]) {
+            orbits.push(d.sid[k]);
+        }
+    }
+
+    // Per-(aspect, edge) plan: copy-invariant, so computed once per view.
+    let mut plans: Vec<Plan> = Vec::with_capacity(d.na * d.nv);
+    for a in 0..d.na {
+        for k in 0..d.nv {
+            let (a2, di, dj, l) = d.adj[a * d.nv + k];
+            let delta = t1 * (di as f64) + t2 * (dj as f64) + (base[a2] - base[a]);
+            // Orientation reversal of the pairing: the edge map E_k carries
+            // M_ORIENTS[fl, ro], so D = (T·E_k)⁻¹·(T′·E_l) reverses the plane
+            // exactly when the two edges disagree on `fl` (engine.rs
+            // `build_geom`, `pairing_d`).
+            let reversed = d.ori[k].0 != d.ori[l].0;
+            plans.push(Plan {
+                dir: unit(lin(delta)),
+                paired: l,
+                reversed,
+                orbit: orbits.iter().position(|s| *s == d.sid[k]).unwrap_or(0),
+            });
+        }
+    }
+
+    // Glyph frame per aspect: the image of the tile-local x-axis, i.e. the
+    // aspect transform's first column (world = (a·x + b·y + e, c·x + d·y + f),
+    // engine::build_geom), pushed through the view map. Rotating this frame
+    // in world space reproduces the star the copy carries.
+    let frames: Vec<Vec2> = (0..d.na)
+        .map(|a| {
+            let f = lin(Vec2::new(
+                g.aspects[a].a.to_f64(),
+                g.aspects[a].c.to_f64(),
+            ));
+            let u = unit(f);
+            if u == Vec2::ZERO {
+                Vec2::new(1.0, 0.0)
+            } else {
+                u
+            }
+        })
+        .collect();
+
+    let mut out = Vec::new();
+    for tile in tiles {
+        // The gate: `seed` is an aspect index only for this family.
+        let Some(a) = engine::aspect_of(tile) else {
+            continue;
+        };
+        if a >= d.na {
+            continue; // seed outside the record: not this engine's tile
+        }
+        let pts = &tile.poly.pts;
+        if pts.len() < 3 || pts.len() != total {
+            continue; // not the point layout this record assembles
+        }
+        let c = centroid(pts);
+        let r = radius(pts, c);
+        if !c.x.is_finite() || !c.y.is_finite() || !(r > 1e-9) {
+            continue;
+        }
+
+        // Aspect glyph: `a + 1` rays out of the centroid, walked as one
+        // polyline (center → tip → center → …) so the mark stays a single
+        // drawable, rasterizable polyline list.
+        let rays = a + 1;
+        let mut gp = Vec::with_capacity(2 * rays);
+        for s in 0..rays {
+            let dir = frames[a].rotated(std::f64::consts::TAU * (s as f64) / (rays as f64));
+            gp.push(c);
+            gp.push(c + dir * (GLYPH_RAY * r));
+        }
+        out.push(TileMark {
+            aspect: a as u8,
+            kind: TileMarkKind::Glyph,
+            edge: u8::MAX,
+            paired: u8::MAX,
+            reversed: false,
+            color: MARK_ASPECT_COLORS[a % MARK_ASPECT_COLORS.len()],
+            pts: gp,
+        });
+
+        // Edge arrows. The polygon stores each edge's span without its first
+        // canon point, so `pts[end(k)]` is the vertex v_{k+1} and the edge's
+        // far vertex v_k is the previous span's end.
+        let mut start = 0usize;
+        let mut prev_end = pts.len() - 1;
+        for k in 0..d.nv {
+            let end = start + counts[k] - 1;
+            let mid = Vec2::new(
+                (pts[prev_end].x + pts[end].x) / 2.0,
+                (pts[prev_end].y + pts[end].y) / 2.0,
+            );
+            prev_end = end;
+            start += counts[k];
+
+            let pl = &plans[a * d.nv + k];
+            if pl.dir == Vec2::ZERO {
+                continue; // degenerate copy offset: no direction to point in
+            }
+            let h = ARROW_HALF * r;
+            let tail = mid - pl.dir * h;
+            let head = mid + pl.dir * h;
+            let side = if pl.reversed { -1.0 } else { 1.0 };
+            let barb = head + pl.dir.rotated(side * BARB_ANGLE) * (BARB * h);
+            out.push(TileMark {
+                aspect: a as u8,
+                kind: TileMarkKind::Pair,
+                edge: k as u8,
+                paired: pl.paired as u8,
+                reversed: pl.reversed,
+                color: MARK_EDGE_COLORS[pl.orbit % MARK_EDGE_COLORS.len()],
+                pts: vec![tail, head, barb],
+            });
+        }
+    }
+    out
+}
+
+/// The resolved direction/pairing data of one `(aspect, edge)` slot
+/// (precomputed per view; see [`build`]).
+struct Plan {
+    /// Unit world direction from a copy's centroid to its neighbour's.
+    dir: Vec2,
+    /// The neighbour's matched edge index.
+    paired: usize,
+    /// The pairing reverses orientation.
+    reversed: bool,
+    /// Dense rank of the edge's orbit among the record's `sid` values.
+    orbit: usize,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use tess_core::geometry::BBox;
+    use tess_core::params::ParamValue;
+    use tess_core::tiling::{FamilyTag, Query, Tile, Tiling};
+
+    use super::*;
+    use crate::families::isohedral::instance::region;
+    use crate::families::isohedral::{ih1, ih27, ih29, ih6, ih7};
+    use crate::lattice::ROTATION_ID;
+
+    /// One shipped card: its record, the shape parameters it declares, and
+    /// the `Tiling` instance whose `generate` the marks are built from.
+    struct Card {
+        d: &'static TypeData,
+        defaults: &'static [f64],
+        ids: &'static [ParamId],
+        tiling: &'static dyn Tiling,
+    }
+
+    /// The five shipped cards. `DATA`/`SHAPE_IDS`/`DEFAULTS` are private to
+    /// each instance module, but the `Tiling` record carries all three as
+    /// `&'static` fields, so reading them off the concrete const is the
+    /// one honest path (the exact table the generator ran on).
+    fn cards() -> Vec<Card> {
+        vec![
+            Card {
+                d: ih1::TILING.data,
+                defaults: ih1::TILING.defaults,
+                ids: ih1::TILING.shape_ids,
+                tiling: &ih1::TILING,
+            },
+            Card {
+                d: ih6::TILING.data,
+                defaults: ih6::TILING.defaults,
+                ids: ih6::TILING.shape_ids,
+                tiling: &ih6::TILING,
+            },
+            Card {
+                d: ih7::TILING.data,
+                defaults: ih7::TILING.defaults,
+                ids: ih7::TILING.shape_ids,
+                tiling: &ih7::TILING,
+            },
+            Card {
+                d: ih27::TILING.data,
+                defaults: ih27::TILING.defaults,
+                ids: ih27::TILING.shape_ids,
+                tiling: &ih27::TILING,
+            },
+            Card {
+                d: ih29::TILING.data,
+                defaults: ih29::TILING.defaults,
+                ids: ih29::TILING.shape_ids,
+                tiling: &ih29::TILING,
+            },
+        ]
+    }
+
+    /// Tiles of one card over `region` at default parameters, the marks
+    /// built from exactly those tiles, and the parameters both used.
+    fn marks_of(c: &Card, win: BBox) -> (Vec<Tile>, ParamSet, Vec<TileMark>) {
+        let params = ParamSet::default_for(c.tiling.params());
+        let r = c.tiling.generate(&params, &Query { region: win });
+        assert!(
+            r.message.is_none(),
+            "{}: view refused: {:?}",
+            c.tiling.id(),
+            r.message
+        );
+        assert!(!r.tiles.is_empty(), "{}: no tiles", c.tiling.id());
+        let m = build(c.d, c.defaults, c.ids, &params, &r.tiles);
+        (r.tiles, params, m)
+    }
+
+    /// Census per card: every emitted tile carries exactly one aspect glyph
+    /// and exactly `nv` edge arrows; the per-aspect glyph counts equal the
+    /// per-aspect tile counts (the `seed` → aspect reading names every copy
+    /// exactly, none invented); glyphs are equidistant-rayed stars with
+    /// `aspect + 1` rays; arrows are tail-head-barb triples in edge order;
+    /// every coordinate is finite. Also pins `(na, nv)` per card.
+    #[test]
+    fn mark_census_per_card() {
+        let win = region(-4.0, -3.0, 6.0, 5.0);
+        let mut census = Vec::new();
+        for c in cards() {
+            let (na, nv) = (c.d.na, c.d.nv);
+            let (tiles, _, m) = marks_of(&c, win);
+            let iso = tiles
+                .iter()
+                .filter(|tl| tl.family == FamilyTag::Isohedral)
+                .count();
+            assert_eq!(
+                iso,
+                tiles.len(),
+                "{}: an IH card emitted an untagged tile",
+                c.tiling.id()
+            );
+            assert!(iso >= 12, "{}: only {iso} tiles", c.tiling.id());
+
+            let glyphs: Vec<&TileMark> = m
+                .iter()
+                .filter(|x| x.kind == TileMarkKind::Glyph)
+                .collect();
+            let pairs: Vec<&TileMark> = m
+                .iter()
+                .filter(|x| x.kind == TileMarkKind::Pair)
+                .collect();
+            assert_eq!(glyphs.len(), iso, "{}: one glyph per emitted tile", c.tiling.id());
+            assert_eq!(pairs.len(), iso * nv, "{}: {nv} arrows per tile", c.tiling.id());
+            assert_eq!(m.len(), iso * (nv + 1), "{}: total marks", c.tiling.id());
+
+            // Glyph census == tile census, per aspect class.
+            let mut tiles_a: BTreeMap<usize, usize> = BTreeMap::new();
+            for tl in &tiles {
+                *tiles_a.entry(engine::aspect_of(tl).unwrap()).or_default() += 1;
+            }
+            let mut glyphs_a: BTreeMap<usize, usize> = BTreeMap::new();
+            for x in &glyphs {
+                *glyphs_a.entry(x.aspect as usize).or_default() += 1;
+            }
+            assert_eq!(
+                glyphs_a, tiles_a,
+                "{}: glyph census != tile census",
+                c.tiling.id()
+            );
+            for a in 0..na {
+                assert!(
+                    tiles_a.contains_key(&a),
+                    "{}: aspect {a} absent from this window",
+                    c.tiling.id()
+                );
+            }
+
+            // Glyph geometry: `aspect + 1` equidistant rays walked out of
+            // the centre; a glyph carries no edge slot.
+            for x in &glyphs {
+                let rays = x.aspect as usize + 1;
+                assert_eq!(x.pts.len(), 2 * rays, "{}: glyph ray count", c.tiling.id());
+                assert_eq!(x.edge, u8::MAX, "{}: a glyph carries an edge", c.tiling.id());
+                let c0 = x.pts[0];
+                let r0 = (x.pts[1] - c0).length();
+                assert!(r0 > 0.0, "{}: collapsed glyph", c.tiling.id());
+                for t in x.pts.iter().skip(1).step_by(2) {
+                    assert!(
+                        ((*t - c0).length() - r0).abs() < 1e-9 * r0,
+                        "{}: glyph rays not equidistant",
+                        c.tiling.id()
+                    );
+                }
+            }
+
+            // Document order and attributes: per tile, glyph then arrows
+            // 0..nv, all naming that tile's aspect; each arrow names its
+            // paired edge (u8::MAX never appears on a pair).
+            for (i, tl) in tiles.iter().enumerate() {
+                let base = i * (nv + 1);
+                let g = &m[base];
+                assert_eq!(g.kind, TileMarkKind::Glyph, "{}: slot {i} is a glyph", c.tiling.id());
+                assert_eq!(
+                    g.aspect as usize,
+                    engine::aspect_of(tl).unwrap(),
+                    "{}: glyph {i} names the wrong aspect",
+                    c.tiling.id()
+                );
+                for k in 0..nv {
+                    let p = &m[base + 1 + k];
+                    assert_eq!(p.kind, TileMarkKind::Pair, "{}: arrow slot {k}", c.tiling.id());
+                    assert_eq!(p.edge as usize, k, "{}: arrows out of edge order", c.tiling.id());
+                    assert_eq!(p.aspect, g.aspect, "{}: arrow {k} of tile {i}", c.tiling.id(),);
+                    assert_eq!(p.pts.len(), 3, "{}: an arrow is tail, head, barb", c.tiling.id());
+                    assert!((p.paired as usize) < nv, "{}: paired edge out of range", c.tiling.id());
+                }
+            }
+            for x in &m {
+                assert!(
+                    (x.aspect as usize) < na,
+                    "{}: aspect {} out of range",
+                    c.tiling.id(),
+                    x.aspect
+                );
+                assert!(
+                    x.pts.iter().all(|p| p.x.is_finite() && p.y.is_finite()),
+                    "{}: non-finite mark point",
+                    c.tiling.id()
+                );
+            }
+            census.push((c.tiling.id(), na, nv, iso, m.len()));
+        }
+        // The per-card NA fact the deliverable pins: 1 / 4 / 3 / 4 / 4.
+        let na_only: Vec<usize> = census.iter().map(|x| x.1).collect();
+        assert_eq!(na_only, vec![1, 4, 3, 4, 4]);
+    }
+
+    /// The table invariants the arrow model rests on, read straight from
+    /// `TypeData` (the pairing the generator matched geometrically, and
+    /// which the `pairing_d` battery cross-checks against the exact edge
+    /// maps): paired edges share an orbit (`sid[k] == sid[l]` — the two
+    /// ends of a shared boundary always carry one color), and the pairing
+    /// is an involution with a negated lattice offset (the reciprocal
+    /// arrow always exists).
+    #[test]
+    fn adjacency_pairing_invariants() {
+        for c in cards() {
+            let d = c.d;
+            for a in 0..d.na {
+                for k in 0..d.nv {
+                    let (a2, di, dj, l) = d.adj[a * d.nv + k];
+                    assert!(
+                        a2 < d.na && l < d.nv,
+                        "{}: adj quad out of range at ({a},{k})",
+                        c.tiling.id()
+                    );
+                    assert_eq!(
+                        d.sid[k], d.sid[l],
+                        "{}: pairing ({a},{k}) → ({a2},{l}) crosses edge orbits",
+                        c.tiling.id()
+                    );
+                    let (a3, di2, dj2, k2) = d.adj[a2 * d.nv + l];
+                    assert_eq!(
+                        (a3, di2, dj2, k2),
+                        (a, -di, -dj, k),
+                        "{}: pairing at ({a},{k}) is not an involution",
+                        c.tiling.id()
+                    );
+                }
+            }
+        }
+    }
+
+    /// The adjacency table consumed through geometry, checked against the
+    /// render itself: for every edge of every tile wholly inside the
+    /// window, the arrow must point straight at the centroid of a really
+    /// emitted tile of the aspect `adj` names (parallel to within 1e-9 of
+    /// the offset), that tile's own arrow across the matched edge must
+    /// point straight back, and the two ends must agree on color and on
+    /// the reversal flag. This is what proves the `adj` quads — not just
+    /// the arithmetic — are the source of the arrow directions.
+    #[test]
+    fn mark_arrows_point_at_the_emitted_neighbours() {
+        // Windowed generously: the reciprocity check only exercises tiles
+        // wholly inside the region, and IH29's pentagons tile it densely
+        // enough that the border strip would otherwise dominate.
+        let win = region(-8.0, -6.0, 10.0, 8.0);
+        let mut both_reversals = [0usize; 2];
+        for c in cards() {
+            let nv = c.d.nv;
+            let (tiles, _, m) = marks_of(&c, win);
+            let cents: Vec<Vec2> = tiles.iter().map(|tl| centroid(&tl.poly.pts)).collect();
+            let radii: Vec<f64> = tiles
+                .iter()
+                .enumerate()
+                .map(|(i, tl)| radius(&tl.poly.pts, cents[i]))
+                .collect();
+            let scale = radii.iter().fold(1.0_f64, |a, &b| a.max(b));
+            let mut by_aspect: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+            for (i, tl) in tiles.iter().enumerate() {
+                by_aspect
+                    .entry(engine::aspect_of(tl).unwrap())
+                    .or_default()
+                    .push(i);
+            }
+
+            let mut checked = 0usize;
+            for (ti, tl) in tiles.iter().enumerate() {
+                // The generator culls by the region, so only a tile wholly
+                // inside it is guaranteed to have its neighbours emitted.
+                let bb = tl.poly.aabb();
+                if bb.min.x < win.min.x
+                    || bb.max.x > win.max.x
+                    || bb.min.y < win.min.y
+                    || bb.max.y > win.max.y
+                {
+                    continue;
+                }
+                let a = engine::aspect_of(tl).unwrap();
+                for k in 0..nv {
+                    let (a2, _di, _dj, l) = c.d.adj[a * nv + k];
+                    let ar = &m[ti * (nv + 1) + 1 + k];
+                    assert_eq!(ar.edge as usize, k, "{}: arrow slot", c.tiling.id());
+                    let shaft = ar.pts[1] - ar.pts[0];
+                    let sl = shaft.length();
+                    assert!(sl > 1e-9 * scale, "{}: zero-length arrow at ({ti},{k})", c.tiling.id());
+                    let u = Vec2::new(shaft.x / sl, shaft.y / sl);
+
+                    // Candidates: emitted copies of aspect a2 whose centre
+                    // lies exactly along the arrow from this tile's centre.
+                    let mut cands: Vec<usize> = by_aspect[&a2]
+                        .iter()
+                        .copied()
+                        .filter(|&nn| {
+                            let off = cents[nn] - cents[ti];
+                            let d2 = off.length();
+                            d2 > 1e-6 * scale && off.dot(u) > 0.0 && off.cross(u).abs() < 1e-9 * d2
+                        })
+                        .collect();
+                    assert!(
+                        !cands.is_empty(),
+                        "{}: arrow ({ti},{k}) of aspect {a} points at no emitted tile of aspect {a2}",
+                        c.tiling.id()
+                    );
+                    cands.sort_by_key(|&nn| {
+                        ((cents[nn] - cents[ti]).length() * 1e9) as i64
+                    });
+                    let nn = cands[0];
+
+                    // Reciprocity: the neighbour's arrow across its matched
+                    // edge points straight back, one color, one reversal.
+                    let back = &m[nn * (nv + 1) + 1 + l];
+                    let bv = back.pts[1] - back.pts[0];
+                    let cos = shaft.dot(bv) / (sl * bv.length());
+                    assert!(
+                        cos < -1.0 + 1e-9,
+                        "{}: arrows ({ti},{k}) and ({nn},{l}) are not reciprocal (cos = {cos})",
+                        c.tiling.id()
+                    );
+                    assert_eq!(
+                        ar.color, back.color,
+                        "{}: paired arrows ({ti},{k}) / ({nn},{l}) differ in color",
+                        c.tiling.id()
+                    );
+                    assert_eq!(
+                        ar.reversed, back.reversed,
+                        "{}: reversal not symmetric across ({ti},{k})",
+                        c.tiling.id()
+                    );
+                    assert_eq!(
+                        back.paired as usize, k,
+                        "{}: partner ({nn},{l}) names edge {}, expected {k}",
+                        c.tiling.id(),
+                        back.paired
+                    );
+
+                    // The barb trails back along the shaft, never forwards.
+                    let barb = ar.pts[2] - ar.pts[1];
+                    assert!(barb.length() > 1e-9 * scale, "{}: collapsed barb", c.tiling.id());
+                    assert!(
+                        barb.dot(u) < 0.0,
+                        "{}: barb points forwards at ({ti},{k})",
+                        c.tiling.id()
+                    );
+                    both_reversals[ar.reversed as usize] += 1;
+                    checked += 1;
+                }
+            }
+            assert!(
+                checked > 20,
+                "{}: only {checked} interior pairings exercised — widen the window",
+                c.tiling.id()
+            );
+        }
+        // Both orientation classes occur across the five cards (the color
+        // and barb-side encoding is exercised both ways, not vacuous).
+        assert!(
+            both_reversals[0] > 0 && both_reversals[1] > 0,
+            "reversal classes imbalanced: {both_reversals:?}"
+        );
+    }
+
+    /// The marks live in the tiling, not in the page: a 90° view rotation
+    /// quarter-turns every mark and preserves every length (the region is
+    /// a square centred on the rotation origin, so both views emit the
+    /// same copies), and the family gate holds: an untagged card's tiles —
+    /// whose `seed` is a pattern seed — never produce marks, and the
+    /// `Tiling::tile_marks` hook is empty there and full for an IH card.
+    #[test]
+    fn marks_follow_the_view_map_and_gate_on_family() {
+        // 90°-symmetric window centred on the rotation origin.
+        let win = region(-4.0, -4.0, 4.0, 4.0);
+        let t = &ih7::TILING as &dyn Tiling;
+        let params = ParamSet::default_for(t.params());
+        let plain_tiles = t.generate(&params, &Query { region: win }).tiles;
+        let plain = build(
+            ih7::TILING.data,
+            ih7::TILING.defaults,
+            ih7::TILING.shape_ids,
+            &params,
+            &plain_tiles,
+        );
+        assert!(!plain.is_empty());
+
+        let mut turned_params = ParamSet::default_for(t.params());
+        turned_params.set(ROTATION_ID, ParamValue::Angle(90.0));
+        let turned_tiles = t.generate(&turned_params, &Query { region: win }).tiles;
+        let turned = build(
+            ih7::TILING.data,
+            ih7::TILING.defaults,
+            ih7::TILING.shape_ids,
+            &turned_params,
+            &turned_tiles,
+        );
+        assert_eq!(
+            plain.len(),
+            turned.len(),
+            "a quarter-turned symmetric view carries the same marks"
+        );
+        let len = |m: &TileMark| -> f64 { m.pts.windows(2).map(|w| (w[1] - w[0]).length()).sum() };
+        for (a, b) in plain.iter().zip(&turned) {
+            let la = len(a);
+            let lb = len(b);
+            assert!(
+                (la - lb).abs() < 1e-9 * la.max(1.0),
+                "{}: mark length drifted under rotation",
+                a.kind.attr()
+            );
+            let va = a.pts[1] - a.pts[0];
+            let vb = b.pts[1] - b.pts[0];
+            let cos = va.dot(vb) / (va.length() * vb.length());
+            assert!(
+                cos.abs() < 1e-9,
+                "{}: a 90° view must quarter-turn every mark (cos = {cos})",
+                a.kind.attr()
+            );
+        }
+
+        // The family gate: an untagged card's seeds are pattern seeds.
+        let binding = crate::registry();
+        let sq = binding.get("square").expect("square card");
+        let p2 = ParamSet::default_for(sq.params());
+        let sq_tiles = sq
+            .generate(&p2, &Query { region: region(-2.0, -2.0, 2.0, 2.0) })
+            .tiles;
+        assert!(!sq_tiles.is_empty());
+        assert!(
+            sq_tiles.iter().all(|tl| tl.family != FamilyTag::Isohedral),
+            "the square grid must not be tagged isohedral"
+        );
+        assert!(
+            build(
+                ih7::TILING.data,
+                ih7::TILING.defaults,
+                ih7::TILING.shape_ids,
+                &p2,
+                &sq_tiles,
+            )
+            .is_empty(),
+            "a square-grid tile must never be read as an isohedral copy"
+        );
+        // The trait hook itself: default-empty off-family, full on-family.
+        assert!(
+            sq.tile_marks(&sq_tiles, &p2).is_empty(),
+            "the default hook renders no marks"
+        );
+        assert!(
+            !t.tile_marks(&plain_tiles, &params).is_empty(),
+            "the IH override renders marks"
+        );
+    }
+
+    /// The gate itself: [`engine::aspect_of`] names an aspect for
+    /// isohedral tiles and refuses every other family tag — including a
+    /// seed value that would be a legal aspect index.
+    #[test]
+    fn aspect_of_gates_on_family() {
+        let poly = tess_core::geometry::Polygon::new(vec![
+            Vec2::new(0.0, 0.0),
+            Vec2::new(1.0, 0.0),
+            Vec2::new(1.0, 1.0),
+        ]);
+        let mk = |family: FamilyTag, seed: u32| Tile {
+            family,
+            reflected: false,
+            proto: 0,
+            poly: poly.clone(),
+            seed,
+            level: 0,
+        };
+        assert_eq!(engine::aspect_of(&mk(FamilyTag::Isohedral, 3)), Some(3));
+        assert_eq!(engine::aspect_of(&mk(FamilyTag::None, 3)), None);
+        assert_eq!(engine::aspect_of(&mk(FamilyTag::Uniform, 0)), None);
+        assert_eq!(engine::aspect_of(&mk(FamilyTag::Hat, 0)), None);
+        assert_eq!(engine::aspect_of(&mk(FamilyTag::Andritz, 9)), None);
+        assert_eq!(engine::aspect_of(&mk(FamilyTag::TwoUniform, 9)), None);
+    }
+}
+

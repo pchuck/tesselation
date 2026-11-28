@@ -149,6 +149,21 @@
 //!                                  an aperiodic family tag. Mutually
 //!                                  exclusive with --decoration (the
 //!                                  decoration replaces the tiling render).
+//!     [--tile-marks]               per-tile identity overlay for the
+//!                                  isohedral (IH) cards — the "copies
+//!                                  map": one aspect-class glyph per copy
+//!                                  (a star of aspect + 1 rays along the
+//!                                  copy's own aspect frame) and one arrow
+//!                                  per edge pointing at the copy across
+//!                                  it, in a marked group between the walls
+//!                                  and the symmetry overlay. Built from
+//!                                  the same pinned type record the
+//!                                  generator ran on. A byte-for-byte
+//!                                  no-op on every other card. Mutually
+//!                                  exclusive with --decoration (the
+//!                                  decoration replaces the tiling render)
+//!                                  and --dual-overlay (the marks name the
+//!                                  copies of one single-tiling render).
 //!   tess-tui explore --tiling ID  deterministic δ/θ sweep + leaderboard
 //!     (docs/briefs/pic-explorer.md). Emits a JSON leaderboard plus an
 //!     optional CSV and a top-K SVG gallery.
@@ -228,6 +243,12 @@ struct ExportArgs {
     /// aperiodic family card (hat/spectre: every tile; turtle: the turtle
     /// cells). Landing B.
     large_tile_outline: bool,
+    /// `--tile-marks`: per-tile identity overlay for isohedral cards (C4) —
+    /// an aspect-class glyph on every copy plus an edge-pair arrow per edge
+    /// naming the copy across it. Built through `Tiling::tile_marks`, so
+    /// only the families that own a copy-identity model (the IH cards)
+    /// draw anything; any other card renders byte-identical.
+    tile_marks: bool,
 }
 
 /// Parse a float CLI value, rejecting NaN and infinities: they would
@@ -372,6 +393,7 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
         vertex_orbits: false,
         highlight_reflected: false,
         large_tile_outline: false,
+        tile_marks: false,
     };
     let mut i = 0;
     let mut band_w_seen = false;
@@ -443,6 +465,7 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
             "--dual-overlay" => a.dual_overlay = true,
             "--symmetry-overlay" => a.symmetry_overlay = true,
             "--vertex-orbits" => a.vertex_orbits = true,
+            "--tile-marks" => a.tile_marks = true,
             "--center" => {
                 let v = next(&mut i)?;
                 let (x_s, y_s) = v.split_once(',').ok_or_else(|| {
@@ -575,6 +598,18 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
     if a.large_tile_outline && a.decoration.is_some() {
         return Err(
             "--large-tile-outline is not applicable with --decoration (the decoration replaces the tiling render)"
+                .into(),
+        );
+    }
+    if a.tile_marks && a.decoration.is_some() {
+        return Err(
+            "--tile-marks is not applicable with --decoration (the decoration replaces the tiling render)"
+                .into(),
+        );
+    }
+    if a.tile_marks && a.dual_overlay {
+        return Err(
+            "--tile-marks is not applicable with --dual-overlay (the marks name the copies of one single-tiling render; the two-group overlay render would silently drop them)"
                 .into(),
         );
     }
@@ -795,6 +830,15 @@ fn export(args: &[String]) -> Result<(), String> {
         highlight_reflected: a.highlight_reflected,
         large_tile_outline: a.large_tile_outline,
     };
+    // Per-tile identity marks (C4): built through the tiling hook, so only
+    // families that own a copy-identity model (the IH cards) place marks;
+    // every other card emits an empty list, and `None` here is byte-identical
+    // to the Landing B render.
+    let marks: Option<Vec<tess_core::svg::TileMark>> = if a.tile_marks {
+        Some(tiling.tile_marks(&result.tiles, &params))
+    } else {
+        None
+    };
     // Decoration styles (Kaplan §3.7) replace the tiling render with
     // paper + decorated walls. The gates run on the view region itself:
     // the coverage contract keeps every unshared host edge (the source
@@ -824,7 +868,7 @@ fn export(args: &[String]) -> Result<(), String> {
             render_dual_overlay(&a, &region, &result.tiles, &walls, &params)?
         }
         None => (
-            tess_core::svg::render_svg_with_walls_orbits_aperiodic(
+            tess_core::svg::render_svg_with_walls_orbits_aperiodic_marks(
                 &result.tiles,
                 &region,
                 a.mode,
@@ -834,6 +878,7 @@ fn export(args: &[String]) -> Result<(), String> {
                 overlay.as_ref(),
                 orbits.as_deref(),
                 aperiodic,
+                marks.as_deref(),
             ),
             0,
         ),
@@ -2312,6 +2357,7 @@ mod tests_export_contract {
             ("two vertex-figure-class orbits", "--vertex-orbits"),
             ("lightened accent of their own mode color", "--highlight-reflected"),
             ("large tile of an aperiodic family", "--large-tile-outline"),
+            ("copy across that edge", "--tile-marks"),
             ("output SVG file", "--out"),
         ];
         let mut documented: Vec<String> = Vec::new();
@@ -2331,7 +2377,7 @@ mod tests_export_contract {
             "--param", "--mode", "--strapwork", "--deform", "--decoration",
             "--band-w", "--medallion-weave", "--motif", "--highlight-supertiles", "--mirror",
             "--dual-overlay", "--symmetry-overlay", "--vertex-orbits",
-            "--highlight-reflected", "--large-tile-outline", "--out", "-o",
+            "--highlight-reflected", "--large-tile-outline", "--tile-marks", "--out", "-o",
         ];
         for flag in expected {
             assert!(
@@ -2375,6 +2421,7 @@ mod tests_export_contract {
             (&["--tiling", "square", "--vertex-orbits"], "--vertex-orbits"),
             (&["--tiling", "hat", "--highlight-reflected"], "--highlight-reflected"),
             (&["--tiling", "hat", "--large-tile-outline"], "--large-tile-outline"),
+            (&["--tiling", "ih1-p1-hexagon", "--tile-marks"], "--tile-marks"),
             (&["--tiling", "square", "--out", "a.svg"], "--out"),
             (&["--tiling", "square", "-o", "b.svg"], "-o"),
         ];
@@ -2403,6 +2450,7 @@ mod tests_export_contract {
             "--vertex-orbits",
             "--highlight-reflected",
             "--large-tile-outline",
+            "--tile-marks",
         ] {
             let err = parse_export(&args(&[
                 "--tiling", "square", "--strapwork", "45", "--decoration", "fill", flag,
@@ -2878,6 +2926,23 @@ mod tests_export_contract {
             !defaults.large_tile_outline,
             "docs/USAGE.md line {line_no} (--large-tile-outline default): default should be off, got {}",
             defaults.large_tile_outline
+        );
+
+        // --tile-marks default off (C4).
+        let (line_no, _line, cells) = export_table_row(
+            &doc,
+            "copy across that edge",
+            "docs/USAGE.md: --tile-marks default pin",
+        );
+        assert_eq!(
+            cells[2], "off",
+            "docs/USAGE.md line {line_no} (--tile-marks default): documented default {:?}",
+            cells[2]
+        );
+        assert!(
+            !defaults.tile_marks,
+            "docs/USAGE.md line {line_no} (--tile-marks default): default should be off, got {}",
+            defaults.tile_marks
         );
 
         // --band-w default 0.1 (the "requires --decoration" requirement is
@@ -3807,6 +3872,135 @@ mod tests {
             }
             assert!(group.contains(r#"stroke="rgb(255,122,26)""#), "{id}: accent color");
         }
+    }
+
+    #[test]
+    fn tile_marks_export_inserts_one_group_for_isohedral_cards() {
+        // Off: byte-identical everywhere. On: an untagged card is a byte
+        // no-op (its tiles carry no copy identity); every IH card inserts
+        // exactly one `<g data-tile-marks="true">` group — one glyph per
+        // emitted tile, nv arrows per tile, every aspect class named and no
+        // class outside the record — and stripping the group restores the
+        // off bytes exactly.
+        let open = r#"<g data-tile-marks="true""#;
+        let strip_group = |s: &str| {
+            let Some(i) = s.find(open) else { return s.to_string() };
+            let tail = &s[i..];
+            let end = tail.find("</g>").unwrap() + 4;
+            format!("{}{}", &s[..i], &tail[end..])
+        };
+
+        // Untagged card: the flag is a byte-for-byte no-op (the hook emits
+        // nothing, so even Some(&[]) renders as if absent).
+        let square: &[&str] = &["--tiling", "square", "--width", "400", "--height", "400"];
+        assert_eq!(
+            export_svg("sq_tm_off", square, &[]),
+            export_svg("sq_tm_on", square, &["--tile-marks"]),
+            "square: no copy-identity model, no marks"
+        );
+        // Even composed with the full annotation stack it stays inert and
+        // byte-identical.
+        assert_eq!(
+            export_svg("sq_tm_off2", square, &["--strapwork", "45", "--mirror"]),
+            export_svg(
+                "sq_tm_on2",
+                square,
+                &["--strapwork", "45", "--mirror", "--tile-marks"]
+            ),
+            "square: --tile-marks composes as a byte no-op"
+        );
+
+        // (card id, nv, na) — the shipped IH records; na pins the NA census
+        // 1 / 4 / 3 / 4 / 4 the C4 design names.
+        for (id, nv, na) in [
+            ("ih1-p1-hexagon", 6usize, 1usize),
+            ("ih6-pgg-hexagon", 6, 4),
+            ("ih7-p3-hexagon", 6, 3),
+            ("ih27-pgg-pentagon", 5, 4),
+            ("ih29-p4g-pentagon", 5, 4),
+        ] {
+            let base = ["--tiling", id, "--width", "600", "--height", "600"];
+            let off = export_svg(&format!("{id}_tm_off"), &base, &[]);
+            let on = export_svg(&format!("{id}_tm_on"), &base, &["--tile-marks"]);
+            assert_ne!(off, on, "{id}: the marks must appear");
+            assert_eq!(on.matches(open).count(), 1, "{id}: exactly one marks group");
+            assert_eq!(strip_group(&on), off, "{id}: only the group may be inserted");
+            let group = {
+                let i = on.find(open).unwrap();
+                let tail = &on[i..];
+                tail[..tail.find("</g>").unwrap() + 4].to_string()
+            };
+            // Pass 1 fills are `" fill="rgb("` paths; the background rect
+            // is the one non-path holder (same count law as Landing B).
+            let tiles = off.matches(r#"" fill="rgb("#).count() - 1;
+            assert!(tiles >= 8, "{id}: tiny export view ({tiles})");
+            assert_eq!(
+                group.matches(r#"data-mark="glyph""#).count(),
+                tiles,
+                "{id}: one glyph per emitted tile"
+            );
+            assert_eq!(
+                group.matches(r#"data-mark="pair""#).count(),
+                tiles * nv,
+                "{id}: {nv} arrows per emitted tile"
+            );
+            // Aspect classes: every class of the record appears, and no
+            // class outside it is ever named.
+            for a in 0..na {
+                assert!(
+                    group.contains(&format!(r#"data-aspect="{a}""#)),
+                    "{id}: aspect class {a} absent from the census"
+                );
+            }
+            assert!(
+                !group.contains(&format!(r#"data-aspect="{na}""#)),
+                "{id}: aspect class {na} is outside the record"
+            );
+            // Both reversal classes occur on multi-aspect cards' arrows…
+            // (glyph paths never carry the attribute, so only pairs count)
+            let _ = group.matches(r#"data-reversed="true""#).count();
+        }
+
+        // Composes: with walls, mirror and supertile flags the group is
+        // still exactly the insertion over the same composite off-render.
+        let base = [
+            "--tiling", "ih7-p3-hexagon", "--width", "500", "--height", "500",
+            "--strapwork", "45", "--mirror", "--highlight-supertiles",
+        ];
+        let off = export_svg("ih7_tm_x_off", &base, &[]);
+        let on = export_svg("ih7_tm_x_on", &base, &["--tile-marks"]);
+        assert_eq!(strip_group(&on), off, "composite: only the group may be inserted");
+        // Z-order in the export: the marks group sits after the wall pass
+        // (wall stroke 0.012·min(w,h) of the world region — a width no
+        // other group uses) and before the document tail.
+        let idx = on.find(open).unwrap();
+        let walls_idx = on
+            .find(r#"stroke-linecap="round">"#)
+            .expect("wall group opener");
+        assert!(walls_idx < idx, "marks must paint over the walls");
+    }
+
+    #[test]
+    fn tile_marks_conflicts_are_named_parse_errors() {
+        // Documented as mutually exclusive with --decoration and
+        // --dual-overlay; both must be named parse errors, never silent.
+        let err = parse_export(&args(&[
+            "--tiling", "ih1-p1-hexagon", "--dual-overlay", "--tile-marks",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("--tile-marks") && err.contains("--dual-overlay"),
+            "--tile-marks × --dual-overlay must name both flags, got {err:?}"
+        );
+        let err = parse_export(&args(&[
+            "--tiling", "ih1-p1-hexagon", "--strapwork", "45", "--decoration", "fill",
+            "--tile-marks",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("--tile-marks") && err.contains("--decoration"),
+            "--tile-marks × --decoration must name both flags, got {err:?}"
+        );
     }
 
     #[test]

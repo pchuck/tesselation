@@ -101,6 +101,15 @@ impl Tiling for IhTiling {
             },
         }
     }
+
+    /// The family's C4 overlay: this is the only tiling whose copies carry a
+    /// nameable identity (aspect class + the copy across each edge), so it is
+    /// the only family that fills the hook. Re-derives the pinned exact
+    /// geometry from `params` — the same `ParamSet` the tiles came from — and
+    /// places every mark on the polygons it emitted (see `marks.rs`).
+    fn tile_marks(&self, tiles: &[Tile], params: &ParamSet) -> Vec<tess_core::svg::TileMark> {
+        super::marks::build(self.data, self.defaults, self.shape_ids, params, tiles)
+    }
 }
 
 impl IhTiling {
