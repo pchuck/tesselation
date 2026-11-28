@@ -324,6 +324,22 @@ pub(crate) fn edge_points(d: &TypeData, g: &ExactGeom, t: &QAff, k: usize) -> Ve
         .collect()
 }
 
+/// The unit-frame map `M` with `ix ∘ M = iy`, if one exists (test-only:
+/// the pairing-D census).
+///
+/// Solving that equation directly, instead of forming `D = ix⁻¹ ∘ iy`, is
+/// what keeps the census exact and within `i128`: the high-precision
+/// pinned records (`q ≈ 10¹²` parameter rationals) put the `Q(√3)` norm of
+/// `det(ix)` near 2^170, so `ix.inverse()` overflows at design doc §2.1's
+/// bound, while `ix ∘ M` multiplies nothing larger than `ix`'s own entries
+/// (`M_ORIENTS` is signed-permutation with integer offsets). Equality is
+/// exact canonical `(re, sq)` comparison, so the answer is `D` itself, not
+/// an approximation of it: `ix⁻¹ ∘ iy = M ⟺ iy = ix ∘ M`.
+#[cfg(test)]
+pub(crate) fn unit_frame_map(ix: &QAff, iy: &QAff) -> Option<QAff> {
+    M_ORIENTS.iter().copied().find(|m| QAff::comp(ix, m).is_eq(iy))
+}
+
 /// Test-only: the exact pairing isometry
 /// `D = (T_X ∘ E_k)⁻¹ ∘ (T_Y ∘ E_l)` for the center tile's edge k and
 /// its recorded neighbor (design doc §1.2). Must land in M_ORIENTS.
@@ -334,7 +350,8 @@ pub(crate) fn pairing_d(d: &TypeData, g: &ExactGeom, a: usize, k: usize) -> QAff
     let ty = tile_transform(g, a2, di, dj);
     let ix = QAff::comp(&tx, &g.edges[k]);
     let iy = QAff::comp(&ty, &g.edges[l]);
-    QAff::comp(&ix.inverse().expect("pairing left side invertible"), &iy)
+    unit_frame_map(&ix, &iy)
+        .unwrap_or_else(|| panic!("pairing ({a},{k}): D is not one of the four unit-frame maps"))
 }
 
 /// Float-parameter resolution (design doc §4): a float equal to the
@@ -605,9 +622,19 @@ pub(crate) mod test_support {
 
     /// Aspect-symmetry check: each aspect transform X_a maps tiles to
     /// tiles. For a grid of sample tiles around the origin, the
-    /// X_a-image polygon must equal some window tile's polygon
-    /// pointwise (cyclic rotation and/or reversal allowed — aspects may
-    /// be orientation-reversing), tolerance 1e-6.
+    /// X_a-image polygon must equal some tile's polygon pointwise (cyclic
+    /// rotation and/or reversal allowed — aspects may be
+    /// orientation-reversing), tolerance 1e-6.
+    ///
+    /// The partner tile is located through the lattice basis, not by
+    /// scanning a window around the origin: an aspect can carry a lattice
+    /// translation of several cells (IH5's X_2/X_3 carry 5–6 cells at
+    /// their pinned defaults), so a fixed origin-centered window misses
+    /// the image entirely and reports a mapping failure that is only a
+    /// windowing artifact. The image centroid fixes the cell — a tile's
+    /// centroid sits within a cell or so of its own translate — and the
+    /// radius-3 ring around that estimate covers the residual vertex
+    /// offset of any of the tile's aspects.
     pub(crate) fn check_aspect_symmetry(
         d: &TypeData,
         defaults: &[f64],
@@ -616,16 +643,13 @@ pub(crate) mod test_support {
     ) {
         let g = geom_at_defaults(d, defaults, ids);
         let tol = 1e-6;
-        // Window tiles (±4) as f64 point lists.
-        let mut tiles: Vec<Vec<Vec2>> = Vec::new();
-        for j in -4..=4 {
-            for i in -4..=4 {
-                for a in 0..d.na {
-                    let t = tile_transform(&g, a, i, j);
-                    tiles.push(super::tile_polygon(d, &g, &t).pts.clone());
-                }
-            }
-        }
+        let (t1x, t1y) = (g.t1.0.to_f64(), g.t1.1.to_f64());
+        let (t2x, t2y) = (g.t2.0.to_f64(), g.t2.1.to_f64());
+        let ldet = t1x * t2y - t1y * t2x;
+        assert!(
+            ldet.abs() > 1e-12,
+            "{name}: degenerate lattice — cannot locate aspect images"
+        );
         let matches = |img: &[Vec2], other: &[Vec2]| {
             if other.len() != img.len() {
                 return false;
@@ -658,9 +682,33 @@ pub(crate) mod test_support {
                         let pts = super::tile_polygon(d, &g, &t).pts;
                         let img: Vec<tess_core::geometry::Vec2> =
                             pts.iter().map(|p| xform(*p)).collect();
+                        let n = img.len() as f64;
+                        let cx = img.iter().map(|p| p.x).sum::<f64>() / n;
+                        let cy = img.iter().map(|p| p.y).sum::<f64>() / n;
+                        let ci = ((cx * t2y - cy * t2x) / ldet).round() as i64;
+                        let cj = ((t1x * cy - t1y * cx) / ldet).round() as i64;
+                        let mut found = false;
+                        for dj in -3..=3 {
+                            for di in -3..=3 {
+                                for a3 in 0..d.na {
+                                    let tc = tile_transform(&g, a3, ci + di, cj + dj);
+                                    if matches(&img, &super::tile_polygon(d, &g, &tc).pts) {
+                                        found = true;
+                                        break;
+                                    }
+                                }
+                                if found {
+                                    break;
+                                }
+                            }
+                            if found {
+                                break;
+                            }
+                        }
                         assert!(
-                            tiles.iter().any(|other| matches(&img, other)),
-                            "{name}: aspect {a} does not map tile ({a2},{i},{j}) onto the tiling"
+                            found,
+                            "{name}: aspect {a} does not map tile ({a2},{i},{j}) onto the \
+                             tiling near cell ({ci},{cj})"
                         );
                     }
                 }
@@ -709,5 +757,70 @@ pub(crate) mod test_support {
             }
         }
         hist
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Arithmetic-level checks for the exact-affine helpers the pairing-D
+    //! census runs on: `QAff::inverse` (design doc §2.1) and the
+    //! overflow-free `unit_frame_map` resolution the census uses instead
+    //! of inverting (the pinned high-precision records overflow `inverse`,
+    //! so the cross-checks here run on a small-condition-number map).
+
+    use crate::families::isohedral::field::Q;
+
+    use super::{unit_frame_map, QAff, M_ORIENTS};
+
+    /// A well-conditioned map (det = 19/6): small enough for the exact
+    /// inverse, general enough to separate all four unit-frame maps.
+    fn ix() -> QAff {
+        QAff {
+            a: Q::r(2, 1),
+            b: Q::r(1, 3),
+            c: Q::r(-1, 2),
+            d: Q::r(3, 2),
+            e: Q::r(1, 6),
+            f: Q::r(-2, 3),
+        }
+    }
+
+    #[test]
+    fn affine_inverse_round_trips() {
+        let i = ix();
+        let back = QAff::comp(&i, &i.inverse().expect("det 19/6 is invertible"));
+        assert!(
+            back.is_eq(&M_ORIENTS[0]),
+            "ix ∘ ix⁻¹ must be the identity: {back:?}"
+        );
+    }
+
+    #[test]
+    fn unit_frame_map_matches_the_exact_inverse() {
+        let i = ix();
+        for m in M_ORIENTS {
+            let y = QAff::comp(&i, &m);
+            let got = unit_frame_map(&i, &y).expect("ix ∘ M always resolves");
+            assert!(got.is_eq(&m), "resolved {got:?}, expected {m:?}");
+            let via_inverse = QAff::comp(&i.inverse().unwrap(), &y);
+            assert!(
+                via_inverse.is_eq(&m),
+                "ix⁻¹ ∘ (ix ∘ M) drifted from M: {via_inverse:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn unit_frame_map_rejects_maps_that_are_not_unit_frames() {
+        let i = ix();
+        let y = QAff::comp(&i, &M_ORIENTS[1]);
+        let y = QAff {
+            e: y.e.add(Q::r(1, 7)),
+            ..y
+        };
+        assert!(
+            unit_frame_map(&i, &y).is_none(),
+            "a shifted image has no unit-frame map"
+        );
     }
 }

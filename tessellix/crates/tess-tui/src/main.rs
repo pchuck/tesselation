@@ -681,7 +681,7 @@ fn render_dual_overlay(
 ) -> Result<(String, usize), String> {
     let card = tess_tilings::dual::dual_primal_for(&a.tiling).ok_or_else(|| {
         format!(
-            "card '{}' is not dualizable: --dual-overlay renders a card + its centroid dual, available for the 31 Laves/dual-and-regular LatticeTiling cards (see `tess-tui list`); the 6 isohedral cards and non-lattice cards carry no centroid dual",
+            "card '{}' is not dualizable: --dual-overlay renders a card + its centroid dual, available for the 31 Laves/dual-and-regular LatticeTiling cards (see `tess-tui list`); the 81 isohedral cards and non-lattice cards carry no centroid dual",
             a.tiling
         )
     })?;
@@ -3979,16 +3979,91 @@ mod tests {
             "square: --tile-marks composes as a byte no-op"
         );
 
-        // (card id, nv, na) — the shipped IH records; na pins each record's
-        // aspect count (the C4 design names 1/4/3/4/4 for IH1/6/7/27/29;
-        // IH10 adds the np=0 record with na=1).
+        // (card id, nv, na) — all 81 shipped IH records; na pins each
+        // record's aspect count (the C4 design named 1/4/3/4/4 for
+        // IH1/6/7/27/29; IH10 added the first np=0 record).
         for (id, nv, na) in [
             ("ih1-p1-hexagon", 6usize, 1usize),
+            ("ih2-pg-hexagon", 6, 2),
+            ("ih3-pg-hexagon", 6, 2),
+            ("ih4-p2-hexagon", 6, 2),
+            ("ih5-pgg-hexagon", 6, 4),
             ("ih6-pgg-hexagon", 6, 4),
             ("ih7-p3-hexagon", 6, 3),
+            ("ih8-p2-hexagon", 6, 1),
+            ("ih9-pgg-hexagon", 6, 2),
             ("ih10-p3-hexagon", 6, 1),
+            ("ih11-p6-hexagon", 6, 1),
+            ("ih12-cm-hexagon", 6, 1),
+            ("ih13-pmg-hexagon", 6, 2),
+            ("ih14-cm-hexagon", 6, 1),
+            ("ih15-pmg-hexagon", 6, 2),
+            ("ih16-p31m-hexagon", 6, 3),
+            ("ih17-cmm-hexagon", 6, 1),
+            ("ih18-p31m-hexagon", 6, 1),
+            ("ih20-p6m-hexagon", 6, 1),
+            ("ih21-p6-pentagon", 5, 6),
+            ("ih22-cm-pentagon", 5, 2),
+            ("ih23-p2-pentagon", 5, 2),
+            ("ih24-pmg-pentagon", 5, 4),
+            ("ih25-pgg-pentagon", 5, 4),
+            ("ih26-cmm-pentagon", 5, 2),
             ("ih27-pgg-pentagon", 5, 4),
+            ("ih28-p4-pentagon", 5, 4),
             ("ih29-p4g-pentagon", 5, 4),
+            ("ih30-p31m-quadrilateral", 4, 6),
+            ("ih31-p6-quadrilateral", 4, 6),
+            ("ih32-p6m-quadrilateral", 4, 6),
+            ("ih33-p3-quadrilateral", 4, 3),
+            ("ih34-p6-quadrilateral", 4, 3),
+            ("ih36-p31m-quadrilateral", 4, 3),
+            ("ih37-p6m-quadrilateral", 4, 3),
+            ("ih38-p31m-triangle", 3, 6),
+            ("ih39-p6-triangle", 3, 6),
+            ("ih40-p6m-triangle", 3, 6),
+            ("ih41-p1-quadrilateral", 4, 1),
+            ("ih42-pm-quadrilateral", 4, 2),
+            ("ih43-pg-quadrilateral", 4, 2),
+            ("ih44-pg-quadrilateral", 4, 2),
+            ("ih45-cm-quadrilateral", 4, 2),
+            ("ih46-p2-quadrilateral", 4, 2),
+            ("ih47-p2-quadrilateral", 4, 2),
+            ("ih49-pmg-quadrilateral", 4, 4),
+            ("ih50-pmg-quadrilateral", 4, 4),
+            ("ih51-pgg-quadrilateral", 4, 4),
+            ("ih52-pgg-quadrilateral", 4, 4),
+            ("ih53-pgg-quadrilateral", 4, 4),
+            ("ih54-cmm-quadrilateral", 4, 4),
+            ("ih55-p4-quadrilateral", 4, 4),
+            ("ih56-p4g-quadrilateral", 4, 8),
+            ("ih57-p2-quadrilateral", 4, 1),
+            ("ih58-pmg-quadrilateral", 4, 2),
+            ("ih59-pgg-quadrilateral", 4, 2),
+            ("ih61-p4-quadrilateral", 4, 2),
+            ("ih62-p4-quadrilateral", 4, 1),
+            ("ih64-pm-quadrilateral", 4, 1),
+            ("ih66-pmg-quadrilateral", 4, 2),
+            ("ih67-cmm-quadrilateral", 4, 2),
+            ("ih68-cm-quadrilateral", 4, 1),
+            ("ih69-pmg-quadrilateral", 4, 2),
+            ("ih71-p4g-quadrilateral", 4, 4),
+            ("ih72-pmm-quadrilateral", 4, 1),
+            ("ih73-p4g-quadrilateral", 4, 2),
+            ("ih74-cmm-quadrilateral", 4, 1),
+            ("ih76-p4m-quadrilateral", 4, 1),
+            ("ih77-p6m-triangle", 3, 12),
+            ("ih78-cmm-triangle", 3, 4),
+            ("ih79-p4-triangle", 3, 4),
+            ("ih81-p4g-triangle", 3, 8),
+            ("ih82-p4m-triangle", 3, 4),
+            ("ih83-cm-triangle", 3, 2),
+            ("ih84-p2-triangle", 3, 2),
+            ("ih85-pmg-triangle", 3, 4),
+            ("ih86-pgg-triangle", 3, 4),
+            ("ih88-p6-triangle", 3, 6),
+            ("ih90-p6-triangle", 3, 2),
+            ("ih91-cmm-triangle", 3, 2),
+            ("ih93-p6m-triangle", 3, 2),
         ] {
             let base = ["--tiling", id, "--width", "600", "--height", "600"];
             let off = export_svg(&format!("{id}_tm_off"), &base, &[]);

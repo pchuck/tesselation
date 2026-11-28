@@ -308,9 +308,10 @@ the exactness policy.
 * Tactile's U/S **half-curve splitting** (TSPI_U/TSPI_S): only needed to
   *construct* invariant curves from arbitrary half-curves; the engine
   pins full invariant curves instead (§1.2, §3).
-* The other 76 IH types: the engine is data-driven (§1.1), so adding a
-  type = adding a verified record + curves + battery; nothing in the
-  engine is instance-specific.
+* The IH types still without a fitted record (IH35/48/60/63/65/70/75/
+  80/87/89/92): the engine is data-driven (§1.1), so adding a type =
+  adding a verified record + curves + battery; nothing in the engine
+  is instance-specific.
 * Runtime edge-shape parameters (§4).
 
 ## 9. Verification appendix (spike evidence index)

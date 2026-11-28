@@ -198,7 +198,7 @@ pub fn dual(primal: &LatticeTiling) -> Option<LatticeTiling> {
 /// export) uses this table as the primal group, then applies [`dual`] to
 /// it for the dual group.
 ///
-/// Returns `None` for the 6 isohedral (`ih*`) cards — `IhTiling`-based,
+/// Returns `None` for the 81 isohedral (`ih*`) cards — `IhTiling`-based,
 /// not `LatticeTiling` — and for anything outside the 31-id set, so the
 /// caller can emit a named refusal instead of a silent drop. The
 /// `uniform`/`laves` arms are feature-gated like the sibling test
@@ -978,7 +978,7 @@ mod dual_tests {
 
     /// Every dualizable card id resolves to its card's own table — the
     /// primal group — and the lookup names exactly the 31 cards the
-    /// overlay may render. The 6 isohedral cards (ih*) and anything else
+    /// overlay may render. The 81 isohedral cards (ih*) and anything else
     /// return None, so the CLI emits a named refusal.
     #[cfg(all(feature = "uniform", feature = "laves"))]
     #[test]
@@ -1002,8 +1002,33 @@ mod dual_tests {
             assert_eq!(card.id, id, "card table carries its own id");
         }
         for id in [
-            "ih1-p1-hexagon", "ih6-pgg-hexagon", "ih7-p3-hexagon",
-            "ih10-p3-hexagon", "ih27-pgg-pentagon", "ih29-p4g-pentagon",
+            "ih1-p1-hexagon", "ih2-pg-hexagon", "ih3-pg-hexagon",
+            "ih4-p2-hexagon", "ih5-pgg-hexagon", "ih6-pgg-hexagon",
+            "ih7-p3-hexagon", "ih8-p2-hexagon", "ih9-pgg-hexagon",
+            "ih10-p3-hexagon", "ih11-p6-hexagon", "ih12-cm-hexagon",
+            "ih13-pmg-hexagon", "ih14-cm-hexagon", "ih15-pmg-hexagon",
+            "ih16-p31m-hexagon", "ih17-cmm-hexagon", "ih18-p31m-hexagon",
+            "ih20-p6m-hexagon", "ih21-p6-pentagon", "ih22-cm-pentagon",
+            "ih23-p2-pentagon", "ih24-pmg-pentagon", "ih25-pgg-pentagon",
+            "ih26-cmm-pentagon", "ih27-pgg-pentagon", "ih28-p4-pentagon",
+            "ih29-p4g-pentagon", "ih30-p31m-quadrilateral", "ih31-p6-quadrilateral",
+            "ih32-p6m-quadrilateral", "ih33-p3-quadrilateral", "ih34-p6-quadrilateral",
+            "ih36-p31m-quadrilateral", "ih37-p6m-quadrilateral", "ih38-p31m-triangle",
+            "ih39-p6-triangle", "ih40-p6m-triangle", "ih41-p1-quadrilateral",
+            "ih42-pm-quadrilateral", "ih43-pg-quadrilateral", "ih44-pg-quadrilateral",
+            "ih45-cm-quadrilateral", "ih46-p2-quadrilateral", "ih47-p2-quadrilateral",
+            "ih49-pmg-quadrilateral", "ih50-pmg-quadrilateral", "ih51-pgg-quadrilateral",
+            "ih52-pgg-quadrilateral", "ih53-pgg-quadrilateral", "ih54-cmm-quadrilateral",
+            "ih55-p4-quadrilateral", "ih56-p4g-quadrilateral", "ih57-p2-quadrilateral",
+            "ih58-pmg-quadrilateral", "ih59-pgg-quadrilateral", "ih61-p4-quadrilateral",
+            "ih62-p4-quadrilateral", "ih64-pm-quadrilateral", "ih66-pmg-quadrilateral",
+            "ih67-cmm-quadrilateral", "ih68-cm-quadrilateral", "ih69-pmg-quadrilateral",
+            "ih71-p4g-quadrilateral", "ih72-pmm-quadrilateral", "ih73-p4g-quadrilateral",
+            "ih74-cmm-quadrilateral", "ih76-p4m-quadrilateral", "ih77-p6m-triangle",
+            "ih78-cmm-triangle", "ih79-p4-triangle", "ih81-p4g-triangle",
+            "ih82-p4m-triangle", "ih83-cm-triangle", "ih84-p2-triangle",
+            "ih85-pmg-triangle", "ih86-pgg-triangle", "ih88-p6-triangle",
+            "ih90-p6-triangle", "ih91-cmm-triangle", "ih93-p6m-triangle",
             "square-2", "not-a-real-id",
         ] {
             assert!(dual_primal_for(id).is_none(), "{id}: must not resolve");

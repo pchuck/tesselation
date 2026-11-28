@@ -13,7 +13,7 @@
 //! factor in the field (doc §2).
 //!
 //! This module is **data + tests only** — no [`Tiling`], no registry
-//! entry (built-ins stay 162, memberships 183). It is the ground-truth
+//! entry (built-ins stay 246, memberships 341). It is the ground-truth
 //! catalog for the §24b inference work: the five re-derived instances in
 //! the submodules carry the exact tables the doc §4 tabulates, and
 //! [`host312`] is the verified bind-and-absorb pipeline that 24b

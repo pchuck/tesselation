@@ -6,7 +6,9 @@
 //!
 //! Pins:
 //! - per IH card, the distinct orbit classes equal the engine's aspect
-//!   count (NA): ih1/ih10 → 1, ih7 → 3, ih6/ih27/ih29 → 4;
+//!   count (NA) — every aspect appears in the test window; the ramp slot
+//!   is the seed itself while NA fits the 4-slot ramp and the documented
+//!   fold (class % 4) beyond it (11 cards have NA > 4);
 //! - `orbit_class` is `Some(seed)` for EVERY isohedral tile (any seed is
 //!   a legal orbit label), and `None` for every non-isohedral tile in
 //!   the whole registry (the seed overload must never leak);
@@ -23,14 +25,89 @@ use tess_core::raster;
 use tess_core::tiling::{FamilyTag, Query};
 use tess_core::view::ColorMode;
 
-/// The six shipped IH cards with their engine aspect count (NA).
-const IH_CARDS: [(&str, usize); 6] = [
+/// All 81 IH cards with their engine aspect count (NA).
+const IH_CARDS: [(&str, usize); 81] = [
     ("ih1-p1-hexagon", 1),
-    ("ih7-p3-hexagon", 3),
-    ("ih10-p3-hexagon", 1),
+    ("ih2-pg-hexagon", 2),
+    ("ih3-pg-hexagon", 2),
+    ("ih4-p2-hexagon", 2),
+    ("ih5-pgg-hexagon", 4),
     ("ih6-pgg-hexagon", 4),
+    ("ih7-p3-hexagon", 3),
+    ("ih8-p2-hexagon", 1),
+    ("ih9-pgg-hexagon", 2),
+    ("ih10-p3-hexagon", 1),
+    ("ih11-p6-hexagon", 1),
+    ("ih12-cm-hexagon", 1),
+    ("ih13-pmg-hexagon", 2),
+    ("ih14-cm-hexagon", 1),
+    ("ih15-pmg-hexagon", 2),
+    ("ih16-p31m-hexagon", 3),
+    ("ih17-cmm-hexagon", 1),
+    ("ih18-p31m-hexagon", 1),
+    ("ih20-p6m-hexagon", 1),
+    ("ih21-p6-pentagon", 6),
+    ("ih22-cm-pentagon", 2),
+    ("ih23-p2-pentagon", 2),
+    ("ih24-pmg-pentagon", 4),
+    ("ih25-pgg-pentagon", 4),
+    ("ih26-cmm-pentagon", 2),
     ("ih27-pgg-pentagon", 4),
+    ("ih28-p4-pentagon", 4),
     ("ih29-p4g-pentagon", 4),
+    ("ih30-p31m-quadrilateral", 6),
+    ("ih31-p6-quadrilateral", 6),
+    ("ih32-p6m-quadrilateral", 6),
+    ("ih33-p3-quadrilateral", 3),
+    ("ih34-p6-quadrilateral", 3),
+    ("ih36-p31m-quadrilateral", 3),
+    ("ih37-p6m-quadrilateral", 3),
+    ("ih38-p31m-triangle", 6),
+    ("ih39-p6-triangle", 6),
+    ("ih40-p6m-triangle", 6),
+    ("ih41-p1-quadrilateral", 1),
+    ("ih42-pm-quadrilateral", 2),
+    ("ih43-pg-quadrilateral", 2),
+    ("ih44-pg-quadrilateral", 2),
+    ("ih45-cm-quadrilateral", 2),
+    ("ih46-p2-quadrilateral", 2),
+    ("ih47-p2-quadrilateral", 2),
+    ("ih49-pmg-quadrilateral", 4),
+    ("ih50-pmg-quadrilateral", 4),
+    ("ih51-pgg-quadrilateral", 4),
+    ("ih52-pgg-quadrilateral", 4),
+    ("ih53-pgg-quadrilateral", 4),
+    ("ih54-cmm-quadrilateral", 4),
+    ("ih55-p4-quadrilateral", 4),
+    ("ih56-p4g-quadrilateral", 8),
+    ("ih57-p2-quadrilateral", 1),
+    ("ih58-pmg-quadrilateral", 2),
+    ("ih59-pgg-quadrilateral", 2),
+    ("ih61-p4-quadrilateral", 2),
+    ("ih62-p4-quadrilateral", 1),
+    ("ih64-pm-quadrilateral", 1),
+    ("ih66-pmg-quadrilateral", 2),
+    ("ih67-cmm-quadrilateral", 2),
+    ("ih68-cm-quadrilateral", 1),
+    ("ih69-pmg-quadrilateral", 2),
+    ("ih71-p4g-quadrilateral", 4),
+    ("ih72-pmm-quadrilateral", 1),
+    ("ih73-p4g-quadrilateral", 2),
+    ("ih74-cmm-quadrilateral", 1),
+    ("ih76-p4m-quadrilateral", 1),
+    ("ih77-p6m-triangle", 12),
+    ("ih78-cmm-triangle", 4),
+    ("ih79-p4-triangle", 4),
+    ("ih81-p4g-triangle", 8),
+    ("ih82-p4m-triangle", 4),
+    ("ih83-cm-triangle", 2),
+    ("ih84-p2-triangle", 2),
+    ("ih85-pmg-triangle", 4),
+    ("ih86-pgg-triangle", 4),
+    ("ih88-p6-triangle", 6),
+    ("ih90-p6-triangle", 2),
+    ("ih91-cmm-triangle", 2),
+    ("ih93-p6m-triangle", 2),
 ];
 
 fn tiles_for(id: &str) -> Vec<tess_core::tiling::Tile> {
@@ -62,15 +139,25 @@ fn ih_cards_separate_their_orbits() {
         // Classes are exactly 0..NA (the aspect index space).
         let want: BTreeSet<usize> = (0..na).collect();
         assert_eq!(classes, want, "{id}: orbit classes are not 0..NA");
-        // Each orbit is a distinct ramp color, all inside the ramp.
+        // Each orbit reads a ramp color, all inside the ramp; distinct
+        // orbits stay distinct while NA fits the ramp (the mode's reason
+        // to exist) and fold through it (`orbit_index` = class % 4) for
+        // the 11 cards whose NA exceeds the 4-slot ramp.
         let colors: BTreeSet<u32> = tiles.iter().map(|t| tile_rgb(ColorMode::Orbit, t)).collect();
-        assert_eq!(colors.len(), na, "{id}: orbit colors != NA");
+        assert_eq!(
+            colors.len(),
+            na.min(ORBIT_PALETTE.len()),
+            "{id}: orbit colors != min(NA, ramp)"
+        );
         for &c in &colors {
             assert!(ORBIT_PALETTE.contains(&c), "{id}: orbit color {c:#08x} off the ramp");
         }
-        // The seed IS the slot (NA <= 4, no fold).
         for t in &tiles {
-            assert_eq!(orbit_index(t), t.seed as usize, "{id}: slot != seed");
+            assert_eq!(
+                orbit_index(t),
+                t.seed as usize % ORBIT_PALETTE.len(),
+                "{id}: slot != seed folded into the ramp"
+            );
         }
     }
 }
@@ -97,9 +184,9 @@ fn orbit_class_is_some_seed_for_every_ih_tile_registry_wide() {
             }
         }
     }
-    // All six shipped IH cards are covered (they are the registry's only
+    // All 81 IH cards are covered (they are the registry's only
     // IH-taggable generators outside the duals).
-    assert!(ih_cards >= IH_CARDS.len(), "expected the 6 IH cards, saw {ih_cards}");
+    assert!(ih_cards >= IH_CARDS.len(), "expected the 81 IH cards, saw {ih_cards}");
 }
 
 #[test]
@@ -134,7 +221,7 @@ fn orbit_paint_and_raster_agree_slot_for_slot() {
     // M192 sync (via the public raster path): rasterizing each tile alone
     // with a 4-entry identity ramp yields `orbit_index(tile)` on every
     // non-boundary pixel — raster's private `color_index(Orbit)` and
-    // paint's `orbit_index` land on the same slot. Covers both IH cards
+    // paint's `orbit_index` land on the same slot. Covers the IH cards
     // (orbit slots) and non-IH cards (shape-class fallback).
     let palette: Vec<u8> = (0..4u8).collect();
     for &(id, _) in &IH_CARDS {

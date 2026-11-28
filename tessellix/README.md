@@ -93,22 +93,26 @@ text and the complete table — is in
 
 ## Supported tilings
 
-171 built-in tilings (191 tab memberships), all discoverable in both UIs
+246 built-in tilings (341 tab memberships), all discoverable in both UIs
 via the registry (`tess-tui -- list`). Every tiling declares a primary
 display category — its family — plus optional secondary tabs (e.g. the
 self-dual regular tilings also appear in Laves, and seventeen periodic
 tilings anchor the per-group Wallpaper catalog — all 17 groups). The
 eleven tabs:
-**Uniform** (11), **Two-Uniform** (20), **Duals & variants** (37,
-28 primary + 3 self-dual secondaries + 6 isohedral-type realizations),
+**Uniform** (11), **Two-Uniform** (20), **Duals & variants** (112,
+28 primary + 3 self-dual secondaries + 81 isohedral-type realizations),
 **Wallpaper** (17: one card per
 wallpaper group — the full 17-group catalog, completed by M85),
 **Pentagon Types** (15: types 1–3 and 6–15 as primary entries, plus
 cairo-pentagonal (type 4), floret-pentagonal (type 5) as typed
-secondary members), **Isohedral** (6: Kaplan IH templates — IH1/IH6/IH7/IH10
-hexagons on the 6³ net, IH27/IH29 pentagons on the Cairo net; the
-two Cairo-net templates are isohedral variants — deliberate edge
-deformations, not pentagon types),
+secondary members), **Isohedral** (81: Kaplan IH templates — the six
+early instances IH1/IH6/IH7/IH10 hexagons on the 6³ net and IH27/IH29
+pentagons on the Cairo net shipped first (M162; IH10 at M242); the
+completion adds the IH21–IH29 pentagon templates (ih21 [3⁴.6],
+ih22–ih26 [3³.4²], ih28 [3².4.3.4]) plus the remaining hexagon,
+triangle and quadrilateral families; the two Cairo-net templates
+remain isohedral variants — deliberate edge deformations, not
+pentagon types),
 **Islamic** (30), **Bonds & dissections** (8),
 **Quasiperiodic** (23: Penrose family, Ammann–Beenker (both variants),
 Stampfli, shield, golden bee, golden triangle, golden rhomboid,
@@ -146,8 +150,10 @@ off), choosing the sun vs. star-seed construction; and the quasiperiodic
 glb-binary-n7 additionally takes a **depth** pin (int, 0 = auto budget
 rule, 1..=5 pinning the substitution level outright, default 0). The
 isohedral family declares shaped offset parameters (0–1, step 0.01)
-before scale and rotation, which come last: ih29 (p1), ih7 (p1–p2),
-ih27 (p1–p3), ih1 (p1–p4), ih6 (p1–p5); ih10 declares none (np=0).
+before scale and rotation, which come last: each card declares exactly
+its fitted `p1`…`p<np>` shape parameters (np ≤ 6) — the first release
+shipped ih29 (p1), ih7 (p1–p2), ih27 (p1–p3), ih1 (p1–p4), ih6
+(p1–p5); 26 cards have np=0 (ih10 first) and declare none.
 
 ### The eleven families
 
@@ -163,7 +169,7 @@ ih27 (p1–p3), ih1 (p1–p4), ih6 (p1–p5); ih10 declares none (np=0).
 | [Quasiperiodic](docs/families/quasiperiodic.md) | 18 | Penrose family, Ammann–Beenker, Stampfli, shield, golden A2 members, GLB binary n = 7, fibonacci product, WIS 12-fold, girih 14-fold |
 | [Aperiodic](docs/families/aperiodic.md) | 11 | einstein family (hat, turtle, spectre), CAP cut-and-project, Wang tiles, Taylor-Socolar, limit-periodic substitution set |
 | [Nonperiodic](docs/families/reptiles.md) | 10 | rep-tiles (chair, armchair, sphinx, P-pentomino, tangram, octiamond + pentiamonds), pregnant-chair |
-| [Isohedral types](docs/families/isohedral.md) | 6 | parameterized isohedral (IH) types — incidence symbols over their topologies with exact per-orbit shaped edges (the Escher arc; design doc docs/isohedral-generator-design.md) |
+| [Isohedral types](docs/families/isohedral.md) | 81 | parameterized isohedral (IH) types — incidence symbols over their topologies with exact per-orbit shaped edges (the Escher arc; design doc docs/isohedral-generator-design.md) |
 
 Tab counts above include secondary memberships; the **Tilings** column
 counts a family's registered members, whose primary tab may belong to
@@ -182,7 +188,7 @@ gallery taxonomy: [docs/TAXONOMY.md](docs/TAXONOMY.md).
 Four crates: `tess-core` holds the `Tiling` trait — generate exactly the
 tiles intersecting a query bbox, no gaps/overlaps/outside tiles — plus
 self-describing parameters, the browse model, and software rendering;
-`tess-tilings` holds the 171 built-ins in eleven families (periodic tilings
+`tess-tilings` holds the 246 built-ins in eleven families (periodic tilings
 are `LatticeTiling` **data tables**, aperiodic/nonperiodic ones direct
 substitution generators with exact-arithmetic anchors); `tess-tui`
 (ratatui) and `tess-gui` (egui) are thin front ends over the shared

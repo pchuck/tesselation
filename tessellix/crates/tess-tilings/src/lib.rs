@@ -245,18 +245,18 @@ mod tests {
         // the cairo-collinear merge into cairo-pentagonal (M76) —
         // across the eleven tabs, in TilingCategory::ALL order:
         //   Uniform 11 (8 Archimedean + triangle/square/hexagon),
-        //   TwoUniform 20, Laves 37 (28 primary: 8 incl. cairo-pentagonal
+        //   TwoUniform 20, Laves 112 (28 primary: 8 incl. cairo-pentagonal
         //   + 20 machine-dualized k-uniform duals (M98, M102, M106, M120,
-        //   M121, M145, M147, review A3) + 3 regular secondaries + 6 isohedral-type
+        //   M121, M145, M147, review A3) + 3 regular secondaries + 81 isohedral-type
         //   secondaries), Wallpaper 17 (the group
         //   catalog — one card per represented group; M85 completed it),
-        //   PentagonTypes 15, Isohedral 6 (the Kaplan IH instances,
+        //   PentagonTypes 15, Isohedral 81 (the Kaplan IH instances,
         //   primary since the 2026-11-24 tab chore), Islamic 30,
         //   Arrangements 8, Quasiperiodic 23, Aperiodic 6, Nonperiodic 18
         //   (girih-decagon-patch moved Islamic -> Nonperiodic, review
         //   E17/A12: a finite patch must not render a wallpaper group).
-        // Membership census 191 = 171 primaries + 20 secondaries
-        // (3 regular Laves + 6 isohedral->Laves + 9 Wallpaper
+        // Membership census 341 = 246 primaries + 95 secondaries
+        // (3 regular Laves + 81 isohedral->Laves + 9 Wallpaper
         // + 2 typed PentagonTypes: cairo-pentagonal (type 4)
         // and floret-pentagonal (type 5), M122).
         // History: M50 16 Wallpaper under default features -> M55 17
@@ -442,14 +442,20 @@ mod tests {
         //   memberships 189 -> 191 (ih10-p3-hexagon, the first np=0 isohedral
         //   card — empty shape-parameter set, SPECS = the two shared similarity
         //   views; the Laves tab grows via IH10's Laves secondary)
+        // -> stage 2 (2026-11-28, non-M): the 75 new isohedral cards
+        //   (rows76 minus IH10: ih2..ih93 over the 75 fitted templates)
+        //   land on the IH10 template — Isohedral 6 -> 81, Laves 37 -> 112
+        //   (every IH card carries its Laves secondary), built-ins 171 ->
+        //   246, memberships 191 -> 341; the 11 templates without a fitted
+        //   record (IH35/48/60/63/65/70/75/80/87/89/92) stay unshipped.
         let sizes: Vec<usize> = tabs.iter().map(|t| t.cards.len()).collect();
         assert_eq!(
             sizes,
-vec![11, 20, 37, 17, 15, 6, 30, 8, 23, 6, 18],
+vec![11, 20, 112, 17, 15, 81, 30, 8, 23, 6, 18],
             "per-tab census (update when adding tilings)"
         );
-        assert_eq!(r.len(), 171, "built-in tiling count (update when adding tilings)");
-        assert_eq!(memberships, 191, "membership census (update when adding tilings)");
+        assert_eq!(r.len(), 246, "built-in tiling count (update when adding tilings)");
+        assert_eq!(memberships, 341, "membership census (update when adding tilings)");
 
         // The Wallpaper tab is the group catalog: exactly one card per
         // represented group, and the represented groups are precisely
@@ -868,10 +874,10 @@ vec![11, 20, 37, 17, 15, 6, 30, 8, 23, 6, 18],
             "docs/INDEX.md (line {line_no}): eleven-families-with-doc-links word form"
         );
 
-        // "171 files" — the per-tiling-documents count.
+        // "246 files" — the per-tiling-documents count.
         let anchor_pos = unique_anchor(
             &index,
-            "171 files",
+            "246 files",
             "docs/INDEX.md: per-tiling-documents total pin",
         );
         let line_no = anchor_line(&index, anchor_pos);
@@ -967,7 +973,7 @@ vec![11, 20, 37, 17, 15, 6, 30, 8, 23, 6, 18],
         )
         .expect("docs/families/aperiodic.md readable from crates/tess-tilings");
 
-        // "171 tilings, 191 memberships" — the M168 status-line census
+        // "246 tilings, 341 memberships" — the M168 status-line census
         // (not the historical M34/M37/M38/M93 status lines, which are
         // frozen history, not live census). The test-suite count on the
         // same line is NOT pinned: it is not a census claim, and every
@@ -1029,7 +1035,7 @@ vec![11, 20, 37, 17, 15, 6, 30, 8, 23, 6, 18],
             "docs/TAXONOMY.md (line {line_no}): eleven-since word form"
         );
 
-        // "191 memberships over the 171 implemented tilings; the 20 extra
+        // "341 memberships over the 246 implemented tilings; the 95 extra
         // are" — the live membership census and the derived "extra"
         // arithmetic: extra == memberships - built-ins, both live
         // values. The per-tab figures in the same file
@@ -1309,7 +1315,7 @@ vec![11, 20, 37, 17, 15, 6, 30, 8, 23, 6, 18],
     /// both tokens. Pinned against the registry, never against a
     /// hand-maintained table: a doc that loses a token, an extra token, or a
     /// stale token (or a registry symmetry change that no doc reflects)
-    /// fails here with the id and the mismatch. Covers all 171 registered
+    /// fails here with the id and the mismatch. Covers all 246 registered
     /// tilings.
     #[test]
     fn tiling_docs_metadata_tokens_match_registry() {
@@ -1318,7 +1324,7 @@ vec![11, 20, 37, 17, 15, 6, 30, 8, 23, 6, 18],
         let r = super::registry();
         assert_eq!(
             r.len(),
-            171,
+            246,
             "registry census (this tier covers all registered docs)"
         );
         let n_docs = std::fs::read_dir(&docs_dir)

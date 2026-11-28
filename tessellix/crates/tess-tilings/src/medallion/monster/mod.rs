@@ -275,7 +275,7 @@
 //! deferred.
 //!
 //! This module is **data + tests only** — no [`Tiling`], no registry
-//! entry (built-ins stay 163, memberships 184). Every claim is exact:
+//! entry (built-ins stay 246, memberships 341). Every claim is exact:
 //! signs via [`FieldEl::sgn`], angles as cross-multiplied `cos²`
 //! identities, outlines as exact closed cycles. f64 appears only in
 //! the consumer views and the landed M163 cross-check. The n = 9

@@ -339,7 +339,7 @@ mod tests {
 
     use super::*;
     use crate::families::isohedral::instance::region;
-    use crate::families::isohedral::{ih1, ih10, ih27, ih29, ih6, ih7};
+    use crate::families::isohedral::{ih1, ih10, ih11, ih12, ih13, ih14, ih15, ih16, ih17, ih18, ih2, ih20, ih21, ih22, ih23, ih24, ih25, ih26, ih27, ih28, ih29, ih3, ih30, ih31, ih32, ih33, ih34, ih36, ih37, ih38, ih39, ih4, ih40, ih41, ih42, ih43, ih44, ih45, ih46, ih47, ih49, ih5, ih50, ih51, ih52, ih53, ih54, ih55, ih56, ih57, ih58, ih59, ih6, ih61, ih62, ih64, ih66, ih67, ih68, ih69, ih7, ih71, ih72, ih73, ih74, ih76, ih77, ih78, ih79, ih8, ih81, ih82, ih83, ih84, ih85, ih86, ih88, ih9, ih90, ih91, ih93};
     use crate::lattice::ROTATION_ID;
 
     /// One shipped card: its record, the shape parameters it declares, and
@@ -351,7 +351,7 @@ mod tests {
         tiling: &'static dyn Tiling,
     }
 
-    /// The six shipped cards. `DATA`/`SHAPE_IDS`/`DEFAULTS` are private to
+    /// All 81 shipped cards. `DATA`/`SHAPE_IDS`/`DEFAULTS` are private to
     /// each instance module, but the `Tiling` record carries all three as
     /// `&'static` fields, so reading them off the concrete const is the
     /// one honest path (the exact table the generator ran on).
@@ -362,6 +362,30 @@ mod tests {
                 defaults: ih1::TILING.defaults,
                 ids: ih1::TILING.shape_ids,
                 tiling: &ih1::TILING,
+            },
+            Card {
+                d: ih2::TILING.data,
+                defaults: ih2::TILING.defaults,
+                ids: ih2::TILING.shape_ids,
+                tiling: &ih2::TILING,
+            },
+            Card {
+                d: ih3::TILING.data,
+                defaults: ih3::TILING.defaults,
+                ids: ih3::TILING.shape_ids,
+                tiling: &ih3::TILING,
+            },
+            Card {
+                d: ih4::TILING.data,
+                defaults: ih4::TILING.defaults,
+                ids: ih4::TILING.shape_ids,
+                tiling: &ih4::TILING,
+            },
+            Card {
+                d: ih5::TILING.data,
+                defaults: ih5::TILING.defaults,
+                ids: ih5::TILING.shape_ids,
+                tiling: &ih5::TILING,
             },
             Card {
                 d: ih6::TILING.data,
@@ -376,10 +400,112 @@ mod tests {
                 tiling: &ih7::TILING,
             },
             Card {
+                d: ih8::TILING.data,
+                defaults: ih8::TILING.defaults,
+                ids: ih8::TILING.shape_ids,
+                tiling: &ih8::TILING,
+            },
+            Card {
+                d: ih9::TILING.data,
+                defaults: ih9::TILING.defaults,
+                ids: ih9::TILING.shape_ids,
+                tiling: &ih9::TILING,
+            },
+            Card {
                 d: ih10::TILING.data,
                 defaults: ih10::TILING.defaults,
                 ids: ih10::TILING.shape_ids,
                 tiling: &ih10::TILING,
+            },
+            Card {
+                d: ih11::TILING.data,
+                defaults: ih11::TILING.defaults,
+                ids: ih11::TILING.shape_ids,
+                tiling: &ih11::TILING,
+            },
+            Card {
+                d: ih12::TILING.data,
+                defaults: ih12::TILING.defaults,
+                ids: ih12::TILING.shape_ids,
+                tiling: &ih12::TILING,
+            },
+            Card {
+                d: ih13::TILING.data,
+                defaults: ih13::TILING.defaults,
+                ids: ih13::TILING.shape_ids,
+                tiling: &ih13::TILING,
+            },
+            Card {
+                d: ih14::TILING.data,
+                defaults: ih14::TILING.defaults,
+                ids: ih14::TILING.shape_ids,
+                tiling: &ih14::TILING,
+            },
+            Card {
+                d: ih15::TILING.data,
+                defaults: ih15::TILING.defaults,
+                ids: ih15::TILING.shape_ids,
+                tiling: &ih15::TILING,
+            },
+            Card {
+                d: ih16::TILING.data,
+                defaults: ih16::TILING.defaults,
+                ids: ih16::TILING.shape_ids,
+                tiling: &ih16::TILING,
+            },
+            Card {
+                d: ih17::TILING.data,
+                defaults: ih17::TILING.defaults,
+                ids: ih17::TILING.shape_ids,
+                tiling: &ih17::TILING,
+            },
+            Card {
+                d: ih18::TILING.data,
+                defaults: ih18::TILING.defaults,
+                ids: ih18::TILING.shape_ids,
+                tiling: &ih18::TILING,
+            },
+            Card {
+                d: ih20::TILING.data,
+                defaults: ih20::TILING.defaults,
+                ids: ih20::TILING.shape_ids,
+                tiling: &ih20::TILING,
+            },
+            Card {
+                d: ih21::TILING.data,
+                defaults: ih21::TILING.defaults,
+                ids: ih21::TILING.shape_ids,
+                tiling: &ih21::TILING,
+            },
+            Card {
+                d: ih22::TILING.data,
+                defaults: ih22::TILING.defaults,
+                ids: ih22::TILING.shape_ids,
+                tiling: &ih22::TILING,
+            },
+            Card {
+                d: ih23::TILING.data,
+                defaults: ih23::TILING.defaults,
+                ids: ih23::TILING.shape_ids,
+                tiling: &ih23::TILING,
+            },
+            Card {
+                d: ih24::TILING.data,
+                defaults: ih24::TILING.defaults,
+                ids: ih24::TILING.shape_ids,
+                tiling: &ih24::TILING,
+            },
+            Card {
+                d: ih25::TILING.data,
+                defaults: ih25::TILING.defaults,
+                ids: ih25::TILING.shape_ids,
+                tiling: &ih25::TILING,
+            },
+            Card {
+                d: ih26::TILING.data,
+                defaults: ih26::TILING.defaults,
+                ids: ih26::TILING.shape_ids,
+                tiling: &ih26::TILING,
             },
             Card {
                 d: ih27::TILING.data,
@@ -388,10 +514,334 @@ mod tests {
                 tiling: &ih27::TILING,
             },
             Card {
+                d: ih28::TILING.data,
+                defaults: ih28::TILING.defaults,
+                ids: ih28::TILING.shape_ids,
+                tiling: &ih28::TILING,
+            },
+            Card {
                 d: ih29::TILING.data,
                 defaults: ih29::TILING.defaults,
                 ids: ih29::TILING.shape_ids,
                 tiling: &ih29::TILING,
+            },
+            Card {
+                d: ih30::TILING.data,
+                defaults: ih30::TILING.defaults,
+                ids: ih30::TILING.shape_ids,
+                tiling: &ih30::TILING,
+            },
+            Card {
+                d: ih31::TILING.data,
+                defaults: ih31::TILING.defaults,
+                ids: ih31::TILING.shape_ids,
+                tiling: &ih31::TILING,
+            },
+            Card {
+                d: ih32::TILING.data,
+                defaults: ih32::TILING.defaults,
+                ids: ih32::TILING.shape_ids,
+                tiling: &ih32::TILING,
+            },
+            Card {
+                d: ih33::TILING.data,
+                defaults: ih33::TILING.defaults,
+                ids: ih33::TILING.shape_ids,
+                tiling: &ih33::TILING,
+            },
+            Card {
+                d: ih34::TILING.data,
+                defaults: ih34::TILING.defaults,
+                ids: ih34::TILING.shape_ids,
+                tiling: &ih34::TILING,
+            },
+            Card {
+                d: ih36::TILING.data,
+                defaults: ih36::TILING.defaults,
+                ids: ih36::TILING.shape_ids,
+                tiling: &ih36::TILING,
+            },
+            Card {
+                d: ih37::TILING.data,
+                defaults: ih37::TILING.defaults,
+                ids: ih37::TILING.shape_ids,
+                tiling: &ih37::TILING,
+            },
+            Card {
+                d: ih38::TILING.data,
+                defaults: ih38::TILING.defaults,
+                ids: ih38::TILING.shape_ids,
+                tiling: &ih38::TILING,
+            },
+            Card {
+                d: ih39::TILING.data,
+                defaults: ih39::TILING.defaults,
+                ids: ih39::TILING.shape_ids,
+                tiling: &ih39::TILING,
+            },
+            Card {
+                d: ih40::TILING.data,
+                defaults: ih40::TILING.defaults,
+                ids: ih40::TILING.shape_ids,
+                tiling: &ih40::TILING,
+            },
+            Card {
+                d: ih41::TILING.data,
+                defaults: ih41::TILING.defaults,
+                ids: ih41::TILING.shape_ids,
+                tiling: &ih41::TILING,
+            },
+            Card {
+                d: ih42::TILING.data,
+                defaults: ih42::TILING.defaults,
+                ids: ih42::TILING.shape_ids,
+                tiling: &ih42::TILING,
+            },
+            Card {
+                d: ih43::TILING.data,
+                defaults: ih43::TILING.defaults,
+                ids: ih43::TILING.shape_ids,
+                tiling: &ih43::TILING,
+            },
+            Card {
+                d: ih44::TILING.data,
+                defaults: ih44::TILING.defaults,
+                ids: ih44::TILING.shape_ids,
+                tiling: &ih44::TILING,
+            },
+            Card {
+                d: ih45::TILING.data,
+                defaults: ih45::TILING.defaults,
+                ids: ih45::TILING.shape_ids,
+                tiling: &ih45::TILING,
+            },
+            Card {
+                d: ih46::TILING.data,
+                defaults: ih46::TILING.defaults,
+                ids: ih46::TILING.shape_ids,
+                tiling: &ih46::TILING,
+            },
+            Card {
+                d: ih47::TILING.data,
+                defaults: ih47::TILING.defaults,
+                ids: ih47::TILING.shape_ids,
+                tiling: &ih47::TILING,
+            },
+            Card {
+                d: ih49::TILING.data,
+                defaults: ih49::TILING.defaults,
+                ids: ih49::TILING.shape_ids,
+                tiling: &ih49::TILING,
+            },
+            Card {
+                d: ih50::TILING.data,
+                defaults: ih50::TILING.defaults,
+                ids: ih50::TILING.shape_ids,
+                tiling: &ih50::TILING,
+            },
+            Card {
+                d: ih51::TILING.data,
+                defaults: ih51::TILING.defaults,
+                ids: ih51::TILING.shape_ids,
+                tiling: &ih51::TILING,
+            },
+            Card {
+                d: ih52::TILING.data,
+                defaults: ih52::TILING.defaults,
+                ids: ih52::TILING.shape_ids,
+                tiling: &ih52::TILING,
+            },
+            Card {
+                d: ih53::TILING.data,
+                defaults: ih53::TILING.defaults,
+                ids: ih53::TILING.shape_ids,
+                tiling: &ih53::TILING,
+            },
+            Card {
+                d: ih54::TILING.data,
+                defaults: ih54::TILING.defaults,
+                ids: ih54::TILING.shape_ids,
+                tiling: &ih54::TILING,
+            },
+            Card {
+                d: ih55::TILING.data,
+                defaults: ih55::TILING.defaults,
+                ids: ih55::TILING.shape_ids,
+                tiling: &ih55::TILING,
+            },
+            Card {
+                d: ih56::TILING.data,
+                defaults: ih56::TILING.defaults,
+                ids: ih56::TILING.shape_ids,
+                tiling: &ih56::TILING,
+            },
+            Card {
+                d: ih57::TILING.data,
+                defaults: ih57::TILING.defaults,
+                ids: ih57::TILING.shape_ids,
+                tiling: &ih57::TILING,
+            },
+            Card {
+                d: ih58::TILING.data,
+                defaults: ih58::TILING.defaults,
+                ids: ih58::TILING.shape_ids,
+                tiling: &ih58::TILING,
+            },
+            Card {
+                d: ih59::TILING.data,
+                defaults: ih59::TILING.defaults,
+                ids: ih59::TILING.shape_ids,
+                tiling: &ih59::TILING,
+            },
+            Card {
+                d: ih61::TILING.data,
+                defaults: ih61::TILING.defaults,
+                ids: ih61::TILING.shape_ids,
+                tiling: &ih61::TILING,
+            },
+            Card {
+                d: ih62::TILING.data,
+                defaults: ih62::TILING.defaults,
+                ids: ih62::TILING.shape_ids,
+                tiling: &ih62::TILING,
+            },
+            Card {
+                d: ih64::TILING.data,
+                defaults: ih64::TILING.defaults,
+                ids: ih64::TILING.shape_ids,
+                tiling: &ih64::TILING,
+            },
+            Card {
+                d: ih66::TILING.data,
+                defaults: ih66::TILING.defaults,
+                ids: ih66::TILING.shape_ids,
+                tiling: &ih66::TILING,
+            },
+            Card {
+                d: ih67::TILING.data,
+                defaults: ih67::TILING.defaults,
+                ids: ih67::TILING.shape_ids,
+                tiling: &ih67::TILING,
+            },
+            Card {
+                d: ih68::TILING.data,
+                defaults: ih68::TILING.defaults,
+                ids: ih68::TILING.shape_ids,
+                tiling: &ih68::TILING,
+            },
+            Card {
+                d: ih69::TILING.data,
+                defaults: ih69::TILING.defaults,
+                ids: ih69::TILING.shape_ids,
+                tiling: &ih69::TILING,
+            },
+            Card {
+                d: ih71::TILING.data,
+                defaults: ih71::TILING.defaults,
+                ids: ih71::TILING.shape_ids,
+                tiling: &ih71::TILING,
+            },
+            Card {
+                d: ih72::TILING.data,
+                defaults: ih72::TILING.defaults,
+                ids: ih72::TILING.shape_ids,
+                tiling: &ih72::TILING,
+            },
+            Card {
+                d: ih73::TILING.data,
+                defaults: ih73::TILING.defaults,
+                ids: ih73::TILING.shape_ids,
+                tiling: &ih73::TILING,
+            },
+            Card {
+                d: ih74::TILING.data,
+                defaults: ih74::TILING.defaults,
+                ids: ih74::TILING.shape_ids,
+                tiling: &ih74::TILING,
+            },
+            Card {
+                d: ih76::TILING.data,
+                defaults: ih76::TILING.defaults,
+                ids: ih76::TILING.shape_ids,
+                tiling: &ih76::TILING,
+            },
+            Card {
+                d: ih77::TILING.data,
+                defaults: ih77::TILING.defaults,
+                ids: ih77::TILING.shape_ids,
+                tiling: &ih77::TILING,
+            },
+            Card {
+                d: ih78::TILING.data,
+                defaults: ih78::TILING.defaults,
+                ids: ih78::TILING.shape_ids,
+                tiling: &ih78::TILING,
+            },
+            Card {
+                d: ih79::TILING.data,
+                defaults: ih79::TILING.defaults,
+                ids: ih79::TILING.shape_ids,
+                tiling: &ih79::TILING,
+            },
+            Card {
+                d: ih81::TILING.data,
+                defaults: ih81::TILING.defaults,
+                ids: ih81::TILING.shape_ids,
+                tiling: &ih81::TILING,
+            },
+            Card {
+                d: ih82::TILING.data,
+                defaults: ih82::TILING.defaults,
+                ids: ih82::TILING.shape_ids,
+                tiling: &ih82::TILING,
+            },
+            Card {
+                d: ih83::TILING.data,
+                defaults: ih83::TILING.defaults,
+                ids: ih83::TILING.shape_ids,
+                tiling: &ih83::TILING,
+            },
+            Card {
+                d: ih84::TILING.data,
+                defaults: ih84::TILING.defaults,
+                ids: ih84::TILING.shape_ids,
+                tiling: &ih84::TILING,
+            },
+            Card {
+                d: ih85::TILING.data,
+                defaults: ih85::TILING.defaults,
+                ids: ih85::TILING.shape_ids,
+                tiling: &ih85::TILING,
+            },
+            Card {
+                d: ih86::TILING.data,
+                defaults: ih86::TILING.defaults,
+                ids: ih86::TILING.shape_ids,
+                tiling: &ih86::TILING,
+            },
+            Card {
+                d: ih88::TILING.data,
+                defaults: ih88::TILING.defaults,
+                ids: ih88::TILING.shape_ids,
+                tiling: &ih88::TILING,
+            },
+            Card {
+                d: ih90::TILING.data,
+                defaults: ih90::TILING.defaults,
+                ids: ih90::TILING.shape_ids,
+                tiling: &ih90::TILING,
+            },
+            Card {
+                d: ih91::TILING.data,
+                defaults: ih91::TILING.defaults,
+                ids: ih91::TILING.shape_ids,
+                tiling: &ih91::TILING,
+            },
+            Card {
+                d: ih93::TILING.data,
+                defaults: ih93::TILING.defaults,
+                ids: ih93::TILING.shape_ids,
+                tiling: &ih93::TILING,
             },
         ]
     }
@@ -526,9 +976,9 @@ mod tests {
             }
             census.push((c.tiling.id(), na, nv, iso, m.len()));
         }
-        // The per-card NA fact the deliverable pins: 1 / 4 / 3 / 1 / 4 / 4.
+        // The per-card NA fact the deliverable pins: the per-aspect counts of all 81 cards.
         let na_only: Vec<usize> = census.iter().map(|x| x.1).collect();
-        assert_eq!(na_only, vec![1, 4, 3, 1, 4, 4]);
+        assert_eq!(na_only, vec![1, 2, 2, 2, 4, 4, 3, 1, 2, 1, 1, 1, 2, 1, 2, 3, 1, 1, 1, 6, 2, 2, 4, 4, 2, 4, 4, 4, 6, 6, 6, 3, 3, 3, 3, 6, 6, 6, 1, 2, 2, 2, 2, 2, 2, 4, 4, 4, 4, 4, 4, 4, 8, 1, 2, 2, 2, 1, 1, 2, 2, 1, 2, 4, 1, 2, 1, 1, 12, 4, 4, 8, 4, 2, 2, 4, 4, 6, 2, 2, 2]);
     }
 
     /// The table invariants the arrow model rests on, read straight from
@@ -688,7 +1138,7 @@ mod tests {
                 c.tiling.id()
             );
         }
-        // Both orientation classes occur across the five cards (the color
+        // Both orientation classes occur across the 81 cards (the color
         // and barb-side encoding is exercised both ways, not vacuous).
         assert!(
             both_reversals[0] > 0 && both_reversals[1] > 0,

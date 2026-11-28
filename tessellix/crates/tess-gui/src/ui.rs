@@ -955,12 +955,12 @@ impl GuiApp {
                 ui.label(format!("v{}", env!("CARGO_PKG_VERSION")));
                 ui.separator();
                 ui.label(egui::RichText::new("Data attributions").strong());
-                // Kaplan/Tactile: the six shipped isohedral instances
+                // Kaplan/Tactile: the 81 shipped isohedral instances
                 // are transcribed Tactile incidence-symbol data (the
-                // credit lives here; the cards carry none). The six
+                // credit lives here; the cards carry none). The 81
                 // IH tiles each carry their own docs/tilings/*.md.
                 ui.label(
-                    "Kaplan/Tactile incidence-symbol data — the six shipped isohedral (IH) instances \
+                    "Kaplan/Tactile incidence-symbol data — the 81 shipped isohedral (IH) instances \
                      (docs/families/isohedral.md)",
                 );
                 ui.label(
@@ -2602,7 +2602,7 @@ mod tests {
 
     /// Variant of [`fresh_gui`] with a caller-supplied registry — used by
     /// the `default_view_center` hook pin, which needs a single-tiling
-    /// registry so the override (and not the 170-tiling full registry's
+    /// registry so the override (and not the 246-tiling full registry's
     /// first tiling) is what `App::new` seeds.
     fn fresh_gui_with(registry: tess_core::Registry) -> super::GuiApp {
         let app = tess_core::App::new(registry, 60.0);
@@ -3409,15 +3409,15 @@ mod tests {
     /// (120x90): probe → shrink-retry window → raster → texture
     /// handle. Generation must not panic, and exactly one texture
     /// handle must be cached per registry id. The count assert is
-    /// pinned to 171, so a registry change fails loudly right here.
+    /// pinned to 246, so a registry change fails loudly right here.
     #[test]
     fn card_generation_sweep_covers_full_registry() {
         let registry = tess_tilings::registry();
         let ids: Vec<&'static str> = registry.iter().map(|t| t.id()).collect();
         assert_eq!(
             ids.len(),
-            171,
-            "sweep must enumerate the full registry — {} ids, expected 171",
+            246,
+            "sweep must enumerate the full registry — {} ids, expected 246",
             ids.len()
         );
 

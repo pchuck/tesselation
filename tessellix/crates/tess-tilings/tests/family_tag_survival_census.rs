@@ -2,9 +2,9 @@
 //! generator, the tagged-card set is exactly pinned, and `mirror_tiles`
 //! forwards both new fields.
 //!
-//! Tagged set (48 cards, derived programmatically from the registry):
+//! Tagged set (123 cards, derived programmatically from the registry):
 //! 4 Penrose + 4 Andritz + 11 Uniform (archimedean) + 20 Two-Uniform
-//! (kuniform) + 6 Isohedral gallery cards (all Landing A) + the 3 aperiodic
+//! (kuniform) + 81 Isohedral gallery cards (all Landing A) + the 3 aperiodic
 //! cards `hat`/`turtle`/`spectre` (Landing B). Kuniform
 //! *duals* register under the Duals-&-variants tab (category Laves) and
 //! are untagged by contract (SPEC §polygon-type rule: "both duals of
@@ -63,13 +63,88 @@ const TWO_UNIFORM: [&str; 20] = [
     "kuniform-n7",
     "kuniform-n6",
 ];
-const ISOHEDRAL: [&str; 6] = [
+const ISOHEDRAL: [&str; 81] = [
     "ih1-p1-hexagon",
+    "ih2-pg-hexagon",
+    "ih3-pg-hexagon",
+    "ih4-p2-hexagon",
+    "ih5-pgg-hexagon",
     "ih6-pgg-hexagon",
     "ih7-p3-hexagon",
+    "ih8-p2-hexagon",
+    "ih9-pgg-hexagon",
     "ih10-p3-hexagon",
+    "ih11-p6-hexagon",
+    "ih12-cm-hexagon",
+    "ih13-pmg-hexagon",
+    "ih14-cm-hexagon",
+    "ih15-pmg-hexagon",
+    "ih16-p31m-hexagon",
+    "ih17-cmm-hexagon",
+    "ih18-p31m-hexagon",
+    "ih20-p6m-hexagon",
+    "ih21-p6-pentagon",
+    "ih22-cm-pentagon",
+    "ih23-p2-pentagon",
+    "ih24-pmg-pentagon",
+    "ih25-pgg-pentagon",
+    "ih26-cmm-pentagon",
     "ih27-pgg-pentagon",
+    "ih28-p4-pentagon",
     "ih29-p4g-pentagon",
+    "ih30-p31m-quadrilateral",
+    "ih31-p6-quadrilateral",
+    "ih32-p6m-quadrilateral",
+    "ih33-p3-quadrilateral",
+    "ih34-p6-quadrilateral",
+    "ih36-p31m-quadrilateral",
+    "ih37-p6m-quadrilateral",
+    "ih38-p31m-triangle",
+    "ih39-p6-triangle",
+    "ih40-p6m-triangle",
+    "ih41-p1-quadrilateral",
+    "ih42-pm-quadrilateral",
+    "ih43-pg-quadrilateral",
+    "ih44-pg-quadrilateral",
+    "ih45-cm-quadrilateral",
+    "ih46-p2-quadrilateral",
+    "ih47-p2-quadrilateral",
+    "ih49-pmg-quadrilateral",
+    "ih50-pmg-quadrilateral",
+    "ih51-pgg-quadrilateral",
+    "ih52-pgg-quadrilateral",
+    "ih53-pgg-quadrilateral",
+    "ih54-cmm-quadrilateral",
+    "ih55-p4-quadrilateral",
+    "ih56-p4g-quadrilateral",
+    "ih57-p2-quadrilateral",
+    "ih58-pmg-quadrilateral",
+    "ih59-pgg-quadrilateral",
+    "ih61-p4-quadrilateral",
+    "ih62-p4-quadrilateral",
+    "ih64-pm-quadrilateral",
+    "ih66-pmg-quadrilateral",
+    "ih67-cmm-quadrilateral",
+    "ih68-cm-quadrilateral",
+    "ih69-pmg-quadrilateral",
+    "ih71-p4g-quadrilateral",
+    "ih72-pmm-quadrilateral",
+    "ih73-p4g-quadrilateral",
+    "ih74-cmm-quadrilateral",
+    "ih76-p4m-quadrilateral",
+    "ih77-p6m-triangle",
+    "ih78-cmm-triangle",
+    "ih79-p4-triangle",
+    "ih81-p4g-triangle",
+    "ih82-p4m-triangle",
+    "ih83-cm-triangle",
+    "ih84-p2-triangle",
+    "ih85-pmg-triangle",
+    "ih86-pgg-triangle",
+    "ih88-p6-triangle",
+    "ih90-p6-triangle",
+    "ih91-cmm-triangle",
+    "ih93-p6m-triangle",
 ];
 /// Landing B: the three aperiodic cards whose engines now tag their tiles.
 const APERIODIC: [&str; 3] = ["hat", "turtle", "spectre"];
@@ -134,7 +209,7 @@ fn preview_tiles(t: &dyn Tiling) -> Vec<tess_core::tiling::Tile> {
 #[test]
 fn family_tag_survives_every_generator() {
     let r = tess_tilings::registry();
-    assert_eq!(r.len(), 171, "registry size pin (Landing A base)");
+    assert_eq!(r.len(), 246, "registry size pin (Landing A base)");
     let mut tagged_cards = 0;
     for t in r.iter() {
         let want = expected_family(t.id());
@@ -178,7 +253,7 @@ fn family_tag_survives_every_generator() {
             }
         }
     }
-    assert_eq!(tagged_cards, 48, "exactly 48 family-tagged cards");
+    assert_eq!(tagged_cards, 123, "exactly 123 family-tagged cards");
 }
 
 /// The hat card's `reflected` set is non-empty and non-total: the flag
