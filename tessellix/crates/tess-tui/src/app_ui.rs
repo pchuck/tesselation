@@ -8,7 +8,7 @@
 //!   bold header row above each section; the Wallpaper tab also opens
 //!   with a catalog note (since M85 all 17 groups are represented, it
 //!   reports the completed catalog); the grid scrolls by rows.
-//!   `c` cycles the grid's preview color mode (through the 10
+//!   `c` cycles the grid's preview color mode (through the 11
 //!   [`ColorMode::ALL`] modes, starting from the highlighted card's
 //!   current look), `d` resets to each card's own default preview
 //!   mode (the historical behavior).
@@ -119,13 +119,16 @@ struct Tui {
     /// xterm-256 indices of the level ramp (`paint::LEVEL_PALETTE`),
     /// selected when the color mode is `Level`.
     palette256_level: Vec<u8>,
-    /// Highlight twins of the seven ramps, in the selection order of
+    /// xterm-256 indices of the orbit ramp (`paint::ORBIT_PALETTE`),
+    /// selected when the color mode is `Orbit`.
+    palette256_orbit: Vec<u8>,
+    /// Highlight twins of the eight ramps, in the selection order of
     /// [`Tui::twin256_for`] (rainbow, gray, pattern-gray, role, metatile,
-    /// orientation, level). Built once with
+    /// orientation, level, orbit). Built once with
     /// [`paint::reflected_palette_256`] — the `f` toggle passes the twin
     /// for the active ramp to [`raster::raster_aperiodic`], which paints
     /// reflected tiles through it.
-    twin256: [Vec<u8>; 7],
+    twin256: [Vec<u8>; 8],
     /// xterm-256 index of the large-tile outline accent: the cells
     /// [`raster::OUTLINE`] (the `o` toggle) paint with, the raster twin of
     /// [`tess_core::svg::LARGE_TILE_ACCENT`].
@@ -216,7 +219,11 @@ impl Tui {
             .iter()
             .map(|&c| paint::rgb_to_256(c))
             .collect();
-        let twin256: [Vec<u8>; 7] = [
+        let palette256_orbit: Vec<u8> = paint::ORBIT_PALETTE
+            .iter()
+            .map(|&c| paint::rgb_to_256(c))
+            .collect();
+        let twin256: [Vec<u8>; 8] = [
             paint::reflected_palette_256(paint::palette_for(ColorMode::Pattern)),
             paint::reflected_palette_256(paint::palette_for(ColorMode::Gray)),
             paint::reflected_palette_256(paint::palette_for(ColorMode::PatternGray)),
@@ -224,6 +231,7 @@ impl Tui {
             paint::reflected_palette_256(paint::palette_for(ColorMode::Metatile)),
             paint::reflected_palette_256(paint::palette_for(ColorMode::Orientation)),
             paint::reflected_palette_256(paint::palette_for(ColorMode::Level)),
+            paint::reflected_palette_256(paint::palette_for(ColorMode::Orbit)),
         ];
         let outline256 = paint::rgb_to_256(0xFF7A1A);
         Self {
@@ -242,6 +250,7 @@ impl Tui {
             palette256_metatile,
             palette256_orientation,
             palette256_level,
+            palette256_orbit,
             twin256,
             outline256,
             highlight_reflected: false,
@@ -437,7 +446,7 @@ impl Tui {
     /// The highlight twin of the ramp selected for `mode` — the same mode
     /// match as the base `palette256*` selection at the raster call, in
     /// [`Tui::twin256`] slot order (rainbow, gray, pattern-gray, role,
-    /// metatile, orientation, level).
+    /// metatile, orientation, level, orbit).
     fn twin256_for(&self, mode: ColorMode) -> &[u8] {
         match mode {
             ColorMode::Gray => &self.twin256[1],
@@ -446,6 +455,7 @@ impl Tui {
             ColorMode::Metatile => &self.twin256[4],
             ColorMode::Orientation => &self.twin256[5],
             ColorMode::Level => &self.twin256[6],
+            ColorMode::Orbit => &self.twin256[7],
             _ => &self.twin256[0],
         }
     }
@@ -1095,6 +1105,7 @@ fn render_card(
         ColorMode::Metatile => &tui.palette256_metatile,
         ColorMode::Orientation => &tui.palette256_orientation,
         ColorMode::Level => &tui.palette256_level,
+        ColorMode::Orbit => &tui.palette256_orbit,
         _ => &tui.palette256,
     };
     let pv = tui.thumbs.get_or_generate(
@@ -1223,6 +1234,7 @@ fn render_render_view(frame: &mut Frame, tui: &mut Tui, area: Rect) {
                 ColorMode::Metatile => &tui.palette256_metatile,
                 ColorMode::Orientation => &tui.palette256_orientation,
                 ColorMode::Level => &tui.palette256_level,
+        ColorMode::Orbit => &tui.palette256_orbit,
                 _ => &tui.palette256,
             };
             // Landing B canvas toggles: `f` threads the ramp's highlight
@@ -1400,7 +1412,11 @@ mod tests {
             .iter()
             .map(|&c| paint::rgb_to_256(c))
             .collect();
-        let twin256: [Vec<u8>; 7] = [
+        let palette256_orbit: Vec<u8> = paint::ORBIT_PALETTE
+            .iter()
+            .map(|&c| paint::rgb_to_256(c))
+            .collect();
+        let twin256: [Vec<u8>; 8] = [
             paint::reflected_palette_256(paint::palette_for(ColorMode::Pattern)),
             paint::reflected_palette_256(paint::palette_for(ColorMode::Gray)),
             paint::reflected_palette_256(paint::palette_for(ColorMode::PatternGray)),
@@ -1408,6 +1424,7 @@ mod tests {
             paint::reflected_palette_256(paint::palette_for(ColorMode::Metatile)),
             paint::reflected_palette_256(paint::palette_for(ColorMode::Orientation)),
             paint::reflected_palette_256(paint::palette_for(ColorMode::Level)),
+            paint::reflected_palette_256(paint::palette_for(ColorMode::Orbit)),
         ];
         let outline256 = paint::rgb_to_256(0xFF7A1A);
         Tui {
@@ -1426,6 +1443,7 @@ mod tests {
             palette256_metatile,
             palette256_orientation,
             palette256_level,
+            palette256_orbit,
             twin256,
             outline256,
             highlight_reflected: false,
@@ -2763,6 +2781,7 @@ mod tests {
             ColorMode::Metatile => &tui.palette256_metatile,
             ColorMode::Orientation => &tui.palette256_orientation,
             ColorMode::Level => &tui.palette256_level,
+        ColorMode::Orbit => &tui.palette256_orbit,
             _ => &tui.palette256,
         }
     }

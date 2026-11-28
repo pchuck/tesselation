@@ -65,10 +65,23 @@ pub enum ColorMode {
     /// golden triangle) show genuinely nested levels at once. Appended
     /// last so the existing ALL-index pins stay stable.
     Level,
+    /// Color by the isohedral symmetry orbit: the tile's orbit label —
+    /// the aspect index the IH engine emits into `seed` (each aspect is
+    /// one tile-orbit: IH1 has 1, IH6 has 4, IH7 has 3, IH27 and IH29
+    /// have 4) — drawn from a dedicated 4-entry ramp
+    /// (`paint::ORBIT_PALETTE`). The `Isohedral` family tag is the gate:
+    /// `seed` is overloaded elsewhere (reptile orientations 1..=12,
+    /// pinwheel child slots 1..=5), so only IH-tagged tiles read the
+    /// orbit path; every other tiling renders the shape-class fallback
+    /// folded into the same ramp. A reflected IH tile paints its orbit
+    /// tone darkened (multiply-luma 0.75, `paint::orbit_shade`) — a
+    /// shade of the same slot, so the orbit identity survives the
+    /// mirror. Appended last so the existing ALL-index pins stay stable.
+    Orbit,
 }
 
 impl ColorMode {
-    pub const ALL: [ColorMode; 10] = [
+    pub const ALL: [ColorMode; 11] = [
         ColorMode::Single,
         ColorMode::Pattern,
         ColorMode::Proto,
@@ -79,6 +92,7 @@ impl ColorMode {
         ColorMode::Metatile,
         ColorMode::Orientation,
         ColorMode::Level,
+        ColorMode::Orbit,
     ];
 
     pub fn next(self) -> ColorMode {
@@ -93,8 +107,9 @@ impl ColorMode {
             ColorMode::Metatile => 7,
             ColorMode::Orientation => 8,
             ColorMode::Level => 9,
+            ColorMode::Orbit => 10,
         };
-        ColorMode::ALL[(idx + 1) % 10]
+        ColorMode::ALL[(idx + 1) % 11]
     }
 
     pub fn label(self) -> &'static str {
@@ -109,6 +124,7 @@ impl ColorMode {
             ColorMode::Metatile => "metatile",
             ColorMode::Orientation => "orientation",
             ColorMode::Level => "level",
+            ColorMode::Orbit => "orbit",
         }
     }
 
@@ -124,6 +140,7 @@ impl ColorMode {
             "metatile" => Some(ColorMode::Metatile),
             "orientation" => Some(ColorMode::Orientation),
             "level" => Some(ColorMode::Level),
+            "orbit" => Some(ColorMode::Orbit),
             _ => None,
         }
     }
@@ -230,7 +247,8 @@ mod tests {
         assert_eq!(ColorMode::Role.next(), ColorMode::Metatile);
         assert_eq!(ColorMode::Metatile.next(), ColorMode::Orientation);
         assert_eq!(ColorMode::Orientation.next(), ColorMode::Level);
-        assert_eq!(ColorMode::Level.next(), ColorMode::Single);
+        assert_eq!(ColorMode::Level.next(), ColorMode::Orbit);
+        assert_eq!(ColorMode::Orbit.next(), ColorMode::Single);
         assert_eq!(ColorMode::parse("gray"), Some(ColorMode::Gray));
         assert_eq!(ColorMode::parse("pattern-gray"), Some(ColorMode::PatternGray));
         assert_eq!(ColorMode::parse("shape"), Some(ColorMode::Shape));
@@ -238,6 +256,7 @@ mod tests {
         assert_eq!(ColorMode::parse("metatile"), Some(ColorMode::Metatile));
         assert_eq!(ColorMode::parse("orientation"), Some(ColorMode::Orientation));
         assert_eq!(ColorMode::parse("level"), Some(ColorMode::Level));
+        assert_eq!(ColorMode::parse("orbit"), Some(ColorMode::Orbit));
         assert_eq!(ColorMode::parse("nope"), None);
         assert_eq!(ColorMode::Gray.label(), "gray");
         assert_eq!(ColorMode::PatternGray.label(), "pattern-gray");
@@ -246,6 +265,7 @@ mod tests {
         assert_eq!(ColorMode::Metatile.label(), "metatile");
         assert_eq!(ColorMode::Orientation.label(), "orientation");
         assert_eq!(ColorMode::Level.label(), "level");
+        assert_eq!(ColorMode::Orbit.label(), "orbit");
         assert_eq!(
             ColorMode::parse(ColorMode::PatternGray.label()),
             Some(ColorMode::PatternGray)
@@ -262,26 +282,32 @@ mod tests {
             ColorMode::parse(ColorMode::Level.label()),
             Some(ColorMode::Level)
         );
+        assert_eq!(
+            ColorMode::parse(ColorMode::Orbit.label()),
+            Some(ColorMode::Orbit)
+        );
         assert_eq!(ColorMode::Gray.preview_mode(), ColorMode::Gray);
         assert_eq!(ColorMode::PatternGray.preview_mode(), ColorMode::PatternGray);
-        // The structure modes (Shape, Role, Metatile, Orientation, Level)
-        // preview as themselves (like Gray/PatternGray) — thumbnails keep
-        // their structure and are NOT switched onto a legacy mode.
+        // The structure modes (Shape, Role, Metatile, Orientation, Level,
+        // Orbit) preview as themselves (like Gray/PatternGray) — thumbnails
+        // keep their structure and are NOT switched onto a legacy mode.
         assert_eq!(ColorMode::Shape.preview_mode(), ColorMode::Shape);
         assert_eq!(ColorMode::Role.preview_mode(), ColorMode::Role);
         assert_eq!(ColorMode::Metatile.preview_mode(), ColorMode::Metatile);
         assert_eq!(ColorMode::Orientation.preview_mode(), ColorMode::Orientation);
         assert_eq!(ColorMode::Level.preview_mode(), ColorMode::Level);
+        assert_eq!(ColorMode::Orbit.preview_mode(), ColorMode::Orbit);
     }
 
     #[test]
-    fn color_mode_all_len_is_ten() {
-        assert_eq!(ColorMode::ALL.len(), 10);
+    fn color_mode_all_len_is_eleven() {
+        assert_eq!(ColorMode::ALL.len(), 11);
         assert_eq!(ColorMode::ALL[4], ColorMode::PatternGray);
         assert_eq!(ColorMode::ALL[5], ColorMode::Shape);
         assert_eq!(ColorMode::ALL[6], ColorMode::Role);
         assert_eq!(ColorMode::ALL[7], ColorMode::Metatile);
         assert_eq!(ColorMode::ALL[8], ColorMode::Orientation);
         assert_eq!(ColorMode::ALL[9], ColorMode::Level);
+        assert_eq!(ColorMode::ALL[10], ColorMode::Orbit);
     }
 }

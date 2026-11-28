@@ -95,8 +95,9 @@ impl Raster {
 ///
 /// The per-mode index space (`color_index`) is fixed at 8 entries for
 /// `Pattern`/`PatternGray`/`Proto`/`Gray`/`Shape`/`Role` (`Orientation`
-/// is a 4-entry space; [`BORDER`]/[`GAP`] never enter this map), and 9
-/// for `Metatile`/`Level` — but front ends pass palettes of their own
+/// and `Orbit` are 4-entry spaces; [`BORDER`]/[`GAP`] never enter this
+/// map), and 9 for `Metatile`/`Level` — but front ends pass palettes of
+/// their own
 /// size. The GUI card path passes a hardcoded 8-entry identity map;
 /// without the clamp a `Metatile`/`Level` tile whose class reaches 8
 /// (42 registry tilings, see `tess-tilings/tests/palette_index_reachability.rs`)
@@ -139,6 +140,14 @@ fn color_index(mode: ColorMode, tile: &Tile) -> usize {
         // `Level` uses the substitution-level class directly; the front
         // end picks the level ramp (`paint::LEVEL_PALETTE`).
         ColorMode::Level => crate::paint::level_class(tile),
+        // `Orbit` uses the isohedral orbit slot directly (family-gated
+        // `seed` = aspect index, shape-class fallback for non-IH tiles,
+        // always inside the 4-entry ramp); the front end picks the
+        // orbit ramp (`paint::ORBIT_PALETTE`). The orbit reflected
+        // shade is a paint-side rule (`paint::tile_rgb`): the engine
+        // never emits reflected IH tiles, so the raster index space
+        // stays the 4-entry ramp (`palette_slot` clamps either way).
+        ColorMode::Orbit => crate::paint::orbit_index(tile),
     }
 }
 

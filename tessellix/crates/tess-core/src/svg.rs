@@ -1192,6 +1192,50 @@ mod tests {
     }
 
     #[test]
+    fn mirrored_ih_tiles_render_the_darkened_orbit_shade() {
+        // B1 reflected-shade pin through the REAL mirror mechanism:
+        // `--mirror` exports run every tile through `mirror_tiles` —
+        // the only production route that raises `reflected` on an IH
+        // tile (the IH engine itself emits `false`; no emitter is
+        // fabricated here). The fill path (`tile_rgb`) must paint the
+        // mirrored copy as the darkened shade of its OWN orbit slot:
+        // a luma claim plus the exact slot-shade identity, never a
+        // color equality with another slot.
+        use crate::paint::{orbit_shade, tile_rgb, ORBIT_PALETTE};
+        let luma = |c: u32| {
+            let (r, g, b) = rgb(c);
+            0.2126 * r as f64 + 0.7152 * g as f64 + 0.0722 * b as f64
+        };
+        let bbox = BBox::new(Vec2::new(-1.0, -1.0), Vec2::new(3.0, 3.0));
+        for seed in 0..4u32 {
+            let mut base = tile(&[(0.0, 0.0), (1.0, 0.0), (1.5, 0.5), (1.0, 1.0), (0.0, 1.0)]);
+            base.family = crate::tiling::FamilyTag::Isohedral;
+            base.seed = seed;
+            let mirrored = mirror_tiles(&[base.clone()], 1.0);
+            assert!(mirrored[0].reflected, "mirror must raise the flag");
+            assert_eq!(mirrored[0].family, crate::tiling::FamilyTag::Isohedral);
+            let base_c = tile_rgb(ColorMode::Orbit, &base);
+            let mir_c = tile_rgb(ColorMode::Orbit, &mirrored[0]);
+            assert_eq!(base_c, ORBIT_PALETTE[seed as usize], "unmirrored orbit {seed}");
+            assert_eq!(mir_c, orbit_shade(ORBIT_PALETTE[seed as usize]), "mirrored orbit {seed}");
+            assert!(
+                luma(base_c) - luma(mir_c) >= 20.0,
+                "orbit {seed}: the mirrored fill must read darker"
+            );
+            // End-to-end through the fill pass: the mirrored svg_body
+            // carries the shade color, the plain one never does.
+            let want = {
+                let (r, g, b) = rgb(mir_c);
+                format!("rgb({r},{g},{b})")
+            };
+            let plain_body = svg_body(&[base.clone()], &bbox, ColorMode::Orbit, false, false);
+            let mir_body = svg_body(&[base.clone()], &bbox, ColorMode::Orbit, false, true);
+            assert!(mir_body.contains(&want), "mirrored export missing shade {want}");
+            assert!(!plain_body.contains(&want), "plain export leaked the shade {want}");
+        }
+    }
+
+    #[test]
     fn pattern_gray_emission_is_gray_only() {
         // End-to-end SVG emission through tile_rgb: one tile per seed
         // 0..8 → the eight PATTERN_GRAY_PALETTE values, no hue palette

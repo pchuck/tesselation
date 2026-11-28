@@ -516,7 +516,7 @@ fn walk_index(n: usize, cur: Option<usize>, step: i32) -> Option<usize> {
     Some(((cur + step).rem_euclid(n as i32)) as usize)
 }
 
-/// The shared color-mode selector row: all ten modes in
+/// The shared color-mode selector row: all eleven modes in
 /// [`ColorMode::ALL`] order as selectable labels, `Some(current)`
 /// highlighting the active one, optionally led by a `default` label
 /// (option `None`) — the Browse band's "follow each tiling's own
@@ -1808,6 +1808,7 @@ impl GuiApp {
             ColorMode::Metatile => &paint::METATILE_PALETTE,
             ColorMode::Orientation => &paint::ORIENTATION_PALETTE,
             ColorMode::Level => &paint::LEVEL_PALETTE,
+            ColorMode::Orbit => &paint::ORBIT_PALETTE,
             _ => &paint::PALETTE,
         };
         // Identity palette with one entry per slot of the selected
@@ -4293,12 +4294,12 @@ mod tests {
         })
     }
 
-    /// The band paints `default` plus the ten [`ColorMode::ALL`] labels
-    /// and records eleven hit rects — the same option list as the
+    /// The band paints `default` plus the eleven [`ColorMode::ALL`] labels
+    /// and records twelve hit rects — the same option list as the
     /// Render detail panel through the shared `mode_selector_row`
-    /// (whose render variant, without `include_default`, pins ten).
+    /// (whose render variant, without `include_default`, pins eleven).
     #[test]
-    fn preview_mode_row_lists_default_plus_ten_modes() {
+    fn preview_mode_row_lists_default_plus_eleven_modes() {
         use tess_core::view::ColorMode;
         let ectx = egui::Context::default();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
@@ -4311,7 +4312,7 @@ mod tests {
             assert!(text.contains(m.label()), "band missing mode label {:?}: {text:?}", m.label());
         }
         // The shared row's render-site variant (include_default = false,
-        // as `draw_render` calls it) offers exactly the ten modes.
+        // as `draw_render` calls it) offers exactly the eleven modes.
         let out = ectx.run(
             egui::RawInput {
                 screen_rect: Some(screen),

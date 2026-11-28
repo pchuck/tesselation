@@ -48,8 +48,10 @@ pub enum FamilyTag {
     /// The Two-Uniform (k=2) set: 20 kuniform — shares the Uniform
     /// polygon-type rule (one color per polygon type across both tabs).
     TwoUniform,
-    /// The isohedral gallery (IH1–IH45 subset): tagged for identity;
-    /// no palette rule reads it yet (colors unchanged).
+    /// The isohedral gallery (IH1–IH45 subset): the gate for the
+    /// `Orbit` palette rule (`paint::orbit_class` reads `seed` as the
+    /// orbit label only under this tag); identity-only for every other
+    /// mode (colors unchanged).
     Isohedral,
     /// Hat aperiodic monotile (tag arrives with Landing B; no rule arm).
     Hat,

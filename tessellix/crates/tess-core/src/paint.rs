@@ -145,6 +145,61 @@ pub const ORIENTATION_PALETTE: [u32; 4] = [
     0xA66BE0, // 3: violet — anti-diagonal (135°)
 ];
 
+/// Dedicated 4-entry ramp for [`ColorMode::Orbit`] (see `crate::view`):
+/// one tone per isohedral orbit (the engine's aspect index, 0..NA with
+/// NA ≤ 4 — IH1 1, IH7 3, IH6/IH27/IH29 4). Four maximally separated
+/// hues on a dark background; distinct from every other ramp (pinned in
+/// the tests below). The non-isohedral shape-class fallback folds into
+/// the same 4 slots, so all four appear for every family. The table is
+/// byte-pinned in the tests below.
+pub const ORBIT_PALETTE: [u32; 4] = [
+    0xF6A800, // 0: amber
+    0x2FBF71, // 1: jade
+    0xE84855, // 2: red
+    0x4C6EF5, // 3: indigo
+];
+
+/// Isohedral symmetry-orbit class of a tile: `Some(seed)` for
+/// [`FamilyTag::Isohedral`] tiles — the IH engine emits `(poly, aspect)`
+/// (`isohedral/engine.rs`) and the instance layer writes the aspect
+/// index through `seed`, so `seed` IS the orbit label (one orbit per
+/// transitivity class: IH1 → 0, IH6 → 0..3, IH7 → 0..2, IH27/IH29 →
+/// 0..3) — and `None` for every other family. The family tag is the
+/// gate: `seed` is overloaded elsewhere (reptile orientations `1..=12`,
+/// pinwheel child slots `1..=5`), and those tiles must never dispatch
+/// through the orbit path.
+pub fn orbit_class(tile: &Tile) -> Option<usize> {
+    if tile.family == crate::tiling::FamilyTag::Isohedral {
+        Some(tile.seed as usize)
+    } else {
+        None
+    }
+}
+
+/// The [`ORBIT_PALETTE`] slot of a tile: the orbit class when gated
+/// (isohedral), else the shape-class fallback (non-IH tiles keep their
+/// geometric shape reading, folded into the 4-slot orbit space so the
+/// ramp is never indexed out of range). Shared by [`tile_rgb`] and
+/// raster's `color_index` (M192 sync).
+pub fn orbit_index(tile: &Tile) -> usize {
+    orbit_class(tile).unwrap_or_else(|| shape_class(&tile.poly)) % ORBIT_PALETTE.len()
+}
+
+/// The reflected-tile shade of an orbit tone: every channel multiplied
+/// by 0.75 (rounded half-up), scaling Rec.709 luma to exactly 0.75× —
+/// the same hue, one step darker. A reflected isohedral tile renders
+/// its orbit slot through this: the shade carries the reflection while
+/// the orbit color keeps carrying the identity (a shade of the same
+/// slot, never a new slot). Deliberately distinct from
+/// [`reflected_accent`], the `--highlight-reflected` accent that
+/// *lightens* toward white — this rule belongs to the `Orbit` mode
+/// itself and is keyed on the IH family gate, not on the export toggle.
+pub fn orbit_shade(color: u32) -> u32 {
+    let dark = |v: u32| (3 * v + 2) / 4;
+    let (r, g, b) = ((color >> 16) & 0xFF, (color >> 8) & 0xFF, color & 0xFF);
+    (dark(r) << 16) | (dark(g) << 8) | dark(b)
+}
+
 /// Dominant undirected axis of a polygon, in degrees in [0, 180): the
 /// angle (undirected, so θ and θ+180 are the same axis) of the direction
 /// carrying the most total edge length (degenerate edges skipped).
@@ -658,9 +713,22 @@ fn tile_color(mode: ColorMode, tile: &Tile) -> u32 {
             ColorMode::Metatile => metatile_class(tile),
             ColorMode::Orientation => orientation_class(&tile.poly),
             ColorMode::Level => level_class(tile),
+            ColorMode::Orbit => orbit_index(tile),
         },
     };
-    palette_for(mode)[idx]
+    let base = palette_for(mode)[idx];
+    // B1 orbit reflected shade: a reflected isohedral tile renders its
+    // orbit tone darkened (multiply-luma 0.75) — the shade of the same
+    // slot, orbit identity intact. Scoped to the orbit rule's own gate
+    // (`Isohedral` + `Orbit` mode): every other mode, and the
+    // non-IH orbit fallback slots, are exactly `base` (the
+    // `--highlight-reflected` accent stays an orthogonal, toggle-gated
+    // rule applied by [`tile_rgb_reflected`] on top).
+    if mode == ColorMode::Orbit && tile.reflected && orbit_class(tile).is_some() {
+        orbit_shade(base)
+    } else {
+        base
+    }
 }
 
 /// The ramp a mode paints with (the table [`tile_rgb`] indexes after its
@@ -675,6 +743,7 @@ pub fn palette_for(mode: ColorMode) -> &'static [u32] {
         ColorMode::Metatile => &METATILE_PALETTE,
         ColorMode::Orientation => &ORIENTATION_PALETTE,
         ColorMode::Level => &LEVEL_PALETTE,
+        ColorMode::Orbit => &ORBIT_PALETTE,
         ColorMode::Single | ColorMode::Pattern | ColorMode::Shape | ColorMode::Proto => &PALETTE,
     }
 }
@@ -698,7 +767,7 @@ pub fn lighten(color: u32, t: u32) -> u32 {
 /// color. At `t = 140` (≈55%) the map is per-channel strictly increasing
 /// — so distinct base colors stay distinct — and no lightened entry lands
 /// on any base entry of the same ramp (pinned in the tests below for all
-/// seven ramps, with the worst-case Rec.709 luma lift pinned at ≥ 20).
+/// eight ramps, with the worst-case Rec.709 luma lift pinned at ≥ 20).
 pub fn reflected_accent(color: u32) -> u32 {
     lighten(color, REFLECTED_ACCENT_T)
 }
@@ -706,8 +775,9 @@ pub fn reflected_accent(color: u32) -> u32 {
 /// How far toward white a highlighted tile's color moves (see
 /// [`reflected_accent`]). Chosen as the largest blend that keeps every
 /// ramp's lightened table both injective and disjoint from its own base
-/// table at 8-bit precision (verified for all seven ramps and four
-/// candidate blends at Landing B time).
+/// table at 8-bit precision (verified for the seven ramps and four
+/// candidate blends at Landing B time; the eighth ramp, `ORBIT_PALETTE`,
+/// re-verified under the same law when the `Orbit` mode landed).
 pub const REFLECTED_ACCENT_T: u32 = 140;
 
 /// The reflected-highlight twin of a front-end palette: for each entry of
@@ -1584,6 +1654,191 @@ mod tests {
             {
                 assert_ne!(ORIENTATION_PALETTE[i], other, "orientation entry {i} collides with another ramp");
             }
+        }
+    }
+
+    #[test]
+    fn orbit_palette_is_pinned_and_distinct() {
+        // The pinned 4-entry orbit ramp (one tone per isohedral orbit).
+        const EXPECTED: [u32; 4] = [0xF6A800, 0x2FBF71, 0xE84855, 0x4C6EF5];
+        assert_eq!(ORBIT_PALETTE, EXPECTED);
+        // All distinct, and none of them equal to any entry of the
+        // other seven ramps — the orbit table is its own ramp.
+        for i in 0..ORBIT_PALETTE.len() {
+            for j in (i + 1)..ORBIT_PALETTE.len() {
+                assert_ne!(ORBIT_PALETTE[i], ORBIT_PALETTE[j], "entries {i} and {j} collide");
+            }
+            for &other in PALETTE.iter()
+                .chain(GRAY_PALETTE.iter())
+                .chain(PATTERN_GRAY_PALETTE.iter())
+                .chain(ROLE_PALETTE.iter())
+                .chain(METATILE_PALETTE.iter())
+                .chain(LEVEL_PALETTE.iter())
+                .chain(ORIENTATION_PALETTE.iter())
+            {
+                assert_ne!(ORBIT_PALETTE[i], other, "orbit entry {i} collides with another ramp");
+            }
+        }
+    }
+
+    /// An isohedral tile with the given aspect index (seed) and chirality.
+    fn ih_tile(seed: u32, reflected: bool) -> Tile {
+        Tile {
+            family: crate::tiling::FamilyTag::Isohedral,
+            reflected,
+            proto: 0,
+            seed,
+            level: 0,
+            poly: poly_with_n_vertices(6),
+        }
+    }
+
+    #[test]
+    fn orbit_class_is_gated_on_the_isohedral_tag() {
+        // Isohedral: Some(seed) — the aspect index IS the orbit label.
+        for seed in 0..4u32 {
+            assert_eq!(orbit_class(&ih_tile(seed, false)), Some(seed as usize), "IH seed {seed}");
+        }
+        // Every other family tag: None — the seed overload (reptile
+        // orientations 1..=12, pinwheel child slots 1..=5) must never
+        // dispatch through the orbit path.
+        use crate::tiling::FamilyTag;
+        for family in [
+            FamilyTag::None,
+            FamilyTag::Penrose,
+            FamilyTag::Andritz,
+            FamilyTag::Uniform,
+            FamilyTag::TwoUniform,
+            FamilyTag::Hat,
+            FamilyTag::Turtle,
+            FamilyTag::Spectre,
+        ] {
+            for seed in [0u32, 1, 5, 7, 12] {
+                let t = Tile {
+                    family,
+                    reflected: false,
+                    proto: 0,
+                    seed,
+                    level: 0,
+                    poly: poly_with_n_vertices(6),
+                };
+                assert_eq!(orbit_class(&t), None, "{family:?} seed {seed} must not read the orbit path");
+            }
+        }
+    }
+
+    #[test]
+    fn orbit_index_is_the_slot_or_the_shape_fallback() {
+        // Gated tiles land on their orbit slot directly (NA ≤ 4).
+        for seed in 0..4u32 {
+            assert_eq!(orbit_index(&ih_tile(seed, false)), seed as usize, "IH seed {seed}");
+        }
+        // Non-IH tiles fold the shape class into the 4-slot ramp — the
+        // index space never leaves the ramp (tile_rgb indexes it
+        // unclamped; palette_slot clamps the same range idempotently).
+        for n in 3..=12usize {
+            let t = Tile {
+                family: crate::tiling::FamilyTag::None,
+                reflected: false,
+                proto: 0,
+                seed: 5,
+                level: 0,
+                poly: poly_with_n_vertices(n),
+            };
+            let slot = orbit_index(&t);
+            assert!(slot < ORBIT_PALETTE.len(), "fallback slot {slot} out of the ramp");
+            assert_eq!(slot, shape_class(&t.poly) % ORBIT_PALETTE.len(), "n={n} fallback");
+        }
+        // A hypothetical over-cap IH seed (the engine caps NA at 4)
+        // would fold into the ramp too — total, never out of range.
+        assert_eq!(orbit_index(&ih_tile(7, false)), 7 % ORBIT_PALETTE.len());
+    }
+
+    #[test]
+    fn orbit_shade_law_is_pinned() {
+        // Multiply-luma 0.75: every channel `(3v + 2) / 4` (rounded
+        // half-up) — the exact table for the ramp.
+        const SHADED: [u32; 4] = [0xB97E00, 0x238F55, 0xAE3640, 0x3953B8];
+        for (base, want) in ORBIT_PALETTE.iter().zip(SHADED) {
+            assert_eq!(orbit_shade(*base), want, "{base:#08x}");
+        }
+        // Law on raw channels.
+        assert_eq!(orbit_shade(0x000000), 0x000000);
+        assert_eq!(orbit_shade(0xFFFFFF), 0xBFBFBF); // (3·255+2)/4 = 191
+        // Rec.709 luma lands on 0.75× within rounding, strictly darker
+        // by ≥ 20 for every slot, and the shaded table stays distinct
+        // from the base table (a shaded tile never impersonates another
+        // orbit's unreflected tone).
+        let luma = |c: u32| {
+            let (r, g, b) = rgb(c);
+            0.2126 * r as f64 + 0.7152 * g as f64 + 0.0722 * b as f64
+        };
+        let mut shades = Vec::new();
+        for &c in &ORBIT_PALETTE {
+            let s = orbit_shade(c);
+            assert!(!ORBIT_PALETTE.contains(&s), "{c:#08x}: shade impersonates a base slot");
+            assert!(luma(c) - luma(s) >= 20.0, "{c:#08x}: luma drop {}", luma(c) - luma(s));
+            assert!((luma(s) - 0.75 * luma(c)).abs() <= 1.0, "{c:#08x}: luma not 0.75×");
+            shades.push(s);
+        }
+        for i in 0..shades.len() {
+            for j in (i + 1)..shades.len() {
+                assert_ne!(shades[i], shades[j], "shaded slots {i} and {j} merge");
+            }
+        }
+    }
+
+    #[test]
+    fn orbit_mode_paints_the_ramp_and_shades_reflected_ih() {
+        // The hazard-2 cross-check: an IH tile in Orbit mode reads the
+        // orbit ramp, never the rainbow (every Orbit color is an
+        // ORBIT_PALETTE entry, every Pattern color a PALETTE entry, the
+        // tables are disjoint — pinned above).
+        for seed in 0..4u32 {
+            let t = ih_tile(seed, false);
+            assert_eq!(tile_rgb(ColorMode::Orbit, &t), ORBIT_PALETTE[seed as usize]);
+            assert_ne!(tile_rgb(ColorMode::Orbit, &t), tile_rgb(ColorMode::Pattern, &t));
+            // Reflected IH: the same slot, darkened — strictly darker
+            // in Rec.709 luma (a shade pin, not a color equality with
+            // any other slot).
+            let r = ih_tile(seed, true);
+            let base = tile_rgb(ColorMode::Orbit, &ih_tile(seed, false));
+            let got = tile_rgb(ColorMode::Orbit, &r);
+            assert_eq!(got, orbit_shade(base), "reflected orbit {seed}");
+            let luma = |c: u32| {
+                let (rr, gg, bb) = rgb(c);
+                0.2126 * rr as f64 + 0.7152 * gg as f64 + 0.0722 * bb as f64
+            };
+            assert!(luma(base) - luma(got) >= 20.0, "orbit {seed}: reflected must read darker");
+            // The highlight toggle composes on top of the shade:
+            // tile_rgb_reflected keys the accent off the mode color.
+            assert_eq!(
+                tile_rgb_reflected(ColorMode::Orbit, &r, true),
+                reflected_accent(got),
+                "orbit {seed}: highlight composes over the shade"
+            );
+        }
+        // Reflected NON-IH tiles keep their plain fallback slot: the
+        // shade belongs to the orbit rule's own gate (mirrored hats
+        // still read through `--highlight-reflected`, never silently).
+        for family in [
+            crate::tiling::FamilyTag::None,
+            crate::tiling::FamilyTag::Hat,
+            crate::tiling::FamilyTag::Penrose,
+        ] {
+            let t = Tile {
+                family,
+                reflected: true,
+                proto: 0,
+                seed: 1,
+                level: 0,
+                poly: poly_with_n_vertices(5),
+            };
+            assert_eq!(
+                tile_rgb(ColorMode::Orbit, &t),
+                ORBIT_PALETTE[shape_class(&t.poly) % ORBIT_PALETTE.len()],
+                "{family:?}: unshaded fallback"
+            );
         }
     }
 
