@@ -2,7 +2,7 @@
 //! the TUI (UI-3; the owner prefers the TUI layout):
 //!
 //! * **Browse** — the whole window is the card grid: a tab band (the
-//!   ten category tabs + a search field, one wrapping row) over
+//!   eleven category tabs + a search field, one wrapping row) over
 //!   section headers (crystal systems on the Wallpaper tab, rank bands
 //!   on the Laves tab) and cards with lazily generated previews
 //!   (shared `tess_core::raster`). The Wallpaper tab opens

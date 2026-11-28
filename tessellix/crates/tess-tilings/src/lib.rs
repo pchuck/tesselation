@@ -1298,7 +1298,7 @@ vec![11, 20, 36, 17, 15, 5, 30, 8, 23, 6, 18],
     /// both tokens. Pinned against the registry, never against a
     /// hand-maintained table: a doc that loses a token, an extra token, or a
     /// stale token (or a registry symmetry change that no doc reflects)
-    /// fails here with the id and the mismatch. Covers all 169 registered
+    /// fails here with the id and the mismatch. Covers all 170 registered
     /// tilings.
     #[test]
     fn tiling_docs_metadata_tokens_match_registry() {

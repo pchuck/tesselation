@@ -45,7 +45,10 @@ cargo run -p tess-tui -- explore --tiling square --top-k 3 --out leaderboard.jso
 
 All `export` flags (`--tiling`, `--width/--height`, `--scale`,
 `--rotation`, `--mode`, `--strapwork`, `--deform`, `--decoration`,
-`--band-w`, `--center`, `--param`, `--out`) are tabulated in
+`--band-w`, `--center`, `--param`, `--out`, `--medallion-weave`,
+`--motif`, `--highlight-supertiles`, `--mirror`, `--dual-overlay`,
+`--symmetry-overlay`, `--vertex-orbits`, `--highlight-reflected`,
+`--large-tile-outline`, `--tile-marks`) are tabulated in
 [docs/USAGE.md](docs/USAGE.md), together with the full walkthrough of
 Browse mode, search, Render mode, keybindings, and mouse behavior.
 

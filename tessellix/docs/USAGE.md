@@ -21,7 +21,7 @@ cargo run -p tess-tui -- export --tiling truncated-hexagonal \
 |---|---|---|
 | `--tiling ID` | — (required) | tiling id, see `list` |
 | `--width` / `--height` | 1200 / 800 | SVG canvas size in px |
-| `--scale` | the tiling's declared scale (1.0 for most tilings) | uniform scale; explicit `--scale` wins (1.0 → ~20 world units tall) |
+| `--scale` | the tiling's declared scale | uniform scale; explicit `--scale` wins (1.0 → ~20 world units tall) |
 | `--rotation` | 0 | rotation in degrees |
 | `--center X,Y` | origin | center the view at world (X, Y) — finite values |
 | `--param ID=VALUE` | — (optional) | override a tiling parameter for this run (see `list` for the parameter's id/type); repeatable |
@@ -90,10 +90,15 @@ cancels, `Tab`/`1`–`9`/`0` still switch tabs, `Backspace` deletes.
 **Render mode** — the selected tiling fills the whole terminal (one
 character cell = one pixel, no chrome but the status bar):
 ` name [id] · group · tiles n │ esc back · ←/→ prev/next · hjkl pan ·
-+/- zoom · c color · r reset · p params `. `←`/`→` walk to the
++/- zoom · c/d color cycle/reset · f/o/m aperiodic toggles · r reset ·
+p params `. `←`/`→` walk to the
 previous/next tiling in the current tab's order (the Browse grid cursor
 follows), `hjkl` pan, `+`/`-` or the mouse wheel zoom, `c` cycles the
-color mode, `r` resets the view, `p` toggles a parameter overlay (when
+color mode and `d` resets it, `f`/`o` toggle the aperiodic canvas
+overlays (reflected-hat highlight / large-tile outline) and `m` toggles
+the isohedral tile-marks overlay (marks render in SVG exports; the
+character-cell canvas deliberately ignores them), `r` resets the view,
+`p` toggles a parameter overlay (when
 the tiling has parameters) — while it is open, `←`/`→` step the parameter
 under the cursor and `↑`/`↓` move the cursor. `Esc` or `b` returns to
 Browse with the exact prior tab, cursor, and scroll position.
@@ -200,7 +205,10 @@ Like the TUI, it is a **single-pane, two-mode browser** over the shared
   scroll to zoom anchored at the cursor). A top strip offers `← back`,
   `◀`/`▶` prev/next (walking the current tab's order, wrapping), a
   params toggle, a zoom cluster (`−` / live zoom-percentage / `+`,
-  where clicking the percentage resets 100%) and `⟲ reset`; the
+  where clicking the percentage resets 100%) and `⟲ reset`; three
+  overlay checkboxes (`large-tile outline`, `highlight reflected`,
+  `tile marks`) mirror the export-side `--large-tile-outline`,
+  `--highlight-reflected`, and `--tile-marks` flags on the canvas; the
   `+`/`−` keys zoom by the same step around the canvas center (so
   zoom works without wheel/pinch gestures, which some desktops strip).
   **Escape** and `← back` both return to
