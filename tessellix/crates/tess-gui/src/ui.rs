@@ -8,15 +8,27 @@
 //!   (shared `tess_core::raster`). The Wallpaper tab opens
 //!   with a catalog note (since M85 all 17 groups are represented, the
 //!   note reports the completed catalog).
-//!   Clicking a card opens Render mode.
+//!   Clicking a card opens Render mode. The keyboard mirrors the
+//!   TUI's Browse model (G4/G5): arrows + `j`/`k`/`l` walk the
+//!   filtered grid (the cursor IS the selection, so per-tab memory
+//!   follows), `Enter`/`Space` open the cursor's card, `1`–`9`/`0`
+//!   jump tabs, and `/` focuses the search field. All of it sits
+//!   behind the `!ctx.wants_keyboard_input()` guard (the `+`/`−`
+//!   pattern): while a text field owns the keyboard nothing moves
+//!   and every character types through.
 //! * **Render** — the whole window is the canvas (drag-pan,
 //!   wheel-zoom) with a top strip (`← back`, `◀`/`▶` prev/next in the
-//!   tab order, a params toggle, a zoom cluster `− [nnn%] +` whose
+//!   tab order, a params toggle, the G2a `center X,Y` field + `⌖ set`
+//!   (the GUI twin of the export's `--center`: a user-SPECIFIED
+//!   viewport center written straight to `viewport.center`, never a
+//!   `reset_view`/hook re-seed), a zoom cluster `− [nnn%] +` whose
 //!   percentage label doubles as zoom-reset, reset) and a collapsible
 //!   bottom panel holding the params, color mode, and symmetry
 //!   readout. The `+`/`−` keys zoom around the canvas center (wheel
 //!   anchors at the cursor). Escape or `← back` returns to Browse
-//!   exactly as left (same tab + selection).
+//!   exactly as left (same tab + selection); the Escape/arrow walk
+//!   keys share the same text-field guard as Browse (mid-edit
+//!   arrows move the field's cursor, not the tiling).
 //! * **Physical zoom controls** — the wheel/pinch gestures don't
 //!   arrive on every desktop (virtual/X11 sessions can strip them), so
 //!   both modes carry clickable `−`/`+` buttons: the Render strip
@@ -227,9 +239,11 @@ pub struct GuiApp {
     zoom_default: f64,
     /// The About panel is open: app name + version, the data
     /// attributions rendered content draws on, and the pointer at the
-    /// per-tiling source docs. Toggled by the H key and the title-bar
-    /// About button; closed by H again or the panel's × button.
-    /// Purely an overlay — it enters no RenderKey/cache key.
+    /// per-tiling source docs. Toggled by the Shift+H key and the
+    /// title-bar About button; closed by Shift+H again or the panel's
+    /// × button (lowercase `h` belongs to the Browse cursor — the
+    /// G4 walk, see [`GuiApp::browse_keys`]). Purely an overlay — it
+    /// enters no RenderKey/cache key.
     about_open: bool,
     /// The Browse preview color mode override (the preview band's mode
     /// selector): `None` = each card previews in its tiling's own
@@ -270,6 +284,20 @@ pub struct GuiApp {
     /// precedent).
     #[cfg_attr(not(test), allow(dead_code))]
     preview_mode_rects: Vec<(Option<ColorMode>, egui::Rect)>,
+    /// G2a — the GUI twin of the export's `--center`: the raw `X,Y`
+    /// text of the render bar's center field, sitting next to the
+    /// canvas. Applied only through [`GuiApp::apply_center_input`],
+    /// which writes `app.viewport.center` directly (pan semantics) —
+    /// never `select_id` / `reset_view` / the `default_view_center`
+    /// hook (the M220 invariant: only `App::new` and `⟲ reset`
+    /// re-seed the camera). Enter while the field is focused, or the
+    /// adjacent `set` button, are the two commit paths.
+    center_input: String,
+    /// Diagnostics for the headless center-control test: the `set`
+    /// button's rect recorded by the last render-bar pass (the
+    /// `card_rects` precedent — production never reads it).
+    #[cfg_attr(not(test), allow(dead_code))]
+    center_set_rect: Option<egui::Rect>,
 }
 
 /// What determines the canvas `TilingResult`: the tiling id, the
@@ -514,6 +542,50 @@ fn walk_index(n: usize, cur: Option<usize>, step: i32) -> Option<usize> {
     }
     let cur = cur.unwrap_or(0).min(n - 1) as i32;
     Some(((cur + step).rem_euclid(n as i32)) as usize)
+}
+
+/// The `1`–`9`/`0` tab-jump table (G5, the TUI's Browse digits mirrored
+/// at `app_ui.rs` `handle_key`: `'1'..='9' → c − '1'`, `'0' → 9`). The
+/// eleventh tab has no digit — the same ceiling the TUI keeps, and the
+/// reason the lookup is a table rather than arithmetic on the key.
+const BROWSE_TAB_KEYS: [(egui::Key, usize); 10] = [
+    (egui::Key::Num1, 0),
+    (egui::Key::Num2, 1),
+    (egui::Key::Num3, 2),
+    (egui::Key::Num4, 3),
+    (egui::Key::Num5, 4),
+    (egui::Key::Num6, 5),
+    (egui::Key::Num7, 6),
+    (egui::Key::Num8, 7),
+    (egui::Key::Num9, 8),
+    (egui::Key::Num0, 9),
+];
+
+/// The explicit id of the Browse search field: the `/` key focuses it
+/// through [`egui::Memory::request_focus`] without knowing its rect,
+/// and the headless focus test asserts exactly this id.
+fn browse_search_id() -> egui::Id {
+    egui::Id::new("browse-search")
+}
+
+/// The explicit id of the G2a render-bar center field, so the headless
+/// Enter-commit test can focus it the same way `/` focuses the search
+/// field.
+fn center_input_id() -> egui::Id {
+    egui::Id::new("center-input")
+}
+
+/// The G2a center-field parse — the CLI `--center` shape: split on the
+/// first comma, both components finite `f64` (mirrors the `tess-tui`
+/// parse: `split_once(',')` + `finite()`). GUI-only refinement: each
+/// side is trimmed, because a text box collects stray spaces the
+/// argv never sees. `None` = malformed or non-finite — the caller
+/// keeps the current center.
+fn parse_center_input(s: &str) -> Option<(f64, f64)> {
+    let (x, y) = s.split_once(',')?;
+    let x: f64 = x.trim().parse().ok()?;
+    let y: f64 = y.trim().parse().ok()?;
+    (x.is_finite() && y.is_finite()).then_some((x, y))
 }
 
 /// The shared color-mode selector row: all eleven modes in
@@ -763,6 +835,8 @@ impl GuiApp {
             large_tile_outline: false,
             tile_marks: false,
             preview_mode_rects: Vec::new(),
+            center_input: String::new(),
+            center_set_rect: None,
         }
     }
 
@@ -826,10 +900,19 @@ impl eframe::App for GuiApp {
             GuiMode::Render => self.draw_render(ctx),
         }
 
-        // The H key toggles the About panel. Guarded against text-field
-        // focus (Browse's search field) exactly like the +/- zoom keys —
-        // typing H there keeps its character.
-        if !ctx.wants_keyboard_input() && ctx.input(|i| i.key_pressed(egui::Key::H)) {
+        // The Shift+H key toggles the About panel. Guarded against
+        // text-field focus (Browse's search field) exactly like the
+        // +/- zoom keys — typing H there keeps its character. Uppercase
+        // only: egui keys carry no letter case, so the Browse cursor
+        // claims lowercase `h` (the TUI's vim-left) while Shift+H keeps
+        // the About toggle (the TUI owns no About panel; the panel's
+        // hint line says so).
+        let shift_h = ctx.input(|i| {
+            i.events.iter().any(|e| {
+                matches!(e, egui::Event::Key { key: egui::Key::H, pressed: true, modifiers, .. } if modifiers.shift)
+            })
+        });
+        if !ctx.wants_keyboard_input() && shift_h {
             self.about_open = !self.about_open;
         }
         self.draw_about(ctx);
@@ -840,8 +923,8 @@ impl GuiApp {
     /// The About panel: app name + version, the data attributions
     /// rendered content actually draws on, and a one-line pointer at
     /// the per-tiling source docs (`docs/tilings/*.md`). A centered,
-    /// non-modal, non-resizable egui window toggled by the H key and
-    /// the title-bar About button — purely an overlay, so it enters
+    /// non-modal, non-resizable egui window toggled by the Shift+H key
+    /// and the title-bar About button — purely an overlay, so it enters
     /// no cache key or RenderKey. Closed by H again, the panel's ×
     /// button, or the About button (which flips the state).
     fn draw_about(&mut self, ctx: &egui::Context) {
@@ -875,7 +958,7 @@ impl GuiApp {
                 );
                 ui.separator();
                 ui.label("Per-tiling sources: docs/tilings/*.md");
-                ui.label("H toggles this panel · × closes");
+                ui.label("Shift+H toggles this panel · × closes");
             });
     }
 }
@@ -912,6 +995,17 @@ impl GuiApp {
             if minus {
                 self.step_card_columns(1);
             }
+            // G4+G5 — the Browse keyboard model (the TUI's `handle_key`
+            // Browse arm mirrored): arrows + `j`/`k`/`l` walk the
+            // filtered card grid, `Enter`/`Space` open the cursor's
+            // card, `1`–`9`/`0` jump tabs, `/` focuses the search
+            // field. Inside the SAME keyboard guard as +/−: every
+            // character typed into the search field keeps its
+            // character and moves nothing. (`h` rides the split case
+            // of egui keys: lowercase `h` steps the cursor left here,
+            // Shift+H stays the About-panel toggle in
+            // [`eframe::App::update`], see [`GuiApp::browse_keys`].)
+            self.browse_keys(ctx);
         }
         egui::CentralPanel::default().show(ctx, |ui| {
             self.search_jump();
@@ -1179,25 +1273,29 @@ impl GuiApp {
     /// collapsible bottom params / color-mode / symmetry panel.
     fn draw_render(&mut self, ctx: &egui::Context) {
         // Escape returns to Browse exactly as left (same tab +
-        // selection). Nothing in the render view can swallow the key:
-        // the search field is Browse-only, a focused param DragValue
-        // deliberately ignores left/right arrows in keyboard-edit mode
-        // (egui 0.29, drag_value.rs) and buttons never take focus on
-        // click, so Escape always reaches us.
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            self.mode = GuiMode::Browse;
-        }
-        // Left/Right walk the tab order (the TUI's render-mode
-        // prev/next). No widget in this view consumes left/right
-        // arrows — a focused param DragValue only eats Up/Down — so
-        // the keys are safe to bind unconditionally (key_pressed
-        // respects widget consumption, so a consumer would silence
-        // the walk automatically).
-        if ctx.input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
-            self.walk_render(-1);
-        }
-        if ctx.input(|i| i.key_pressed(egui::Key::ArrowRight)) {
-            self.walk_render(1);
+        // selection), and Left/Right walk the tab order (the TUI's
+        // render-mode prev/next). All three sit behind the Browse
+        // keyboard guard (the `+`/`−` pattern) for the G2a center
+        // field: a focused TextEdit locks its arrows (egui's
+        // focus-lock filter, so egui's own spatial focus-jump stays
+        // out of it too) WITHOUT consuming the events, and an
+        // unguarded binding would change tilings mid-edit. Escape is
+        // never swallowed: egui surrenders the field's focus in
+        // begin_pass (before the frame runs), so the Escape press
+        // that leaves the edit also exits here. (Before the center
+        // field the binding could stay unguarded: buttons never take
+        // focus on click and a focused DragValue ignores left/right,
+        // drag_value.rs.)
+        if !ctx.wants_keyboard_input() {
+            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.mode = GuiMode::Browse;
+            }
+            if ctx.input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
+                self.walk_render(-1);
+            }
+            if ctx.input(|i| i.key_pressed(egui::Key::ArrowRight)) {
+                self.walk_render(1);
+            }
         }
 
         egui::TopBottomPanel::top("render_bar").show(ctx, |ui| {
@@ -1215,6 +1313,38 @@ impl GuiApp {
                 let params_label = if self.params_open { "params ▾" } else { "params ▴" };
                 if ui.button(params_label).clicked() {
                     self.params_open = !self.params_open;
+                }
+                // G2a — the GUI twin of the export's `--center`: a
+                // user-specified viewport center next to the canvas
+                // (the drag-pan and the `⟲ reset` stay as they are;
+                // this is the THIRD center writer and the only
+                // user-SPECIFIED one). Both commit paths land in
+                // [`GuiApp::apply_center_input`] — a direct
+                // `viewport.center` assignment, never `reset_view`,
+                // `select_id` or the `default_view_center` hook (the
+                // M220 invariant). Declared BEFORE the stretchy name
+                // label: the right-to-left cluster overruns leftward
+                // into the slack on narrow windows (later widgets win
+                // hit-testing — the name label has always eaten that
+                // overflow; controls must not). Arrows typed in the
+                // field never trigger the walk: they ride the field's
+                // focus-lock filter behind the keyboard guard above.
+                ui.separator();
+                let center_field = ui.add(
+                    egui::TextEdit::singleline(&mut self.center_input)
+                        .hint_text("center X,Y")
+                        .id(center_input_id())
+                        .desired_width(90.0),
+                );
+                let center_enter =
+                    center_field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let center_resp = ui.button("⌖ set").on_hover_text(
+                    "set the viewport center to the field (world X,Y) — the GUI twin of --center; \
+                     Enter in the field does the same",
+                );
+                self.center_set_rect = Some(center_resp.rect);
+                if center_enter || center_resp.clicked() {
+                    self.apply_center_input();
                 }
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     ui.label(self.app.tiling().name());
@@ -1332,6 +1462,10 @@ impl GuiApp {
             ui.add(
                 egui::TextEdit::singleline(&mut self.search)
                     .hint_text("search")
+                    // Explicit id so the `/` key can `request_focus`
+                    // it (the G5 search-focus binding) and the
+                    // headless focus test can assert it.
+                    .id(browse_search_id())
                     .desired_width(160.0),
             );
             // Physical card-size controls (the wheel/pinch gestures
@@ -1425,6 +1559,158 @@ impl GuiApp {
         if let Some(id) = entry_selection(&self.tabs[idx], self.tab_selected[idx].as_deref()) {
             self.select_id_synced(id);
             self.tab_selected[idx] = Some(id.to_string());
+        }
+    }
+
+    /// The active tab's cards passing the current search filter, in
+    /// grid order — the list the browse cursor walks (the same
+    /// predicate `draw_card_grid` snapshots, so a cursor position is
+    /// an index into what the user actually sees).
+    fn browse_filtered_ids(&self) -> Vec<&'static str> {
+        self.tabs[self.active_tab]
+            .cards
+            .iter()
+            .filter(|c| search_matches(c, &self.search))
+            .map(|c| c.id)
+            .collect()
+    }
+
+    /// The G4 browse cursor: the selected card's index in the
+    /// filtered list. DERIVED from the selection (risk-of-drift rule:
+    /// the `walk_render` precedent moves the selection itself, so
+    /// `tab_selected` per-tab memory, `select_tab` restores, the
+    /// `search_jump` tab jump and the grid's scroll-to-selected
+    /// machinery all follow the cursor for free). When the selection
+    /// is filtered out (or lives in another tab after a search jump),
+    /// the TUI's `highlighted_card` fallback chain: the tab's
+    /// remembered card if it is in the list, else the first match.
+    fn browse_cursor_index(&self) -> Option<usize> {
+        let ids = self.browse_filtered_ids();
+        if ids.is_empty() {
+            return None;
+        }
+        if let Some(i) = ids.iter().position(|id| *id == self.app.selected_id()) {
+            return Some(i);
+        }
+        Some(
+            self.tab_selected[self.active_tab]
+                .as_deref()
+                .and_then(|m| ids.iter().position(|id| *id == m))
+                .unwrap_or(0),
+        )
+    }
+
+    /// Walk the browse cursor by `step` (±1 horizontally, ±cols
+    /// vertically, wrapping — the TUI's `move_cursor`), moving the
+    /// SELECTION itself so the per-tab selection memory updates in
+    /// the same stroke (constraint: cursor and `tab_selected` cannot
+    /// drift). Unlike `select_card` this stays in Browse — the cursor
+    /// moves the highlight, `Enter`/[`GuiApp::browse_open`] opens.
+    fn browse_walk(&mut self, step: i32) {
+        let ids = self.browse_filtered_ids();
+        let Some(cur) = self.browse_cursor_index() else {
+            return;
+        };
+        let Some(next) = walk_index(ids.len(), Some(cur), step) else {
+            return;
+        };
+        let id = ids[next];
+        self.select_id_synced(id);
+        self.tab_selected[self.active_tab] = Some(id.to_string());
+    }
+
+    /// `Enter`/`Space`: open the cursor's card through the EXACT
+    /// click path ([`GuiApp::select_card`] — selection + memory +
+    /// Render + re-expanded panel), the TUI's `open_render` analogue.
+    fn browse_open(&mut self) {
+        let Some(i) = self.browse_cursor_index() else {
+            return;
+        };
+        let id = self.browse_filtered_ids()[i];
+        self.select_card(id);
+    }
+
+    /// The Browse keyboard model (G4+G5 — the TUI `handle_key` Browse
+    /// arm mirrored), reached from `draw_browse` only while no widget
+    /// owns the keyboard, so nothing fires while the search field is
+    /// being typed in (the exact `+`/`−` guard):
+    ///
+    /// * arrows + `j`/`k`/`l` — walk the filtered grid; the row step
+    ///   is the last recorded column count (`card_grid_cols`, ≥ 1
+    ///   before the first grid pass). `h` steps left ONLY without
+    ///   Shift: egui `Key::H` carries no letter case, so uppercase
+    ///   `H` (Shift+H) is routed to the About panel instead — see the
+    ///   `H` handler in [`eframe::App::update`] (the deliberate
+    ///   deviation from the TUI, which owns no About panel).
+    /// * `Enter` / `Space` — open the cursor's card.
+    /// * `1`–`9` / `0` — jump to tab 1–9/10 (out-of-range digits are
+    ///   ignored, the TUI's `switch_tab_to` ceiling: the eleventh tab
+    ///   has no digit).
+    /// * `/` — focus the search field via `request_focus` on its
+    ///   explicit id. The search text is kept (a GUI field is edited
+    ///   in place; the TUI's `/`-clears-search would re-key
+    ///   `search_at_jump` for no benefit).
+    fn browse_keys(&mut self, ctx: &egui::Context) {
+        let (tab_jump, up, down, left, right, open, slash) = ctx.input(|i| {
+            let tab = BROWSE_TAB_KEYS
+                .iter()
+                .find(|(k, _)| i.key_pressed(*k))
+                .map(|&(_, idx)| idx);
+            // Lowercase `h` (no Shift) walks left; Shift+H belongs to
+            // the About panel. `key_pressed` cannot express the case
+            // split (it ignores modifiers), so inspect the events.
+            let h_left = i.events.iter().any(|e| {
+                matches!(e, egui::Event::Key { key: egui::Key::H, pressed: true, modifiers, .. } if !modifiers.shift)
+            });
+            (
+                tab,
+                i.key_pressed(egui::Key::ArrowUp) || i.key_pressed(egui::Key::K),
+                i.key_pressed(egui::Key::ArrowDown) || i.key_pressed(egui::Key::J),
+                i.key_pressed(egui::Key::ArrowLeft) || h_left,
+                i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::L),
+                i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space),
+                i.key_pressed(egui::Key::Slash),
+            )
+        });
+        if let Some(idx) = tab_jump {
+            if idx < self.tabs.len() {
+                self.select_tab(idx);
+            }
+            return;
+        }
+        let cols = self.card_grid_cols.max(1) as i32;
+        if up {
+            self.browse_walk(-cols);
+        }
+        if down {
+            self.browse_walk(cols);
+        }
+        if left {
+            self.browse_walk(-1);
+        }
+        if right {
+            self.browse_walk(1);
+        }
+        if open {
+            self.browse_open();
+        }
+        if slash {
+            ctx.memory_mut(|m| m.request_focus(browse_search_id()));
+            // A real integration pairs the Slash press with Text("/")
+            // in the same frame, and a TextEdit processes text the
+            // frame it gains focus (builder.rs checks has_focus when
+            // drawn) — without this, `/` would open the field already
+            // filtered on "/". Only the guard branch reaches here (no
+            // field had focus), so dropping the paired text is safe.
+            ctx.input_mut(|i| {
+                if let Some(pos) = i
+                    .events
+                    .iter()
+                    .rposition(|e| matches!(e, egui::Event::Text(t) if t == "/"))
+                {
+                    i.events.remove(pos);
+                }
+            });
         }
     }
 
@@ -1889,6 +2175,22 @@ impl GuiApp {
         }
     }
 
+    /// The G2a apply (the center field's two commit paths — the `set`
+    /// button and Enter-in-field — funnel here): parse the field
+    /// ([`parse_center_input`], the CLI `--center` shape) and write
+    /// `app.viewport.center` DIRECTLY, exactly like a pan. No
+    /// `select_id`, no `reset_view`, no `default_view_center` hook:
+    /// those stay the only center re-seeds (the M220 invariant pinned
+    /// by `select_id_preserves_user_pan_and_zoom`). A malformed or
+    /// non-finite input is a silent no-op — the user's framing
+    /// survives a typo. The canvas `RenderKey` includes the center,
+    /// so the next `draw_canvas` pass regenerates in the new framing.
+    fn apply_center_input(&mut self) {
+        if let Some((x, y)) = parse_center_input(&self.center_input) {
+            self.app.viewport.center = tess_core::Vec2::new(x, y);
+        }
+    }
+
     /// The zoom label shown between the −/+ buttons — the current zoom
     /// as a percentage of the construction baseline. Doubles as the
     /// reset button.
@@ -2300,6 +2602,8 @@ mod tests {
             large_tile_outline: false,
             tile_marks: false,
             preview_mode_rects: Vec::new(),
+            center_input: String::new(),
+            center_set_rect: None,
         }
     }
 
@@ -5005,5 +5309,448 @@ mod tests {
             detail.contains("source: Lu & Steinhardt (2007)"),
             "detail view must still paint the source line: {detail:?}"
         );
+    }
+
+    // -----------------------------------------------------------------
+    // G4+G5 — the Browse keyboard model, and G2a — the user-specified
+    // viewport center. Headless key injection: one `ctx.run` per
+    // frame, events ride `RawInput::events` (egui empties them after
+    // the run's first internal pass, so each injected key fires
+    // exactly once). The guard-swallowed branch gets the two-pass
+    // treatment: pass 1 establishes focus, pass 2 injects the keys
+    // and asserts nothing moved.
+    // -----------------------------------------------------------------
+
+    /// A `pressed: true` key event (egui 0.29 `Event::Key` shape).
+    fn key_ev(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }
+    }
+
+    /// One real headless frame of whichever mode `gui` is in (the
+    /// same dispatch `update()` performs), with injected events.
+    fn kbd_pass(
+        gui: &mut super::GuiApp,
+        ectx: &egui::Context,
+        screen: egui::Rect,
+        events: Vec<egui::Event>,
+    ) {
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            events,
+            ..Default::default()
+        };
+        let _ = ectx.run(input, |ectx| match gui.mode {
+            super::GuiMode::Browse => gui.draw_browse(ectx),
+            super::GuiMode::Render => gui.draw_render(ectx),
+        });
+    }
+
+    /// Park the cursor (selection) at filtered index `i` of the active
+    /// tab, exactly the way the walk leaves it, and run one warm pass
+    /// so `card_grid_cols` is the real grid's column count (0 before
+    /// the first grid pass; the walk's `max(1)` fallback is a cold-
+    /// startup detail no user hits).
+    fn park_cursor(gui: &mut super::GuiApp, ectx: &egui::Context, screen: egui::Rect, i: usize) {
+        let ids = gui.browse_filtered_ids();
+        gui.select_id_synced(ids[i]);
+        gui.tab_selected[gui.active_tab] = Some(ids[i].to_string());
+        kbd_pass(gui, ectx, screen, Vec::new());
+    }
+
+    /// The G2a parse: the CLI `--center` shape (split on the first
+    /// comma, both components finite `f64`) plus GUI trimming. Rejects
+    /// everything the CLI's `split_once(',')` + `finite()` rejects —
+    /// including `inf`/`NaN`, which parse but are not finite.
+    #[test]
+    fn parse_center_input_accepts_cli_shape_and_rejects_junk() {
+        assert_eq!(super::parse_center_input("3.5,-2.25"), Some((3.5, -2.25)));
+        // GUI-only refinement: a text box collects spaces argv never sees.
+        assert_eq!(super::parse_center_input(" -0.5 , 4 "), Some((-0.5, 4.0)));
+        assert_eq!(super::parse_center_input("0,0"), Some((0.0, 0.0)));
+        assert_eq!(super::parse_center_input("3.5"), None, "no comma");
+        assert_eq!(super::parse_center_input("1,2,3"), None, "second component not a number");
+        assert_eq!(super::parse_center_input("a,b"), None);
+        assert_eq!(super::parse_center_input(""), None);
+        assert_eq!(super::parse_center_input("inf,0"), None, "inf parses but is not finite (the CLI finite() check)");
+        assert_eq!(super::parse_center_input("0,nan"), None);
+    }
+
+    /// Guard branch A (no widget owns the keyboard): arrows and the
+    /// lowercase vim keys walk the FILTERED grid, and the walk moves
+    /// the selection itself — so `tab_selected` memory follows by
+    /// construction (the cursor/`tab_selected` drift constraint is
+    /// satisfied structurally, not by a sync call). `h` walks left
+    /// only WITHOUT Shift (egui keys carry no case; Shift+H stays the
+    /// About toggle handled in `update()`).
+    #[test]
+    fn browse_walk_keys_move_selection_and_tab_memory() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0));
+        let mut gui = fresh_gui();
+        let ids = gui.browse_filtered_ids();
+        assert!(ids.len() > 3, "tab 0 needs a walkable grid");
+        park_cursor(&mut gui, &ectx, screen, 0);
+        let cols = gui.card_grid_cols;
+        assert!(cols >= 1, "a real grid pass must record the column count");
+
+        // Right / left along the row.
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
+        assert_eq!(gui.app.selected_id(), ids[1], "ArrowRight steps one card");
+        assert_eq!(gui.tab_selected[0].as_deref(), Some(ids[1]), "tab memory moves with the cursor");
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::L, egui::Modifiers::NONE)]);
+        assert_eq!(gui.app.selected_id(), ids[2], "l steps right (TUI vim key)");
+
+        // Lowercase h steps left; Shift+H must NOT (it belongs to the
+        // About panel — the deliberate case split over the TUI).
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::H, egui::Modifiers::NONE)]);
+        assert_eq!(gui.app.selected_id(), ids[1], "plain h steps left");
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::H, egui::Modifiers::SHIFT)]);
+        assert_eq!(gui.app.selected_id(), ids[1], "Shift+H must not walk (About panel territory)");
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
+        assert_eq!(gui.app.selected_id(), ids[0], "ArrowLeft steps back");
+
+        // Row stepping uses the real recorded column count; k returns.
+        let row = cols % ids.len();
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowDown, egui::Modifiers::NONE)]);
+        assert_eq!(gui.app.selected_id(), ids[row], "ArrowDown steps one row (cols recorded by the grid pass)");
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::K, egui::Modifiers::NONE)]);
+        assert_eq!(gui.app.selected_id(), ids[0], "k steps back up one row");
+
+        // Wrapping both ways (walk_index's rem_euclid, the TUI ceiling
+        // semantics): left from 0 lands on the last card, right from
+        // there returns.
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
+        assert_eq!(gui.app.selected_id(), ids[ids.len() - 1], "walking left at 0 wraps to the last card");
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
+        assert_eq!(gui.app.selected_id(), ids[0], "walking right at the end wraps to the first");
+    }
+
+    /// G4: `Enter` opens the cursor's card through the EXACT click
+    /// path (`select_card`) — selection + tab memory + Render mode +
+    /// re-expanded params, the TUI's `open_render` mirror. `Space`
+    /// opens identically.
+    #[test]
+    fn browse_enter_and_space_open_the_cursor_card_like_a_click() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0));
+        let mut gui = fresh_gui();
+        let ids = gui.browse_filtered_ids();
+        park_cursor(&mut gui, &ectx, screen, 1);
+
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Enter, egui::Modifiers::NONE)]);
+        assert_eq!(gui.mode, super::GuiMode::Render, "Enter opens the cursor card");
+        assert_eq!(gui.app.selected_id(), ids[1], "Enter opens the cursor, not the neighbor");
+        assert_eq!(gui.tab_selected[gui.active_tab].as_deref(), Some(ids[1]));
+        assert!(gui.params_open, "opening re-expands the params panel, like a click");
+
+        // Back to Browse (Escape, no focus), move, open with Space.
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Escape, egui::Modifiers::NONE)]);
+        assert_eq!(gui.mode, super::GuiMode::Browse);
+        park_cursor(&mut gui, &ectx, screen, 3);
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Space, egui::Modifiers::NONE)]);
+        assert_eq!(gui.mode, super::GuiMode::Render, "Space opens like Enter");
+        assert_eq!(gui.app.selected_id(), ids[3]);
+    }
+
+    /// G5: `1`–`9`/`0` jump tabs (the TUI's Browse digits: `'1'..='9'`
+    /// → index − 1, `'0'` → 9; the eleventh tab keeps no digit and no
+    /// digit reaches past `tabs.len()`). The jumped tab restores its
+    /// remembered card — `select_tab`, the click path — and the cursor
+    /// (derived from the selection) is inside the new tab.
+    #[test]
+    fn browse_digit_keys_jump_tabs_within_bounds() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0));
+        let mut gui = fresh_gui();
+        assert_eq!(super::BROWSE_TAB_KEYS.len(), 10, "digits 1-9/0: ten keys, eleven tabs");
+        kbd_pass(&mut gui, &ectx, screen, Vec::new());
+
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Num3, egui::Modifiers::NONE)]);
+        assert_eq!(gui.active_tab, 2, "Num3 selects the third tab");
+        assert!(
+            gui.tabs[2].card_index_of(gui.app.selected_id()).is_some(),
+            "the jumped tab's selection must live in it"
+        );
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Num0, egui::Modifiers::NONE)]);
+        assert_eq!(gui.active_tab, 9, "Num0 selects the tenth tab (the TUI's rule)");
+        // Remembered-card restore rides along: visit 4 with a cursor,
+        // leave, come back.
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Num5, egui::Modifiers::NONE)]);
+        let ids4 = gui.browse_filtered_ids();
+        gui.select_id_synced(ids4[1]);
+        gui.tab_selected[4] = Some(ids4[1].to_string());
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Num2, egui::Modifiers::NONE)]);
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Num5, egui::Modifiers::NONE)]);
+        assert_eq!(gui.app.selected_id(), ids4[1], "the tab's remembered card comes back");
+    }
+
+    /// G5 + guard branch B: `/` focuses the search field (through
+    /// `request_focus` on its explicit id), and while the field owns
+    /// the keyboard the whole walk/open/digit set is SWALLOWED — the
+    /// exact `+`/`−` guard — while typed characters still land in the
+    /// field (the failure mode this guards: typing `j`, digits, or
+    /// `/` into a search would silently move the cursor or switch tabs).
+    #[test]
+    fn browse_slash_focuses_search_and_focused_field_swallows_the_keys() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0));
+        let mut gui = fresh_gui();
+        let ids = gui.browse_filtered_ids();
+        park_cursor(&mut gui, &ectx, screen, 0);
+        assert_eq!(ectx.memory(|m| m.focused()), None);
+
+        // Guard branch A: `/` presses focus the search field.
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Slash, egui::Modifiers::NONE)]);
+        assert_eq!(
+            ectx.memory(|m| m.focused()),
+            Some(super::browse_search_id()),
+            "/ must focus the search field via its explicit id"
+        );
+        ectx.memory_mut(|m| m.surrender_focus(super::browse_search_id()));
+        kbd_pass(&mut gui, &ectx, screen, Vec::new());
+
+        // The real backend pairs the Slash press with `Text("/")` in
+        // the same frame, and a TextEdit processes text on the frame
+        // it gains focus — `/` must not open the field already
+        // filtered on "/". browse_keys drops the paired character.
+        kbd_pass(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![
+                key_ev(egui::Key::Slash, egui::Modifiers::NONE),
+                egui::Event::Text("/".to_string()),
+            ],
+        );
+        assert_eq!(
+            ectx.memory(|m| m.focused()),
+            Some(super::browse_search_id()),
+            "the paired-text Slash must also focus the field"
+        );
+        assert_eq!(gui.search, "", "the paired '/' character must not reach the field");
+
+        // Guard branch B: the full walk/open/digit barrage arrives
+        // while the field is focused — nothing may move. The
+        // `Text("z")` rides FIRST: egui's own TextEdit stops its
+        // event loop at Enter (singleline surrenders focus there),
+        // so a text char queued after Enter would never land — the
+        // real keyboard pairs text with its key the same frame.
+        kbd_pass(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![
+                key_ev(egui::Key::ArrowDown, egui::Modifiers::NONE),
+                key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE),
+                key_ev(egui::Key::Num3, egui::Modifiers::NONE),
+                egui::Event::Text("z".to_string()),
+                key_ev(egui::Key::Enter, egui::Modifiers::NONE),
+            ],
+        );
+        assert_eq!(gui.app.selected_id(), ids[0], "arrows must not move the cursor while the field is focused");
+        assert_eq!(gui.active_tab, 0, "digits must not jump tabs while the field is focused");
+        assert_eq!(gui.mode, super::GuiMode::Browse, "Enter must not open while the field is focused");
+        assert_eq!(gui.search, "z", "the typed character must land in the field");
+        // Search now reads "z" — a filtered grid. The cursor derives
+        // through the FILTERED list: on an all-filtered-out tab it is
+        // None (no panic, no drift into filtered-out cards); on a tab
+        // with matches it is a valid index into what is visible.
+        let filtered = gui.browse_filtered_ids();
+        let cur = gui.browse_cursor_index();
+        if filtered.is_empty() {
+            assert_eq!(cur, None, "an all-filtered-out tab has no cursor");
+        } else {
+            let cur = cur.expect("a non-empty filtered list has a cursor");
+            assert!(cur < filtered.len(), "the cursor must index the filtered list");
+        }
+    }
+
+    /// G2a + guard: the center field is a TextEdit whose focus-lock
+    /// filter claims Left/Right (egui's `set_focus_lock_filter`), but
+    /// egui does NOT consume the events — so the render view's arrow
+    /// walk must sit behind the keyboard guard or it would change
+    /// tilings mid-edit. Escape is never swallowed: egui surrenders
+    /// the focus in `begin_pass` (memory/mod.rs), before the frame
+    /// runs, so the Escape press that ends the edit also exits
+    /// Render here. After the field lets go, the arrows walk again
+    /// (positive control).
+    #[test]
+    fn render_walk_keys_swallowed_while_center_field_focused() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let mut gui = fresh_gui();
+        gui.mode = super::GuiMode::Render;
+        let before = gui.app.selected_id().to_string();
+        kbd_pass(&mut gui, &ectx, screen, Vec::new());
+
+        // Focus the field and let one pass draw it focused — that is
+        // what installs the arrow filter (a real click does the same).
+        ectx.memory_mut(|m| m.request_focus(super::center_input_id()));
+        kbd_pass(&mut gui, &ectx, screen, Vec::new());
+        assert!(ectx.wants_keyboard_input(), "the center field owns the keyboard");
+
+        kbd_pass(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![
+                key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE),
+                key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE),
+            ],
+        );
+        assert_eq!(gui.app.selected_id(), before, "Left/Right must not walk tilings mid-edit");
+        assert_eq!(gui.mode, super::GuiMode::Render, "the field keeps focus on arrows");
+
+        // Escape: egui surrenders the focus in begin_pass; with the
+        // keyboard free again the same press exits Render (Escape is
+        // never swallowed).
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Escape, egui::Modifiers::NONE)]);
+        assert_eq!(ectx.memory(|m| m.focused()), None, "Escape surrenders the field's focus");
+        assert_eq!(gui.mode, super::GuiMode::Browse, "the Escape that leaves the edit also exits Render");
+
+        // Positive control: back in Render with no focus, Left walks.
+        gui.mode = super::GuiMode::Render;
+        kbd_pass(&mut gui, &ectx, screen, Vec::new());
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
+        assert_ne!(gui.app.selected_id(), before, "Left walks once the field is gone");
+    }
+
+    /// G2a apply, `set` button path: a real headless click on the
+    /// recorded button rect writes `viewport.center` EXACTLY (binary-
+    /// exact inputs), regenerates the canvas cache (the center is in
+    /// the RenderKey), and touches nothing else — zoom, selection and
+    /// tab memory all survive (the M220 invariant: this is a pan-
+    /// shaped write, never a `select_id`/`reset_view`/hook re-seed).
+    /// A malformed field is a silent no-op.
+    #[test]
+    fn center_set_button_click_writes_center_and_regens() {
+        let ectx = egui::Context::default();
+        // A toolbar-wide window: the render bar's right-to-left cluster
+        // overruns leftward into the name-label slack on narrow windows
+        // (its existing quirk), so the click test runs at a width where
+        // every control has clear space, like the default 1024×640 app.
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0));
+        let mut gui = fresh_gui();
+        gui.mode = super::GuiMode::Render;
+        gui.center_input = "3.5,-2.25".to_string();
+        kbd_pass(&mut gui, &ectx, screen, Vec::new());
+        let base = gui.render_cache_misses;
+        assert!(base >= 1, "the first render pass generates");
+        let rect = gui.center_set_rect.expect("the render bar must record the set button rect");
+
+        let c = rect.center();
+        kbd_pass(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![
+                egui::Event::PointerMoved(c),
+                egui::Event::PointerButton {
+                    pos: c,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                egui::Event::PointerButton {
+                    pos: c,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        assert_eq!(gui.app.viewport.center, tess_core::Vec2::new(3.5, -2.25), "the set click writes the center exactly");
+        assert_eq!(gui.render_cache_misses, base + 1, "the center enters the RenderKey: the canvas regenerates exactly once (the one-to-one cache trigger, not first-frame layout settling)");
+
+        // The write is pan-shaped: zoom, selection and memory survive
+        // (M220: only App::new and ⟲ reset re-seed; select_id never
+        // touches the camera).
+        let zoom = gui.app.viewport.zoom;
+        let selected = gui.app.selected_id().to_string();
+        assert!(zoom > 0.0);
+        gui.center_input = "0,0".to_string();
+        kbd_pass(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![
+                egui::Event::PointerMoved(c),
+                egui::Event::PointerButton {
+                    pos: c,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                egui::Event::PointerButton {
+                    pos: c,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        assert_eq!(gui.app.viewport.center, tess_core::Vec2::new(0.0, 0.0));
+        assert_eq!(gui.app.viewport.zoom, zoom, "setting the center never rescales");
+        assert_eq!(gui.app.selected_id(), selected, "setting the center never re-selects (no M220 re-seed)");
+
+        // Malformed input: the user's framing survives a typo.
+        gui.center_input = "3.5".to_string();
+        let misses_before = gui.render_cache_misses;
+        kbd_pass(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![
+                egui::Event::PointerMoved(c),
+                egui::Event::PointerButton {
+                    pos: c,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                egui::Event::PointerButton {
+                    pos: c,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        assert_eq!(gui.app.viewport.center, tess_core::Vec2::new(0.0, 0.0), "a malformed field must not move the center");
+        assert_eq!(gui.render_cache_misses, misses_before, "a no-op must not regenerate");
+    }
+
+    /// G2a apply, Enter path: Enter in the focused center field
+    /// commits identically (TextEdit surrenders focus and egui does
+    /// NOT consume the Enter event — lost_focus + key_pressed is the
+    /// documented pairing), and focus release hands the keys back to
+    /// the walk on the next press.
+    #[test]
+    fn center_field_enter_commits_and_hands_keys_back() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let mut gui = fresh_gui();
+        gui.mode = super::GuiMode::Render;
+        gui.center_input = "-12.75,0.5".to_string();
+        kbd_pass(&mut gui, &ectx, screen, Vec::new());
+        let base = gui.render_cache_misses;
+        assert!(base >= 1, "the first render pass generates");
+
+        ectx.memory_mut(|m| m.request_focus(super::center_input_id()));
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Enter, egui::Modifiers::NONE)]);
+        assert_eq!(gui.app.viewport.center, tess_core::Vec2::new(-12.75, 0.5), "Enter in the field applies exactly like the set button");
+        assert_eq!(gui.render_cache_misses, base + 1, "and regenerates exactly once (center is in the RenderKey)");
+        assert_eq!(ectx.memory(|m| m.focused()), None, "Enter surrenders the field's focus");
+
+        // Keys handed back: Left walks now.
+        let before = gui.app.selected_id().to_string();
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
+        assert_ne!(gui.app.selected_id(), before, "after Enter commits, the walk keys work again");
     }
 }
