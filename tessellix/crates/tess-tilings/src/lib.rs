@@ -251,11 +251,11 @@ mod tests {
         //   secondaries), Wallpaper 17 (the group
         //   catalog — one card per represented group; M85 completed it),
         //   PentagonTypes 15, Isohedral 5 (the Kaplan IH instances,
-        //   primary since the 2026-11-24 tab chore), Islamic 29,
-        //   Arrangements 8, Quasiperiodic 23, Aperiodic 11, Nonperiodic 13
+        //   primary since the 2026-11-24 tab chore), Islamic 30,
+        //   Arrangements 8, Quasiperiodic 23, Aperiodic 6, Nonperiodic 18
         //   (girih-decagon-patch moved Islamic -> Nonperiodic, review
         //   E17/A12: a finite patch must not render a wallpaper group).
-        // Membership census 188 = 169 primaries + 19 secondaries
+        // Membership census 189 = 170 primaries + 19 secondaries
         // (3 regular Laves + 5 isohedral->Laves + 9 Wallpaper
         // + 2 typed PentagonTypes: cairo-pentagonal (type 4)
         // and floret-pentagonal (type 5), M122 + 2 untyped
@@ -431,6 +431,14 @@ mod tests {
         //   re-categorised: a finite patch must not render a wallpaper group)
         // -> review A3 Laves 33 -> 36, built-ins 166 -> 169, memberships 185 -> 188
         //   (the last three 2-uniform face-centroid duals: kuniform-dual-n7/n6/n17)
+        // -> M207 Aperiodic 11 -> 6, Nonperiodic 13 -> 18 (the five substitution
+        //   cards M190 relabeled as non-periodic substitutions of periodically-
+        //   tiling tiles: domino, half-hex, period-doubling, Thue–Morse,
+        //   period-tripling — move Aperiodic -> Nonperiodic; built-ins/memberships
+        //   unchanged at 169 / 188)
+        // -> M219 Islamic 29 -> 30, built-ins 169 -> 170, memberships 188 -> 189
+        //   (star-cross-8-2, the classical {8/2} two-square star-and-cross, the
+        //   new sibling card in the classic-compositions section directly after `star-cross`)
         let sizes: Vec<usize> = tabs.iter().map(|t| t.cards.len()).collect();
         assert_eq!(
             sizes,
@@ -956,7 +964,7 @@ vec![11, 20, 36, 17, 15, 5, 30, 8, 23, 6, 18],
         )
         .expect("docs/families/aperiodic.md readable from crates/tess-tilings");
 
-        // "169 tilings, 188 memberships" — the M168 status-line census
+        // "170 tilings, 189 memberships" — the M168 status-line census
         // (not the historical M34/M37/M38/M93 status lines, which are
         // frozen history, not live census). The test-suite count on the
         // same line is NOT pinned: it is not a census claim, and every
@@ -1018,7 +1026,7 @@ vec![11, 20, 36, 17, 15, 5, 30, 8, 23, 6, 18],
             "docs/TAXONOMY.md (line {line_no}): eleven-since word form"
         );
 
-        // "188 memberships over the 169 implemented tilings; the 19 extra
+        // "189 memberships over the 170 implemented tilings; the 19 extra
         // are" — the live membership census and the derived "extra"
         // arithmetic: extra == memberships - built-ins, both live
         // values. The per-tab figures in the same file

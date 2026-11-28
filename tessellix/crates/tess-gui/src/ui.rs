@@ -1252,7 +1252,7 @@ impl GuiApp {
     }
 
     /// The Browse preview band's color-mode row: `default` (follow
-    /// each tiling's own preview mode) plus the same ten options as
+    /// each tiling's own preview mode) plus the same eleven options as
     /// the Render detail panel, through the shared
     /// [`mode_selector_row`]. Records every option's rect for the
     /// headless click test (the `card_rects` precedent).
@@ -2552,7 +2552,7 @@ mod tests {
 
     /// Variant of [`fresh_gui`] with a caller-supplied registry — used by
     /// the `default_view_center` hook pin, which needs a single-tiling
-    /// registry so the override (and not the 169-tiling full registry's
+    /// registry so the override (and not the 170-tiling full registry's
     /// first tiling) is what `App::new` seeds.
     fn fresh_gui_with(registry: tess_core::Registry) -> super::GuiApp {
         let app = tess_core::App::new(registry, 60.0);

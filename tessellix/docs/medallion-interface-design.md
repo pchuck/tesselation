@@ -3,7 +3,7 @@
 Status: LANDED — the schema, the five exact catalog re-derivations and
 their batteries ship together with this doc
 (`crates/tess-tilings/src/medallion/`, data + tests only, zero registry
-impact: built-ins stay 165, memberships 186). Inference (placing new
+impact: built-ins stay 165, memberships 186). [landing-time figures — live census at M240: 170 built-ins / 189 memberships.] Inference (placing new
 medallions, absorbing new ray sets — §24b) is explicitly out of scope;
 §7 states what 24b consumes first. Companion spikes (stdlib Python, all
 assertions green): `.scratch/medallion-interface/` — `spike.py` (schema

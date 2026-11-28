@@ -5,7 +5,8 @@
 //! The full b2b4-recon probe walks every registered tiling through the
 //! exact GUI card pipeline (`card_texture`: probe region,
 //! `preview_window`, shrink-and-retry, then a per-tile class lookup).
-//! Of the 169 registered tilings, 42 produce a `Metatile` index-8 tile
+//! Of the 170 registered tilings, 42 (the frozen M222 probe-era figure,
+//! not a live census) produce a `Metatile` index-8 tile
 //! and 1 (`golden-bee`) a `Level` index-8 tile — so the hazard is
 //! reachable through the production GUI card path, not theoretical.
 //! This pin is intentionally small (a handful of named tilings) so it

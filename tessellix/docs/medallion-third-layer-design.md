@@ -479,7 +479,8 @@ medallions, §10 backlog**. Truth pinned in
    tiling id, and merged with the trait hooks by
    `weave::medallion_wiring`. The trait hooks alone would require making
    M172 a native `Tiling` type — forbidden (registry is pinned at 169
-   built-ins / 188 memberships and `lattice.rs` stays untouched).
+   built-ins / 188 memberships [M172-era figures — live census at M240:
+   170 built-ins / 189 memberships] and `lattice.rs` stays untouched).
 3. Activation is gated behind the `--medallion-weave` CLI flag; the doc
    §4.1 read the layer as flag-less for carriers, but the OFF-default
    byte-identity of the two-layer pipeline (§8 non-goal) requires an

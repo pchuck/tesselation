@@ -11,7 +11,7 @@
 //! both sources into the fused construction. The engine only ever
 //! sees `Vec<Wall>` segments and two opaque labels (design F7) — this
 //! module adds no `Tiling` implementation and no registry movement
-//! (the 169 built-ins / 188 memberships are untouched).
+//! (the 170 built-ins / 189 memberships are untouched).
 //!
 //! Rows are either ungated — fused by [`medallion_wiring`] /
 //! [`fused_weave`] under `--medallion-weave` — or **motif-gated**
