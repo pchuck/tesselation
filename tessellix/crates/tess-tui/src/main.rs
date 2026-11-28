@@ -1520,10 +1520,10 @@ mod tests_explore_contract {
     }
 
     fn usage_doc() -> String {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/USAGE.md");
-        std::fs::read_to_string(&path).unwrap_or_else(|e| {
-            panic!("docs/USAGE.md readable from crates/tess-tui ({}): {e}", path.display())
-        })
+        // Baked into the binary at compile time (include_str!) — the doc and the
+        // compiled pins share one commit; a docs/USAGE.md change forces a
+        // recompile, closing the mid-suite doc/binary race window.
+        include_str!("../../../docs/USAGE.md").to_string()
     }
 
     /// The unique byte position of `anchor`; else panic loudly.
@@ -2176,13 +2176,10 @@ mod tests_export_contract {
     }
 
     fn usage_doc() -> String {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/USAGE.md");
-        std::fs::read_to_string(&path).unwrap_or_else(|e| {
-            panic!(
-                "docs/USAGE.md readable from crates/tess-tui ({}): {e}",
-                path.display()
-            )
-        })
+        // Baked into the binary at compile time (include_str!) — the doc and the
+        // compiled pins share one commit; a docs/USAGE.md change forces a
+        // recompile, closing the mid-suite doc/binary race window.
+        include_str!("../../../docs/USAGE.md").to_string()
     }
 
     /// The unique byte position of `anchor`; else panic loudly.
