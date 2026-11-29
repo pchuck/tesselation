@@ -105,7 +105,13 @@ grid, split at every crossing and T-junction with the generic walls
   `… — the witness lies on the medallion layer 'M172 {12/4} dodecagon ⊕ {6/2} hexagram' (declared absorption LandingIdentity): the weave at this contact angle does not absorb the record (law (L) requires theta_record = delta)`
 - One composition currently carries a layer: `dodecagon-hexagram-honeycomb`
   (dodecagon `{12/4}` edge-midpoint chords + hexagram `{6/2}` tip
-  triangles; seeds 0 and 1 suppressed).
+  triangles; seeds 0 and 1 suppressed). It is also the one composition that
+  declares an **interstitial secondary** (islamic expansion, phase 1): the
+  optional `--interstitial-weave plain:<deg>|star:<deg>` chooses a figure on
+  the suppressed interstice tiles (the generic wall layer re-fired at `deg`,
+  or the 6-point Hankin star) and fuses it into the same layer as the primary
+  record — chosen by the operator, never inferred from the map; the
+  flag-absent render is byte-identical to `--medallion-weave` alone.
 - **Coincidence regime** (verified, anchor A2): where a record chord class
   coincides with the generic firing at the host's classic angle, the fused
   map equals the full generic map exactly (sorted segment-multiset

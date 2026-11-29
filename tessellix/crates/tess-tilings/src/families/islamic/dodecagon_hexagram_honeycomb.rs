@@ -319,6 +319,63 @@ pub fn medallion_extra_walls(tiles: &[tess_core::tiling::Tile]) -> Vec<tess_core
     out
 }
 
+/// The declared interstitial secondary layer (islamic expansion,
+/// phase 1): the seed-2 reflex-hexagon interstices of this
+/// composition, each carrying the *chosen* figure of
+/// [`crate::medallion::weave::InterstitialSel`] — a parameter
+/// selected by the operator (`--interstitial-weave`), never inferred
+/// from the fused map's contact angle:
+///
+/// * `Plain { deg }` — the generic Hankin PIC wall layer re-fired at
+///   contact angle `deg` over the interstice tiles alone. At
+///   `deg == delta` (the fused map's contact angle) this is exactly
+///   the implicit generic layer's contribution on the interstices
+///   (the fused map's generic firing already runs on the kept
+///   seed-2 tiles), so the parse layer refuses that coincidence by
+///   name — `on != off` stays provable.
+/// * `Star { deg }` — the 6-point Hankin star per interstice hexagon
+///   ([`crate::families::islamic::hankin_motifs::motif_segments`],
+///   `Motif::Star { n: 6, theta_deg: deg, s: 1 }`); the arms are cut
+///   at the first motif crossing or the tile boundary, so every
+///   emitted segment lies inside its tile.
+///
+/// Pure and ordered (tile order → segment order); derived from the
+/// **emitted** tile polygons, so the similarity parameters (scale /
+/// rotation) carry the layer along with the faces, exactly as
+/// `medallion_extra_walls` does. The weave layer
+/// (`crate::medallion::weave::fused_weave_interstitial`) fuses these
+/// segments into the same `extra` slice as the primary medallion
+/// chords — the engine sees one fused layer, zero engine change.
+pub fn interstitial_walls(
+    tiles: &[tess_core::tiling::Tile],
+    sel: crate::medallion::weave::InterstitialSel,
+) -> Vec<tess_core::strapwork::Wall> {
+    let interstices: Vec<tess_core::tiling::Tile> = tiles
+        .iter()
+        .filter(|t| t.seed == 2)
+        .cloned()
+        .collect();
+    match sel {
+        crate::medallion::weave::InterstitialSel::Plain { deg } => {
+            tess_core::strapwork::walls(&interstices, deg)
+        }
+        crate::medallion::weave::InterstitialSel::Star { deg } => interstices
+            .iter()
+            .flat_map(|t| {
+                crate::families::islamic::hankin_motifs::motif_segments(
+                    &t.poly.pts,
+                    &crate::families::islamic::hankin_motifs::Motif::Star {
+                        n: 6,
+                        theta_deg: deg,
+                        s: 1,
+                    },
+                )
+            })
+            .map(|(a, b)| tess_core::strapwork::Wall { a, b })
+            .collect(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

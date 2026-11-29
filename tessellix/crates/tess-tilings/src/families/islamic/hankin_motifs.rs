@@ -310,7 +310,12 @@ fn arm_cut(arm: &Arm, polys: &[(Vec2, Vec2)], s: usize, tile: &[Vec2], r: f64) -
     let mut cut = if crossings.len() >= s {
         crossings[s - 1]
     } else {
-        tmax.unwrap_or(crossings[crossings.len() - 1])
+        // Lazy fallback: `tmax` first (the arm runs to the tile boundary),
+        // then the last in-tile crossing, and only for an arm that crosses
+        // nothing and never exits the tile (possible on reflex tiles, where
+        // an anchored arm can point straight out through the boundary) —
+        // nothing to draw, so cut 0.
+        tmax.or_else(|| crossings.last().copied()).unwrap_or(0.0)
     };
     if let Some(t) = tmax {
         cut = cut.min(t);

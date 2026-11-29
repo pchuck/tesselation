@@ -249,6 +249,21 @@ struct ExportArgs {
     band_w: f64,
     medallion_weave: bool,
     motif: Option<String>,
+    /// `--interstitial-weave VALUE`: the declared interstitial
+    /// secondary layer (islamic expansion, phase 1) — a *chosen*,
+    /// parameterized figure on the card's interstice tiles, fused into
+    /// the same medallion layer as the primary record. VALUE is
+    /// `plain:<deg>` (the generic wall layer re-fired at `deg` on the
+    /// interstice tiles only) or `star:<deg>` (the per-interstice
+    /// 6-point Hankin star at `deg`); it is never inferred from
+    /// `--strapwork`. Requires `--medallion-weave` and `--strapwork
+    /// DEG`; mutually exclusive with `--motif`; refused with
+    /// `--deform` and `--dual-overlay`; `plain:<deg>` with `deg` equal
+    /// to the `--strapwork` angle is a named refusal (it would be
+    /// byte-identical to the implicit generic interstice layer — the
+    /// no-op trap). Flag absent = byte-identical to the pre-phase-1
+    /// base.
+    interstitial_weave: Option<tess_tilings::medallion::weave::InterstitialSel>,
     center: Option<(f64, f64)>,
     highlight_supertiles: bool,
     mirror: bool,
@@ -426,6 +441,7 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
         band_w: 0.1,
         medallion_weave: false,
         motif: None,
+        interstitial_weave: None,
         center: None,
         highlight_supertiles: false,
         mirror: false,
@@ -504,6 +520,36 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
                 }
                 a.motif = Some(v);
             }
+            "--interstitial-weave" => {
+                // Declared interstitial secondary (islamic expansion,
+                // phase 1): value-bearing `plain:<deg>` | `star:<deg>`;
+                // unknown values are refused by name at parse time
+                // (mirroring --motif / --decoration). The figure is
+                // chosen, never inferred from --strapwork.
+                let v = next(&mut i)?;
+                let (kind, deg_s) = v.split_once(':').ok_or_else(|| {
+                    format!(
+                        "bad --interstitial-weave '{v}': expected plain:<deg> or star:<deg>"
+                    )
+                })?;
+                let deg = finite(deg_s, "--interstitial-weave angle")?;
+                if deg < 0.0 {
+                    return Err(format!(
+                        "--interstitial-weave angle must be >= 0: {deg}"
+                    ));
+                }
+                let sel = match kind {
+                    "plain" => tess_tilings::medallion::weave::InterstitialSel::Plain { deg },
+                    "star" => tess_tilings::medallion::weave::InterstitialSel::Star { deg },
+                    other => {
+                        return Err(format!(
+                            "bad --interstitial-weave '{v}': unknown kind '{other}' \
+                             (expected plain or star)"
+                        ))
+                    }
+                };
+                a.interstitial_weave = Some(sel);
+            }
             "--mirror" => a.mirror = true,
             "--dual-overlay" => a.dual_overlay = true,
             "--symmetry-overlay" => a.symmetry_overlay = true,
@@ -579,6 +625,51 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
             "--motif and --medallion-weave are mutually exclusive: both select the medallion third layer"
                 .into(),
         );
+    }
+    // ── --interstitial-weave (islamic expansion, phase 1) ──
+    if a.interstitial_weave.is_some() && a.deform.is_some() {
+        return Err(
+            "--interstitial-weave requires --strapwork DEG: the interstitial secondary fuses at a constant contact angle (deformation profiles are not supported)"
+                .into(),
+        );
+    }
+    if a.interstitial_weave.is_some() && a.motif.is_some() {
+        return Err(
+            "--interstitial-weave and --motif are mutually exclusive: both select the medallion third layer"
+                .into(),
+        );
+    }
+    if a.interstitial_weave.is_some() && a.dual_overlay {
+        return Err(
+            "--interstitial-weave is not applicable with --dual-overlay (the secondary fuses the interstitial layer into the wall map, which the two-group overlay render does not support)"
+                .into(),
+        );
+    }
+    if a.interstitial_weave.is_some() && a.strapwork.is_none() {
+        return Err("--interstitial-weave requires --strapwork DEG".into());
+    }
+    if a.interstitial_weave.is_some() && !a.medallion_weave {
+        return Err(
+            "--interstitial-weave requires --medallion-weave: the declared secondary rides on the fused medallion layer"
+                .into(),
+        );
+    }
+    // The no-op trap: a `plain` secondary at the fused map's own
+    // contact angle re-derives the implicit generic interstice layer
+    // exactly (the fused map's generic firing already runs on the kept
+    // seed-2 tiles, per-tile independent) — byte-identical output,
+    // which would make `on != off` unprovable. Refuse by name instead
+    // of emitting an identical file.
+    if let (
+        Some(tess_tilings::medallion::weave::InterstitialSel::Plain { deg }),
+        Some(d),
+    ) = (a.interstitial_weave, a.strapwork)
+    {
+        if (deg - d).abs() < 1e-12 {
+            return Err(format!(
+                "--interstitial-weave plain:{deg} is a no-op at --strapwork {d}: the generic interstice layer already fires at that exact angle (pass a different plain angle or a star figure)"
+            ));
+        }
     }
     if band_w_seen && a.decoration.is_none() {
         return Err("--band-w requires --decoration".into());
@@ -869,6 +960,34 @@ fn export(args: &[String]) -> Result<(), String> {
         )
     } else {
         match a.strapwork {
+            Some(delta) if a.interstitial_weave.is_some() => {
+                // Declared interstitial secondary (islamic expansion,
+                // phase 1): the card's *chosen* interstice figure, fused
+                // into the same medallion layer as the primary record.
+                // Parse guarantees --medallion-weave is set (so the row's
+                // primary layer exists) and rejects --motif, so this arm
+                // subsumes the medallion-weave arm in that case. A
+                // non-carrier card is a named refusal, never a silent
+                // no-op (the carrier check is here, at render time, not
+                // in the registry-free parse).
+                let sel = a.interstitial_weave
+                    .expect("--interstitial-weave parsed as Some");
+                let wv = tess_tilings::medallion::weave::fused_weave_interstitial(
+                    tiling,
+                    &result.tiles,
+                    &region,
+                    delta,
+                    sel,
+                )
+                .ok_or_else(|| {
+                    format!(
+                        "--interstitial-weave is not carried by tiling '{}' (carriers: {})",
+                        a.tiling,
+                        tess_tilings::medallion::weave::interstitial_carriers().join(", ")
+                    )
+                })?;
+                (wv.walls, wv.med)
+            }
             Some(delta) if a.motif.is_some() => {
                 // The §22e motif layer: a tiling that carries no row for
                 // the motif is a named refusal (never a silent fall-back
@@ -2488,6 +2607,7 @@ mod tests_export_contract {
             ("band width in world units", "--band-w"),
             ("medallion third layer", "--medallion-weave"),
             ("monster medallion figure", "--motif"),
+            ("declared interstitial secondary layer", "--interstitial-weave"),
             ("supertile-member tiles", "--highlight-supertiles"),
             ("enantiomorph", "--mirror"),
             ("centroid dual", "--dual-overlay"),
@@ -2518,7 +2638,7 @@ mod tests_export_contract {
             "--band-w", "--medallion-weave", "--motif", "--highlight-supertiles", "--mirror",
             "--dual-overlay", "--symmetry-overlay", "--vertex-orbits",
             "--highlight-reflected", "--large-tile-outline", "--tile-marks",
-            "--prototile-insets", "--strapwork-bands", "--out", "-o",
+            "--prototile-insets", "--strapwork-bands", "--interstitial-weave", "--out", "-o",
         ];
         for flag in expected {
             assert!(
@@ -2555,6 +2675,18 @@ mod tests_export_contract {
             (&["--tiling", "square", "--band-w", "0.2", "--strapwork", "45", "--decoration", "fill"], "--band-w"),
             (&["--tiling", "square", "--strapwork", "45", "--medallion-weave"], "--medallion-weave"),
             (&["--tiling", "penrose", "--strapwork", "36", "--motif", "22e"], "--motif"),
+            (
+                &[
+                    "--tiling",
+                    "dodecagon-hexagram-honeycomb",
+                    "--strapwork",
+                    "60",
+                    "--medallion-weave",
+                    "--interstitial-weave",
+                    "star:45",
+                ],
+                "--interstitial-weave",
+            ),
             (&["--tiling", "square", "--highlight-supertiles"], "--highlight-supertiles"),
             (&["--tiling", "square", "--mirror"], "--mirror"),
             (&["--tiling", "square", "--dual-overlay"], "--dual-overlay"),
@@ -2740,6 +2872,199 @@ mod tests_export_contract {
         .unwrap_or_else(|e| {
             panic!("docs/USAGE.md line {line_no} (--motif gate pin): valid --motif must parse: {e}")
         });
+    }
+
+    // ---- requirement claims: --interstitial-weave gate row ----------------
+
+    /// The doc states that `--interstitial-weave` "requires
+    /// `--medallion-weave` and `--strapwork DEG`", is "mutually exclusive
+    /// with `--motif`" and "refused with `--deform` and `--dual-overlay`",
+    /// and that non-carrier tilings and the `plain:<deg> == --strapwork`
+    /// no-op trap are named refusals; parse_export enforces every claim as
+    /// a named parse error, unknown values are refused by name, and the
+    /// valid combinations parse.
+    #[test]
+    fn usage_interstitial_weave_gates_match_doc() {
+        let doc = usage_doc();
+        let claim = "docs/USAGE.md: --interstitial-weave gate pin";
+
+        // Doc side: the claims live on the --interstitial-weave row.
+        let (line_no, _line, cells) =
+            export_table_row(&doc, "declared interstitial secondary layer", claim);
+        assert!(
+            cells[1].contains("--interstitial-weave"),
+            "docs/USAGE.md line {line_no} (--interstitial-weave row): flag cell {:?} should name --interstitial-weave",
+            cells[1]
+        );
+        assert!(
+            cells[3].contains("requires `--medallion-weave`"),
+            "docs/USAGE.md line {line_no} (--interstitial-weave requires --medallion-weave): meaning cell {:?} must claim \"requires `--medallion-weave`\"",
+            cells[3]
+        );
+        assert!(
+            cells[3].contains("`--strapwork DEG`"),
+            "docs/USAGE.md line {line_no} (--interstitial-weave requires --strapwork): meaning cell {:?} must claim the --strapwork DEG requirement",
+            cells[3]
+        );
+        assert!(
+            cells[3].contains("mutually exclusive with `--motif`"),
+            "docs/USAGE.md line {line_no} (--interstitial-weave exclusions): meaning cell {:?} must claim the --motif exclusion",
+            cells[3]
+        );
+        assert!(
+            cells[3].contains("refused with `--deform`"),
+            "docs/USAGE.md line {line_no} (--interstitial-weave refusals): meaning cell {:?} must claim the --deform refusal",
+            cells[3]
+        );
+        assert!(
+            cells[3].contains("named refusal"),
+            "docs/USAGE.md line {line_no} (--interstitial-weave non-carrier): meaning cell {:?} must claim the named refusal",
+            cells[3]
+        );
+
+        // Code side: every claim is enforced as a named parse error.
+        // Requires --medallion-weave (the secondary rides on the fused
+        // medallion layer).
+        let err = parse_export(&args(&[
+            "--tiling", "dodecagon-hexagram-honeycomb", "--strapwork", "60",
+            "--interstitial-weave", "star:45",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("--interstitial-weave requires --medallion-weave"),
+            "docs/USAGE.md line {line_no} (--interstitial-weave requires --medallion-weave): named parse error expected, got {err:?}"
+        );
+        // Requires --strapwork DEG (named on this flag when
+        // --medallion-weave is itself absent; when --medallion-weave IS
+        // set, its own pre-existing strapwork requirement names it
+        // first — both are pinned below).
+        let err = parse_export(&args(&[
+            "--tiling", "dodecagon-hexagram-honeycomb",
+            "--interstitial-weave", "star:45",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("--interstitial-weave requires --strapwork DEG"),
+            "docs/USAGE.md line {line_no} (--interstitial-weave requires --strapwork): named parse error expected, got {err:?}"
+        );
+        let err = parse_export(&args(&[
+            "--tiling", "dodecagon-hexagram-honeycomb", "--medallion-weave",
+            "--interstitial-weave", "star:45",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("--medallion-weave requires --strapwork DEG"),
+            "docs/USAGE.md line {line_no} (--medallion-weave set, no --strapwork): the medallion-weave strapwork requirement must fire, got {err:?}"
+        );
+        // Refused with --deform (the secondary fuses at a constant
+        // contact angle) — named on this flag when --medallion-weave is
+        // absent; when it is set, the pre-existing --medallion-weave
+        // deform refusal fires first (pinned below).
+        let err = parse_export(&args(&[
+            "--tiling", "dodecagon-hexagram-honeycomb", "--deform", "sine", "60", "15", "1",
+            "--interstitial-weave", "star:45",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("--interstitial-weave") && err.contains("--strapwork"),
+            "docs/USAGE.md line {line_no} (--interstitial-weave refused with --deform): named parse error expected, got {err:?}"
+        );
+        let err = parse_export(&args(&[
+            "--tiling", "dodecagon-hexagram-honeycomb", "--deform", "sine", "60", "15", "1",
+            "--medallion-weave", "--interstitial-weave", "star:45",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("--medallion-weave") && err.contains("--strapwork"),
+            "docs/USAGE.md line {line_no} (--medallion-weave set with --deform): the medallion-weave deform refusal must fire, got {err:?}"
+        );
+        // Mutually exclusive with --motif (both select the medallion
+        // third layer).
+        let err = parse_export(&args(&[
+            "--tiling", "dodecagon-hexagram-honeycomb", "--strapwork", "60",
+            "--interstitial-weave", "star:45", "--motif", "22e",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("--interstitial-weave") && err.contains("--motif"),
+            "docs/USAGE.md line {line_no} (--interstitial-weave exclusions): the collision must name both flags, got {err:?}"
+        );
+        // Refused with --dual-overlay.
+        let err = parse_export(&args(&[
+            "--tiling", "dodecagon-hexagram-honeycomb", "--strapwork", "60",
+            "--interstitial-weave", "star:45", "--dual-overlay",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("--interstitial-weave") && err.contains("--dual-overlay"),
+            "docs/USAGE.md line {line_no} (--interstitial-weave refused with --dual-overlay): named parse error expected, got {err:?}"
+        );
+        // The no-op trap: a `plain` secondary at the strapwork angle
+        // re-derives the implicit interstice layer byte-for-byte — a
+        // named refusal, not a silent identical file.
+        let err = parse_export(&args(&[
+            "--tiling", "dodecagon-hexagram-honeycomb", "--strapwork", "60",
+            "--medallion-weave", "--interstitial-weave", "plain:60",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("no-op"),
+            "docs/USAGE.md line {line_no} (--interstitial-weave no-op trap): the deg==delta coincidence must be refused by name, got {err:?}"
+        );
+
+        // Unknown values are refused by name at parse time (mirroring
+        // the --motif value refusal).
+        for (value, needle) in [
+            ("plain60", "bad --interstitial-weave 'plain60'"),
+            ("blob:45", "unknown kind 'blob'"),
+            ("plain:xx", "bad --interstitial-weave angle: xx"),
+            ("plain:nan", "--interstitial-weave angle must be a finite number: nan"),
+            ("plain:-5", "--interstitial-weave angle must be >= 0: -5"),
+        ] {
+            let err = parse_export(&args(&[
+                "--tiling", "dodecagon-hexagram-honeycomb", "--strapwork", "60",
+                "--medallion-weave", "--interstitial-weave", value,
+            ]))
+            .unwrap_err();
+            assert!(
+                err.contains(needle),
+                "docs/USAGE.md line {line_no} (--interstitial-weave values): '{value}' must be refused by name, got {err:?}"
+            );
+        }
+        // A missing value is a named parse error.
+        let err = parse_export(&args(&[
+            "--tiling", "dodecagon-hexagram-honeycomb", "--interstitial-weave",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("missing value for --interstitial-weave"),
+            "docs/USAGE.md line {line_no} (--interstitial-weave value): a missing value must be a named parse error, got {err:?}"
+        );
+
+        // The valid combinations still parse and record the chosen
+        // figure (chosen, never inferred).
+        let a = parse_export(&args(&[
+            "--tiling", "dodecagon-hexagram-honeycomb", "--strapwork", "60",
+            "--medallion-weave", "--interstitial-weave", "star:45",
+        ]))
+        .unwrap_or_else(|e| {
+            panic!("docs/USAGE.md line {line_no} (--interstitial-weave gate pin): valid star figure must parse: {e}")
+        });
+        assert_eq!(
+            a.interstitial_weave,
+            Some(tess_tilings::medallion::weave::InterstitialSel::Star { deg: 45.0 })
+        );
+        let a = parse_export(&args(&[
+            "--tiling", "dodecagon-hexagram-honeycomb", "--strapwork", "60",
+            "--medallion-weave", "--interstitial-weave", "plain:30",
+        ]))
+        .unwrap_or_else(|e| {
+            panic!("docs/USAGE.md line {line_no} (--interstitial-weave gate pin): a non-degenerate plain figure must parse: {e}")
+        });
+        assert_eq!(
+            a.interstitial_weave,
+            Some(tess_tilings::medallion::weave::InterstitialSel::Plain { deg: 30.0 })
+        );
     }
 
     // ---- flags documented as required ------------------------------------
@@ -4519,6 +4844,107 @@ mod tests {
         );
         let _ = std::fs::remove_file(&path);
         assert!(!path.exists(), "no SVG must be written on the never-clean path");
+    }
+
+    /// The phase-1 off-state contract: with `--interstitial-weave`
+    /// ABSENT, the honeycomb card's `--medallion-weave --decoration
+    /// outline` exports must be byte-identical to the pre-phase-1 base
+    /// (constants captured with the base binary at 3dcd61d, default
+    /// 1200×800 canvas). Three δs pin the full wall-map → gate → render
+    /// path; flag absence must never perturb a byte.
+    #[test]
+    fn interstitial_off_state_is_byte_identical_to_base() {
+        let cases: &[(&str, &[&str], u64, usize)] = &[
+            (
+                "hhw_weave_30",
+                &[
+                    "--tiling", "dodecagon-hexagram-honeycomb",
+                    "--medallion-weave", "--strapwork", "30", "--decoration", "outline",
+                ],
+                7885631534529243108,
+                8138536,
+            ),
+            (
+                "hhw_weave_60",
+                &[
+                    "--tiling", "dodecagon-hexagram-honeycomb",
+                    "--medallion-weave", "--strapwork", "60", "--decoration", "outline",
+                ],
+                2331480880661924968,
+                8002248,
+            ),
+            (
+                "hhw_weave_90",
+                &[
+                    "--tiling", "dodecagon-hexagram-honeycomb",
+                    "--medallion-weave", "--strapwork", "90", "--decoration", "outline",
+                ],
+                15141067477968101874,
+                6133388,
+            ),
+        ];
+        for (tag, base, want_hash, want_len) in cases {
+            let svg = export_svg(tag, base, &[]);
+            assert_eq!(
+                svg.len(),
+                *want_len,
+                "{tag}: off-state byte length {} != pinned {want_len}",
+                svg.len()
+            );
+            let got = fnv1a64(svg.as_bytes());
+            assert_eq!(
+                got,
+                *want_hash,
+                "{tag}: off-state FNV-1a 64 {got} != pinned {want_hash} \
+                 (flag absence must be byte-identical to base)"
+            );
+        }
+    }
+
+    /// The off-state gate errors are byte-stable too: the two decoration
+    /// failures the base produces for this card at δ=45 (interlace: open
+    /// wall ends with the medallion-witness clause; fill: odd-degree
+    /// vertices) carry verbatim the base-captured messages — flag
+    /// absence must not perturb a single character of the engine's named
+    /// errors either. No SVG is written on the failure path.
+    #[test]
+    fn interstitial_off_state_error_strings_match_base() {
+        let path =
+            std::env::temp_dir().join(format!("tess_tui_hhw_offerr_{}.svg", std::process::id()));
+        let mk = |style: &str| -> Vec<String> {
+            let mut v: Vec<String> = [
+                "--tiling", "dodecagon-hexagram-honeycomb", "--medallion-weave",
+                "--strapwork", "45", "--decoration", style, "--out",
+            ]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+            v.push(path.to_string_lossy().to_string());
+            v
+        };
+        let interlace_err = super::export(&mk("interlace")).unwrap_err();
+        assert_eq!(
+            interlace_err,
+            "decoration 'interlace' precondition failed: 6690 open wall end(s) inside the \
+             view (degree-1 exits or ray end-caps, e.g. at (-14.836, -7.969)) — strands do \
+             not close into a weave at this angle; generic contact angles give open strands, \
+             a classic angle (e.g. 45° on squares, 60° on hexagonal hosts) is required — the \
+             witness lies on the medallion layer 'M172 {12/4} dodecagon ⊕ {6/2} hexagram' \
+             (declared absorption LandingIdentity): the weave at this contact angle does not \
+             absorb the record (law (L) requires theta_record = delta)"
+        );
+        assert!(!path.exists(), "no SVG must be written on the interlace failure path");
+
+        let fill_err = super::export(&mk("fill")).unwrap_err();
+        assert_eq!(
+            fill_err,
+            "decoration 'fill' precondition failed: the wall map has 16508 odd-degree \
+             vertex/vertices inside the view (e.g. at (-14.895, -9.250)) — fill needs an \
+             Eulerian map (2- and 4-valent vertices only, Kaplan §3.7.1); generic contact \
+             angles open the strands, try a classic angle"
+        );
+        assert!(!path.exists(), "no SVG must be written on the fill failure path");
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

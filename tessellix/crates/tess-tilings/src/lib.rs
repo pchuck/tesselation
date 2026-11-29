@@ -3478,6 +3478,603 @@ mod strapwork_bands_on_state_census {
     }
 }
 
+/// Phase-1 (islamic expansion) battery: the flag-gated **declared
+/// interstitial secondary** on `dodecagon-hexagram-honeycomb` — the one
+/// card that declares one. Scoped to this single card (brief §3.7: the
+/// new fused map's δ regime is map-local; nothing is inherited from the
+/// plain TABLE.md or from the banked U5-MEASURE.md — that is prior
+/// evidence, not a prediction).
+///
+/// Three columns over U5's δ grid × the four decoration styles, at
+/// U5's exact CLI region (1200×800 px, scale 1.0 → 30×20 world units,
+/// `BBox(-15,-10)-(15,10)` — `main.rs` builds `world_h = 20/scale`,
+/// `world_w = 20·1200/800 = 30`, centered at the origin), so every count
+/// here is directly comparable with the banked U5-MEASURE.md:
+///
+/// * **OFF** (regression): flag absent — `fused_weave` — must reproduce
+///   U5's measured fused column: outline COMPLETE 9/9; fill
+///   `odd-degree-vertex` 9/9 (unnamed); interlace + outline-interlace
+///   `open-wall-end` 9/9, every fused interlace error carrying the
+///   medallion-witness clause.
+/// * **ON** (measurement): `fused_weave_interstitial` with the declared
+///   secondary fixed at 45° — `Plain { deg: 45 }` (a grid δ, so its
+///   δ=45 cell is the §3.3 no-op-trap equality) and `Star { deg: 45 }`.
+///   Every cell either renders finite with a `data-deco` layer or fails
+///   with an honest named `DecorationError` — no panic, no hang, no
+///   silent fallback. The measured regime is pinned verbatim.
+/// * **on ≠ off** (the §3.3 no-op trap): exact wall-multiset equality at
+///   δ = 45 for the plain selection (re-firing the implicit layer at the
+///   strapwork angle re-derives it — the parse-level refusal this trap
+///   motivates), exact multiset inequality at the probed δ = 60 for both
+///   selections, and different rendered outline SVG bytes at δ = 60.
+#[cfg(all(test, feature = "islamic"))]
+mod interstitial_secondary_battery {
+    use std::collections::BTreeMap;
+
+    use tess_core::geometry::{BBox, Vec2};
+    use tess_core::params::ParamSet;
+    use tess_core::strapwork::{plan_decoration_medallion, walls, Decoration, Wall};
+    use tess_core::svg::{render_svg_decorated, FacePaint};
+    use tess_core::tiling::{Query, Tile};
+
+    use crate::medallion::weave::{self, InterstitialSel};
+
+    /// U5's δ grid (banked in U5-MEASURE.md).
+    const DELTAS: [f64; 9] = [30.0, 40.0, 45.0, 50.0, 60.0, 67.5, 75.0, 80.0, 90.0];
+
+    /// The fixed contact angle of the ON-column secondary: a grid δ, so
+    /// the no-op-trap cell (secondary angle == strapwork angle) sits
+    /// inside the sweep.
+    const SECONDARY_DEG: f64 = 45.0;
+
+    /// The CLI's decoration band width default (`main.rs`: `band_w: 0.1`).
+    const BAND_W: f64 = 0.1;
+
+    const STYLES: [Decoration; 4] = [
+        Decoration::Fill,
+        Decoration::Outline,
+        Decoration::Interlace,
+        Decoration::OutlineInterlace,
+    ];
+
+    /// U5-MEASURE.md's measured FUSED column at this exact region: the
+    /// fill odd-degree counts and the interlace open-wall-end counts per
+    /// δ (δ = 30 … 90 in grid order).
+    const U5_FUSED_FILL_ODD: [usize; 9] =
+        [8268, 16648, 16508, 16508, 10944, 16536, 16468, 16588, 13760];
+    const U5_FUSED_OPEN_ENDS: [usize; 9] =
+        [4014, 4014, 6690, 6690, 4014, 6690, 6690, 6714, 4014];
+
+    /// The CLI's 1200×800 @ scale-1.0 export region: 30×20 world units
+    /// centered on the origin.
+    fn region() -> BBox {
+        BBox::new(Vec2::new(-15.0, -10.0), Vec2::new(15.0, 10.0))
+    }
+
+    /// The card's registry plus its tiles at the battery region — built
+    /// per test (the registry holds unsized tiling objects and is not
+    /// `Sync`, so it cannot live in a static; the per-test rebuild is
+    /// the pattern the other in-crate batteries use).
+    fn card() -> (tess_core::Registry, Vec<Tile>) {
+        let registry = crate::registry();
+        let tiling = registry
+            .get("dodecagon-hexagram-honeycomb")
+            .expect("M172 card registered");
+        let params = ParamSet::default_for(tiling.params());
+        let res = tiling.generate(&params, &Query { region: region() });
+        assert!(
+            res.message.is_none(),
+            "card generation refused: {:?}",
+            res.message
+        );
+        (registry, res.tiles)
+    }
+
+    fn card_tiling(reg: &tess_core::Registry) -> &dyn tess_core::tiling::Tiling {
+        reg.get("dodecagon-hexagram-honeycomb").expect("M172 card registered")
+    }
+
+    type SegKey = ((i64, i64), (i64, i64));
+
+    fn key_pt(p: Vec2) -> (i64, i64) {
+        ((p.x * 1e6).round() as i64, (p.y * 1e6).round() as i64)
+    }
+
+    /// Endpoint-canonical (order- and direction-independent) key on the
+    /// engine's 1e-6 endpoint grid (the `strapwork_layer_mode` precedent).
+    fn key_seg(a: Vec2, b: Vec2) -> SegKey {
+        let (ka, kb) = (key_pt(a), key_pt(b));
+        if ka <= kb {
+            (ka, kb)
+        } else {
+            (kb, ka)
+        }
+    }
+
+    fn multiset(ws: &[Wall]) -> BTreeMap<SegKey, usize> {
+        let mut m: BTreeMap<SegKey, usize> = BTreeMap::new();
+        for w in ws {
+            *m.entry(key_seg(w.a, w.b)).or_insert(0) += 1;
+        }
+        m
+    }
+
+    /// The battery's `assert_finite_svg` predicate (the
+    /// `decoration_finiteness_battery` precedent): no `NaN`/`inf`
+    /// substrings, every numeric token inside every `d="..."` finite,
+    /// and a `data-deco` decoration layer present.
+    fn assert_finite_svg(svg: &str, where_: &str) {
+        assert!(!svg.contains("NaN"), "{where_}: NaN in rendered SVG");
+        assert!(!svg.contains("inf"), "{where_}: inf in rendered SVG");
+        let mut rest = svg;
+        while let Some(i) = rest.find("d=\"") {
+            let start = i + 3;
+            let Some(close) = rest[start..].find('"') else {
+                break
+            };
+            let d = &rest[start..start + close];
+            for tok in d.split(|c: char| {
+                !matches!(c, '-' | '.' | 'e' | 'E' | '+') && !c.is_ascii_digit()
+            }) {
+                if tok.is_empty() {
+                    continue;
+                }
+                let v: f64 = tok.parse().unwrap_or_else(|_| {
+                    panic!("{where_}: bad float token {tok:?} in d: {d:?}")
+                });
+                assert!(v.is_finite(), "{where_}: non-finite token {tok:?} in d: {d:?}");
+            }
+            rest = &rest[start + close..];
+        }
+        assert!(svg.contains("data-deco"), "{where_}: no decoration layers painted");
+    }
+
+    /// First whitespace token after the first occurrence of `marker`.
+    fn count_after(msg: &str, marker: &str) -> Option<usize> {
+        msg.split(marker).nth(1)?.split_whitespace().next()?.parse().ok()
+    }
+
+    /// **OFF column (regression):** the flag-absent fused map reproduces
+    /// U5's measured fused column exactly — exact odd-degree / open-end
+    /// counts per δ, outline COMPLETE 9/9, fill unnamed, and the fused
+    /// interlace errors carrying the medallion-witness clause.
+    #[test]
+    fn off_column_reproduces_u5_fused_column() {
+        let (reg, tiles) = card();
+        let t = card_tiling(&reg);
+        let r = region();
+        let plan_r = r.padding(-1e-9);
+        for (i, &delta) in DELTAS.iter().enumerate() {
+            let wv = weave::fused_weave(t, &tiles, &r, delta);
+            let med = wv.med.as_ref().expect("the card carries a layer");
+            // outline: ungated, COMPLETE at every δ (U5: 9/9).
+            plan_decoration_medallion(
+                &wv.walls, BAND_W, Decoration::Outline, &plan_r, Some(&med.ctx()),
+            )
+            .unwrap_or_else(|e| panic!("outline δ={delta}: {e}"));
+            // fill: odd-degree gate at every δ (U5: 9/9), exact counts, unnamed.
+            let e = plan_decoration_medallion(
+                &wv.walls, BAND_W, Decoration::Fill, &plan_r, Some(&med.ctx()),
+            )
+            .expect_err("fill must fail (U5: odd-degree at all 9 δ)");
+            let msg = e.to_string();
+            assert!(
+                msg.contains(&format!("{} odd-degree", U5_FUSED_FILL_ODD[i])),
+                "fill odd-degree count δ={delta} drifted from U5: {msg}"
+            );
+            assert!(!msg.contains("medallion"), "fill must stay unnamed (U5): {msg}");
+            // interlace styles: open-wall-end at every δ (U5: 9/9), exact
+            // counts, WITH the named-record witness clause.
+            for &style in &[Decoration::Interlace, Decoration::OutlineInterlace] {
+                let e = plan_decoration_medallion(
+                    &wv.walls, BAND_W, style, &plan_r, Some(&med.ctx()),
+                )
+                .expect_err("interlace must fail (U5: 0/9)");
+                let msg = e.to_string();
+                assert!(
+                    msg.contains(&format!("{} open wall end(s)", U5_FUSED_OPEN_ENDS[i])),
+                    "open-wall-end count δ={delta} {style:?} drifted from U5: {msg}"
+                );
+                assert!(
+                    msg.contains("medallion layer 'M172 {12/4} dodecagon \u{2295} {6/2} hexagram'"),
+                    "witness record missing δ={delta} {style:?}: {msg}"
+                );
+                assert!(
+                    msg.contains("declared absorption LandingIdentity"),
+                    "witness absorption missing δ={delta} {style:?}: {msg}"
+                );
+                assert!(
+                    msg.contains("law (L) requires theta_record = delta"),
+                    "witness law (L) missing δ={delta} {style:?}: {msg}"
+                );
+            }
+        }
+    }
+
+    /// **ON column (measurement, pinned):** the declared secondary fixed
+    /// at 45° — `plain:45` and `star:45` — through the same plan → render
+    /// path as the CLI. Every cell either renders finite with a
+    /// `data-deco` layer or fails with an honest named `DecorationError`
+    /// of a known class (no panic, no hang, no silent fallback).
+    ///
+    /// The first measurement run (`battery-measure.log`, this battery)
+    /// produced the regime pinned below, cell by cell:
+    ///
+    /// * **Outline COMPLETE at all 9 δ in both columns** — the only
+    ///   style that ever completes on this card (matches the OFF
+    ///   column's U5 regime; no interlace claim is made anywhere).
+    /// * Fill fails `odd-degree-vertex` 9/9 in both columns (unnamed —
+    ///   no medallion witness), open-wall-end 9/9 in both columns
+    ///   (every interlace/outline-interlace error carries the medallion
+    ///   witness clause), and `ray-edge` 0/72.
+    /// * The no-op-trap cell (plain45 at δ = 45) measures EXACTLY the
+    ///   OFF fused column at δ = 45 (odd 16508 / open 6690 / walls
+    ///   122648) — the in-process proof of the parse-level refusal.
+    /// * star45 at δ = 45 likewise re-derives the OFF wall multiset
+    ///   exactly (its arms ARE the interstices' PIC rays at 45°):
+    ///   same counts, wall map equal as a multiset (asserted in
+    ///   `on_state_differs_from_off_except_at_the_strapwork_angle`);
+    ///   the rendered SVG differs only in path ordering (2 bytes).
+    ///
+    /// Pinned: per (column, δ, style) the fused wall count, and either
+    /// the exact `data-deco` count + exact rendered byte length (OK) or
+    /// the error kind + exact count + witness-clause presence (ERR).
+    #[derive(Debug, Clone, Copy)]
+    struct Cell {
+        ok: bool,
+        /// 1 = odd-degree-vertex, 2 = open-wall-end (ERR cells only).
+        kind: u8,
+        /// The exact error count (ERR) / `data-deco` attribute count (OK).
+        n: usize,
+        /// The fused wall-map length (every cell in a row shares it).
+        walls: usize,
+        /// The exact rendered SVG byte length (OK cells only).
+        bytes: usize,
+        /// The medallion-witness clause is present (open ERR cells).
+        witness: bool,
+    }
+
+    /// δ-major (9 δ × 4 styles, style order Fill, Outline, Interlace,
+    /// OutlineInterlace), measured at SECONDARY_DEG = 45.
+    const PLAIN45_REGIME: [Cell; 36] = [
+        // δ = 30
+        Cell { ok: false, kind: 1, n: 24776, walls: 218804, bytes: 0, witness: false },
+        Cell { ok: true,  kind: 0, n: 106239, walls: 218804, bytes: 17449802, witness: false },
+        Cell { ok: false, kind: 2, n: 9366, walls: 218804, bytes: 0, witness: true },
+        Cell { ok: false, kind: 2, n: 9366, walls: 218804, bytes: 0, witness: true },
+        // δ = 40
+        Cell { ok: false, kind: 1, n: 33156, walls: 349396, bytes: 0, witness: false },
+        Cell { ok: true,  kind: 0, n: 129673, walls: 349396, bytes: 21285828, witness: false },
+        Cell { ok: false, kind: 2, n: 9366, walls: 349396, bytes: 0, witness: true },
+        Cell { ok: false, kind: 2, n: 9366, walls: 349396, bytes: 0, witness: true },
+        // δ = 45 — the no-op trap: EXACTLY the OFF fused column
+        Cell { ok: false, kind: 1, n: 16508, walls: 122648, bytes: 0, witness: false },
+        Cell { ok: true,  kind: 0, n: 67479, walls: 122648, bytes: 11106783, witness: false },
+        Cell { ok: false, kind: 2, n: 6690, walls: 122648, bytes: 0, witness: true },
+        Cell { ok: false, kind: 2, n: 6690, walls: 122648, bytes: 0, witness: true },
+        // δ = 50
+        Cell { ok: false, kind: 1, n: 33016, walls: 355168, bytes: 0, witness: false },
+        Cell { ok: true,  kind: 0, n: 125775, walls: 355168, bytes: 20647843, witness: false },
+        Cell { ok: false, kind: 2, n: 12042, walls: 355168, bytes: 0, witness: true },
+        Cell { ok: false, kind: 2, n: 12042, walls: 355168, bytes: 0, witness: true },
+        // δ = 60
+        Cell { ok: false, kind: 1, n: 27452, walls: 277680, bytes: 0, witness: false },
+        Cell { ok: true,  kind: 0, n: 107743, walls: 277680, bytes: 17696127, witness: false },
+        Cell { ok: false, kind: 2, n: 9366, walls: 277680, bytes: 0, witness: true },
+        Cell { ok: false, kind: 2, n: 9366, walls: 277680, bytes: 0, witness: true },
+        // δ = 67.5
+        Cell { ok: false, kind: 1, n: 33044, walls: 369528, bytes: 0, witness: false },
+        Cell { ok: true,  kind: 0, n: 124829, walls: 369528, bytes: 20493317, witness: false },
+        Cell { ok: false, kind: 2, n: 12042, walls: 369528, bytes: 0, witness: true },
+        Cell { ok: false, kind: 2, n: 12042, walls: 369528, bytes: 0, witness: true },
+        // δ = 75
+        Cell { ok: false, kind: 1, n: 32976, walls: 383916, bytes: 0, witness: false },
+        Cell { ok: true,  kind: 0, n: 122475, walls: 383916, bytes: 20108158, witness: false },
+        Cell { ok: false, kind: 2, n: 12042, walls: 383916, bytes: 0, witness: true },
+        Cell { ok: false, kind: 2, n: 12042, walls: 383916, bytes: 0, witness: true },
+        // δ = 80
+        Cell { ok: false, kind: 1, n: 33096, walls: 418352, bytes: 0, witness: false },
+        Cell { ok: true,  kind: 0, n: 126299, walls: 418352, bytes: 20734141, witness: false },
+        Cell { ok: false, kind: 2, n: 12066, walls: 418352, bytes: 0, witness: true },
+        Cell { ok: false, kind: 2, n: 12066, walls: 418352, bytes: 0, witness: true },
+        // δ = 90
+        Cell { ok: false, kind: 1, n: 30268, walls: 180060, bytes: 0, witness: false },
+        Cell { ok: true,  kind: 0, n: 94329, walls: 180060, bytes: 15499833, witness: false },
+        Cell { ok: false, kind: 2, n: 9366, walls: 180060, bytes: 0, witness: true },
+        Cell { ok: false, kind: 2, n: 9366, walls: 180060, bytes: 0, witness: true },
+    ];
+
+    const STAR45_REGIME: [Cell; 36] = [
+        // δ = 30
+        Cell { ok: false, kind: 1, n: 22128, walls: 118368, bytes: 0, witness: false },
+        Cell { ok: true,  kind: 0, n: 86793, walls: 118368, bytes: 14311013, witness: false },
+        Cell { ok: false, kind: 2, n: 16534, walls: 118368, bytes: 0, witness: true },
+        Cell { ok: false, kind: 2, n: 16534, walls: 118368, bytes: 0, witness: true },
+        // δ = 40
+        Cell { ok: false, kind: 1, n: 30508, walls: 208752, bytes: 0, witness: false },
+        Cell { ok: true,  kind: 0, n: 109737, walls: 208752, bytes: 18066829, witness: false },
+        Cell { ok: false, kind: 2, n: 16534, walls: 208752, bytes: 0, witness: true },
+        Cell { ok: false, kind: 2, n: 16534, walls: 208752, bytes: 0, witness: true },
+        // δ = 45 — star re-derives the OFF wall multiset exactly
+        Cell { ok: false, kind: 1, n: 16508, walls: 122648, bytes: 0, witness: false },
+        Cell { ok: true,  kind: 0, n: 67479, walls: 122648, bytes: 11106785, witness: false },
+        Cell { ok: false, kind: 2, n: 6690, walls: 122648, bytes: 0, witness: true },
+        Cell { ok: false, kind: 2, n: 6690, walls: 122648, bytes: 0, witness: true },
+        // δ = 50
+        Cell { ok: false, kind: 1, n: 30368, walls: 185804, bytes: 0, witness: false },
+        Cell { ok: true,  kind: 0, n: 105805, walls: 185804, bytes: 17423311, witness: false },
+        Cell { ok: false, kind: 2, n: 19210, walls: 185804, bytes: 0, witness: true },
+        Cell { ok: false, kind: 2, n: 19210, walls: 185804, bytes: 0, witness: true },
+        // δ = 60
+        Cell { ok: false, kind: 1, n: 24804, walls: 137036, bytes: 0, witness: false },
+        Cell { ok: true,  kind: 0, n: 87773, walls: 137036, bytes: 14471596, witness: false },
+        Cell { ok: false, kind: 2, n: 16534, walls: 137036, bytes: 0, witness: true },
+        Cell { ok: false, kind: 2, n: 16534, walls: 137036, bytes: 0, witness: true },
+        // δ = 67.5
+        Cell { ok: false, kind: 1, n: 30396, walls: 240372, bytes: 0, witness: false },
+        Cell { ok: true,  kind: 0, n: 104893, walls: 240372, bytes: 17274320, witness: false },
+        Cell { ok: false, kind: 2, n: 19210, walls: 240372, bytes: 0, witness: true },
+        Cell { ok: false, kind: 2, n: 19210, walls: 240372, bytes: 0, witness: true },
+        // δ = 75
+        Cell { ok: false, kind: 1, n: 30328, walls: 251888, bytes: 0, witness: false },
+        Cell { ok: true,  kind: 0, n: 102539, walls: 251888, bytes: 16889162, witness: false },
+        Cell { ok: false, kind: 2, n: 19210, walls: 251888, bytes: 0, witness: true },
+        Cell { ok: false, kind: 2, n: 19210, walls: 251888, bytes: 0, witness: true },
+        // δ = 80
+        Cell { ok: false, kind: 1, n: 30448, walls: 283452, bytes: 0, witness: false },
+        Cell { ok: true,  kind: 0, n: 105873, walls: 283452, bytes: 17434921, witness: false },
+        Cell { ok: false, kind: 2, n: 19234, walls: 283452, bytes: 0, witness: true },
+        Cell { ok: false, kind: 2, n: 19234, walls: 283452, bytes: 0, witness: true },
+        // δ = 90
+        Cell { ok: false, kind: 1, n: 27620, walls: 99728, bytes: 0, witness: false },
+        Cell { ok: true,  kind: 0, n: 74393, walls: 99728, bytes: 12280830, witness: false },
+        Cell { ok: false, kind: 2, n: 16534, walls: 99728, bytes: 0, witness: true },
+        Cell { ok: false, kind: 2, n: 16534, walls: 99728, bytes: 0, witness: true },
+    ];
+
+    #[test]
+    fn on_column_regime() {
+        let (reg, tiles) = card();
+        let t = card_tiling(&reg);
+        let r = region();
+        let plan_r = r.padding(-1e-9);
+        let cols: [(&str, InterstitialSel, &[Cell; 36]); 2] = [
+            ("plain45", InterstitialSel::Plain { deg: SECONDARY_DEG }, &PLAIN45_REGIME),
+            ("star45", InterstitialSel::Star { deg: SECONDARY_DEG }, &STAR45_REGIME),
+        ];
+        for &(col, sel, table) in &cols {
+            let mut ci = 0usize;
+            for &delta in &DELTAS {
+                let wv = weave::fused_weave_interstitial(t, &tiles, &r, delta, sel)
+                    .expect("carrier card");
+                let med = wv.med.as_ref().unwrap();
+                for &style in &STYLES {
+                    let where_ = format!("{col} δ={delta} {style:?}");
+                    let exp = table[ci];
+                    ci += 1;
+                    assert_eq!(
+                        wv.walls.len(), exp.walls,
+                        "{where_}: fused wall count drifted from the measured regime"
+                    );
+                    match plan_decoration_medallion(
+                        &wv.walls, BAND_W, style, &plan_r, Some(&med.ctx()),
+                    ) {
+                        Ok(plan) => {
+                            assert!(exp.ok, "{where_}: measured OK but the pin is ERR");
+                            let svg = render_svg_decorated(&r, &plan, FacePaint::TwoTone);
+                            assert_finite_svg(&svg, &where_);
+                            let deco = svg.matches("data-deco=").count();
+                            assert_eq!(deco, exp.n, "{where_}: data-deco count drifted");
+                            assert_eq!(svg.len(), exp.bytes, "{where_}: rendered byte length drifted");
+                        }
+                        Err(e) => {
+                            assert!(!exp.ok, "{where_}: pinned OK but measured ERR: {e}");
+                            let msg = e.to_string();
+                            let (kind, n) = if msg.contains("odd-degree vertex/vertices") {
+                                (1u8, count_after(&msg, "the wall map has "))
+                            } else if msg.contains("open wall end(s)") {
+                                (2u8, count_after(&msg, "precondition failed: "))
+                            } else if msg.contains("a ray ends on a host edge") {
+                                (3u8, None)
+                            } else {
+                                panic!("{where_}: unclassified DecorationError: {msg}");
+                            };
+                            let witness = msg.contains("medallion layer 'M172");
+                            assert_eq!(kind, exp.kind, "{where_}: error class drifted (pin: {}): {msg}", if exp.kind == 1 { "odd" } else { "open" });
+                            let n = n.expect("error count missing from the message");
+                            assert_eq!(n, exp.n, "{where_}: error count drifted: {msg}");
+                            assert_eq!(witness, exp.witness, "{where_}: medallion-witness clause presence drifted: {msg}");
+                        }
+                    }
+                }
+            }
+            assert_eq!(ci, 36, "{col}: exactly 9 δ × 4 styles measured");
+        }
+    }
+
+    /// **on ≠ off (the §3.3 no-op trap):** at δ = 45 the plain:45
+    /// secondary re-derives the implicit generic layer on the kept
+    /// (seed-2) tiles exactly — the wall multiset is EQUAL (per-tile
+    /// independence of the PIC firing + the 1e-6-grid dedup absorb the
+    /// coincident layer: `walls_layered`'s "coincide" anchor). At the
+    /// probed δ = 60 both selections change the wall map strictly
+    /// (multiset inequality) and the rendered outline SVG bytes differ.
+    /// Also pins the measured coincidence: star:45 at δ = 45 re-derives
+    /// the off wall multiset exactly (its arms are the interstices' own
+    /// PIC rays at 45°) — first measurement run, pinned.
+    #[test]
+    fn on_state_differs_from_off_except_at_the_strapwork_angle() {
+        let (reg, tiles) = card();
+        let t = card_tiling(&reg);
+        let r = region();
+        let plan_r = r.padding(-1e-9);
+
+        // δ = 45: plain:45 re-fires the implicit layer → no-op (exact).
+        let off45 = weave::fused_weave(t, &tiles, &r, 45.0);
+        let plain45 = weave::fused_weave_interstitial(
+            t, &tiles, &r, 45.0, InterstitialSel::Plain { deg: 45.0 },
+        )
+        .expect("carrier card");
+        assert_eq!(
+            multiset(&plain45.walls),
+            multiset(&off45.walls),
+            "plain:45 at δ=45 must re-derive the implicit layer exactly (the no-op the parse refuses)"
+        );
+
+        // The star at its own strapwork angle: the first measurement run
+        // found its wall multiset EQUAL to the off map (its arms ARE the
+        // interstices' own PIC rays at 45°) — pinned: if a future change
+        // breaks that geometric coincidence, re-measure before relaxing.
+        let star45_at45 = weave::fused_weave_interstitial(
+            t, &tiles, &r, 45.0, InterstitialSel::Star { deg: 45.0 },
+        )
+        .expect("carrier card");
+        assert_eq!(
+            multiset(&star45_at45.walls),
+            multiset(&off45.walls),
+            "star:45 at δ=45 re-derives the off wall multiset exactly (measured coincidence — its arms are the interstices' PIC rays at 45°)"
+        );
+
+        // δ = 60: both selections strictly change the map.
+        let off60 = weave::fused_weave(t, &tiles, &r, 60.0);
+        let off_plan = plan_decoration_medallion(
+            &off60.walls, BAND_W, Decoration::Outline, &plan_r,
+            Some(&off60.med.as_ref().unwrap().ctx()),
+        )
+        .unwrap();
+        let svg_off = render_svg_decorated(&r, &off_plan, FacePaint::TwoTone);
+        for (col, sel) in [
+            ("plain45", InterstitialSel::Plain { deg: 45.0 }),
+            ("star45", InterstitialSel::Star { deg: 45.0 }),
+        ] {
+            let on =
+                weave::fused_weave_interstitial(t, &tiles, &r, 60.0, sel).expect("carrier card");
+            assert_ne!(
+                multiset(&on.walls),
+                multiset(&off60.walls),
+                "{col} at δ=60 must change the wall map (on != off)"
+            );
+            let on_plan = plan_decoration_medallion(
+                &on.walls, BAND_W, Decoration::Outline, &plan_r,
+                Some(&on.med.as_ref().unwrap().ctx()),
+            )
+            .unwrap();
+            let svg_on = render_svg_decorated(&r, &on_plan, FacePaint::TwoTone);
+            assert_ne!(
+                svg_off, svg_on,
+                "{col} at δ=60: on-state outline SVG must differ from off-state"
+            );
+        }
+    }
+
+    /// The plain secondary is the generic layer RESTRICTED to the
+    /// interstice class: exactly the generic PIC firing on the seed-2
+    /// tiles (bit-identical call), and a proper multiset subset of the
+    /// full generic firing (seeds 0/1 contribute strictly more).
+    #[test]
+    fn plain_secondary_is_a_restriction_of_the_generic_layer() {
+        let (_reg, tiles) = card();
+        let interstices: Vec<Tile> =
+            tiles.iter().filter(|x| x.seed == 2).cloned().collect();
+        assert!(!interstices.is_empty(), "the card carries interstice tiles");
+        let secondary =
+            crate::families::islamic::dodecagon_hexagram_honeycomb::interstitial_walls(
+                &tiles,
+                InterstitialSel::Plain { deg: SECONDARY_DEG },
+            );
+        assert_eq!(
+            multiset(&secondary),
+            multiset(&walls(&interstices, SECONDARY_DEG)),
+            "the plain secondary must be exactly the generic firing on the interstice tiles"
+        );
+        let generic = multiset(&walls(&tiles, SECONDARY_DEG));
+        let secondary = multiset(&secondary);
+        for (k, &n) in &secondary {
+            assert!(
+                generic.get(k).is_some_and(|&m| m >= n),
+                "secondary segment {k:?}×{n} is missing from the full generic layer at 45°"
+            );
+        }
+        assert!(
+            generic.len() > secondary.len(),
+            "the generic layer over ALL tiles must strictly extend the interstice-only layer (seeds 0/1 contribute)"
+        );
+    }
+
+    /// The star figure stays inside its own interstice: every emitted
+    /// segment endpoint lies in the closed seed-2 tile (arms are cut at
+    /// the first motif crossing or the tile boundary — `arm_cut` caps at
+    /// `boundary_exit`), and the per-tile emission is rigid-motion
+    /// invariant (constant segment count across all interstices).
+    #[test]
+    fn star_segments_stay_inside_their_interstice() {
+        use crate::families::islamic::hankin_motifs::{motif_segments, Motif};
+        let (_reg, tiles) = card();
+        let interstices: Vec<&Tile> = tiles.iter().filter(|x| x.seed == 2).collect();
+        let mut counts: BTreeMap<usize, usize> = BTreeMap::new(); // segs per tile
+        for tile in &interstices {
+            let segs = motif_segments(
+                &tile.poly.pts,
+                &Motif::Star { n: 6, theta_deg: SECONDARY_DEG, s: 1 },
+            );
+            for &(p, q) in &segs {
+                assert!(
+                    point_in_closed_poly(p, &tile.poly.pts),
+                    "star endpoint {:?} escapes its interstice tile", p
+                );
+                assert!(
+                    point_in_closed_poly(q, &tile.poly.pts),
+                    "star endpoint {:?} escapes its interstice tile", q
+                );
+            }
+            counts.insert(segs.len(), counts.get(&segs.len()).copied().unwrap_or(0) + 1);
+        }
+        assert_eq!(
+            counts.len(),
+            1,
+            "per-tile star emission must be rigid-motion invariant, got {counts:?}"
+        );
+        // Measured pin (first run, 45°): 12 segments on every one of the
+        // 1436 interstices of the U5 region.
+        assert_eq!(
+            counts,
+            BTreeMap::from([(12usize, interstices.len())]),
+            "measured pin: 12 star segments per interstice tile, got {counts:?}"
+        );
+    }
+
+    /// Point-in-closed-polygon (ray-cast — valid for the reflex
+    /// interstice hexagon) with a 1e-6 boundary tolerance.
+    fn point_in_closed_poly(p: Vec2, poly: &[Vec2]) -> bool {
+        let tol = 1e-6;
+        let n = poly.len();
+        let mut inside = false;
+        for i in 0..n {
+            let a = poly[i];
+            let b = poly[(i + 1) % n];
+            // On the boundary?
+            let ab = b - a;
+            let l2 = ab.dot(ab);
+            let t = if l2 > 0.0 {
+                (p - a).dot(ab) / l2
+            } else {
+                0.0
+            };
+            let t = t.clamp(0.0, 1.0);
+            if (a + ab * t - p).length() <= tol {
+                return true;
+            }
+            if (a.y > p.y) != (b.y > p.y) {
+                let xint = a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y);
+                if p.x < xint {
+                    inside = !inside;
+                }
+            }
+        }
+        inside
+    }
+}
+
 #[cfg(test)]
 mod tests_param_surface_pins {
     //! Pins for the self-describing parameter surface —
