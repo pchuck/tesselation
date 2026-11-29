@@ -371,3 +371,69 @@ fn construction_lines_extend_the_record_chords() {
         );
     }
 }
+
+// ---- the all-empty class-set gate (empty_classes) --------------------
+
+/// The carrier's effective alphabet is derived from the actual
+/// canonical-line data — exactly the nine classes the honeycomb
+/// chord layer draws, with every one of them carrying at least one
+/// line and the three off-arrangement classes carrying none. The
+/// hardcoded expectation lives in the test, never in the gate.
+#[test]
+fn carrier_alphabet_is_exactly_the_nine_arrangement_classes() {
+    let r = region();
+    let tiles = tiles_for(&r);
+    let reg = tess_tilings::registry();
+    let t = reg.get(CARD).unwrap();
+    let wiring = weave::medallion_wiring(t, &tiles, &r).unwrap();
+    let alphabet = tess_core::construction::arrangement_alphabet(&wiring.extra);
+    assert_eq!(
+        alphabet,
+        vec![0, 1, 3, 4, 5, 7, 8, 9, 11],
+        "the carrier's effective alphabet (classes 2, 6 and 10 carry no canonical line)"
+    );
+    let lines = tess_core::construction::canonical_lines(&wiring.extra);
+    for &c in &alphabet {
+        assert!(
+            lines.iter().any(|l| tess_core::construction::angle_class(l) == Some(c)),
+            "class {c} in the alphabet must carry at least one line"
+        );
+    }
+    for c in [2u8, 6, 10] {
+        assert!(
+            !lines.iter().any(|l| tess_core::construction::angle_class(l) == Some(c)),
+            "class {c} must carry no canonical line"
+        );
+    }
+}
+
+/// The gate predicate on the real carrier: the all-off-arrangement
+/// triple and its singles refuse, a mixed set keeps its off-arrangement
+/// classes as harmless filters, and the default axis grid draws fully.
+#[test]
+fn empty_classes_on_the_real_carrier() {
+    let r = region();
+    let tiles = tiles_for(&r);
+    let reg = tess_tilings::registry();
+    let t = reg.get(CARD).unwrap();
+    let wiring = weave::medallion_wiring(t, &tiles, &r).unwrap();
+    assert_eq!(
+        tess_core::construction::empty_classes(&wiring.extra, &[2, 6, 10]),
+        vec![2, 6, 10],
+        "the all-empty triple is entirely empty"
+    );
+    assert_eq!(
+        tess_core::construction::empty_classes(&wiring.extra, &[2]),
+        vec![2],
+        "the single off-arrangement class is entirely empty"
+    );
+    assert_eq!(
+        tess_core::construction::empty_classes(&wiring.extra, &[2, 4]),
+        vec![2],
+        "a mixed set keeps its off-arrangement class as a filter"
+    );
+    assert!(
+        tess_core::construction::empty_classes(&wiring.extra, &AXIS).is_empty(),
+        "the default axis grid draws fully"
+    );
+}

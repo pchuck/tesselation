@@ -1117,6 +1117,43 @@ fn export(args: &[String]) -> Result<(), String> {
                         tess_tilings::medallion::weave::construction_carriers().join(", ")
                     )
                 })?;
+                // The all-empty class-set refusal (islamic expansion,
+                // phase 2 — the silent no-op the census found): the
+                // parse layer enforces the forbidden triples, but a
+                // class set whose EVERY class is off the carrier's
+                // arrangement (every class carrying no canonical line
+                // on this chord layer) would render a blank page with
+                // exit 0. The carrier's effective alphabet is derived
+                // from the actual canonical-line data at render time —
+                // never a hardcoded list. A mixed set (>= 1 class
+                // draws) keeps rendering byte-identical: off-arrangement
+                // classes are harmless filters, never a refusal.
+                let extra: &[tess_core::strapwork::Wall] = wv
+                    .med
+                    .as_ref()
+                    .map_or(&[], |m| m.extra.as_slice());
+                let empty = tess_core::construction::empty_classes(
+                    extra,
+                    &a.construction_classes,
+                );
+                if empty.len() == a.construction_classes.len() && !empty.is_empty() {
+                    let deg = |c: u8| 15 * c as u32;
+                    let join_list = |v: &[u8]| -> String {
+                        let d: Vec<String> = v.iter().map(|c| format!("{}°", deg(*c))).collect();
+                        match d.len() {
+                            0 => String::new(),
+                            1 => d[0].clone(),
+                            2 => format!("{} and {}", d[0], d[1]),
+                            _ => format!("{} and {}", d[..d.len() - 1].join(", "), d[d.len() - 1]),
+                        }
+                    };
+                    return Err(format!(
+                        "--construction-lines resolves to zero canonical lines on tiling '{}': the class set is entirely off the carrier's arrangement (empty classes: {}; the carrier's effective alphabet is {}; add a class the carrier actually draws)",
+                        a.tiling,
+                        join_list(&empty),
+                        join_list(&tess_core::construction::arrangement_alphabet(extra)),
+                    ));
+                }
                 (wv.walls, wv.med)
             }
             Some(delta) if a.interstitial_weave.is_some() => {
@@ -3317,6 +3354,11 @@ mod tests_export_contract {
         assert!(
             cells[3].contains("Carrier: `dodecagon-hexagram-honeycomb`"),
             "docs/USAGE.md line {line_no} (--construction-lines carrier): meaning cell {:?} must name the single carrier",
+            cells[3]
+        );
+        assert!(
+            cells[3].contains("all-empty class set"),
+            "docs/USAGE.md line {line_no} (--construction-lines all-empty refusal): meaning cell {:?} must name the all-empty class-set refusal",
             cells[3]
         );
         assert!(
@@ -5715,6 +5757,86 @@ mod tests {
         );
         assert!(!path.exists(), "no SVG on the carrier refusal path");
         let _ = std::fs::remove_file(&path);
+    }
+
+    /// The all-empty class-set refusal is verbatim: a set whose every
+    /// class is off the carrier's arrangement (classes 2/6/10 — 30°/90°/150°,
+    /// no canonical line on the honeycomb chord layer) refuses at the
+    /// render-time gate with the named error — never a blank SVG with
+    /// exit 0. The mixed set stays byte-identical to the render of the
+    /// on-arrangement subset (off-arrangement classes are harmless
+    /// filters, never a refusal).
+    #[test]
+    fn construction_all_off_arrangement_set_is_a_named_refusal() {
+        let base: &[&str] = &[
+            "--tiling", "dodecagon-hexagram-honeycomb",
+            "--strapwork", "60", "--construction-lines",
+            "--decoration", "outline", "--width", "1200", "--height", "800",
+        ];
+        // Representative triple: the full off-arrangement set.
+        let path =
+            std::env::temp_dir().join(format!("tess_tui_constr_empty_{}.svg", std::process::id()));
+        let mut argv: Vec<String> = base.iter().map(|s| s.to_string()).collect();
+        argv.extend(["--construction-classes".to_string(), "30,90,150".to_string()]);
+        argv.push("--out".to_string());
+        argv.push(path.to_string_lossy().to_string());
+        let err = super::export(&argv).unwrap_err();
+        assert_eq!(
+            err,
+            "--construction-lines resolves to zero canonical lines on tiling 'dodecagon-hexagram-honeycomb': the class set is entirely off the carrier's arrangement (empty classes: 30°, 90° and 150°; the carrier's effective alphabet is 0°, 15°, 45°, 60°, 75°, 105°, 120°, 135° and 165°; add a class the carrier actually draws)",
+            "the all-empty refusal must be verbatim"
+        );
+        assert!(!path.exists(), "no SVG on the all-empty refusal path");
+        let _ = std::fs::remove_file(&path);
+        // Representative single: one off-arrangement class.
+        let path =
+            std::env::temp_dir().join(format!("tess_tui_constr_empty_single_{}.svg", std::process::id()));
+        let mut argv: Vec<String> = base.iter().map(|s| s.to_string()).collect();
+        argv.extend(["--construction-classes".to_string(), "30".to_string()]);
+        argv.push("--out".to_string());
+        argv.push(path.to_string_lossy().to_string());
+        let err = super::export(&argv).unwrap_err();
+        assert_eq!(
+            err,
+            "--construction-lines resolves to zero canonical lines on tiling 'dodecagon-hexagram-honeycomb': the class set is entirely off the carrier's arrangement (empty classes: 30°; the carrier's effective alphabet is 0°, 15°, 45°, 60°, 75°, 105°, 120°, 135° and 165°; add a class the carrier actually draws)",
+            "the single-empty refusal must be verbatim"
+        );
+        assert!(!path.exists(), "no SVG on the single-empty refusal path");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// A mixed set keeps rendering byte-identically to the render of
+    /// its on-arrangement subset: {0,30,60,90} (an off-arrangement
+    /// class 30° mixed with the 0°/60° axis grid) is byte-identical to
+    /// {0,60} — off-arrangement classes are harmless filters, never a
+    /// refusal (the census's off-arrangement rows).
+    #[test]
+    fn construction_mixed_set_renders_byte_identical_to_on_arrangement_subset() {
+        let base: &[&str] = &[
+            "--tiling", "dodecagon-hexagram-honeycomb",
+            "--strapwork", "60", "--construction-lines",
+            "--decoration", "outline", "--width", "1200", "--height", "800",
+        ];
+        let svg_mixed = export_svg(
+            "constr_mixed_set",
+            base,
+            &["--construction-classes", "0,30,60,90"],
+        );
+        let svg_subset = export_svg(
+            "constr_mixed_subset",
+            base,
+            &["--construction-classes", "0,60"],
+        );
+        assert_eq!(
+            svg_mixed, svg_subset,
+            "a mixed set must render exactly as its on-arrangement subset does"
+        );
+        assert_eq!(svg_mixed.len(), 37167, "mixed-set pin byte length");
+        assert_eq!(
+            fnv1a64(svg_mixed.as_bytes()),
+            3536220685507067519,
+            "mixed-set pin FNV-1a 64"
+        );
     }
 
     #[test]

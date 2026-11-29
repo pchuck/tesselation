@@ -265,6 +265,34 @@ pub fn parse_classes(v: &str) -> Result<Vec<u8>, String> {
     }
     Ok(classes)
 }
+
+/// The orientation classes the carrier's chords actually draw: the
+/// set of classes that appear in the canonical lines of the raw
+/// chord layer — the same canonical-line data the class filter is
+/// applied to. Classes absent from this set carry no canonical line
+/// on this carrier; the gate derives the empty set from this alphabet
+/// (never a hardcoded list — the alphabet is a property of the
+/// carrier's data, not of the module).
+pub fn arrangement_alphabet(chords: &[Wall]) -> Vec<u8> {
+    let lines = canonical_lines(chords);
+    let mut classes: Vec<u8> = lines.iter().filter_map(angle_class).collect();
+    classes.sort_unstable();
+    classes.dedup();
+    classes
+}
+
+/// The classes in `classes` that carry no canonical line on this
+/// chord layer — the empty classes. Empty iff every class in the set
+/// draws, which is exactly the mixed-set case the render must keep:
+/// an off-arrangement class is a harmless filter, never a refusal.
+pub fn empty_classes(chords: &[Wall], classes: &[u8]) -> Vec<u8> {
+    let alphabet = arrangement_alphabet(chords);
+    classes
+        .iter()
+        .copied()
+        .filter(|c| !alphabet.contains(c))
+        .collect()
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -433,6 +461,65 @@ mod tests {
         // Same class spelled in two ways is still a duplicate.
         let err = parse_classes("60,60.0").unwrap_err();
         assert!(err.contains("duplicate degree"), "{err:?}");
+    }
+
+    // ---- arrangement_alphabet / empty_classes (the all-empty gate) ----
+
+    // A synthetic axis-grid chord set: class 0 (0°), class 4 (60°) and
+    // class 8 (120°), plus a degenerate chord that must drop. The
+    // alphabet is exactly {0, 4, 8} — deduped and sorted, never the
+    // 12-class grid, never a hardcoded carrier list.
+    fn axis_chords() -> Vec<Wall> {
+        let dir = |deg: f64| Vec2::new(deg.to_radians().cos(), deg.to_radians().sin());
+        let chord = |deg: f64, off: f64| {
+            let u = dir(deg);
+            wall(off, off * 0.5, off + u.x, off * 0.5 + u.y)
+        };
+        vec![
+            chord(0.0, 1.0),
+            chord(60.0, 2.0),
+            chord(120.0, 3.0),
+            wall(5.0, 5.0, 5.0, 5.0),
+        ]
+    }
+
+    #[test]
+    fn arrangement_alphabet_is_the_classes_the_chords_actually_draw() {
+        let chords = axis_chords();
+        assert_eq!(
+            arrangement_alphabet(&chords),
+            vec![0, 4, 8],
+            "the alphabet is the classes the chords draw, deduped and sorted"
+        );
+        // A chord at a class not on the grid is anomalous (None) — the
+        // alphabet never invents a class the chords do not draw.
+        let off_grid = wall(0.0, 0.0, 1.0 * 5.0f64.to_radians().cos(), 1.0 * 5.0f64.to_radians().sin());
+        assert_eq!(
+            arrangement_alphabet(&[off_grid]),
+            Vec::<u8>::new(),
+            "an off-grid chord carries no class at all"
+        );
+        assert!(
+            arrangement_alphabet(&[]).is_empty(),
+            "no chords means no alphabet"
+        );
+    }
+
+    #[test]
+    fn empty_classes_finds_only_classes_that_draw_nothing() {
+        let chords = axis_chords();
+        // The all-empty triple and the singles: every class in the
+        // set is off the axis grid.
+        assert_eq!(empty_classes(&chords, &[2, 6, 10]), vec![2, 6, 10]);
+        assert_eq!(empty_classes(&chords, &[2]), vec![2]);
+        assert_eq!(empty_classes(&chords, &[6]), vec![6]);
+        assert_eq!(empty_classes(&chords, &[10]), vec![10]);
+        // The default axis grid draws: nothing is empty.
+        assert!(empty_classes(&chords, &[0, 4, 8]).is_empty());
+        // A mixed set: the off-arrangement class stays a harmless
+        // filter — the render must keep it, so it must NOT refuse.
+        assert_eq!(empty_classes(&chords, &[2, 4]), vec![2]);
+        assert_eq!(empty_classes(&chords, &[0, 4, 2]), vec![2]);
     }
 
     // ---- the reaching-family combinatorics (spike §0 / review V2) -------

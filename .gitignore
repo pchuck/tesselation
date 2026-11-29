@@ -11,3 +11,5 @@ gui-tools/lib/
 
 # local tooling + stray scratch dumps (never commit)
 gui-tools/
+# opencode fleet worktrees (one per in-flight landing)
+.worktrees/
