@@ -2965,7 +2965,7 @@ mod decoration_finiteness_battery {
     use tess_core::params::ParamSet;
     use tess_core::strapwork::{plan_decoration, walls, Decoration};
     use tess_core::tiling::Query;
-    use tess_core::svg::render_svg_decorated;
+    use tess_core::svg::{render_svg_decorated, FacePaint};
 
     /// The 12 classic-δ rows from `docs/rendering.md` (the only rows that
     /// pass all four styles' gates — verified against the CLI).
@@ -3046,13 +3046,424 @@ mod decoration_finiteness_battery {
                 let where_ = format!("{id}@{delta}/{style_name}");
                 let plan = plan_decoration(&walls, 0.1, style, &region.padding(-1e-9))
                     .unwrap_or_else(|e| panic!("{where_}: honest precondition error: {e}"));
-                let svg = render_svg_decorated(&region, &plan);
+                let svg = render_svg_decorated(&region, &plan, FacePaint::TwoTone);
                 assert_finite_svg(&svg, &where_);
                 assert!(
                     svg.contains("data-deco"),
                     "{where_}: no decoration layers painted"
                 );
             }
+        }
+    }
+}
+
+/// The M245 `--strapwork-bands` on-state census: the islamic-scoped
+/// 3-tone render path, re-derived at the base in the decoration-suite's
+/// own r=5 window (TABLE.md note A — r=5/r=16 agree 192/192, the regime
+/// is a property of (substrate, δ), and the CLI's 1200×900 region is too
+/// slow to re-run the full sweep in-tree). This is deliberately NOT the
+/// full 36×9×4 TABLE sweep (that authority is cited, not re-run); it
+/// pins exactly what the mode does:
+///
+/// * scope: the mode's `classify_into` islamic gate selects exactly the
+///   36-card islamic census — no other registry card claims the family;
+/// * the 4 ever-clean cards (TABLE.md §2) render every clean classic-δ
+///   cell in all four styles through [`FacePaint::ThreeTone`] with zero
+///   non-finite coordinates, and the face layer is painted in the
+///   star/petal/background palette only (parsed, not eyeballed);
+/// * the two degenerate-median-chord cells (TABLE.md note D) close at
+///   90° — fill + outline pass — and the interlace styles are refused on
+///   the exact crossing counts (333 / 228);
+/// * the 32 never-clean cards fail fast at the canonical 60° (the GUI's
+///   fixed wall-map angle) with the honest, named [`DecorationError`] —
+///   never a panic, never a silent 2-tone fallback.
+#[cfg(all(test, feature = "islamic"))]
+mod strapwork_bands_on_state_census {
+    use tess_core::geometry::{BBox, Vec2};
+    use tess_core::params::ParamSet;
+    use tess_core::strapwork::{plan_decoration, walls, Decoration, DecorationError};
+    use tess_core::svg::{render_svg_decorated, FacePaint};
+    use tess_core::tiling::Query;
+
+    /// The decoration-suite's r=5 square window (TABLE.md note A).
+    fn census_region() -> BBox {
+        let r = 5.0;
+        BBox::new(Vec2::new(-r, -r), Vec2::new(r, r))
+    }
+
+    /// The islamic family census — 36 ids, verbatim from
+    /// `families/islamic.rs`'s registration order (drift-guarded against
+    /// the live registry by `scope_gate_covers_exactly_the_36_islamic_ids`).
+    const ISLAMIC_IDS: [&str; 36] = [
+        "star-cross",
+        "star-cross-8-2",
+        "girih-shesh-band",
+        "girih-bowtie",
+        "girih-decagon",
+        "girih-pentagon",
+        "girih-rhombus",
+        "girih-star-cross",
+        "girih-w85",
+        "girih-quasiperiodic",
+        "girih-decagon-patch",
+        "andritz-bowtie-hexagon",
+        "andritz-bowtie-hexagon-10gon-1",
+        "andritz-bowtie-hexagon-10gon-2",
+        "andritz-bowtie-hexagon-10gon-3",
+        "pic-4-8-8",
+        "pic-3-6-3-6",
+        "pic-3-12-12",
+        "hankin-4-8-8-rosette",
+        "hankin-4-6-12",
+        "hankin-hex-two-point",
+        "hankin-square-two-point",
+        "hankin-4-8-8-rosette-transform",
+        "hankin-3-6-3-6",
+        "hankin-3-4-6-4",
+        "hankin-3-3-3-4-4",
+        "hankin-3-3-4-3-4",
+        "hankin-3-12-12",
+        "hankin-4-8-8-motifs",
+        "hankin-hex-motifs",
+        "khatam-girih",
+        "dodecagon-hexagram-honeycomb",
+        "najm-63-2e-0-3e-ac",
+        "najm-63-motifs",
+        "najm-44-3e-0-0-a",
+        "hexagram",
+    ];
+
+    /// The 4 ever-clean cards (TABLE.md §2) with every δ at which the
+    /// wall map closes: girih-star-cross and girih-w85 at all 9 classic
+    /// δ; pic-3-6-3-6 and hexagram at δ=60 only (their 90° cells close
+    /// but fail the interlace gate — see [`CROSSINGS_90`]).
+    const EVER_CLEAN_CELLS: [(&str, f64); 20] = [
+        ("girih-star-cross", 30.0),
+        ("girih-star-cross", 40.0),
+        ("girih-star-cross", 45.0),
+        ("girih-star-cross", 50.0),
+        ("girih-star-cross", 60.0),
+        ("girih-star-cross", 67.5),
+        ("girih-star-cross", 75.0),
+        ("girih-star-cross", 80.0),
+        ("girih-star-cross", 90.0),
+        ("girih-w85", 30.0),
+        ("girih-w85", 40.0),
+        ("girih-w85", 45.0),
+        ("girih-w85", 50.0),
+        ("girih-w85", 60.0),
+        ("girih-w85", 67.5),
+        ("girih-w85", 75.0),
+        ("girih-w85", 80.0),
+        ("girih-w85", 90.0),
+        ("pic-3-6-3-6", 60.0),
+        ("hexagram", 60.0),
+    ];
+
+    /// The degenerate-median-chord (δ=90) cells of TABLE.md note D: the
+    /// map closes (fill + outline pass) but no total over/under order
+    /// exists — the interlace styles fail on exactly N multi-strand
+    /// crossings (the known degenerate regime, notes.md:34).
+    const CROSSINGS_90: [(&str, usize); 2] = [
+        ("pic-3-6-3-6", 333),
+        ("hexagram", 228),
+    ];
+
+    /// The 32 never-clean cards (the census minus the 4 ever-clean) with
+    /// the gate kind their δ=60 Fill refusal takes — TABLE.md §3's δ=60
+    /// fill column, re-derived here: 31 odd-degree, 1 ray-edge
+    /// (hankin-3-6-3-6).
+    const NEVER_CLEAN_60: [(&str, &str); 32] = [
+        ("star-cross", "odd"),
+        ("star-cross-8-2", "odd"),
+        ("girih-shesh-band", "odd"),
+        ("girih-quasiperiodic", "odd"),
+        ("girih-decagon-patch", "odd"),
+        ("andritz-bowtie-hexagon", "odd"),
+        ("andritz-bowtie-hexagon-10gon-1", "odd"),
+        ("andritz-bowtie-hexagon-10gon-2", "odd"),
+        ("andritz-bowtie-hexagon-10gon-3", "odd"),
+        ("pic-4-8-8", "odd"),
+        ("pic-3-12-12", "odd"),
+        ("hankin-4-8-8-rosette", "odd"),
+        ("hankin-4-6-12", "odd"),
+        ("hankin-hex-two-point", "odd"),
+        ("hankin-square-two-point", "odd"),
+        ("hankin-4-8-8-rosette-transform", "odd"),
+        ("hankin-3-6-3-6", "ray-edge"),
+        ("hankin-3-4-6-4", "odd"),
+        ("hankin-3-3-3-4-4", "odd"),
+        ("hankin-3-3-4-3-4", "odd"),
+        ("hankin-3-12-12", "odd"),
+        ("hankin-4-8-8-motifs", "odd"),
+        ("hankin-hex-motifs", "odd"),
+        ("khatam-girih", "odd"),
+        ("dodecagon-hexagram-honeycomb", "odd"),
+        ("najm-63-2e-0-3e-ac", "odd"),
+        ("najm-63-motifs", "odd"),
+        ("najm-44-3e-0-0-a", "odd"),
+        ("girih-bowtie", "odd"),
+        ("girih-decagon", "odd"),
+        ("girih-pentagon", "odd"),
+        ("girih-rhombus", "odd"),
+    ];
+
+    const STYLES: [Decoration; 4] = [
+        Decoration::Fill,
+        Decoration::Outline,
+        Decoration::Interlace,
+        Decoration::OutlineInterlace,
+    ];
+
+    /// The battery's exact finiteness predicate
+    /// (`decoration_finiteness_battery::assert_finite_svg`), duplicated
+    /// verbatim so this module stands alone.
+    fn assert_finite_svg(svg: &str, where_: &str) {
+        assert!(!svg.contains("NaN"), "{where_}: NaN in rendered SVG");
+        assert!(!svg.contains("inf"), "{where_}: inf in rendered SVG");
+        let mut rest = svg;
+        while let Some(i) = rest.find("d=\"") {
+            let start = i + 3;
+            let Some(close) = rest[start..].find('"') else { break };
+            let d = &rest[start..start + close];
+            for tok in d.split(|c: char| {
+                !matches!(c, '-' | '.' | 'e' | 'E' | '+') && !c.is_ascii_digit()
+            }) {
+                if tok.is_empty() {
+                    continue;
+                }
+                let v: f64 = tok.parse().unwrap_or_else(|_| {
+                    panic!("{where_}: bad float token {tok:?} in d: {d:?}")
+                });
+                assert!(
+                    v.is_finite(),
+                    "{where_}: non-finite token {tok:?} in d: {d:?}"
+                );
+            }
+            rest = &rest[start + close..];
+        }
+    }
+
+    /// The 3-tone tone of a wall-map class, spelled exactly as the
+    /// rendered SVG carries it (star lapis / petal ochre / background
+    /// charcoal — see the `DECOR_FACE_*` constants).
+    fn face_tone(cls: u8) -> String {
+        let hex = match cls {
+            0 => tess_core::svg::DECOR_FACE_STAR,
+            1 => tess_core::svg::DECOR_FACE_PETAL,
+            _ => tess_core::svg::DECOR_FACE_BG,
+        };
+        let (r, g, b) = tess_core::paint::rgb(hex);
+        format!("rgb({r},{g},{b})")
+    }
+
+    /// Parse every `data-deco="faceN"` path in the render: assert its
+    /// fill is exactly the 3-tone tone of its class (never the 2-tone
+    /// bone, never a fabricated fourth tone) and return the per-class
+    /// counts `(face0, face1, other)`.
+    fn parse_face_tones(svg: &str, where_: &str) -> (usize, usize, usize) {
+        const MARK: &str = "data-deco=\"face";
+        let mut rest = svg;
+        let (mut f0, mut f1, mut fother) = (0usize, 0usize, 0usize);
+        while let Some(i) = rest.find(MARK) {
+            let after = i + MARK.len();
+            let Some(close) = rest[after..].find('"') else { break };
+            let cls_txt = &rest[after..after + close];
+            let cls: u8 = match cls_txt.parse() {
+                Ok(c) => c,
+                Err(_) => panic!("{where_}: unparseable face class {cls_txt:?}"),
+            };
+            // The face path's own `fill=` follows its `d="..."`.
+            let fill_i = rest[after + close..]
+                .find("fill=\"")
+                .unwrap_or_else(|| {
+                    panic!("{where_}: face class {cls} path carries no fill attribute")
+                });
+            let fs = after + close + fill_i + "fill=\"".len();
+            let fe = rest[fs..]
+                .find('"')
+                .unwrap_or_else(|| panic!("{where_}: unterminated fill attribute"));
+            let fill = &rest[fs..fs + fe];
+            assert_eq!(
+                fill, &face_tone(cls),
+                "{where_}: face class {cls} is painted {fill:?} — outside the 3-tone palette"
+            );
+            match cls {
+                0 => f0 += 1,
+                1 => f1 += 1,
+                _ => fother += 1,
+            }
+            rest = &rest[fs + fe..];
+        }
+        (f0, f1, fother)
+    }
+
+    /// The mode's islamic scope gate (the same `classify_into` check the
+    /// CLI's named refusal (c) and the GUI's plan hook run) selects
+    /// exactly the 36-card census — no other registry card claims the
+    /// "Islamic" family (the string appears only in islamic.rs's arms).
+    #[test]
+    fn scope_gate_covers_exactly_the_36_islamic_ids() {
+        let registry = crate::registry();
+        for id in ISLAMIC_IDS {
+            assert!(
+                registry.get(id).is_some(),
+                "census id missing from the live registry: {id}"
+            );
+        }
+        assert_eq!(ISLAMIC_IDS.len(), 36);
+        let live: std::collections::BTreeSet<String> = registry
+            .iter()
+            .filter(|t| {
+                crate::families::classify_into(t.id())
+                    .map(|c| c.families.contains(&"Islamic"))
+                    .unwrap_or(false)
+            })
+            .map(|t| t.id().to_string())
+            .collect();
+        let census: std::collections::BTreeSet<String> =
+            ISLAMIC_IDS.iter().map(|s| s.to_string()).collect();
+        assert_eq!(
+            live, census,
+            "the islamic-scope gate drifted from the 36-card census"
+        );
+    }
+
+    /// The 20 ever-clean (card, δ) cells of TABLE.md §2/§3: every clean
+    /// classic-δ cell of the 4 ever-clean cards plans and renders in all
+    /// four styles through `FacePaint::ThreeTone` with zero non-finite
+    /// coordinates, the face layer in the 3-tone palette only, and the
+    /// canonical girih-star-cross view carrying both star and petal
+    /// faces (the 2-coloring's class 0 / class 1).
+    #[test]
+    fn ever_clean_cells_render_three_tone_finite() {
+        let registry = crate::registry();
+        for (id, delta) in EVER_CLEAN_CELLS {
+            let tiling = registry.get(id).unwrap_or_else(|| panic!("missing tiling {id}"));
+            let params = ParamSet::default_for(tiling.params());
+            let region = census_region();
+            let res = tiling.generate(&params, &Query { region });
+            let wv = walls(&res.tiles, delta);
+            for style in STYLES {
+                let where_ = format!("{id}@{delta}/{}", style.name());
+                let plan =
+                    plan_decoration(&wv, 0.1, style, &region.padding(-1e-9)).unwrap_or_else(
+                        |e| panic!("{where_}: TABLE.md records this cell clean — {e}"),
+                    );
+                let svg = render_svg_decorated(&region, &plan, FacePaint::ThreeTone);
+                assert_finite_svg(&svg, &where_);
+                assert!(
+                    svg.contains("data-deco"),
+                    "{where_}: no decoration layers painted"
+                );
+                let (f0, f1, fother) = parse_face_tones(&svg, &where_);
+                // The engine's BFS 2-coloring emits classes 0/1 only; a
+                // third class would hit the defensive background arm and
+                // is a regression the palette assert above would also
+                // miss (it accepts the bg tone) — count it here.
+                assert_eq!(
+                    fother, 0,
+                    "{where_}: the 2-coloring emitted a class outside 0/1"
+                );
+                if id == "girih-star-cross" && delta == 60.0 && style == Decoration::Fill {
+                    assert!(
+                        f0 > 0 && f1 > 0,
+                        "{where_}: the canonical view must contain star (face0) and petal (face1) faces"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The two degenerate-median-chord cells of TABLE.md note D: at
+    /// δ=90 the map closes (fill + outline plan and render cleanly in
+    /// the 3-tone palette) but the interlace styles are refused with the
+    /// exact multi-strand-crossing count (333 / 228) — an honest
+    /// [`DecorationError`], not a paint.
+    #[test]
+    fn degenerate_90_cells_pass_fill_outline_and_refuse_interlace() {
+        let registry = crate::registry();
+        for (id, crossings) in CROSSINGS_90 {
+            let tiling = registry.get(id).unwrap_or_else(|| panic!("missing tiling {id}"));
+            let params = ParamSet::default_for(tiling.params());
+            let region = census_region();
+            let res = tiling.generate(&params, &Query { region });
+            let wv = walls(&res.tiles, 90.0);
+            for style in [Decoration::Fill, Decoration::Outline] {
+                let where_ = format!("{id}@90/{}", style.name());
+                let plan =
+                    plan_decoration(&wv, 0.1, style, &region.padding(-1e-9)).unwrap_or_else(
+                        |e| {
+                            panic!(
+                                "{where_}: TABLE.md records the map closed at 90° — {e}"
+                            )
+                        },
+                    );
+                let svg = render_svg_decorated(&region, &plan, FacePaint::ThreeTone);
+                assert_finite_svg(&svg, &where_);
+                let (_f0, _f1, fother) = parse_face_tones(&svg, &where_);
+                assert_eq!(
+                    fother, 0,
+                    "{where_}: the 2-coloring emitted a class outside 0/1"
+                );
+            }
+            for style in [Decoration::Interlace, Decoration::OutlineInterlace] {
+                let where_ = format!("{id}@90/{}", style.name());
+                let err =
+                    match plan_decoration(&wv, 0.1, style, &region.padding(-1e-9)) {
+                        Err(e) => e,
+                        Ok(_) => panic!(
+                            "{where_}: TABLE.md records {crossings} multi-strand crossings — the plan must be refused, not succeed"
+                        ),
+                    };
+                let want = format!(
+                    "decoration '{}' precondition failed: {crossings} crossing",
+                    style.name()
+                );
+                assert!(
+                    err.to_string().starts_with(&want),
+                    "{where_}: the honest crossings refusal drifted from TABLE.md (want prefix {want:?})"
+                );
+            }
+        }
+    }
+
+    /// The 32 never-clean cards: at the canonical 60° (the GUI's fixed
+    /// wall-map angle; TABLE.md §3 records all 32 cards never-clean at
+    /// every δ — the full sweep is the cited authority, not re-run here)
+    /// the mode's Fill plan is an honest, named [`DecorationError`] of
+    /// the gate kind TABLE.md §3 records for δ=60 (31 odd-degree, 1
+    /// ray-edge) — never a panic, never a silent 2-tone paint.
+    #[test]
+    fn never_clean_cards_fail_fast_with_honest_errors() {
+        let registry = crate::registry();
+        for (id, kind) in NEVER_CLEAN_60 {
+            let tiling = registry.get(id).unwrap_or_else(|| panic!("missing tiling {id}"));
+            let params = ParamSet::default_for(tiling.params());
+            let region = census_region();
+            let res = tiling.generate(&params, &Query { region });
+            let wv = walls(&res.tiles, 60.0);
+            let err: DecorationError =
+                match plan_decoration(&wv, 0.1, Decoration::Fill, &region.padding(-1e-9)) {
+                    Err(e) => e,
+                    Ok(_) => panic!(
+                        "{id}@60: TABLE.md records this card never-clean — the mode must refuse, not paint a silent 2-tone"
+                    ),
+                };
+            let msg = err.to_string();
+            assert!(
+                msg.starts_with("decoration 'fill' precondition failed: "),
+                "{id}@60: the refusal must be the named DecorationError, got: {msg}"
+            );
+            let gate = match kind {
+                "odd" => "odd-degree vertex/vertices inside the view",
+                "ray-edge" => "a ray ends on a host edge inside the view",
+                other => panic!("internal: unknown census gate kind {other:?}"),
+            };
+            assert!(
+                msg.contains(gate),
+                "{id}@60: the honest gate kind drifted from TABLE.md §3 (expected {gate:?}): {msg}"
+            );
         }
     }
 }

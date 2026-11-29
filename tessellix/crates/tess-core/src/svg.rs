@@ -1149,6 +1149,61 @@ pub const DECOR_FACE_A: u32 = 0x2A5284;
 /// Face colour class 1 (bone).
 pub const DECOR_FACE_B: u32 = 0xE2D5BA;
 
+// ──────────────────────────────────────────────────────────────────────────
+// Fused B3 palette (M245): the islamic-scoped strapwork mode's 3-tone face
+// paint. The wall map's 2-coloring classes read as the restrained islamic
+// star / petal / background triple under [`FacePaint::ThreeTone`].
+//
+// The rule shipped here is the face-class selector on the wall map:
+// class 0 → star, class 1 → petal, any other class the engine emitted
+// (defensive — the engine's BFS 2-coloring only ever produces 0/1) →
+// background. This IS the rule the mode ships; there is no deeper
+// per-card star/petal/background classifier in the repo (the engine
+// cannot emit a third class in-scope), and that is recorded honestly in
+// the landing record rather than fabricated.
+// ──────────────────────────────────────────────────────────────────────────
+
+/// 3-tone **star** tone (lapis) — class 0. Reuses the two-tone class-0
+/// lapis (see [`DECOR_FACE_A`]) so the star reads as the same blue the
+/// two-tone scheme already paints class 0.
+pub const DECOR_FACE_STAR: u32 = DECOR_FACE_A; // 0x2A5284
+/// 3-tone **petal** tone (ochre) — class 1. Reuses the band ochre (see
+/// [`DECOR_BAND`]) so the petal reads as the same warm accent the band
+/// fills already use.
+pub const DECOR_FACE_PETAL: u32 = DECOR_BAND; // 0xC68A3D
+/// 3-tone **background** tone (charcoal) — the defensive else class.
+/// Reuses the canvas background (see [`crate::paint::BACKGROUND`]) so an
+/// unexpected class falls back to the paper rather than a fabricated
+/// accent.
+pub const DECOR_FACE_BG: u32 = 0x282A3A;
+
+/// Face-paint scheme for [`render_svg_decorated`].
+///
+/// [`FacePaint::TwoTone`] is the pre-B3 behaviour: the wall map's two
+/// 2-coloring classes are painted lapis (class 0, [`DECOR_FACE_A`]) and
+/// bone (class 1, [`DECOR_FACE_B`]). [`FacePaint::ThreeTone`] is the
+/// fused B3 deliverable: the same classes are painted with the restrained
+/// islamic palette — class 0 reads as the **star** ([`DECOR_FACE_STAR`],
+/// lapis), class 1 as the **petal** ([`DECOR_FACE_PETAL`], ochre), and any
+/// class the engine did not emit falls back to the **background**
+/// ([`DECOR_FACE_BG`]). One renderer, two schemes: the default
+/// ([`FacePaint::TwoTone`]) is byte-identical to the pre-B3 render at
+/// every call site, so the flag's absence leaves every existing surface
+/// untouched.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FacePaint {
+    /// Pre-B3: class 0 = lapis, class 1 = bone. The default.
+    TwoTone,
+    /// Fused B3: class 0 = star (lapis), class 1 = petal (ochre), else = background.
+    ThreeTone,
+}
+
+impl Default for FacePaint {
+    fn default() -> Self {
+        FacePaint::TwoTone
+    }
+}
+
 /// `d` attribute for one polyline ring (closed with `Z` when `closed`).
 fn deco_d(ring: &[Vec2], closed: bool) -> Option<String> {
     if ring.len() < 2 {
@@ -1174,7 +1229,14 @@ fn deco_d(ring: &[Vec2], closed: bool) -> Option<String> {
 
 /// Render a [`DecorationPlan`] (see [`crate::strapwork::plan_decoration`])
 /// on a plain paper background.
-pub fn render_svg_decorated(bbox: &BBox, plan: &DecorationPlan) -> String {
+///
+/// `paint` selects the face scheme (see [`FacePaint`]): the default
+/// [`FacePaint::TwoTone`] is byte-identical to the pre-B3 render, and
+/// [`FacePaint::ThreeTone`] paints the face classes with the restrained
+/// islamic star/petal/background palette (the islamic-scoped strapwork
+/// mode). Every other layer — paper, band fills, side lines, interlace
+/// breaks — is painted identically under both schemes.
+pub fn render_svg_decorated(bbox: &BBox, plan: &DecorationPlan, paint: FacePaint) -> String {
     let w = bbox.size().x;
     let h = bbox.size().y;
     let (pr, pg, pb) = rgb(BACKGROUND);
@@ -1196,13 +1258,16 @@ pub fn render_svg_decorated(bbox: &BBox, plan: &DecorationPlan) -> String {
         r#"<rect data-deco="paper" x="{:.4}" y="{:.4}" width="{w:.4}" height="{h:.4}" fill="rgb({pr},{pg},{pb})"/>"#,
         bbox.min.x, bbox.min.y
     ));
-    // Fill style: the two face colour classes of the wall map.
+    // Face fills: the two face colour classes of the wall map (the BFS
+    // 2-coloring emits classes 0/1 only; the `_` arm below is defensive).
     for (ring, cls) in &plan.faces {
         if let Some(d) = deco_d(ring, true) {
-            let (r, g, b) = if *cls == 0 {
-                (a_r, a_g, a_b)
-            } else {
-                (b_r, b_g, b_b)
+            let (r, g, b) = match paint {
+                FacePaint::TwoTone if *cls == 0 => (a_r, a_g, a_b),
+                FacePaint::TwoTone => (b_r, b_g, b_b),
+                FacePaint::ThreeTone if *cls == 0 => (a_r, a_g, a_b),   // star (lapis = DECOR_FACE_A)
+                FacePaint::ThreeTone if *cls == 1 => (wr, wg, wb),      // petal (ochre = DECOR_BAND)
+                FacePaint::ThreeTone => (pr, pg, pb),                   // defensive: background
             };
             s.push_str(&format!(
                 r#"<path data-deco="face{}" d="{}" fill="rgb({},{},{})"/>"#,
@@ -1827,7 +1892,7 @@ mod tests {
         let bbox = BBox::new(pt(-2.0, -2.0), pt(6.0, 6.0));
         let core = BBox::new(pt(1.0, 1.0), pt(3.0, 3.0));
         let plan = plan_decoration(&ws, 0.12, Decoration::Interlace, &core).unwrap();
-        let svg = render_svg_decorated(&bbox, &plan);
+        let svg = render_svg_decorated(&bbox, &plan, FacePaint::TwoTone);
         let count = |tag: &str| svg.matches(tag).count();
         assert_eq!(count(r#"data-deco="paper""#), 1);
         assert_eq!(count(r#"data-deco="face"#), plan.faces.len());
@@ -1853,7 +1918,7 @@ mod tests {
         let core = BBox::new(pt(1.0, 1.0), pt(3.0, 3.0));
         let plan = plan_decoration(&ws, 0.12, Decoration::Fill, &core).unwrap();
         assert!(!plan.faces.is_empty());
-        let svg = render_svg_decorated(&bbox, &plan);
+        let svg = render_svg_decorated(&bbox, &plan, FacePaint::TwoTone);
         let f0 = svg.matches(r#"data-deco="face0""#).count();
         let f1 = svg.matches(r#"data-deco="face1""#).count();
         assert_eq!(f0 + f1, plan.faces.len());
@@ -1888,7 +1953,7 @@ mod tests {
         assert!(!fill_faces.is_empty(), "need non-empty fill faces");
         plan.faces = fill_faces;
 
-        let svg = render_svg_decorated(&bbox, &plan);
+        let svg = render_svg_decorated(&bbox, &plan, FacePaint::TwoTone);
 
         // Positions of each layer's elements in document order. The
         // `face` tag matches both `face0` and `face1`, as in the
@@ -1976,7 +2041,7 @@ mod tests {
         // pattern"), so an empty plan must emit the paper rect and
         // nothing else — no stray decoration markup.
         let bbox = BBox::new(pt(0.0, 0.0), pt(1.0, 1.0));
-        let svg = render_svg_decorated(&bbox, &DecorationPlan::default());
+        let svg = render_svg_decorated(&bbox, &DecorationPlan::default(), FacePaint::TwoTone);
         assert_eq!(svg.matches("data-deco=").count(), 1);
         assert!(svg.contains(r#"data-deco="paper""#));
         for tag in ["face", "band", "side", "break", "patch", "over"] {

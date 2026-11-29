@@ -142,6 +142,15 @@ const SECTION_COLOR: egui::Color32 = egui::Color32::from_rgb(148, 154, 176);
 const SYM_COLOR: egui::Color32 = egui::Color32::from_rgb(128, 134, 156);
 const DESC_COLOR: egui::Color32 = egui::Color32::from_rgb(110, 116, 138);
 
+/// The fixed canonical strapwork contact angle (degrees) the islamic
+/// strapwork-bands canvas toggle builds its wall map at. The GUI has no
+/// δ input (the canvas is a pure mesh with additive-overlay toggles), so
+/// the toggle pins the angle at the girih classic 60° — the ever-clean
+/// angle for the two key islamic cards (girih-star-cross, girih-w85) and
+/// the standard girih contact angle. This is the canvas twin of the TUI's
+/// `--strapwork-bands` mode (which takes δ from `--strapwork DEG`).
+const STRAPWORK_BANDS_GUI_DELTA_DEG: f64 = 60.0;
+
 /// The two modes of the single-pane browser (mirrors the TUI):
 /// Browse is the full-window card grid; Render is the full-window
 /// canvas of the selected tiling.
@@ -286,6 +295,20 @@ pub struct GuiApp {
     /// grout line. Off adds no shape at all; degenerate / non-shape cards
     /// emit an empty list.
     prototile_insets: bool,
+    /// Render-canvas toggle: the islamic-scoped strapwork mode's face
+    /// paint (M245's `--strapwork-bands` in the canvas vocabulary) — the
+    /// wall map's face classes as closed polygons under the restrained
+    /// islamic 3-tone palette (class 0 = star lapis, class 1 = petal
+    /// ochre, else = background). The GUI has no δ input, so the wall map
+    /// is built at the fixed canonical contact angle
+    /// [`STRAPWORK_BANDS_GUI_DELTA_DEG`]. Scoped to islamic-family cards
+    /// via `tess_tilings::families::classify_into`; on any other card the
+    /// toggle refuses honestly through the canvas `result.message`
+    /// channel instead of painting. `plan_decoration`'s own gates
+    /// (odd-degree vertices → `DecorationError`) surface the same honest
+    /// canvas error on the 32 never-clean cards — never a silent
+    /// 2-tone render. Off adds no shape at all (byte-identical canvas).
+    strapwork_bands: bool,
     /// Diagnostics for the headless selector test: each preview-band
     /// mode label's `(mode, rect)` recorded by the last
     /// `draw_preview_mode_row` pass (`None` = the `default` label).
@@ -312,10 +335,16 @@ pub struct GuiApp {
 
 /// What determines the canvas `TilingResult`: the tiling id, the
 /// parameter fingerprint (every current parameter value, `|id=value`),
-/// the viewport (center + zoom) and the canvas size. Two frames with
-/// equal keys draw identical geometry, so `draw_canvas` only regenerates
-/// on a real change. Color mode is deliberately excluded: painting reads
-/// it live every frame and it never affects the generated geometry.
+/// the viewport (center + zoom), the canvas size, and the strapwork-bands
+/// toggle. Two frames with equal keys draw identical geometry, so
+/// `draw_canvas` only regenerates on a real change. Color mode is
+/// deliberately excluded: painting reads it live every frame and it never
+/// affects the generated geometry. The strapwork-bands toggle IS included
+/// (unlike the other paint-time toggles) because the decoration plan it
+/// drives is expensive (wall map + `plan_decoration`) and is therefore
+/// computed once per cache regeneration and stored on the
+/// [`RenderCache`] — the toggle must be a distinct key so a flip
+/// recomputes the plan rather than reusing a stale one.
 #[derive(Clone, Debug, PartialEq)]
 struct RenderKey {
     id: String,
@@ -325,14 +354,19 @@ struct RenderKey {
     zoom: f64,
     w: u32,
     h: u32,
+    strapwork_bands: bool,
 }
 
 /// The cached canvas result. Stored so the canvas repaints the same
 /// geometry instead of regenerating on every frame; `render_cache_misses`
-/// counts the regenerations.
+/// counts the regenerations. `strapwork` is `Some` only when the
+/// `strapwork_bands` toggle is on (matching the key) — the islamic
+/// decoration plan (or the honest refusal string) computed once per
+/// regeneration.
 struct RenderCache {
     key: RenderKey,
     result: tess_core::TilingResult,
+    strapwork: Option<std::result::Result<tess_core::strapwork::DecorationPlan, String>>,
 }
 
 /// Region-independent metadata shown in the side panel.
@@ -845,6 +879,7 @@ impl GuiApp {
             large_tile_outline: false,
             tile_marks: false,
             prototile_insets: false,
+            strapwork_bands: false,
             preview_mode_rects: Vec::new(),
             center_input: String::new(),
             center_set_rect: None,
@@ -1392,6 +1427,14 @@ impl GuiApp {
                              the substitution children's outlines at child scale in violet — \
                              the canvas twin of --prototile-insets (same dissection model \
                              as the SVG)",
+                        );
+                    ui.checkbox(&mut self.strapwork_bands, "strapwork bands")
+                        .on_hover_text(
+                            "Islamic strapwork mode: paint the wall map's face classes with the \
+                             restrained islamic 3-tone palette (star / petal / background) — the \
+                             canvas twin of --strapwork-bands (same DecorationPlan model as the \
+                             SVG); non-islamic and never-clean cards surface an honest canvas \
+                             error instead of painting",
                         );
                     ui.separator();
                     // Physical zoom cluster (wheel/pinch don't arrive on
@@ -2224,10 +2267,11 @@ impl GuiApp {
     }
 
     /// The canvas cache key for `w` x `h`: the tiling id, the parameter
-    /// fingerprint, the viewport (center + zoom) and the canvas size —
-    /// everything that determines the generated geometry. Callers pass
-    /// the current viewport size so a window resize is a distinct key.
-    /// Color mode is deliberately absent (see [`RenderKey`]).
+    /// fingerprint, the viewport (center + zoom), the canvas size, and
+    /// the strapwork-bands toggle — everything that determines what the
+    /// canvas paints. Callers pass the current viewport size so a window
+    /// resize is a distinct key. Color mode is deliberately absent (see
+    /// [`RenderKey`]).
     fn cache_key(&self, w: u32, h: u32) -> RenderKey {
         let v = &self.app.viewport;
         RenderKey {
@@ -2238,7 +2282,44 @@ impl GuiApp {
             zoom: v.zoom,
             w,
             h,
+            strapwork_bands: self.strapwork_bands,
         }
+    }
+
+    /// The islamic strapwork-bands plan for the canvas (the
+    /// `strapwork_bands` toggle): scoped to islamic-family cards through
+    /// the same `tess_tilings::families::classify_into` the CLI's
+    /// `--strapwork-bands` uses; the wall map is built at the fixed
+    /// canonical contact angle [`STRAPWORK_BANDS_GUI_DELTA_DEG`] (the GUI
+    /// has no δ input) and planned through the shared
+    /// `plan_decoration` Fill pass — one decoration model, two renderers,
+    /// so the canvas and the SVG never drift on *which* faces exist.
+    /// Every refusal is honest: a non-islamic card, or a never-clean
+    /// card (odd-degree vertices at the canonical angle), fails with a
+    /// user-facing string — never a silent 2-tone paint.
+    fn compute_strapwork_plan(
+        result: &tess_core::TilingResult,
+        tiling_id: &str,
+        region: &tess_core::BBox,
+    ) -> std::result::Result<tess_core::strapwork::DecorationPlan, String> {
+        let islamic = tess_tilings::families::classify_into(tiling_id)
+            .map(|c| c.families.contains(&"Islamic"))
+            .unwrap_or(false);
+        if !islamic {
+            return Err(
+                "strapwork-bands is scoped to islamic substrates; this tiling is not an islamic card"
+                    .to_string(),
+            );
+        }
+        let walls =
+            tess_core::strapwork::walls(&result.tiles, STRAPWORK_BANDS_GUI_DELTA_DEG);
+        tess_core::strapwork::plan_decoration(
+            &walls,
+            0.1,
+            tess_core::strapwork::Decoration::Fill,
+            region,
+        )
+        .map_err(|e| e.to_string())
     }
 
     /// Whether the cached canvas result is stale for `key` (never seen,
@@ -2318,9 +2399,21 @@ impl GuiApp {
         if self.should_regen(&key) {
             let result = self.app.result(w, h);
             self.render_cache_misses += 1;
-            self.render_cache = Some(RenderCache { key, result });
+            // M245 strapwork-bands: the decoration plan is computed once
+            // per regeneration (the wall map + `plan_decoration` is
+            // expensive — never a per-frame recompute) and stored on the
+            // cache entry, keyed by the toggle. `None` when the toggle is
+            // off — the canvas stays byte-identical.
+            let tiling_id = self.app.selected_id().to_string();
+            let region = self.app.viewport.world_bbox(w, h);
+            let strapwork = self.strapwork_bands.then(|| {
+                Self::compute_strapwork_plan(&result, &tiling_id, &region)
+            });
+            self.render_cache =
+                Some(RenderCache { key, result, strapwork });
         }
-        let result = &self.render_cache.as_ref().unwrap().result;
+        let cache = self.render_cache.as_ref().unwrap();
+        let result = &cache.result;
 
         let (br, bg_, bb) = paint::rgb(paint::BORDER);
         let (ar, ag, ab) = paint::rgb(paint::BACKGROUND);
@@ -2495,6 +2588,67 @@ impl GuiApp {
                 painter.add(egui::Shape::closed_line(screen, stroke));
             }
         }
+        // M245 strapwork bands (the `strapwork_bands` toggle): the canvas
+        // twin of the TUI's `--strapwork-bands` mode. The wall map's face
+        // classes are painted with the restrained islamic 3-tone palette
+        // (class 0 = star lapis, class 1 = petal ochre, else = background)
+        // — the same `DecorationPlan` the SVG export consumes, so the
+        // canvas and the SVG never drift on *which* faces exist. The
+        // faces are the dominant fused layer: they are painted last, on
+        // top of the base tiling (the mode "replaces the tiling render"
+        // exactly as the CLI dispatch does). A non-islamic card or a
+        // never-clean card surfaces an honest centered error in the
+        // `result.message` style instead of painting — never a silent
+        // 2-tone. Off adds no shape at all (byte-identical canvas).
+        if let Some(outcome) = &cache.strapwork {
+            match outcome {
+                Err(msg) => {
+                    painter.text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        msg,
+                        egui::FontId::proportional(16.0),
+                        egui::Color32::from_rgb(224, 108, 117),
+                    );
+                }
+                Ok(plan) => {
+                    for (ring, cls) in &plan.faces {
+                        // Same law as the SVG's face pass (`deco_d`):
+                        // fewer than 3 vertices, or any non-finite
+                        // coordinate, drops the whole face (never a
+                        // partial polygon).
+                        if ring.len() < 3
+                            || ring
+                                .iter()
+                                .any(|p| !p.x.is_finite() || !p.y.is_finite())
+                        {
+                            continue;
+                        }
+                        let (r, g, b) = match cls {
+                            0 => paint::rgb(tess_core::svg::DECOR_FACE_STAR),
+                            1 => paint::rgb(tess_core::svg::DECOR_FACE_PETAL),
+                            _ => paint::rgb(tess_core::svg::DECOR_FACE_BG),
+                        };
+                        let color = egui::Color32::from_rgb(r, g, b);
+                        let screen: Vec<egui::Pos2> =
+                            ring.iter().map(|p| to_screen(*p)).collect();
+                        // Concave-safe fill: the same ear-clipped
+                        // triangulation the tile mesh uses (egui's
+                        // convex_polygon would overfill concave faces,
+                        // e.g. the star-cross notches).
+                        let tris = tess_core::Polygon::new(ring.clone()).triangulate();
+                        let mut mesh = egui::Mesh::with_texture(egui::TextureId::default());
+                        for p in &screen {
+                            mesh.colored_vertex(*p, color);
+                        }
+                        for t in tris {
+                            mesh.add_triangle(t[0], t[1], t[2]);
+                        }
+                        painter.add(egui::Shape::Mesh(mesh));
+                    }
+                }
+            }
+        }
     }
 
     fn draw_params(&mut self, ui: &mut egui::Ui) {
@@ -2652,6 +2806,7 @@ mod tests {
             large_tile_outline: false,
             tile_marks: false,
             prototile_insets: false,
+            strapwork_bands: false,
             preview_mode_rects: Vec::new(),
             center_input: String::new(),
             center_set_rect: None,
@@ -4460,6 +4615,179 @@ mod tests {
         assert_eq!(dm_on, dm_off, "domino: no child table, no shapes");
     }
 
+    /// `strapwork_bands` — the canvas twin of the TUI's `--strapwork-bands`
+    /// mode (M245): off → byte-identical shape list; on an ever-clean
+    /// islamic card → one concave-safe mesh per wall-map face, vertex-
+    /// coloured in the 3-tone palette (star lapis / petal ochre /
+    /// background) and purely appended after the base canvas; on the
+    /// never-clean card (girih-shesh-band, never-clean at every δ — F2
+    /// TABLE §2) or a non-islamic card → one honest centered error text,
+    /// zero face shapes.
+    #[test]
+    fn canvas_strapwork_bands_shape_list() {
+        fn walk(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
+            match shape {
+                egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
+                s => out.push(s.clone()),
+            }
+        }
+        fn text_of(shape: &egui::Shape) -> Option<String> {
+            match shape {
+                egui::Shape::Text(t) => Some(t.galley.text().to_string()),
+                _ => None,
+            }
+        }
+        let pass = |gui: &mut super::GuiApp| -> Vec<egui::Shape> {
+            let ctx = egui::Context::default();
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let out = ctx.run(input, |ctx| gui.draw_canvas(ctx));
+            let mut shapes = Vec::new();
+            for cs in &out.shapes {
+                walk(&cs.shape, &mut shapes);
+            }
+            shapes
+        };
+
+        let mut gui = super::GuiApp::new();
+        assert!(!gui.strapwork_bands, "the toggle defaults off");
+
+        // Ever-clean islamic card at the canonical 60°: girih-star-cross
+        // is ever-clean at every δ (F2 TABLE), and the zoomed-in view
+        // (800×600 @120 → ±3.33×±2.5 world at scale 2.0 — tile-space
+        // ±1.67×±1.25) keeps the region strictly inside the r=5 battery
+        // window where the wall map is Eulerian.
+        gui.app.select_id("girih-star-cross");
+        gui.app.reset_view(); // islamic cards carry no center override → origin
+        gui.app.set_param_value(
+            tess_core::params::ParamId::new("scale"),
+            tess_core::params::ParamValue::Float(2.0),
+        );
+        gui.app.viewport.zoom = 120.0;
+        let off = pass(&mut gui);
+
+        gui.strapwork_bands = true;
+        let on = pass(&mut gui);
+
+        // The plan the toggle drove — the same model the SVG consumes,
+        // the cross-renderer count authority.
+        let plan = gui
+            .render_cache
+            .as_ref()
+            .unwrap()
+            .strapwork
+            .as_ref()
+            .expect("the on-state cache entry carries the plan")
+            .as_ref()
+            .expect("girih-star-cross at the canonical 60° is ever-clean");
+        let want: usize = plan
+            .faces
+            .iter()
+            .filter(|(ring, _)| {
+                ring.len() >= 3
+                    && ring
+                        .iter()
+                        .all(|p| p.x.is_finite() && p.y.is_finite())
+            })
+            .count();
+        assert!(want > 0, "the girih-star-cross view must place faces");
+
+        assert_eq!(
+            on.len(),
+            off.len() + want,
+            "one mesh per face, purely appended after the base canvas"
+        );
+        assert_eq!(
+            &on[..off.len()],
+            &off[..],
+            "nothing before the faces changes"
+        );
+
+        // The 3-tone palette: every appended face mesh is vertex-coloured
+        // in star (lapis) / petal (ochre) / background only — and the
+        // view contains both star and petal faces (never the two-tone
+        // bone, never a fabricated tone).
+        let (sr, sg, sb) = super::paint::rgb(tess_core::svg::DECOR_FACE_STAR);
+        let (pr, pg, pb) = super::paint::rgb(tess_core::svg::DECOR_FACE_PETAL);
+        let (gr, gg, gb) = super::paint::rgb(tess_core::svg::DECOR_FACE_BG);
+        let star = egui::Color32::from_rgb(sr, sg, sb);
+        let petal = egui::Color32::from_rgb(pr, pg, pb);
+        let ground = egui::Color32::from_rgb(gr, gg, gb);
+        let (mut n_star, mut n_petal) = (0usize, 0usize);
+        for s in &on[off.len()..] {
+            let egui::Shape::Mesh(mesh) = s else {
+                panic!("the bands layer adds only meshes, got {s:?}");
+            };
+            assert!(!mesh.indices.is_empty(), "each face mesh carries triangles");
+            for v in &mesh.vertices {
+                match v.color {
+                    c if c == star => n_star += 1,
+                    c if c == petal => n_petal += 1,
+                    c if c == ground => {}
+                    other => panic!("face vertex carries a non-3-tone colour {other:?}"),
+                }
+            }
+        }
+        assert!(n_star > 0, "the view must contain star (class 0) faces");
+        assert!(n_petal > 0, "the view must contain petal (class 1) faces");
+
+        // Off again: the canvas is byte-identical to the first off state
+        // (the pure-append law, in both directions).
+        gui.strapwork_bands = false;
+        let off2 = pass(&mut gui);
+        assert_eq!(off2, off, "toggling off restores the byte-identical canvas");
+
+        // Never-clean card: girih-shesh-band is never-clean at every δ
+        // (F2 TABLE §2) — an honest centered error, zero face shapes.
+        gui.app.select_id("girih-shesh-band");
+        gui.app.reset_view();
+        let sc_off = pass(&mut gui);
+        gui.strapwork_bands = true;
+        let sc_on = pass(&mut gui);
+        assert_eq!(
+            sc_on.len(),
+            sc_off.len() + 1,
+            "the honest error adds exactly one text shape"
+        );
+        assert_eq!(
+            &sc_on[..sc_off.len()],
+            &sc_off[..],
+            "the base canvas is untouched on the never-clean path"
+        );
+        let err = text_of(sc_on.last().unwrap()).expect("the appended shape is the error text");
+        assert!(
+            err.contains("odd-degree"),
+            "the never-clean error names the gate: {err:?}"
+        );
+
+        // Non-islamic card: the scope refusal is named, and nothing is
+        // painted (no silent 2-tone).
+        gui.strapwork_bands = false;
+        gui.app.select_id("square");
+        gui.app.reset_view();
+        let sq_off = pass(&mut gui);
+        gui.strapwork_bands = true;
+        let sq_on = pass(&mut gui);
+        assert_eq!(
+            sq_on.len(),
+            sq_off.len() + 1,
+            "the refusal adds exactly one text shape"
+        );
+        assert_eq!(
+            &sq_on[..sq_off.len()],
+            &sq_off[..],
+            "the base canvas is untouched on the scope-refusal path"
+        );
+        let err = text_of(sq_on.last().unwrap()).expect("the appended shape is the refusal text");
+        assert!(
+            err.contains("islamic"),
+            "the refusal names the scope: {err:?}"
+        );
+    }
+
     /// `cache_key` is exactly the geometry the generator reads —
     /// stable under identical reads, divergent on zoom/pan/size/param/
     /// selection, and deliberately blind to color mode (painting reads
@@ -4509,7 +4837,8 @@ mod tests {
         assert!(gui.should_regen(&gui.cache_key(800, 600)), "empty cache: regen");
         let key = gui.cache_key(800, 600);
         let result = gui.app.result(800, 600);
-        gui.render_cache = Some(super::RenderCache { key: key.clone(), result });
+        gui.render_cache =
+            Some(super::RenderCache { key: key.clone(), result, strapwork: None });
         assert!(!gui.should_regen(&key), "same key: hit");
         gui.app.viewport.zoom = 120.0;
         assert!(gui.should_regen(&gui.cache_key(800, 600)), "new key: regen");

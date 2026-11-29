@@ -277,6 +277,19 @@ struct ExportArgs {
     /// path) after the marks group. Degenerate cards (no child table)
     /// emit nothing; byte-identical to the C4 render when off.
     prototile_insets: bool,
+    /// `--strapwork-bands`: the islamic-scoped strapwork mode (M245). A
+    /// self-contained decoration render that paints the wall map's faces
+    /// with the restrained islamic 3-tone palette (star / petal /
+    /// background) rather than the two-tone scheme. It is scoped to the 36
+    /// islamic-family substrate ids, requires `--strapwork DEG` (the contact
+    /// angle that drives the wall map), and is mutually exclusive with
+    /// `--decoration` (the two are different renders of the same wall map;
+    /// this one fixes the fill style and the 3-tone face paint). It is a
+    /// byte no-op when absent (off-state byte-identity is the acceptance
+    /// contract). The 32 never-clean cards fail honestly with the same
+    /// `DecorationError` classes `--decoration fill` surfaces (no SVG,
+    /// exit 1) — there is no silent fallback to the 2-tone render.
+    strapwork_bands: bool,
 }
 
 /// Parse a float CLI value, rejecting NaN and infinities: they would
@@ -423,6 +436,7 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
         large_tile_outline: false,
         tile_marks: false,
         prototile_insets: false,
+        strapwork_bands: false,
     };
     let mut i = 0;
     let mut band_w_seen = false;
@@ -496,6 +510,7 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
             "--vertex-orbits" => a.vertex_orbits = true,
             "--tile-marks" => a.tile_marks = true,
             "--prototile-insets" => a.prototile_insets = true,
+            "--strapwork-bands" => a.strapwork_bands = true,
             "--center" => {
                 let v = next(&mut i)?;
                 let (x_s, y_s) = v.split_once(',').ok_or_else(|| {
@@ -654,6 +669,53 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
             "--prototile-insets is not applicable with --dual-overlay (the two-group overlay render would silently drop the insets)"
                 .into(),
         );
+    }
+    // ── --strapwork-bands (M245, islamic-scoped strapwork mode) ──
+    // The mode replaces the tiling render with a decoration render of the
+    // wall map (the 3-tone face paint), so it composes exactly like
+    // --decoration: mutually exclusive with it, and refused by every
+    // "replaces the tiling render" overlay flag.
+    if a.strapwork_bands && a.decoration.is_some() {
+        return Err(
+            "--strapwork-bands is not applicable with --decoration (both select a decoration render of the wall map; --strapwork-bands fixes the fill style and the 3-tone face paint)"
+                .into(),
+        );
+    }
+    if a.strapwork_bands && a.strapwork.is_none() {
+        return Err(
+            "--strapwork-bands requires --strapwork DEG (the strapwork contact angle drives the wall map)"
+                .into(),
+        );
+    }
+    if a.strapwork_bands
+        && !tess_tilings::families::classify_into(&a.tiling)
+            .map(|c| c.families.contains(&"Islamic"))
+            .unwrap_or(false)
+    {
+        let tiling_name = a.tiling.clone();
+        return Err(format!(
+            "--strapwork-bands applies only to islamic-family substrates; tiling '{tiling_name}' is not an islamic substrate"
+        ));
+    }
+    // The mode replaces the tiling render, so every overlay flag that keys
+    // off the tiling render is a named refusal (mirroring the --decoration
+    // exclusions above) — never a silent no-op.
+    for (flag, on) in [
+        ("--highlight-supertiles", a.highlight_supertiles),
+        ("--mirror", a.mirror),
+        ("--dual-overlay", a.dual_overlay),
+        ("--symmetry-overlay", a.symmetry_overlay),
+        ("--vertex-orbits", a.vertex_orbits),
+        ("--highlight-reflected", a.highlight_reflected),
+        ("--large-tile-outline", a.large_tile_outline),
+        ("--tile-marks", a.tile_marks),
+        ("--prototile-insets", a.prototile_insets),
+    ] {
+        if on && a.strapwork_bands {
+            return Err(format!(
+                "{flag} is not applicable with --strapwork-bands (the strapwork-bands render replaces the tiling render)"
+            ));
+        }
     }
     Ok(a)
 }
@@ -895,7 +957,33 @@ fn export(args: &[String]) -> Result<(), String> {
     // the coverage contract keeps every unshared host edge (the source
     // of rim artefacts) outside it, so only genuine openings fail. The
     // hairline inset drops vertices that sit exactly on the region edge.
-    let (svg, dual_n) = match a.decoration {
+    let (svg, dual_n) = if a.strapwork_bands {
+        // The islamic-scoped strapwork mode (M245): the fill style over the
+        // wall map, faces painted with the 3-tone islamic palette. `band_w`
+        // is fixed (band fills are empty under Fill, so --band-w would have
+        // no effect; --band-w itself is already refused without --decoration,
+        // which is mutually exclusive with --strapwork-bands). The honest
+        // DecorationError for a never-clean card surfaces exactly like
+        // `--decoration fill`: no SVG, exit 1 — never a silent 2-tone
+        // fallback. (Mutual exclusivity with --decoration is validated
+        // above, so `med` is None here and the medallion path is unreachable.)
+        let plan = tess_core::strapwork::plan_decoration(
+            &walls,
+            a.band_w,
+            tess_core::strapwork::Decoration::Fill,
+            &region.padding(-1e-9),
+        )
+        .map_err(|e| e.to_string())?;
+        (
+            tess_core::svg::render_svg_decorated(
+                &region,
+                &plan,
+                tess_core::svg::FacePaint::ThreeTone,
+            ),
+            0,
+        )
+    } else {
+        match a.decoration {
         Some(style) => {
             let plan = match &med {
                 None => tess_core::strapwork::plan_decoration(
@@ -913,7 +1001,7 @@ fn export(args: &[String]) -> Result<(), String> {
                 ),
             }
             .map_err(|e| e.to_string())?;
-            (tess_core::svg::render_svg_decorated(&region, &plan), 0)
+            (tess_core::svg::render_svg_decorated(&region, &plan, tess_core::svg::FacePaint::TwoTone), 0)
         }
         None if a.dual_overlay => {
             render_dual_overlay(&a, &region, &result.tiles, &walls, &params)?
@@ -934,6 +1022,7 @@ fn export(args: &[String]) -> Result<(), String> {
             ),
             0,
         ),
+        }
     };
     std::fs::write(&a.out, svg).map_err(|e| format!("failed to write {}: {e}", a.out))?;
     if a.dual_overlay {
@@ -2408,6 +2497,7 @@ mod tests_export_contract {
             ("large tile of an aperiodic family", "--large-tile-outline"),
             ("copy across that edge", "--tile-marks"),
             ("prototile-inset overlay for the 14 shaped", "--prototile-insets"),
+            ("restrained islamic 3-tone palette", "--strapwork-bands"),
             ("output SVG file", "--out"),
         ];
         let mut documented: Vec<String> = Vec::new();
@@ -2428,7 +2518,7 @@ mod tests_export_contract {
             "--band-w", "--medallion-weave", "--motif", "--highlight-supertiles", "--mirror",
             "--dual-overlay", "--symmetry-overlay", "--vertex-orbits",
             "--highlight-reflected", "--large-tile-outline", "--tile-marks",
-            "--prototile-insets", "--out", "-o",
+            "--prototile-insets", "--strapwork-bands", "--out", "-o",
         ];
         for flag in expected {
             assert!(
@@ -2474,6 +2564,16 @@ mod tests_export_contract {
             (&["--tiling", "hat", "--large-tile-outline"], "--large-tile-outline"),
             (&["--tiling", "ih1-p1-hexagon", "--tile-marks"], "--tile-marks"),
             (&["--tiling", "hat", "--prototile-insets"], "--prototile-insets"),
+            (
+                &[
+                    "--tiling",
+                    "girih-star-cross",
+                    "--strapwork",
+                    "60",
+                    "--strapwork-bands",
+                ],
+                "--strapwork-bands",
+            ),
             (&["--tiling", "square", "--out", "a.svg"], "--out"),
             (&["--tiling", "square", "-o", "b.svg"], "-o"),
         ];
@@ -2503,6 +2603,7 @@ mod tests_export_contract {
             "--highlight-reflected",
             "--large-tile-outline",
             "--tile-marks",
+            "--strapwork-bands",
         ] {
             let err = parse_export(&args(&[
                 "--tiling", "square", "--strapwork", "45", "--decoration", "fill", flag,
@@ -3012,6 +3113,23 @@ mod tests_export_contract {
             !defaults.prototile_insets,
             "docs/USAGE.md line {line_no} (--prototile-insets default): default should be off, got {}",
             defaults.prototile_insets
+        );
+
+        // --strapwork-bands default off (M245).
+        let (line_no, _line, cells) = export_table_row(
+            &doc,
+            "restrained islamic 3-tone palette",
+            "docs/USAGE.md: --strapwork-bands default pin",
+        );
+        assert_eq!(
+            cells[2], "off",
+            "docs/USAGE.md line {line_no} (--strapwork-bands default): documented default {:?}",
+            cells[2]
+        );
+        assert!(
+            !defaults.strapwork_bands,
+            "docs/USAGE.md line {line_no} (--strapwork-bands default): default should be off, got {}",
+            defaults.strapwork_bands
         );
 
         // --band-w default 0.1 (the "requires --decoration" requirement is
@@ -4179,6 +4297,228 @@ mod tests {
             err.contains("--prototile-insets") && err.contains("--decoration"),
             "--prototile-insets × --decoration must name both flags, got {err:?}"
         );
+    }
+
+    // ── --strapwork-bands (M245, islamic-scoped strapwork mode) ──
+
+    #[test]
+    fn strapwork_bands_flag_parses_and_defaults_off() {
+        let a = parse_export(&args(&[
+            "--tiling", "girih-star-cross", "--strapwork", "60", "--strapwork-bands",
+        ]))
+        .expect("flag parses");
+        assert!(a.strapwork_bands, "the flag must set the export arg");
+        let d = parse_export(&args(&["--tiling", "girih-star-cross"])).expect("defaults");
+        assert!(!d.strapwork_bands, "the flag defaults off");
+    }
+
+    #[test]
+    fn strapwork_bands_conflicts_are_named_parse_errors() {
+        // (a) × --decoration: mutually exclusive — both select a decoration
+        // render of the wall map.
+        let err = parse_export(&args(&[
+            "--tiling", "girih-star-cross", "--strapwork", "60",
+            "--decoration", "fill", "--strapwork-bands",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("--strapwork-bands") && err.contains("--decoration"),
+            "--strapwork-bands × --decoration must name both flags, got {err:?}"
+        );
+
+        // (b) requires --strapwork DEG (the contact angle drives the wall map).
+        let err = parse_export(&args(&[
+            "--tiling", "girih-star-cross", "--strapwork-bands",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("--strapwork-bands") && err.contains("--strapwork DEG"),
+            "--strapwork-bands without --strapwork must name the requirement, got {err:?}"
+        );
+
+        // (c) islamic scope: a non-islamic substrate is a named refusal.
+        let err = parse_export(&args(&[
+            "--tiling", "square", "--strapwork", "60", "--strapwork-bands",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("--strapwork-bands") && err.contains("not an islamic substrate"),
+            "a non-islamic substrate must be a named refusal, got {err:?}"
+        );
+
+        // (d) composition refusals — the mode replaces the tiling render, so
+        // every overlay flag that keys off it is a named refusal (mirroring
+        // the --decoration exclusions), never a silent no-op.
+        for flag in ["--dual-overlay", "--mirror", "--tile-marks", "--prototile-insets"] {
+            let err = parse_export(&args(&[
+                "--tiling", "girih-star-cross", "--strapwork", "60",
+                "--strapwork-bands", flag,
+            ]))
+            .unwrap_err();
+            assert!(
+                err.contains("--strapwork-bands") && err.contains(flag),
+                "{flag} × --strapwork-bands must name both flags, got {err:?}"
+            );
+        }
+    }
+
+    /// FNV-1a 64 (offset basis 0xcbf29ce484222325, prime 0x100000001b3).
+    fn fnv1a64(bytes: &[u8]) -> u64 {
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in bytes {
+            h ^= *b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        h
+    }
+
+    #[test]
+    fn strapwork_bands_off_state_is_byte_identical_to_base() {
+        // The flag's absence must leave every existing render byte-identical
+        // to the pre-B3 base (the M205/M206/M208 off-state contract). Re-run
+        // the six-battery exports (flag absent) and pin their FNV-1a 64
+        // against the constants captured at base 2a50afe. The square canvas
+        // (--width/--height 1200) keeps the world region 1:1 (world_w ==
+        // world_h) so the re-render reproduces the pinned bytes.
+        let cases: &[(&str, &[&str], u64, usize)] = &[
+            (
+                "01_square_plain",
+                &["--tiling", "square", "--width", "1200", "--height", "1200"],
+                7674428364832930590,
+                83469,
+            ),
+            (
+                "02_hexagon_walls",
+                &[
+                    "--tiling", "hexagon", "--strapwork", "60",
+                    "--width", "1200", "--height", "1200",
+                ],
+                11567791402353055102,
+                236765,
+            ),
+            (
+                "sc_fill_2.0",
+                &[
+                    "--tiling", "girih-star-cross", "--scale", "2.0",
+                    "--strapwork", "60", "--decoration", "fill",
+                    "--width", "1200", "--height", "1200",
+                ],
+                4049923777699982871,
+                26247,
+            ),
+            (
+                "pic3636_fill_1",
+                &[
+                    "--tiling", "pic-3-6-3-6", "--strapwork", "60",
+                    "--decoration", "fill", "--width", "1200", "--height", "1200",
+                ],
+                12496429496090590067,
+                607532,
+            ),
+            (
+                "hexagram_fill_1",
+                &[
+                    "--tiling", "hexagram", "--strapwork", "60",
+                    "--decoration", "fill", "--width", "1200", "--height", "1200",
+                ],
+                17911483284637531624,
+                1845369,
+            ),
+            (
+                "sc_interlace_2",
+                &[
+                    "--tiling", "girih-star-cross", "--scale", "2.0",
+                    "--strapwork", "60", "--decoration", "interlace",
+                    "--width", "1200", "--height", "1200",
+                ],
+                7103177644315813102,
+                4130604,
+            ),
+        ];
+        for (tag, base, want_hash, want_len) in cases {
+            let svg = export_svg(tag, base, &[]);
+            assert_eq!(
+                svg.len(),
+                *want_len,
+                "{tag}: off-state byte length {} != pinned {want_len}",
+                svg.len()
+            );
+            let got = fnv1a64(svg.as_bytes());
+            assert_eq!(
+                got,
+                *want_hash,
+                "{tag}: off-state FNV-1a 64 {got} != pinned {want_hash} \
+                 (flag absence must be byte-identical to base)"
+            );
+        }
+    }
+
+    #[test]
+    fn strapwork_bands_on_state_three_tone_and_honest_never_clean_failure() {
+        // On an ever-clean islamic card the 3-tone face paint is visible:
+        // face0 → star (DECOR_FACE_A lapis rgb(42,82,132)), face1 → petal
+        // (DECOR_BAND ochre rgb(198,138,61)). The two-tone bone
+        // (DECOR_FACE_B rgb(226,213,186)) must NOT appear as a face fill.
+        let svg = export_svg(
+            "sc_bands_on",
+            &[
+                "--tiling", "girih-star-cross", "--scale", "2.0",
+                "--strapwork", "60", "--strapwork-bands",
+                "--width", "1200", "--height", "1200",
+            ],
+            &[],
+        );
+        let (mut star, mut petal, mut bone) = (0usize, 0usize, 0usize);
+        for chunk in svg.split("<path ") {
+            let Some(chunk) = chunk.strip_prefix(r#"data-deco="face"#) else {
+                continue;
+            };
+            let cls: u32 = chunk
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect::<String>()
+                .parse()
+                .unwrap();
+            let fill = chunk
+                .split(r#"fill="rgb("#)
+                .nth(1)
+                .expect("face path carries a fill")
+                .split(')')
+                .next()
+                .unwrap();
+            match (cls, fill) {
+                (0, "42,82,132") => star += 1,
+                (1, "198,138,61") => petal += 1,
+                (_, f) if f == "226,213,186" => bone += 1,
+                (c, f) => panic!("unexpected face paint: class {c} → fill {f}"),
+            }
+        }
+        assert!(star > 0, "no star (face0/lapis) faces rendered");
+        assert!(petal > 0, "no petal (face1/ochre) faces rendered");
+        assert_eq!(bone, 0, "the two-tone bone face fill must not appear under ThreeTone");
+
+        // The never-clean card (girih-shesh-band is never-clean at every δ,
+        // F2 TABLE §2) must surface the honest DecorationError — no SVG,
+        // the export fails — never a silent 2-tone fallback.
+        let path =
+            std::env::temp_dir().join(format!("tess_tui_bands_never_{}.svg", std::process::id()));
+        let mut argv: Vec<String> = [
+            "--tiling", "girih-shesh-band", "--scale", "2.0",
+            "--strapwork", "60", "--strapwork-bands",
+            "--width", "1200", "--height", "1200",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        argv.push("--out".to_string());
+        argv.push(path.to_string_lossy().to_string());
+        let r = super::export(&argv);
+        assert!(
+            r.is_err(),
+            "the never-clean card must fail honestly, not emit a 2-tone fallback: {r:?}"
+        );
+        let _ = std::fs::remove_file(&path);
+        assert!(!path.exists(), "no SVG must be written on the never-clean path");
     }
 
     #[test]

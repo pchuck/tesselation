@@ -1207,7 +1207,7 @@ pub fn delta_gallery_svg(tiles: &[Tile], region: &BBox, delta_deg: f64) -> Strin
         Decoration::Outline,
     ] {
         if let Ok(plan) = plan_decoration(&walls, GALLERY_BAND_W, style, &region_pad) {
-            return tess_core::svg::render_svg_decorated(&region_render, &plan);
+            return tess_core::svg::render_svg_decorated(&region_render, &plan, tess_core::svg::FacePaint::TwoTone);
         }
     }
     tess_core::svg::render_svg_with_walls(tiles, &region_render, ColorMode::Pattern, &walls)
