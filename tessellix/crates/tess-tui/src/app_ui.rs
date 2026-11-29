@@ -1521,11 +1521,11 @@ mod tests {
         assert_eq!(tui.tabs.len(), 11, "one tab per TilingCategory::ALL entry");
         // Multi-tab membership (M76): a tiling appears in its primary
         // tab plus every secondary tab, so the tab sizes sum to the
-        // 341 memberships of the 246 registered tilings, not to 246.
+        // 342 memberships of the 247 registered tilings, not to 247.
         let total: usize = tui.tabs.iter().map(|t| t.cards.len()).sum();
-        assert_eq!(total, 341, "246 tilings carry 341 tab memberships");
+        assert_eq!(total, 342, "247 tilings carry 342 tab memberships");
         let counts: Vec<usize> = tui.tabs.iter().map(|t| t.cards.len()).collect();
-        assert_eq!(counts, vec![11, 20, 112, 17, 15, 81, 30, 8, 23, 6, 18]);
+        assert_eq!(counts, vec![11, 20, 112, 17, 15, 81, 30, 8, 24, 6, 18]);
     }
 
     #[test]
@@ -1600,7 +1600,7 @@ mod tests {
 ("Isohedral", 81),
 ("Islamic", 30),
             ("Bonds & dissections", 8),
-            ("Quasiperiodic", 23),
+            ("Quasiperiodic", 24),
             ("Aperiodic", 6),
             ("Nonperiodic", 18),
         ] {
@@ -2531,6 +2531,7 @@ mod tests {
                 "andritz-bowtie-hexagon-10gon-1",
                 "andritz-bowtie-hexagon-10gon-2",
                 "andritz-bowtie-hexagon-10gon-3",
+                "rosette-transform-penrose",
                 "glb-binary-n7",
                 "girih-14-fold",
                 "shield",

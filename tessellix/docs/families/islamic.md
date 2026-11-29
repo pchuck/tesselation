@@ -1,6 +1,6 @@
 # Islamic-geometric family
 
-Islamic-geometric constructions: star-and-cross, girih strapwork, the PIC/Hankin inference engines and their substrate tables, khatam, najm — plus the quasiperiodic girih member.
+Islamic-geometric constructions: star-and-cross, girih strapwork, the PIC/Hankin inference engines and their substrate tables, khatam, najm — plus the quasiperiodic members (girih Darb-i Imam, the decagon documentary patch, the Andritz fivefold substitutions, and the rosette-transformed Penrose P3).
 
 Code: `crates/tess-tilings/src/families/islamic/` — cargo feature `islamic` (default-on).
 Adding a tiling here touches only this family: `families/islamic.rs`
@@ -8,7 +8,7 @@ Adding a tiling here touches only this family: `families/islamic.rs`
 `lattice_tilings` entries) plus the new module and its doc row below.
 Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 
-## Implemented (36 tilings)
+## Implemented (37 tilings)
 
 ### 1. Classic compositions
 
@@ -75,6 +75,12 @@ These four cards are Andritz 2016 fivefold σ-frame-walk substitutions — they 
 | `andritz-bowtie-hexagon-10gon-1` | bow-tie + elongated-hexagon + regular-decagon girih (quasiperiodic) | quasiperiodic; Andritz 2016 fivefold substitution 10gon-1 (Tilings Encyclopedia, Feb 2016), IF = φ², matrix [[2,3,0],[2,2,1],[5,0,6]] with PF = φ⁴; exact Z[ζ₂₀] σ-frame walk (rotating Ψ(r) frames, absolute decagon flower) from a 14-tile seed core, walk reproduces the decoded Bielefeld reference patch pose-for-pose, edge-to-edge at every level |
 | `andritz-bowtie-hexagon-10gon-2` | bow-tie + elongated-hexagon + regular-decagon girih (quasiperiodic) | quasiperiodic; Andritz 2016 fivefold substitution 10gon-2 (Tilings Encyclopedia, Feb 2016), σ-frame map z ↦ τ − λz with λ = 3 + 2φ, cluster census [[11,14,2],[12,22,4],[35,35,26]] with PF = 43.151 (a shared covering: clusters share boundary tiles, so generation is by the verified walk, not a disjoint inflation); exact Z[ζ₂₀] σ-frame walk with a fitted per-slot orientation law from a 13-tile seed core, walk reproduces the decoded Bielefeld reference patch pose-for-pose, edge-to-edge at every level |
 | `andritz-bowtie-hexagon-10gon-3` | bow-tie + elongated-hexagon + regular-decagon girih (quasiperiodic) | quasiperiodic; Andritz 2016 fivefold substitution 10gon-3 (Tilings Encyclopedia, Feb 2016), σ-frame map z ↦ μz + τ with μ = φ⁴·e^{72°i}, cluster census [[19,19,7],[26,29,9],[60,45,31]] mined from the decoded 957-tile patch by unanimous union votes, region-killed to slots landing inside the inflated parent (|w|/2 ≤ φ⁴·circ) and configuration-killed against far-field overlaps (a shared covering: 42.7 % of tiles are claimed by several parents, so generation is by the verified walk, not a disjoint inflation); exact Z[ζ₂₀] σ-frame walk with frames Ψ_HEX = (8 − 8r) and Ψ_BOW = (4 − 8r) mod 20 from a 21-tile seed core, walk reproduces all 957 reconstructed tiles pose-for-pose by level 2 with zero false claims, edge-to-edge at every level |
+
+### Rosette transform (quasiperiodic)
+
+| id | motif | notes |
+|---|---|---|
+| `rosette-transform-penrose` | rosette-transformed Penrose P3 rhomb (quasiperiodic) | aperiodic; Kaplan rosette transform (diss. §3.8, rule 2 — truncated perpendicular bisectors, Fig 3.31) applied per substrate tile to the `penrose` P3 5-D-lattice rhomb (inflation φ): each rhombus → 2 vertex quads + central octagon (4 of 6 bisector-pair intersections, one cluster), each acute 36-72-72 boundary triangle → 3 quads around its circumcenter (all 3 bisectors concur — Kaplan's cluster heuristic, R = s/(2 sin 72°)), each obtuse 36-36-108 boundary triangle → 2 base caps + 2 apex quads (side-bisector chords exit the base at its golden-section points, corner-to-exit = base/φ²); monochrome per substrate tile (seed 0 = thick rhombus / obtuse triangle, seed 1 = thin rhombus / acute triangle); the finite-patch substrate pairing is not conformal, so the transformed patch carries T-junctions on rhombus↔triangle seams (vertex degrees up to 11); strapwork δ=60: fill + interlace refuse the non-Eulerian wall map with an honest `DecorationError`, outline passes |
 
 ## Build arcs
 
@@ -1109,6 +1115,7 @@ Each member's full specification — algorithm, exact geometry, verification, so
 - [`andritz-bowtie-hexagon-10gon-1`](../tilings/andritz-bowtie-hexagon-10gon-1.md) — Andritz 10gon-1 (quasiperiodic)
 - [`andritz-bowtie-hexagon-10gon-2`](../tilings/andritz-bowtie-hexagon-10gon-2.md) — Andritz 10gon-2 (quasiperiodic)
 - [`andritz-bowtie-hexagon-10gon-3`](../tilings/andritz-bowtie-hexagon-10gon-3.md) — Andritz 10gon-3 (quasiperiodic)
+- [`rosette-transform-penrose`](../tilings/rosette-transform-penrose.md) — Rosette Transform (Penrose P3)
 - [`girih-decagon-patch`](../tilings/girih-decagon-patch.md) — Girih Decagon Patch (Darb-i Imam, two-level)
 
 ---

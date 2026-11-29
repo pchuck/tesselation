@@ -49,6 +49,7 @@ pub mod dodecagon_hexagram_honeycomb;
 pub mod najm;
 pub mod najm_63_motifs;
 pub mod rosette_transform;
+pub mod rosette_transform_penrose;
 
 /// The family's registry slice, in within-tab order.
 pub fn register(mut r: Registry) -> Registry {
@@ -88,6 +89,7 @@ pub fn register(mut r: Registry) -> Registry {
         r = r.register(andritz_bowtie_hexagon_10gon_1::AndritzBowtieHexagon10gon1Tiling);
         r = r.register(andritz_bowtie_hexagon_10gon_2::AndritzBowtieHexagon10gon2Tiling);
         r = r.register(andritz_bowtie_hexagon_10gon_3::AndritzBowtieHexagon10gon3Tiling);
+        r = r.register(rosette_transform_penrose::RosetteTransformPenroseTiling);
     r
 }
 
@@ -313,6 +315,24 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             families: &["Islamic"],
             ..TilingClass::EMPTY
         },
+        // SURVEY §22 residual, Fig. 3.42b — the rosette transform of the
+        // 5-D lattice (Penrose P3). A girih-quasiperiodic-pattern card:
+        // the substrate is the P3 rhomb tiling, the decoration is
+        // Kaplan's rule-2 bisector map per rhomb. The card is group-less
+        // (aperiodic), so the tess-tui invariant that a group-less card
+        // names its translational character is satisfied by naming it
+        // "quasiperiodic" (the girih-quasiperiodic precedent).
+        "rosette-transform-penrose" => TilingClass {
+            families: &["Islamic", "Quasiperiodic"],
+            method: Some("rosette transform (Kaplan §3.8, rule 2)"),
+            point_order: Some(5),
+            translational: Some("quasiperiodic"),
+            source: Some("Kaplan"),
+            year: Some("2010"),
+            base_tiling: Some("Penrose P3 (5-D lattice)"),
+            inflation: Some("φ (substrate)"),
+            ..TilingClass::EMPTY
+        },
         _ => return None,
     })
 }
@@ -407,6 +427,7 @@ mod census {
         "girih-decagon",
         "girih-pentagon",
         "girih-rhombus",
+        "rosette-transform-penrose",
     ];
 
     #[test]
@@ -414,7 +435,7 @@ mod census {
         let r = register(Registry::new());
         assert_eq!(
             r.len(),
-            36,
+            37,
             "islamic family census — update when adding a tiling to this family"
         );
         let have: BTreeSet<&str> = r.iter().map(|t| t.id()).collect();

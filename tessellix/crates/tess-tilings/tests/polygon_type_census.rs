@@ -8,7 +8,7 @@
 //! `paint::shape_signature`. Union size 5 ≤ 8, so the palette rule
 //! assigns each type a distinct slot (triangle 7, square 5, hexagon 3,
 //! octagon 1, dodecagon 0). Raw `shape_class` alone would NOT do:
-//! it folds octagon and hexagon both to slot 3 (they merely never
+//! it folds triangle and octagon both to slot 3 (they merely never
 //! co-occur in one view, which is what M215 per-view injectivity
 //! certifies — re-verified live here for the tagged subset).
 

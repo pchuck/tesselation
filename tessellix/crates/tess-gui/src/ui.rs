@@ -306,7 +306,7 @@ pub struct GuiApp {
     /// toggle refuses honestly through the canvas `result.message`
     /// channel instead of painting. `plan_decoration`'s own gates
     /// (odd-degree vertices → `DecorationError`) surface the same honest
-    /// canvas error on the 32 never-clean cards — never a silent
+    /// canvas error on the 33 never-clean cards — never a silent
     /// 2-tone render. Off adds no shape at all (byte-identical canvas).
     strapwork_bands: bool,
     /// Diagnostics for the headless selector test: each preview-band
@@ -774,8 +774,8 @@ const ISLAMIC_FAMILY_DOC: &str = "docs/families/islamic.md";
 /// substrate `base_tiling`). The F3 block below consumes that single
 /// entry point — the same one the browse grid uses to section the
 /// Islamic tab — so the label the detail view prints can never drift
-/// from the section the card would sort under. The 36 `Islamic`-family
-/// cards partition 6 + 8 + 15 + 3 + 4 = 36 (the 6 off-tab family
+/// from the section the card would sort under. The 37 `Islamic`-family
+/// cards partition 7 + 8 + 15 + 3 + 4 = 37 (the 7 off-tab family
 /// members, primary Quasiperiodic/Nonperiodic, still derive their
 /// §-key); held honest by `islamic_section_keys_partition_the_registry`.
 
@@ -3564,15 +3564,15 @@ mod tests {
     /// (120x90): probe → shrink-retry window → raster → texture
     /// handle. Generation must not panic, and exactly one texture
     /// handle must be cached per registry id. The count assert is
-    /// pinned to 246, so a registry change fails loudly right here.
+    /// pinned to 247, so a registry change fails loudly right here.
     #[test]
     fn card_generation_sweep_covers_full_registry() {
         let registry = tess_tilings::registry();
         let ids: Vec<&'static str> = registry.iter().map(|t| t.id()).collect();
         assert_eq!(
             ids.len(),
-            246,
-            "sweep must enumerate the full registry — {} ids, expected 246",
+            247,
+            "sweep must enumerate the full registry — {} ids, expected 247",
             ids.len()
         );
 
@@ -5528,10 +5528,10 @@ mod tests {
             .copied()
             .filter(|id| tess_tilings::classification(id).families.contains(&"Islamic"))
             .collect();
-        assert_eq!(islamic.len(), 36, "expected 36 islamic-family tilings");
+        assert_eq!(islamic.len(), 37, "expected 37 islamic-family tilings");
 
         // Full-family partition over the live browse model: every
-        // Islamic-family card, wherever its primary tab is (the 6
+        // Islamic-family card, wherever its primary tab is (the 7
         // off-tab members sit under Quasiperiodic / Nonperiodic).
         let tabs = shared_tabs();
         let islamic_cards: Vec<&tess_core::CardMeta> = tabs
@@ -5539,7 +5539,7 @@ mod tests {
             .flat_map(|t| t.cards.iter())
             .filter(|c| c.class.families.contains(&"Islamic"))
             .collect();
-        assert_eq!(islamic_cards.len(), 36, "the browse model carries all 36 islamic cards");
+        assert_eq!(islamic_cards.len(), 37, "the browse model carries all 37 islamic cards");
         let mut browse_ids: Vec<&'static str> = islamic_cards.iter().map(|c| c.id).collect();
         let mut sorted_live = islamic.clone();
         sorted_live.sort_unstable();
@@ -5552,16 +5552,17 @@ mod tests {
         for c in &islamic_cards {
             *counts.entry(tess_core::browse::islamic_section_key(c)).or_insert(0) += 1;
         }
-        assert_eq!(counts.get("§1 — Classic compositions"), Some(&6), "§1 must hold 6 ids");
+        assert_eq!(counts.get("§1 — Classic compositions"), Some(&7), "§1 must hold 7 ids");
         assert_eq!(counts.get("§2 — Girih tiles"), Some(&8), "§2 must hold 8 ids");
         assert_eq!(counts.get("§3 — Hankin constructions"), Some(&15), "§3 must hold 15 ids");
         assert_eq!(counts.get("§4 — Najm templates"), Some(&3), "§4 must hold 3 ids");
         assert_eq!(counts.get("Andritz σ-frame walks"), Some(&4), "Andritz must hold 4 ids");
-        assert_eq!(counts.values().sum::<usize>(), 36, "full family partitions to 36");
+        assert_eq!(counts.values().sum::<usize>(), 37, "full family partitions to 37");
 
-        // On-tab partition over the Islamic tab alone: the 6 off-tab
-        // family members drop out, and the Andritz section has no
-        // on-tab member.
+        // On-tab partition over the Islamic tab alone: the 7 off-tab
+        // family members (incl. the quasiperiodic
+        // rosette-transform-penrose) drop out, and the Andritz section
+        // has no on-tab member.
         let isl = tabs
             .iter()
             .find(|t| t.category == tess_core::TilingCategory::Islamic)

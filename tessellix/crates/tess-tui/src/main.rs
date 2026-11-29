@@ -304,7 +304,7 @@ struct ExportArgs {
     /// `--decoration` (the two are different renders of the same wall map;
     /// this one fixes the fill style and the 3-tone face paint). It is a
     /// byte no-op when absent (off-state byte-identity is the acceptance
-    /// contract). The 32 never-clean cards fail honestly with the same
+    /// contract). The 33 never-clean cards fail honestly with the same
     /// `DecorationError` classes `--decoration fill` surfaces (no SVG,
     /// exit 1) — there is no silent fallback to the 2-tone render.
     strapwork_bands: bool,

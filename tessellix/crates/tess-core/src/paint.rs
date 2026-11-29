@@ -428,14 +428,22 @@ const SHAPE_COLLINEAR_TOL: f64 = 1e-9;
 /// Position weights (mod 8) folding a [`shape_signature`] into an 8-slot
 /// palette index: per canonical position `k`, the low 3 bits of the angle
 /// entry weight `SHAPE_SLOT_WEIGHTS[k % 24]` and the next 3 bits weight
-/// `SHAPE_SLOT_WEIGHTS[24 + k % 24]`. Derived by constraint solving
-/// (walkSAT over the registry's co-occurring shape classes, the
-/// `shape_separation.rs` sweep) so every tiling with ≤ 8 classes in its
-/// default preview window colors its classes injectively; re-derived if
-/// the sweep test ever reports a collision.
+/// `SHAPE_SLOT_WEIGHTS[24 + k % 24]`. Derived by constraint solving over
+/// the registry's co-occurring shape classes (the `shape_separation.rs`
+/// sweep) so every tiling with ≤ 8 classes in its default preview window
+/// colors its classes injectively; re-derived if the sweep test ever
+/// reports a collision. Re-derived on 2026-11-29 when
+/// `rosette-transform-penrose` joined the registry (246 → 247 tilings,
+/// 354 pairwise co-occurrence constraints + 3 class-level inequality
+/// pins) after the card's seventh similarity class collided on a sixth
+/// slot under the 246-tiling table. No fix touching ≤ 6 slots exists
+/// (exhaustive for ≤ 3, z3-proven for 4–6); this table is a minimum-
+/// Hamming valid re-solve — z3 found it at k = 7, so no smaller fix
+/// exists (7 of 48 slots changed vs the 246-tiling table: slots 6, 8,
+/// 19, 29, 32, 45, 47).
 const SHAPE_SLOT_WEIGHTS: [u64; 48] = [
-    7, 5, 7, 5, 7, 1, 2, 4, 0, 5, 3, 7, 4, 7, 6, 2, 3, 0, 5, 4, 0, 0, 4, 2, 7, 4, 1, 7, 6, 5, 7,
-    1, 1, 1, 5, 6, 4, 0, 7, 3, 3, 6, 2, 3, 7, 3, 7, 2,
+    7, 5, 7, 5, 7, 1, 6, 4, 4, 5, 3, 7, 4, 7, 6, 2, 3, 0, 5, 0, 0, 0, 4, 2,
+    7, 4, 1, 7, 6, 1, 7, 1, 4, 1, 5, 6, 4, 0, 7, 3, 3, 6, 2, 3, 7, 1, 7, 4,
 ];
 
 /// Polygon shape class: the palette index of the tile's similarity class
@@ -454,9 +462,10 @@ const SHAPE_SLOT_WEIGHTS: [u64; 48] = [
 /// per-instance girih straps realize 536 genuinely distinct similarity
 /// classes in the default window) exceeds the palette and shares tones
 /// by construction. (A generic hash into 8 slots cannot achieve this:
-/// the registry's 332 co-occurrence constraints expect ~40 hash
+/// the registry's 354 co-occurrence constraints expect ~44 hash
 /// collisions — e.g. plain FNV-1a collided in 45 tilings, with
-/// splitmix64 avalanching in 19, `star-cross` among them.)
+/// splitmix64 avalanching in 19 (both measured at 246 tilings),
+/// `star-cross` among them.)
 pub fn shape_class(poly: &crate::geometry::Polygon) -> usize {
     let sig = shape_signature(poly);
     let mut acc: u64 = 0;
@@ -559,12 +568,11 @@ fn legacy_metatile_class(tile: &Tile) -> usize {
 /// default preview windows) shows exactly five regular polygon types,
 /// keyed by vertex count in [`shape_signature`]: triangle (3), square
 /// (4), hexagon (6), octagon (8), dodecagon (12) — union size 5 ≤ 8.
-/// Raw [`shape_class`] is NOT injective across that union (octagon and
-/// hexagon both fold to slot 3; they merely never co-occur in one
+/// Raw [`shape_class`] is NOT injective across that union (triangle and
+/// octagon both fold to slot 3; they merely never co-occur in one
 /// view, which is why M215 per-view injectivity holds), so the rule
 /// pins five distinct slots and keeps the palette at 8:
-/// triangle 7, square 5, hexagon 3, octagon 1, dodecagon 0 — matching
-/// shape_class wherever shape_class already reads the type cleanly.
+/// triangle 7, square 5, hexagon 3, octagon 1, dodecagon 0.
 /// Any unexpected shape falls back to `shape_class` (documented
 /// collision risk; none observed registry-wide).
 fn uniform_polygon_slot(poly: &crate::geometry::Polygon) -> usize {
