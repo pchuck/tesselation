@@ -308,6 +308,20 @@ struct ExportArgs {
     /// `DecorationError` classes `--decoration fill` surfaces (no SVG,
     /// exit 1) — there is no silent fallback to the 2-tone render.
     strapwork_bands: bool,
+    /// `--palette MODE`: the role→color taxonomy of the
+    /// `--strapwork-bands` render. Each mode re-combines the existing
+    /// named tones (no tone is invented): `classic` is the shipped M245
+    /// rule (star lapis / petal ochre / background charcoal), `invert`
+    /// swaps the star and petal arms (the other reading of the wall map's
+    /// 2-coloring), `mono-ochre` collapses both face roles to ochre
+    /// (flat-strap reading, distinct fills 3 → 2). The background role
+    /// stays charcoal in every mode. Non-`classic` modes require
+    /// `--strapwork-bands` — they repaint only its 3-tone faces and the
+    /// flag never touches the two-tone scheme — so they are named parse
+    /// refusals without the carrier; unknown mode names are named parse
+    /// errors (mirroring `--decoration`). Flag absent == `classic`
+    /// (byte-identical off-state).
+    palette: tess_core::svg::Palette,
 }
 
 /// Parse a float CLI value, rejecting NaN and infinities: they would
@@ -456,6 +470,7 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
         tile_marks: false,
         prototile_insets: false,
         strapwork_bands: false,
+        palette: tess_core::svg::Palette::Classic,
     };
     let mut i = 0;
     let mut band_w_seen = false;
@@ -560,6 +575,21 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
             "--tile-marks" => a.tile_marks = true,
             "--prototile-insets" => a.prototile_insets = true,
             "--strapwork-bands" => a.strapwork_bands = true,
+            "--palette" => {
+                // Palette taxonomy for the strapwork-bands render:
+                // value-bearing `classic` | `invert` | `mono-ochre`;
+                // unknown values are refused by name at parse time
+                // (mirroring --decoration / --motif / the M247
+                // carrier-refusal pattern). The mode rides only on the
+                // ThreeTone carrier (validated below).
+                let v = next(&mut i)?;
+                a.palette = tess_core::svg::Palette::parse(&v).ok_or_else(|| {
+                    format!(
+                        "bad --palette '{v}': unknown mode (expected {})",
+                        tess_core::svg::PALETTE_MODES.join(" | ")
+                    )
+                })?;
+            }
             "--center" => {
                 let v = next(&mut i)?;
                 let (x_s, y_s) = v.split_once(',').ok_or_else(|| {
@@ -810,6 +840,19 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
                 "{flag} is not applicable with --strapwork-bands (the strapwork-bands render replaces the tiling render)"
             ));
         }
+    }
+    // ── --palette (role→color taxonomy of the strapwork-bands render) ──
+    // The non-`classic` modes repaint only the 3-tone face roles, so they
+    // need the `--strapwork-bands` carrier — never a silent no-op on a
+    // two-tone render (the M247 carrier-refusal pattern). `classic` is the
+    // shipped rule everywhere, so it is accepted with or without it, and
+    // both flag-absent and explicit `classic` route to the shipped
+    // FacePaint::ThreeTone (byte-identical off-state by construction).
+    if a.palette != tess_core::svg::Palette::Classic && !a.strapwork_bands {
+        return Err(format!(
+            "--palette {} requires --strapwork-bands (the palette modes repaint the 3-tone faces of the strapwork-bands render; classic is the shipped default everywhere else)",
+            a.palette.name()
+        ));
     }
     Ok(a)
 }
@@ -1081,7 +1124,11 @@ fn export(args: &[String]) -> Result<(), String> {
     // hairline inset drops vertices that sit exactly on the region edge.
     let (svg, dual_n) = if a.strapwork_bands {
         // The islamic-scoped strapwork mode (M245): the fill style over the
-        // wall map, faces painted with the 3-tone islamic palette. `band_w`
+        // wall map, faces painted with the 3-tone islamic palette as read
+        // by `--palette` (classic — the shipped rule — invert, mono-ochre;
+        // see `tess_core::svg::Palette`). The palette mode reaches no
+        // other render: every non-classic mode is refused without this
+        // carrier above. `band_w`
         // is fixed (band fills are empty under Fill, so --band-w would have
         // no effect; --band-w itself is already refused without --decoration,
         // which is mutually exclusive with --strapwork-bands). The honest
@@ -1097,11 +1144,7 @@ fn export(args: &[String]) -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?;
         (
-            tess_core::svg::render_svg_decorated(
-                &region,
-                &plan,
-                tess_core::svg::FacePaint::ThreeTone,
-            ),
+            tess_core::svg::render_svg_decorated(&region, &plan, a.palette.face_paint()),
             0,
         )
     } else {
@@ -2621,6 +2664,7 @@ mod tests_export_contract {
             ("copy across that edge", "--tile-marks"),
             ("prototile-inset overlay for the 14 shaped", "--prototile-insets"),
             ("restrained islamic 3-tone palette", "--strapwork-bands"),
+            ("role→color taxonomy", "--palette"),
             ("output SVG file", "--out"),
         ];
         let mut documented: Vec<String> = Vec::new();
@@ -2641,7 +2685,7 @@ mod tests_export_contract {
             "--band-w", "--medallion-weave", "--motif", "--highlight-supertiles", "--mirror",
             "--dual-overlay", "--symmetry-overlay", "--vertex-orbits",
             "--highlight-reflected", "--large-tile-outline", "--tile-marks",
-            "--prototile-insets", "--strapwork-bands", "--interstitial-weave", "--out", "-o",
+            "--prototile-insets", "--strapwork-bands", "--palette", "--interstitial-weave", "--out", "-o",
         ];
         for flag in expected {
             assert!(
@@ -2709,6 +2753,18 @@ mod tests_export_contract {
                     "--strapwork-bands",
                 ],
                 "--strapwork-bands",
+            ),
+            (
+                &[
+                    "--tiling",
+                    "girih-star-cross",
+                    "--strapwork",
+                    "60",
+                    "--strapwork-bands",
+                    "--palette",
+                    "invert",
+                ],
+                "--palette",
             ),
             (&["--tiling", "square", "--out", "a.svg"], "--out"),
             (&["--tiling", "square", "-o", "b.svg"], "-o"),
@@ -3070,6 +3126,77 @@ mod tests_export_contract {
         assert_eq!(
             a.interstitial_weave,
             Some(tess_tilings::medallion::weave::InterstitialSel::Plain { deg: 30.0 })
+        );
+    }
+
+    // ---- requirement claims: --palette gate row -----------------------------
+
+    /// The doc states that `--palette`'s non-`classic` modes "require
+    /// `--strapwork-bands`", names the three landed modes, and that unknown
+    /// mode names are named parse errors; parse_export enforces all of it
+    /// (not silently accepted). Failures name the file + line + claim.
+    #[test]
+    fn usage_palette_gates_match_doc() {
+        let doc = usage_doc();
+        let claim = "docs/USAGE.md: --palette gate pin";
+
+        // Doc side: the claims live on the --palette row.
+        let (line_no, _line, cells) =
+            export_table_row(&doc, "role→color taxonomy", claim);
+        assert!(
+            cells[1].contains("--palette"),
+            "docs/USAGE.md line {line_no} (--palette row): flag cell {:?} should name --palette",
+            cells[1]
+        );
+        for mode in ["`classic`", "`invert`", "`mono-ochre`"] {
+            assert!(
+                cells[3].contains(mode),
+                "docs/USAGE.md line {line_no} (--palette modes): meaning cell {:?} must name {mode}",
+                cells[3]
+            );
+        }
+        assert!(
+            cells[3].contains("require `--strapwork-bands`"),
+            "docs/USAGE.md line {line_no} (--palette carrier): meaning cell {:?} must claim the --strapwork-bands requirement",
+            cells[3]
+        );
+        assert!(
+            cells[3].contains("named parse errors"),
+            "docs/USAGE.md line {line_no} (--palette unknown modes): meaning cell {:?} must claim the named parse errors",
+            cells[3]
+        );
+
+        // Code side: the carrier requirement fires as a named parse error
+        // for both landed non-classic modes (the M247 carrier-refusal
+        // shape — never a silent no-op on a two-tone render)…
+        for mode in ["invert", "mono-ochre"] {
+            let err = parse_export(&args(&[
+                "--tiling", "girih-star-cross", "--strapwork", "60", "--palette", mode,
+            ]))
+            .unwrap_err();
+            assert!(
+                err.contains(&format!("--palette {mode} requires --strapwork-bands")),
+                "docs/USAGE.md line {line_no} (--palette requires --strapwork-bands): named parse error expected for {mode}, got {err:?}"
+            );
+        }
+        // …classic needs no carrier (it is the shipped rule everywhere)…
+        parse_export(&args(&["--tiling", "square", "--palette", "classic"]))
+            .unwrap_or_else(|e| {
+                panic!(
+                    "docs/USAGE.md line {line_no} (--palette classic everywhere): \
+                     must parse without the carrier: {e}"
+                )
+            });
+        // …and an unknown name is refused by name (the verbatim refusal is
+        // pinned in the tests module).
+        let err = parse_export(&args(&[
+            "--tiling", "girih-star-cross", "--strapwork", "60",
+            "--strapwork-bands", "--palette", "bogus",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.starts_with("bad --palette 'bogus'"),
+            "docs/USAGE.md line {line_no} (--palette unknown mode): named parse error expected, got {err:?}"
         );
     }
 
@@ -3461,6 +3588,24 @@ mod tests_export_contract {
             !defaults.strapwork_bands,
             "docs/USAGE.md line {line_no} (--strapwork-bands default): default should be off, got {}",
             defaults.strapwork_bands
+        );
+
+        // --palette default classic (the flag's absence == the shipped rule).
+        let (line_no, _line, cells) = export_table_row(
+            &doc,
+            "role→color taxonomy",
+            "docs/USAGE.md: --palette default pin",
+        );
+        assert_eq!(
+            cells[2], "classic",
+            "docs/USAGE.md line {line_no} (--palette default): documented default {:?}",
+            cells[2]
+        );
+        assert_eq!(
+            defaults.palette,
+            tess_core::svg::Palette::Classic,
+            "docs/USAGE.md line {line_no} (--palette default): code default should be classic, got {:?}",
+            defaults.palette
         );
 
         // --band-w default 0.1 (the "requires --decoration" requirement is
@@ -4850,6 +4995,217 @@ mod tests {
         );
         let _ = std::fs::remove_file(&path);
         assert!(!path.exists(), "no SVG must be written on the never-clean path");
+    }
+
+    // ── --palette (role→color taxonomy of the strapwork-bands render) ──
+
+    #[test]
+    fn palette_flag_parses_and_defaults_classic() {
+        let a = parse_export(&args(&[
+            "--tiling", "girih-star-cross", "--strapwork", "60",
+            "--strapwork-bands", "--palette", "invert",
+        ]))
+        .expect("--palette invert parses on its carrier");
+        assert_eq!(a.palette, tess_core::svg::Palette::Invert);
+        for mode in tess_core::svg::PALETTE_MODES {
+            let a = parse_export(&args(&[
+                "--tiling", "girih-star-cross", "--strapwork", "60",
+                "--strapwork-bands", "--palette", mode,
+            ]))
+            .unwrap_or_else(|e| panic!("--palette {mode} must parse on the carrier: {e}"));
+            assert_eq!(a.palette.name(), *mode, "the parsed mode round-trips its name");
+        }
+        let d = parse_export(&args(&["--tiling", "girih-star-cross"])).expect("defaults");
+        assert_eq!(d.palette, tess_core::svg::Palette::Classic, "flag absent == classic");
+    }
+
+    #[test]
+    fn palette_unknown_mode_is_a_named_parse_error() {
+        // One refusal text, pinned verbatim (house style: the value is
+        // named and the valid set is parenthesized — the M247
+        // carrier-refusal pattern).
+        let err = parse_export(&args(&[
+            "--tiling", "girih-star-cross", "--strapwork", "60",
+            "--strapwork-bands", "--palette", "bogus",
+        ]))
+        .unwrap_err();
+        assert_eq!(
+            err,
+            "bad --palette 'bogus': unknown mode (expected classic | invert | mono-ochre)",
+            "unknown --palette modes must refuse with this one text"
+        );
+        // Banked (night) and rejected (mono-lapis, bone-bg) exp-palette
+        // rows stay refused by name — nothing was landed for them.
+        for banked in ["night", "mono-lapis", "bone-bg"] {
+            let err = parse_export(&args(&[
+                "--tiling", "girih-star-cross", "--strapwork", "60",
+                "--strapwork-bands", "--palette", banked,
+            ]))
+            .unwrap_err();
+            assert!(
+                err.starts_with(&format!("bad --palette '{banked}'"))
+                    && err.ends_with("(expected classic | invert | mono-ochre)"),
+                "{banked} must be refused by name, got {err:?}"
+            );
+        }
+        // The refusal is honest: the export fails and no SVG is written.
+        let path = std::env::temp_dir()
+            .join(format!("tess_tui_palette_refuse_{}.svg", std::process::id()));
+        let mut argv: Vec<String> = [
+            "--tiling", "girih-star-cross", "--strapwork", "60",
+            "--strapwork-bands", "--palette", "bogus",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        argv.push("--out".to_string());
+        argv.push(path.to_string_lossy().to_string());
+        assert!(super::export(&argv).is_err(), "an unknown mode must fail the export");
+        assert!(!path.exists(), "no SVG may be written on the refusal path");
+    }
+
+    #[test]
+    fn palette_modes_require_the_strapwork_bands_carrier() {
+        // A mode without its carrier is a named refusal, never a silent
+        // no-op on a two-tone render — the flag cannot reach TwoTone at
+        // all (containment by surface, pinned here and at the core level).
+        for mode in ["invert", "mono-ochre"] {
+            let err = parse_export(&args(&[
+                "--tiling", "girih-star-cross", "--strapwork", "60", "--palette", mode,
+            ]))
+            .unwrap_err();
+            assert!(
+                err.contains(&format!("--palette {mode}"))
+                    && err.contains("--strapwork-bands")
+                    && err.contains("requires"),
+                "--palette {mode} without --strapwork-bands must name both flags, got {err:?}"
+            );
+        }
+        // classic is the shipped rule everywhere, so it needs no carrier.
+        parse_export(&args(&["--tiling", "square", "--palette", "classic"]))
+            .expect("--palette classic parses without the carrier");
+    }
+
+    #[test]
+    fn palette_mode_pins_and_two_tone_containment() {
+        // Mode pins on the c2 band capture (girih-star-cross, scale 2.0,
+        // δ 60, 1200×1200): the exp-palette sweep values re-derived at
+        // this tip, now pinned in-tree.
+        let base = [
+            "--tiling", "girih-star-cross", "--scale", "2.0",
+            "--strapwork", "60", "--strapwork-bands",
+            "--width", "1200", "--height", "1200",
+        ];
+        let classic = export_svg("palette_c2_absent", &base, &[]);
+        assert_eq!(
+            fnv1a64(classic.as_bytes()),
+            8993544615697567559,
+            "flag absence stays on the shipped M245 capture"
+        );
+        let classic_x = export_svg("palette_c2_classic", &base, &["--palette", "classic"]);
+        assert_eq!(classic_x, classic, "--palette classic == flag absent, byte-for-byte");
+        let invert = export_svg("palette_c2_invert", &base, &["--palette", "invert"]);
+        assert_eq!(invert.len(), 26132, "invert byte length");
+        assert_eq!(
+            fnv1a64(invert.as_bytes()),
+            3859992616953240779,
+            "invert mode pin (exp-palette c2 row)"
+        );
+        let mono = export_svg("palette_c2_mono_ochre", &base, &["--palette", "mono-ochre"]);
+        assert_eq!(mono.len(), 26247, "mono-ochre byte length");
+        assert_eq!(
+            fnv1a64(mono.as_bytes()),
+            18094292062645333708,
+            "mono-ochre mode pin (exp-palette c2 row)"
+        );
+
+        // Role census: invert is the exact arm-pair swap of classic (face0
+        // lapis↔face1 ochre at identical per-class counts — both classes
+        // are live in the band cell, the defensive background arm stays
+        // dead); mono-ochre collapses both roles onto the band ochre; the
+        // two-tone bone appears in no mode.
+        let census = |svg: &str| -> (usize, usize, usize, usize) {
+            let (mut f0_l, mut f0_o, mut f1_l, mut f1_o) = (0usize, 0usize, 0usize, 0usize);
+            for chunk in svg.split("<path ") {
+                let Some(chunk) = chunk.strip_prefix(r#"data-deco="face"#) else {
+                    continue;
+                };
+                let cls: u32 = chunk
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect::<String>()
+                    .parse()
+                    .unwrap();
+                let fill = chunk
+                    .split(r#"fill="rgb("#)
+                    .nth(1)
+                    .expect("face path carries a fill")
+                    .split(')')
+                    .next()
+                    .unwrap();
+                match (cls, fill) {
+                    (0, "42,82,132") => f0_l += 1,
+                    (0, "198,138,61") => f0_o += 1,
+                    (1, "42,82,132") => f1_l += 1,
+                    (1, "198,138,61") => f1_o += 1,
+                    (_, "226,213,186") => {
+                        panic!("two-tone bone must never paint a face under a palette mode")
+                    }
+                    (c, f) => panic!("unexpected face paint: class {c} → fill {f}"),
+                }
+            }
+            (f0_l, f0_o, f1_l, f1_o)
+        };
+        let (c0l, c0o, c1l, c1o) = census(&classic);
+        assert!(
+            c0l > 0 && c1o > 0 && c0o == 0 && c1l == 0,
+            "classic = lapis on face0, ochre on face1, got ({c0l}, {c0o}, {c1l}, {c1o})"
+        );
+        let (i0l, i0o, i1l, i1o) = census(&invert);
+        assert_eq!(
+            (i0l, i0o, i1l, i1o),
+            (c0o, c0l, c1o, c1l),
+            "invert = the exact arm-pair swap at unchanged per-class counts"
+        );
+        assert!(i0o > 0 && i1l > 0, "both swapped roles are live");
+        let (m0l, m0o, m1l, m1o) = census(&mono);
+        assert_eq!((m0l, m1l), (0, 0), "mono-ochre paints no lapis face");
+        assert_eq!((m0o, m1o), (c0l, c1o), "mono-ochre = every face ochre, counts unchanged");
+
+        // Containment: the two-tone captures never see the taxonomy — the
+        // modes are refused without the carrier (pinned above), and the
+        // only palette value a TwoTone render accepts, classic, leaves the
+        // M247 honeycomb (c1) and the M245 decoration-fill (c5) captures
+        // byte-identical to their banked pins.
+        let c1 = export_svg(
+            "palette_c1_classic",
+            &[
+                "--tiling", "dodecagon-hexagram-honeycomb", "--medallion-weave",
+                "--strapwork", "60", "--decoration", "outline",
+            ],
+            &["--palette", "classic"],
+        );
+        assert_eq!(c1.len(), 8002248, "c1 byte length");
+        assert_eq!(
+            fnv1a64(c1.as_bytes()),
+            2331480880661924968,
+            "--palette classic leaves the M247 honeycomb capture byte-identical"
+        );
+        let c5 = export_svg(
+            "palette_c5_classic",
+            &[
+                "--tiling", "girih-star-cross", "--scale", "2.0",
+                "--strapwork", "60", "--decoration", "fill",
+                "--width", "1200", "--height", "1200",
+            ],
+            &["--palette", "classic"],
+        );
+        assert_eq!(c5.len(), 26247, "c5 byte length");
+        assert_eq!(
+            fnv1a64(c5.as_bytes()),
+            4049923777699982871,
+            "--palette classic leaves the M245 TwoTone fill capture byte-identical"
+        );
     }
 
     /// The phase-1 off-state contract: with `--interstitial-weave`

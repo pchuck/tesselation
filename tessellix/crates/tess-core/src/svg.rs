@@ -1186,21 +1186,103 @@ pub const DECOR_FACE_BG: u32 = 0x282A3A;
 /// islamic palette — class 0 reads as the **star** ([`DECOR_FACE_STAR`],
 /// lapis), class 1 as the **petal** ([`DECOR_FACE_PETAL`], ochre), and any
 /// class the engine did not emit falls back to the **background**
-/// ([`DECOR_FACE_BG`]). One renderer, two schemes: the default
+/// ([`DECOR_FACE_BG`]). The two [`--palette`][Palette] modes extend the
+/// three-tone scheme only: [`FacePaint::ThreeToneInvert`] swaps its star
+/// and petal arms and [`FacePaint::ThreeToneMonoOchre`] collapses both
+/// roles to ochre (see [`Palette`] for the closed role→color taxonomy).
+/// One renderer, a closed scheme set: the default
 /// ([`FacePaint::TwoTone`]) is byte-identical to the pre-B3 render at
 /// every call site, so the flag's absence leaves every existing surface
-/// untouched.
+/// untouched — and every [`Palette`] variant other than
+/// [`Palette::Classic`] requires the strapwork-bands carrier.
+///
+/// [`--palette`]: Palette
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FacePaint {
     /// Pre-B3: class 0 = lapis, class 1 = bone. The default.
     TwoTone,
     /// Fused B3: class 0 = star (lapis), class 1 = petal (ochre), else = background.
     ThreeTone,
+    /// `--palette invert`: the arm-pair swap of [`FacePaint::ThreeTone`] —
+    /// class 0 = ochre, class 1 = lapis, else = background. Nothing in the
+    /// engine ties BFS class 0 to "star"; this is the only alternative
+    /// reading of the wall map's 2-coloring the mathematics itself
+    /// supports (exp-palette finding, landed).
+    ThreeToneInvert,
+    /// `--palette mono-ochre`: the flat-strap reading — both face roles
+    /// collapse to the band ochre (distinct fills 3 → 2), else =
+    /// background. The face layer reads as pure strap on paper.
+    ThreeToneMonoOchre,
 }
 
 impl Default for FacePaint {
     fn default() -> Self {
         FacePaint::TwoTone
+    }
+}
+
+/// The `--palette` taxonomy of the [`FacePaint::ThreeTone`] role table —
+/// the operator-chosen role→color reading of a strapwork-bands render.
+/// Every mode re-combines only the existing named tones ([`DECOR_FACE_A`]
+/// lapis, [`DECOR_FACE_B`] bone, [`DECOR_BAND`] ochre, [`DECOR_FACE_BG`]
+/// charcoal); no mode invents a tone, and the background role gains no
+/// mode: it stays charcoal everywhere (exp-palette finding: both face
+/// classes are non-empty in every in-scope band cell, so the defensive
+/// background arm never fires there — a mode repainting only `bg` is
+/// untestable through the CLI and was not landed; `night`, `mono-lapis`
+/// and `bone-bg` are likewise refused by name).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Palette {
+    /// The shipped M245 rule: star = lapis, petal = ochre, background =
+    /// charcoal. The default — flag absent is `classic`.
+    Classic,
+    /// Star↔petal arm-pair swap: class 0 = ochre, class 1 = lapis.
+    Invert,
+    /// Flat strap: both face roles = ochre (distinct fills 3 → 2).
+    MonoOchre,
+}
+
+/// The `--palette` mode names, in refusal-text order.
+pub const PALETTE_MODES: &[&str] = &["classic", "invert", "mono-ochre"];
+
+impl Palette {
+    /// Parse a `--palette` mode name; `None` for unknown names (the CLI
+    /// refuses them by name, mirroring `--decoration`).
+    pub fn parse(v: &str) -> Option<Self> {
+        match v {
+            "classic" => Some(Self::Classic),
+            "invert" => Some(Self::Invert),
+            "mono-ochre" => Some(Self::MonoOchre),
+            _ => None,
+        }
+    }
+
+    /// The mode's canonical name (the parse surface, round-trips
+    /// [`Palette::parse`]).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Classic => "classic",
+            Self::Invert => "invert",
+            Self::MonoOchre => "mono-ochre",
+        }
+    }
+
+    /// The face-paint scheme this mode selects on a ThreeTone carrier.
+    /// `Classic` is the shipped rule, so both the flag's absence and an
+    /// explicit `--palette classic` route to [`FacePaint::ThreeTone`] —
+    /// byte-identical by construction.
+    pub fn face_paint(self) -> FacePaint {
+        match self {
+            Self::Classic => FacePaint::ThreeTone,
+            Self::Invert => FacePaint::ThreeToneInvert,
+            Self::MonoOchre => FacePaint::ThreeToneMonoOchre,
+        }
+    }
+}
+
+impl Default for Palette {
+    fn default() -> Self {
+        Palette::Classic
     }
 }
 
@@ -1268,6 +1350,12 @@ pub fn render_svg_decorated(bbox: &BBox, plan: &DecorationPlan, paint: FacePaint
                 FacePaint::ThreeTone if *cls == 0 => (a_r, a_g, a_b),   // star (lapis = DECOR_FACE_A)
                 FacePaint::ThreeTone if *cls == 1 => (wr, wg, wb),      // petal (ochre = DECOR_BAND)
                 FacePaint::ThreeTone => (pr, pg, pb),                   // defensive: background
+                FacePaint::ThreeToneInvert if *cls == 0 => (wr, wg, wb),    // star slot ← ochre
+                FacePaint::ThreeToneInvert if *cls == 1 => (a_r, a_g, a_b), // petal slot ← lapis
+                FacePaint::ThreeToneInvert => (pr, pg, pb),                  // defensive: background
+                FacePaint::ThreeToneMonoOchre if *cls == 0 => (wr, wg, wb), // flat strap: ochre
+                FacePaint::ThreeToneMonoOchre if *cls == 1 => (wr, wg, wb), // flat strap: ochre
+                FacePaint::ThreeToneMonoOchre => (pr, pg, pb),               // defensive: background
             };
             s.push_str(&format!(
                 r#"<path data-deco="face{}" d="{}" fill="rgb({},{},{})"/>"#,
@@ -3526,5 +3614,147 @@ mod tests {
             2,
             "mirroring drops nothing extra"
         );
+    }
+
+    // ── --palette taxonomy selector (strapwork-bands role→color modes) ──
+
+    /// One triangular ring translated apart so the three faces are distinct.
+    fn tri(x: f64) -> Vec<Vec2> {
+        vec![pt(x, 0.0), pt(x + 4.0, 0.0), pt(x, 4.0)]
+    }
+
+    /// A synthetic fill plan with one face per class — 0 (star), 1 (petal)
+    /// and a defensive 2. In-scope the engine never emits class 2 (both
+    /// face classes are non-empty in every band capture, so the else arm
+    /// never fires there — the M245 finding exp-palette re-measured); this
+    /// plan drives that arm directly at the selector level instead.
+    fn role_plan() -> DecorationPlan {
+        DecorationPlan {
+            faces: vec![(tri(0.0), 0), (tri(5.0), 1), (tri(10.0), 2)],
+            ..DecorationPlan::default()
+        }
+    }
+
+    /// The per-class face fills (class, rgb triple) in document order.
+    fn face_paints(svg: &str) -> Vec<(u8, String)> {
+        let mut out = Vec::new();
+        for chunk in svg.split(r#"data-deco="face"#).skip(1) {
+            let cls: u8 = chunk
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect::<String>()
+                .parse()
+                .unwrap();
+            let fill = chunk
+                .split(r#"fill="rgb("#)
+                .nth(1)
+                .expect("face path carries a fill")
+                .split(')')
+                .next()
+                .unwrap()
+                .to_string();
+            out.push((cls, fill));
+        }
+        out
+    }
+
+    /// Count distinct `fill="rgb(...)"` values in a render (the
+    /// exp-palette distinct-fill census, unit level).
+    fn distinct_fills(svg: &str) -> usize {
+        const NEEDLE: &str = r#"fill="rgb("#;
+        let mut fills: Vec<&str> = Vec::new();
+        let mut rest = svg;
+        while let Some(i) = rest.find(NEEDLE) {
+            let after = &rest[i + NEEDLE.len()..];
+            let end = after.find(')').expect("rgb close");
+            fills.push(&after[..end]);
+            rest = &after[end..];
+        }
+        fills.sort_unstable();
+        fills.dedup();
+        fills.len()
+    }
+
+    const SEL_LAPIS: &str = "42,82,132";
+    const SEL_OCHRE: &str = "198,138,61";
+    const SEL_CHARCOAL: &str = "40,42,58";
+    const SEL_BONE: &str = "226,213,186";
+
+    #[test]
+    fn palette_selector_arms_parse_name_and_map() {
+        // classic | invert | mono-ochre: every landed mode parses, name()
+        // round-trips the parse surface, and maps to its scheme arm.
+        for mode in PALETTE_MODES {
+            let p =
+                Palette::parse(mode).unwrap_or_else(|| panic!("--palette {mode} must parse"));
+            assert_eq!(p.name(), *mode, "name() round-trips the parse surface");
+        }
+        assert_eq!(Palette::Classic.face_paint(), FacePaint::ThreeTone);
+        assert_eq!(Palette::Invert.face_paint(), FacePaint::ThreeToneInvert);
+        assert_eq!(
+            Palette::MonoOchre.face_paint(),
+            FacePaint::ThreeToneMonoOchre
+        );
+        assert_eq!(Palette::default(), Palette::Classic, "flag absent == classic");
+        // The unknown arm: every other name is refused — including the
+        // banked (night) and rejected (mono-lapis, bone-bg) taxonomy rows
+        // and a case-mismatch, none of which is a landed mode.
+        for bad in ["bogus", "night", "mono-lapis", "bone-bg", "Classic", ""] {
+            assert!(Palette::parse(bad).is_none(), "{bad:?} must be refused");
+        }
+    }
+
+    #[test]
+    fn palette_role_tables_paint_per_mode() {
+        // The landed role tables exactly (star / petal / background):
+        //   classic     lapis   ochre   charcoal   (shipped M245 rule)
+        //   invert      ochre   lapis   charcoal   (arm-pair swap)
+        //   mono-ochre  ochre   ochre   charcoal   (flat strap, 3 → 2)
+        // The background role stays charcoal in every mode (no bg-role
+        // mode was landed), and the TwoTone arms are untouched by the
+        // taxonomy — bone is their class-1 voice, never a mode color.
+        let bbox = BBox::new(pt(-1.0, -1.0), pt(15.0, 5.0));
+        let plan = role_plan();
+        let renders = |paint| render_svg_decorated(&bbox, &plan, paint);
+        assert_eq!(
+            face_paints(&renders(FacePaint::ThreeTone)),
+            vec![
+                (0, SEL_LAPIS.to_string()),
+                (1, SEL_OCHRE.to_string()),
+                (2, SEL_CHARCOAL.to_string()),
+            ],
+            "classic = the shipped M245 rule"
+        );
+        assert_eq!(
+            face_paints(&renders(FacePaint::ThreeToneInvert)),
+            vec![
+                (0, SEL_OCHRE.to_string()),
+                (1, SEL_LAPIS.to_string()),
+                (2, SEL_CHARCOAL.to_string()),
+            ],
+            "invert = the star/petal arm-pair swap"
+        );
+        assert_eq!(
+            face_paints(&renders(FacePaint::ThreeToneMonoOchre)),
+            vec![
+                (0, SEL_OCHRE.to_string()),
+                (1, SEL_OCHRE.to_string()),
+                (2, SEL_CHARCOAL.to_string()),
+            ],
+            "mono-ochre = both face roles ochre"
+        );
+        assert_eq!(
+            face_paints(&renders(FacePaint::TwoTone)),
+            vec![
+                (0, SEL_LAPIS.to_string()),
+                (1, SEL_BONE.to_string()),
+                (2, SEL_BONE.to_string()),
+            ],
+            "the TwoTone scheme is untouched by the taxonomy"
+        );
+        // The 3 → 2 distinct-fill collapse of the flat-strap reading
+        // (paper charcoal + one face tone; classic has paper + two tones).
+        assert_eq!(distinct_fills(&renders(FacePaint::ThreeTone)), 3);
+        assert_eq!(distinct_fills(&renders(FacePaint::ThreeToneMonoOchre)), 2);
     }
 }
