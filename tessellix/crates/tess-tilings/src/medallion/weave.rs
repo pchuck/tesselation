@@ -262,6 +262,18 @@ pub fn interstitial_carriers() -> Vec<&'static str> {
         .collect()
 }
 
+/// The ids carrying the C2 construction render (islamic expansion,
+/// phase 2): the medallion chord layer must be the 15°-grid
+/// orientation arrangement the class filter addresses. Measured
+/// scope: the honeycomb card only — its `extra_walls` emission dedups
+/// to canonical lines that all sit on the 15° grid, and the reaching
+/// class families (S avoiding the three forbidden consecutive triples)
+/// split into parity-clean maps. Every other tiling is the CLI's named
+/// refusal.
+pub fn construction_carriers() -> Vec<&'static str> {
+    vec!["dodecagon-hexagram-honeycomb"]
+}
+
 /// Fuse `t`'s **motif-gated** layer at contact angle `delta_deg`.
 /// `None` means `t` carries no row for `motif`: the caller refuses by
 /// name ([`motif_carriers`]) — never a silent fall back to the plain
@@ -314,6 +326,42 @@ pub fn fused_weave_interstitial(
             absorption: w.absorption,
             suppressed: w.suppressed,
             extra,
+        }),
+    })
+}
+
+/// The C2 construction render (islamic expansion, phase 2): the
+/// carrier's medallion chord layer emitted as **full supporting lines
+/// clipped to `region`**, restricted to the orientation-class set
+/// `classes` (validated class indices), with the **generic δ-ray layer
+/// dropped** — the wall map is δ-free (`delta`-independent). The
+/// placement is unchanged per lattice site: the lines pass through the
+/// chords' own supporting lines (extension, never re-placement), and
+/// the split pass is the engine's own over the bare layer
+/// ([`tess_core::strapwork::fuse_extra`]). `None` means `t` carries no
+/// construction layer: the caller refuses by name
+/// ([`construction_carriers`]) — never a silent no-op. The medallion
+/// gate context stays the row's own (record/absorption/suppressed/
+/// raw chords), so the decoration gate names the record behind any
+/// open end exactly as under [`fused_weave`].
+pub fn fused_construction_lines(
+    t: &dyn Tiling,
+    tiles: &[Tile],
+    region: &BBox,
+    classes: &[u8],
+) -> Option<FusedWeave> {
+    if !construction_carriers().contains(&t.id()) {
+        return None;
+    }
+    let w = wiring_with(t, tiles, region, None)?;
+    let walls = tess_core::construction::construction_walls(&w.extra, region, classes);
+    Some(FusedWeave {
+        walls,
+        med: Some(OwnedMed {
+            record: w.record,
+            absorption: w.absorption,
+            suppressed: w.suppressed,
+            extra: w.extra,
         }),
     })
 }

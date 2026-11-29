@@ -322,6 +322,28 @@ struct ExportArgs {
     /// errors (mirroring `--decoration`). Flag absent == `classic`
     /// (byte-identical off-state).
     palette: tess_core::svg::Palette,
+    /// `--construction-lines`: the C2 construction render (islamic
+    /// expansion, phase 2) — drop the generic δ-ray wall layer
+    /// entirely and emit the medallion chord layer as its full
+    /// supporting lines clipped to the view bbox, restricted to the
+    /// orientation-class set `construction_classes`. The resulting
+    /// wall map is δ-free: the `--strapwork DEG` angle is required as
+    /// the family gate but does not change the construction geometry
+    /// (documented, never a hidden no-op). Carrier-scoped to
+    /// `dodecagon-hexagram-honeycomb` (other tilings are named
+    /// refusals at render time); requires `--strapwork DEG`;
+    /// mutually exclusive with `--medallion-weave`, `--motif` and
+    /// `--interstitial-weave` (all select the medallion third layer);
+    /// refused with `--deform` and `--dual-overlay`. Flag absent =
+    /// byte-identical to the pre-phase-2 base.
+    construction_lines: bool,
+    /// The parsed class set of `--construction-classes` (orientation
+    /// class indices, 15° each, sorted). Default {0°, 60°, 120°} — the
+    /// axis grid, the measured-clean full-region cell. Every value is
+    /// validated at parse time: multiples of 15 in [0, 180), no
+    /// duplicates, and no forbidden consecutive triple
+    /// {(165°,0°,15°), (45°,60°,75°), (105°,120°,135°)}.
+    construction_classes: Vec<u8>,
 }
 
 /// Parse a float CLI value, rejecting NaN and infinities: they would
@@ -471,9 +493,12 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
         prototile_insets: false,
         strapwork_bands: false,
         palette: tess_core::svg::Palette::Classic,
+        construction_lines: false,
+        construction_classes: tess_core::construction::DEFAULT_CLASSES.to_vec(),
     };
     let mut i = 0;
     let mut band_w_seen = false;
+    let mut classes_seen = false;
     let next = |i: &mut usize| -> Result<String, String> {
         if *i >= args.len() {
             return Err(format!(
@@ -590,6 +615,19 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
                     )
                 })?;
             }
+            "--construction-lines" => a.construction_lines = true,
+            "--construction-classes" => {
+                // The C2 orientation-class set: comma-separated degrees,
+                // each validated to the 15° grid in [0, 180), no
+                // duplicates, and the SET must avoid the three
+                // forbidden consecutive triples (three consecutive
+                // 15° classes meet three-at-a-point; the not2 gate
+                // refuses that map). Every failure is a named parse
+                // error carrying the raw value.
+                let v = next(&mut i)?;
+                a.construction_classes = tess_core::construction::parse_classes(&v)?;
+                classes_seen = true;
+            }
             "--center" => {
                 let v = next(&mut i)?;
                 let (x_s, y_s) = v.split_once(',').ok_or_else(|| {
@@ -656,6 +694,50 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
     if a.motif.is_some() && a.medallion_weave {
         return Err(
             "--motif and --medallion-weave are mutually exclusive: both select the medallion third layer"
+                .into(),
+        );
+    }
+    // ── --construction-lines (islamic expansion, phase 2, design doc
+    //    .scratch/islamic-phase2/DESIGN-PHASE2.md §0 C2) ──
+    // The construction render replaces the wall map with the medallion
+    // chord layer's full supporting lines (class-filtered, clipped to
+    // the view bbox) and drops the generic δ-ray layer entirely.
+    if a.construction_lines && a.deform.is_some() {
+        return Err(
+            "--construction-lines is not applicable with --deform (the construction map is δ-free: the generic δ-ray layer is dropped entirely, so there is no contact angle to deform; the render requires --strapwork DEG)"
+                .into(),
+        );
+    }
+    if a.construction_lines && a.strapwork.is_none() {
+        return Err("--construction-lines requires --strapwork DEG".into());
+    }
+    if a.construction_lines && a.medallion_weave {
+        return Err(
+            "--construction-lines and --medallion-weave are mutually exclusive: both select the medallion third layer"
+                .into(),
+        );
+    }
+    if a.construction_lines && a.motif.is_some() {
+        return Err(
+            "--construction-lines and --motif are mutually exclusive: both select the medallion third layer"
+                .into(),
+        );
+    }
+    if a.construction_lines && a.interstitial_weave.is_some() {
+        return Err(
+            "--construction-lines and --interstitial-weave are mutually exclusive: both select the medallion third layer"
+                .into(),
+        );
+    }
+    if a.construction_lines && a.dual_overlay {
+        return Err(
+            "--construction-lines is not applicable with --dual-overlay (the construction lines derive from the medallion third layer, which the two-group overlay render does not support)"
+                .into(),
+        );
+    }
+    if classes_seen && !a.construction_lines {
+        return Err(
+            "--construction-classes requires --construction-lines (the class set restricts the construction render's orientation classes)"
                 .into(),
         );
     }
@@ -998,6 +1080,11 @@ fn export(args: &[String]) -> Result<(), String> {
     // layer (hull-seed suppression + record chords) is fused into the
     // wall map, and the decoration gate can name the record behind an
     // open end. Flag absent = the two-layer pipeline byte-identically.
+    // With --construction-lines (islamic expansion, phase 2): the
+    // medallion chord layer is emitted as full supporting lines
+    // clipped to the view bbox, class-filtered, and the generic δ-ray
+    // layer is dropped — the map is δ-free. Non-carrier cards are
+    // named refusals (never silent no-ops).
     let (walls, med) = if let Some(profile) = &a.deform {
         let f = resolve_deform(*profile, tess_tilings::envelope_for(&a.tiling), &a.tiling)?;
         (
@@ -1006,6 +1093,32 @@ fn export(args: &[String]) -> Result<(), String> {
         )
     } else {
         match a.strapwork {
+            Some(delta) if a.construction_lines => {
+                // The C2 construction render (islamic expansion,
+                // phase 2): the medallion chord layer as full
+                // supporting lines clipped to the view bbox,
+                // restricted to the validated orientation-class set;
+                // the generic δ-ray layer is dropped (the map is
+                // δ-free — `delta` rides the arm for gate symmetry
+                // only, it does not enter the construction geometry).
+                // A non-carrier card is a named refusal, never a
+                // silent no-op (the carrier check is here, at render
+                // time, mirroring the interstitial arm).
+                let wv = tess_tilings::medallion::weave::fused_construction_lines(
+                    tiling,
+                    &result.tiles,
+                    &region,
+                    &a.construction_classes,
+                )
+                .ok_or_else(|| {
+                    format!(
+                        "--construction-lines is not carried by tiling '{}' (carriers: {})",
+                        a.tiling,
+                        tess_tilings::medallion::weave::construction_carriers().join(", ")
+                    )
+                })?;
+                (wv.walls, wv.med)
+            }
             Some(delta) if a.interstitial_weave.is_some() => {
                 // Declared interstitial secondary (islamic expansion,
                 // phase 1): the card's *chosen* interstice figure, fused
@@ -1135,7 +1248,11 @@ fn export(args: &[String]) -> Result<(), String> {
         // DecorationError for a never-clean card surfaces exactly like
         // `--decoration fill`: no SVG, exit 1 — never a silent 2-tone
         // fallback. (Mutual exclusivity with --decoration is validated
-        // above, so `med` is None here and the medallion path is unreachable.)
+        // above, so `med` is None here unless --construction-lines is
+        // set — under it the construction map rides the same
+        // plan_decoration(Fill) path and the medallion gate context is
+        // simply unused by the Fill style, whose gates run on the map
+        // alone.)
         let plan = tess_core::strapwork::plan_decoration(
             &walls,
             a.band_w,
@@ -2654,6 +2771,8 @@ mod tests_export_contract {
             ("medallion third layer", "--medallion-weave"),
             ("monster medallion figure", "--motif"),
             ("declared interstitial secondary layer", "--interstitial-weave"),
+            ("construction-line render (islamic expansion, phase 2)", "--construction-lines"),
+            ("orientation-class set of the", "--construction-classes"),
             ("supertile-member tiles", "--highlight-supertiles"),
             ("enantiomorph", "--mirror"),
             ("centroid dual", "--dual-overlay"),
@@ -2685,7 +2804,8 @@ mod tests_export_contract {
             "--band-w", "--medallion-weave", "--motif", "--highlight-supertiles", "--mirror",
             "--dual-overlay", "--symmetry-overlay", "--vertex-orbits",
             "--highlight-reflected", "--large-tile-outline", "--tile-marks",
-            "--prototile-insets", "--strapwork-bands", "--palette", "--interstitial-weave", "--out", "-o",
+            "--prototile-insets", "--strapwork-bands", "--palette", "--interstitial-weave",
+            "--construction-lines", "--construction-classes", "--out", "-o",
         ];
         for flag in expected {
             assert!(
@@ -2734,6 +2854,28 @@ mod tests_export_contract {
                     "star:45",
                 ],
                 "--interstitial-weave",
+            ),
+            (
+                &[
+                    "--tiling",
+                    "dodecagon-hexagram-honeycomb",
+                    "--strapwork",
+                    "60",
+                    "--construction-lines",
+                ],
+                "--construction-lines",
+            ),
+            (
+                &[
+                    "--tiling",
+                    "dodecagon-hexagram-honeycomb",
+                    "--strapwork",
+                    "60",
+                    "--construction-lines",
+                    "--construction-classes",
+                    "0,60,120",
+                ],
+                "--construction-classes",
             ),
             (&["--tiling", "square", "--highlight-supertiles"], "--highlight-supertiles"),
             (&["--tiling", "square", "--mirror"], "--mirror"),
@@ -3127,6 +3269,183 @@ mod tests_export_contract {
             a.interstitial_weave,
             Some(tess_tilings::medallion::weave::InterstitialSel::Plain { deg: 30.0 })
         );
+    }
+
+    // ---- requirement claims: --construction-lines gate rows ------------
+
+    /// The doc states that `--construction-lines` "requires `--strapwork
+    /// DEG`", that the map is δ-free (the DEG angle is the family gate
+    /// only and does not change the construction geometry), names the
+    /// forbidden consecutive triples and the single carrier, and that
+    /// the flag is mutually exclusive with `--medallion-weave`,
+    /// `--motif` and `--interstitial-weave` and refused with `--deform`
+    /// and `--dual-overlay`; `--construction-classes` requires
+    /// `--construction-lines`. parse_export enforces every claim as a
+    /// named parse error; the render-time carrier refusal is tested at
+    /// the export level. Failures name the file + line + claim.
+    #[test]
+    fn usage_construction_gates_match_doc() {
+        let doc = usage_doc();
+        let claim = "docs/USAGE.md: --construction-lines gate pin";
+
+        // Doc side: the claims live on the --construction-lines row.
+        let (line_no, _line, cells) = export_table_row(
+            &doc,
+            "construction-line render (islamic expansion, phase 2)",
+            claim,
+        );
+        assert!(
+            cells[1].contains("--construction-lines"),
+            "docs/USAGE.md line {line_no} (--construction-lines row): flag cell {:?} should name --construction-lines",
+            cells[1]
+        );
+        assert!(
+            cells[3].contains("requires `--strapwork DEG`"),
+            "docs/USAGE.md line {line_no} (--construction-lines requires --strapwork): meaning cell {:?} must claim \"requires `--strapwork DEG`\"",
+            cells[3]
+        );
+        assert!(
+            cells[3].contains("δ-free") && cells[3].contains("does not change the construction geometry"),
+            "docs/USAGE.md line {line_no} (--construction-lines δ-free): meaning cell {:?} must document that DEG does not change the construction geometry (never a hidden no-op)",
+            cells[3]
+        );
+        assert!(
+            cells[3].contains("forbidden consecutive"),
+            "docs/USAGE.md line {line_no} (--construction-lines forbidden triples): meaning cell {:?} must name the forbidden consecutive triples",
+            cells[3]
+        );
+        assert!(
+            cells[3].contains("Carrier: `dodecagon-hexagram-honeycomb`"),
+            "docs/USAGE.md line {line_no} (--construction-lines carrier): meaning cell {:?} must name the single carrier",
+            cells[3]
+        );
+        assert!(
+            cells[3].contains("mutually exclusive with `--medallion-weave`"),
+            "docs/USAGE.md line {line_no} (--construction-lines exclusions): meaning cell {:?} must claim the --medallion-weave exclusion",
+            cells[3]
+        );
+        assert!(
+            cells[3].contains("refused with `--deform`"),
+            "docs/USAGE.md line {line_no} (--construction-lines refusals): meaning cell {:?} must claim the --deform refusal",
+            cells[3]
+        );
+
+        // Doc side: the --construction-classes row.
+        let (line_no, _line, cells) =
+            export_table_row(&doc, "orientation-class set of the", claim);
+        assert!(
+            cells[1].contains("--construction-classes"),
+            "docs/USAGE.md line {line_no} (--construction-classes row): flag cell {:?} should name --construction-classes",
+            cells[1]
+        );
+        assert!(
+            cells[3].contains("multiple of 15 in [0, 180)"),
+            "docs/USAGE.md line {line_no} (--construction-classes grid): meaning cell {:?} must claim the 15° grid",
+            cells[3]
+        );
+        assert!(
+            cells[3].contains("requires `--construction-lines`"),
+            "docs/USAGE.md line {line_no} (--construction-classes carrier): meaning cell {:?} must claim \"requires `--construction-lines`\"",
+            cells[3]
+        );
+
+        // Code side: every claim is enforced as a named parse error.
+        let err = parse_export(&args(&[
+            "--tiling", "dodecagon-hexagram-honeycomb", "--construction-lines",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("--construction-lines requires --strapwork DEG"),
+            "docs/USAGE.md line {line_no} (--construction-lines requires --strapwork): named parse error expected, got {err:?}"
+        );
+        let err = parse_export(&args(&[
+            "--tiling", "dodecagon-hexagram-honeycomb", "--deform", "sine", "36", "10", "1",
+            "--construction-lines",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("--construction-lines") && err.contains("--deform"),
+            "docs/USAGE.md line {line_no} (--construction-lines refused with --deform): named parse error expected, got {err:?}"
+        );
+        for (flag, argv) in [
+            (
+                "--medallion-weave",
+                vec![
+                    "--tiling", "dodecagon-hexagram-honeycomb", "--strapwork", "60",
+                    "--construction-lines", "--medallion-weave",
+                ],
+            ),
+            (
+                "--motif",
+                vec![
+                    "--tiling", "dodecagon-hexagram-honeycomb", "--strapwork", "60",
+                    "--construction-lines", "--motif", "22e",
+                ],
+            ),
+            (
+                "--interstitial-weave",
+                vec![
+                    "--tiling", "dodecagon-hexagram-honeycomb", "--strapwork", "60",
+                    "--construction-lines", "--interstitial-weave", "star:45",
+                ],
+            ),
+            (
+                "--dual-overlay",
+                vec![
+                    "--tiling", "dodecagon-hexagram-honeycomb", "--strapwork", "60",
+                    "--construction-lines", "--dual-overlay",
+                ],
+            ),
+        ] {
+            let err = parse_export(&args(&argv)).unwrap_err();
+            assert!(
+                err.contains("--construction-lines") && err.contains(flag),
+                "docs/USAGE.md line {line_no} (--construction-lines exclusions): the collision with {flag} must name both flags, got {err:?}"
+            );
+        }
+        // The class set without its carrier flag is a named refusal.
+        let err = parse_export(&args(&[
+            "--tiling", "dodecagon-hexagram-honeycomb", "--strapwork", "60",
+            "--construction-classes", "0,60,120",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("--construction-classes requires --construction-lines"),
+            "docs/USAGE.md line {line_no} (--construction-classes requires --construction-lines): named parse error expected, got {err:?}"
+        );
+        // Off-grid degrees, duplicates and forbidden triples are named
+        // parse refusals (the doc's grid + triple claims).
+        for value in ["47.5", "60,60", "165,0,15"] {
+            let err = parse_export(&args(&[
+                "--tiling", "dodecagon-hexagram-honeycomb", "--strapwork", "60",
+                "--construction-lines", "--construction-classes", value,
+            ]))
+            .unwrap_err();
+            assert!(
+                err.contains(&format!("bad --construction-classes '{value}'")),
+                "docs/USAGE.md line {line_no} (--construction-classes validation): {value} must be a named parse refusal, got {err:?}"
+            );
+        }
+
+        // The valid combinations still parse and record the parsed
+        // class set (default = the axis grid; explicit values replace it).
+        let a = parse_export(&args(&[
+            "--tiling", "dodecagon-hexagram-honeycomb", "--strapwork", "60",
+            "--construction-lines",
+        ]))
+        .unwrap_or_else(|e| {
+            panic!("docs/USAGE.md line {line_no} (--construction-lines gate pin): the flag alone must parse: {e}")
+        });
+        assert!(a.construction_lines);
+        assert_eq!(a.construction_classes, vec![0, 4, 8], "default is the axis grid");
+        let a = parse_export(&args(&[
+            "--tiling", "dodecagon-hexagram-honeycomb", "--strapwork", "60",
+            "--construction-lines", "--construction-classes", "15,105",
+        ]))
+        .unwrap_or_else(|e| {
+            panic!("docs/USAGE.md line {line_no} (--construction-lines gate pin): a legal non-default class set must parse: {e}")
+        });
+        assert_eq!(a.construction_classes, vec![1, 7], "degrees map to sorted class indices");
     }
 
     // ---- requirement claims: --palette gate row -----------------------------
@@ -5306,6 +5625,95 @@ mod tests {
              angles open the strands, try a classic angle"
         );
         assert!(!path.exists(), "no SVG must be written on the fill failure path");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    // ---- islamic expansion, phase 2: the C2 construction render ----------
+
+    /// The phase-2 golden construction render pin (ASPECT-SCOPED —
+    /// exp-viewport F1: size-invariance below aspect; pins at other
+    /// aspects are distinct renders, not equivalents): honeycomb,
+    /// `--strapwork 60 --construction-lines --decoration outline` at
+    /// the default 1200×800 (3:2) canvas, default class set {0°,60°,120°}.
+    /// 29,935 bytes / FNV-1a-64 6414171356983943727 (160 `data-deco="side"`
+    /// paths = the 80 strands' side rails over the charcoal paper).
+    ///
+    /// The map is δ-free (the USAGE-documented law): the same render at
+    /// four other `--strapwork` angles is byte-identical — DEG is the
+    /// family gate only, never a hidden no-op. And the class set does
+    /// real work: the explicit default spelling is byte-identical to the
+    /// implicit one, while two non-default sets produce distinct renders.
+    #[test]
+    fn construction_golden_render_pin_and_delta_free_law() {
+        let base: &[&str] = &[
+            "--tiling", "dodecagon-hexagram-honeycomb",
+            "--construction-lines", "--decoration", "outline",
+        ];
+        let golden = export_svg("constr_golden_60", base, &["--strapwork", "60"]);
+        assert_eq!(golden.len(), 29935, "golden construction byte length");
+        assert_eq!(
+            fnv1a64(golden.as_bytes()),
+            6414171356983943727,
+            "golden construction FNV-1a 64 @1200x800 (aspect-scoped pin)"
+        );
+        // δ-free: five contact angles, one render.
+        for delta in ["30", "45", "90", "137.5"] {
+            let svg = export_svg(
+                &format!("constr_golden_{delta}"),
+                base,
+                &["--strapwork", delta],
+            );
+            assert_eq!(
+                svg, golden,
+                "--strapwork {delta} must render the construction map byte-identically (δ-free law)"
+            );
+        }
+        // The class set does real work: explicit default == implicit
+        // default; non-default sets differ.
+        let explicit = export_svg(
+            "constr_golden_explicit",
+            base,
+            &["--strapwork", "60", "--construction-classes", "0,60,120"],
+        );
+        assert_eq!(explicit, golden, "explicit default class set == implicit");
+        let alt = export_svg(
+            "constr_golden_15_105",
+            base,
+            &["--strapwork", "60", "--construction-classes", "15,105"],
+        );
+        assert_ne!(alt, golden, "a non-default class set must change the render");
+        let seven = export_svg(
+            "constr_golden_seven",
+            base,
+            &["--strapwork", "60", "--construction-classes", "0,15,30,60,75,120,150"],
+        );
+        assert_ne!(seven, alt, "a second non-default set is its own render");
+    }
+
+    /// The render-time refusal texts are verbatim: a non-carrier card is
+    /// the exact named refusal (the pinned carrier text from the phase-2
+    /// brief), and no SVG is written. The parse-side refusals are pinned
+    /// in `usage_construction_gates_match_doc` and the core unit tests.
+    #[test]
+    fn construction_carrier_refusal_is_verbatim() {
+        let path =
+            std::env::temp_dir().join(format!("tess_tui_constr_ref_{}.svg", std::process::id()));
+        let mut argv: Vec<String> = [
+            "--tiling", "square", "--strapwork", "60", "--construction-lines",
+            "--decoration", "outline", "--out",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        argv.push(path.to_string_lossy().to_string());
+        let err = super::export(&argv).unwrap_err();
+        assert_eq!(
+            err,
+            "--construction-lines is not carried by tiling 'square' \
+             (carriers: dodecagon-hexagram-honeycomb)",
+            "the carrier refusal must be verbatim (brief-pinned text)"
+        );
+        assert!(!path.exists(), "no SVG on the carrier refusal path");
         let _ = std::fs::remove_file(&path);
     }
 

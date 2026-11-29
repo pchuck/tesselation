@@ -159,6 +159,17 @@ pub fn walls_layered(tiles: &[Tile], delta_deg: f64, extra: &[Wall]) -> Vec<Wall
     fuse_layers(base, extra)
 }
 
+/// Split a **bare** segment layer with no generic base at all — the
+/// C2 construction entry (islamic expansion, phase 2): the layer is
+/// self-split at its mutual crossings and T-junctions exactly as
+/// [`fuse_layers`] splits an `extra` layer, and the δ-ray base is
+/// simply absent. This is the injection shape the pinned spike
+/// validated engine-exact (`split_arrangement` ≡ `fuse_layers(∅,
+/// segs)`, identical on the all-classes pilot window).
+pub fn fuse_extra(extra: &[Wall]) -> Vec<Wall> {
+    fuse_layers(Vec::new(), extra)
+}
+
 /// Fuse a generic emission with layer segments: split every piece at
 /// interior crossings and T-junction endpoints of every other piece,
 /// drop degenerate slivers, dedup on [`SegKey`].
