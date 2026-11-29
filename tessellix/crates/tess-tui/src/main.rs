@@ -51,7 +51,10 @@
 //!                                  ammann-beenker plus the {10/2} decagon
 //!                                  monster on penrose, inflated so the
 //!                                  medallions meet at the tile-edge
-//!                                  midpoints. Requires --strapwork DEG;
+//!                                  midpoints; aa = the Kepler Aa (diss
+//!                                  §3.10.2) five-rhomb C5 rosette on
+//!                                  penrose, figure-only pentacle-ring
+//!                                  default. Requires --strapwork DEG;
 //!                                  mutually exclusive with
 //!                                  --medallion-weave (both select the
 //!                                  medallion third layer); refused with
@@ -511,12 +514,12 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
             "--large-tile-outline" => a.large_tile_outline = true,
             "--medallion-weave" => a.medallion_weave = true,
             "--motif" => {
-                // §22e motif layer selector: value-bearing, and unknown
-                // values are refused by name at parse time (mirroring
-                // --decoration).
+                // §22e motif layer selector: value-bearing (`22e` |
+                // `aa`), and unknown values are refused by name at
+                // parse time (mirroring --decoration).
                 let v = next(&mut i)?;
-                if v != "22e" {
-                    return Err(format!("bad --motif '{v}': expected 22e"));
+                if v != "22e" && v != "aa" {
+                    return Err(format!("bad --motif '{v}': expected 22e | aa"));
                 }
                 a.motif = Some(v);
             }
@@ -2675,6 +2678,7 @@ mod tests_export_contract {
             (&["--tiling", "square", "--band-w", "0.2", "--strapwork", "45", "--decoration", "fill"], "--band-w"),
             (&["--tiling", "square", "--strapwork", "45", "--medallion-weave"], "--medallion-weave"),
             (&["--tiling", "penrose", "--strapwork", "36", "--motif", "22e"], "--motif"),
+            (&["--tiling", "penrose", "--strapwork", "36", "--motif", "aa"], "--motif aa"),
             (
                 &[
                     "--tiling",
@@ -2861,17 +2865,19 @@ mod tests_export_contract {
         ]))
         .unwrap_err();
         assert!(
-            err.contains("bad --motif '24x'") && err.contains("expected 22e"),
+            err.contains("bad --motif '24x'") && err.contains("expected 22e | aa"),
             "docs/USAGE.md line {line_no} (--motif values): unknown motif must name the value and the expected set, got {err:?}"
         );
 
-        // The valid combination still parses.
-        parse_export(&args(&[
-            "--tiling", "penrose", "--strapwork", "36", "--motif", "22e",
-        ]))
-        .unwrap_or_else(|e| {
-            panic!("docs/USAGE.md line {line_no} (--motif gate pin): valid --motif must parse: {e}")
-        });
+        // The valid combinations still parse (both values).
+        for v in ["22e", "aa"] {
+            parse_export(&args(&[
+                "--tiling", "penrose", "--strapwork", "36", "--motif", v,
+            ]))
+            .unwrap_or_else(|e| {
+                panic!("docs/USAGE.md line {line_no} (--motif gate pin): valid --motif {v} must parse: {e}")
+            });
+        }
     }
 
     // ---- requirement claims: --interstitial-weave gate row ----------------

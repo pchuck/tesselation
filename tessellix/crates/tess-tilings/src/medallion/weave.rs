@@ -106,6 +106,15 @@ pub fn medallion_layer_specs() -> &'static [MedallionLayerSpec] {
             extra: crate::medallion::motif22e::penrose_extra_walls,
             interstitial: None,
         },
+        MedallionLayerSpec {
+            tiling_id: "penrose",
+            record: "22e Kepler Aa five-overlap rosette (figure-only)",
+            absorption: "BoundaryInference",
+            suppressed: &[],
+            motif: Some("aa"),
+            extra: crate::medallion::motif_aa::aa_extra_walls,
+            interstitial: None,
+        },
     ]
 }
 
