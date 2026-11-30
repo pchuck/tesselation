@@ -2,13 +2,25 @@
 
 M76 restructured the browse gallery into ten tabs
 (`TilingCategory::ALL`) — eleven since 2026-11-24, when the Isohedral
-tab was added for the Kaplan IH instances —: **Uniform** (11) · **Two-Uniform** (20) ·
+tab was added for the Kaplan IH instances, twelve since 2026-11-29, when
+the Experimental staging tab joined —: **Uniform** (11) · **Two-Uniform** (20) ·
 **Duals & variants** (112) · **Wallpaper** (17) · **Pentagon
 Types** (15) · **Isohedral** (81) · **Islamic** (30) · **Bonds & dissections** (8) ·
-**Quasiperiodic** (24) · **Aperiodic** (6) · **Nonperiodic** (18) —
+**Quasiperiodic** (23) · **Aperiodic** (6) · **Nonperiodic** (18) ·
+**Experimental** (1) —
 342 memberships over the 247 implemented tilings; the 95 extra are
 secondary memberships. (Counts at this commit; the per-tab figures
 are pinned by `registry_groups_are_complete_and_canonically_ordered`.)
+
+- **Experimental staging tab (M254).** The twelfth tab holds shipped,
+  registered cards re-homed out of a taxonomy tab while their gallery
+  placement is under review — currently `rosette-transform-penrose`
+  (moved from Quasiperiodic; its `Islamic` + `Quasiperiodic` *family*
+  tag and its module location are unchanged, so the family docs and the
+  islamic-family census still count it). A registry category, listed in
+  `TilingCategory::ALL` after `Nonperiodic` and rendered as any other
+  tab; **not** the TUI's trailing `EXPERIMENTAL` pane (M253), which is a
+  curated table of unregistered design configurations and adds no card.
 
 - **Multi-tab membership.** `Tiling::secondary_categories()` (default
   `&[]`) lets a tiling appear in additional tabs: `triangle`,
@@ -18,7 +30,7 @@ are pinned by `registry_groups_are_complete_and_canonically_ordered`.)
   `browse_tabs` appends secondary categories to each card's tabs and
   sorts each tab by `section_key`, which now guards on the *tab's*
   category, not the card's (a Wallpaper tab is all-secondary).
-  The ratatui UI pins the eleven-tab layout and per-tab counts, and the headless
+  The ratatui UI pins the twelve-tab layout and per-tab counts, and the headless
   egui geometry test pins the new card budget (2-line card titles,
   no clipping at 1200×900, 640×800 and 2560×900).
 - **Wallpaper catalog.** The Wallpaper tab is a group catalog, not a

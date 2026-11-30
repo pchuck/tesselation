@@ -7,10 +7,15 @@
 //! census (247 tilings / 342 tab memberships, per-tab counts, survival,
 //! secondaries, color modes) and the CLI flags census (30) are
 //! untouched — the pane adds no [`tess_core::category::TilingCategory`],
-//! no card to `tess-core`'s browse model, and no CLI flag. Each entry
-//! is a *design configuration*: an existing registered tiling id plus
-//! the exact shipped export flags that draw it, with provenance to the
-//! measurement report under `.scratch/` that produced it. The user is
+//! no card to `tess-core`'s browse model, and no CLI flag. (Distinct
+//! from the registry's own `TilingCategory::Experimental` tab, M254 — a
+//! category whose members are registered built-ins, first resident
+//! `rosette-transform-penrose`; this pane lists unregistered design
+//! configurations and shares only the name.)
+//!
+//! Each entry is a *design configuration*: an existing registered tiling
+//! id plus the exact shipped export flags that draw it, with provenance
+//! to the measurement report under `.scratch/` that produced it. The user is
 //! the visual evaluator; the orchestrator promotes a well-reviewed
 //! entry to a real M-landing or drops it.
 //!

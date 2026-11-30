@@ -19,7 +19,8 @@ use std::fmt;
 /// tiles), then the non-repeating world by decreasing order
 /// (quasiperiodic — pure-point diffraction; aperiodic — rules force
 /// non-repetition; nonperiodic — one non-repeating realization of a
-/// tile that also admits periodic tilings).
+/// tile that also admits periodic tilings; experimental last —
+/// re-homed cards whose gallery home is under review).
 ///
 /// M76: a tiling's *primary* category is its family; it may also
 /// belong to extra tabs (e.g. the Wallpaper group catalog) through
@@ -73,11 +74,21 @@ pub enum TilingCategory {
     /// — the tiles admit periodic tilings, the substitution forces
     /// nonperiodic order).
     Nonperiodic,
+    /// The staging tab (M254): shipped, registered cards re-homed out
+    /// of a taxonomy tab while their gallery placement is under review
+    /// (currently the Kaplan rosette transform of the Penrose P3
+    /// substrate). A registry category — distinct from the TUI's
+    /// curated EXPERIMENTAL pane (`tess-tui/src/experimental.rs`),
+    /// which lists unregistered design configurations and adds no
+    /// card here.
+    Experimental,
 }
 
 impl TilingCategory {
-    /// Canonical display order (most-ordered → least-ordered).
-    pub const ALL: [TilingCategory; 11] = [
+    /// Canonical display order (most-ordered → least-ordered; the
+    /// Experimental staging tab last, where the ordering says nothing
+    /// about its content).
+    pub const ALL: [TilingCategory; 12] = [
         TilingCategory::Uniform,
         TilingCategory::TwoUniform,
         TilingCategory::Laves,
@@ -89,6 +100,7 @@ impl TilingCategory {
         TilingCategory::Quasiperiodic,
         TilingCategory::Aperiodic,
         TilingCategory::Nonperiodic,
+        TilingCategory::Experimental,
     ];
 
     /// Human-readable label, used verbatim as the section header in
@@ -106,6 +118,7 @@ impl TilingCategory {
             TilingCategory::Quasiperiodic => "Quasiperiodic",
             TilingCategory::Aperiodic => "Aperiodic",
             TilingCategory::Nonperiodic => "Nonperiodic",
+            TilingCategory::Experimental => "Experimental",
         }
     }
 }
@@ -122,7 +135,7 @@ mod tests {
 
     #[test]
     fn all_is_complete_with_distinct_labels() {
-        assert_eq!(TilingCategory::ALL.len(), 11);
+        assert_eq!(TilingCategory::ALL.len(), 12);
         let mut labels: Vec<&'static str> =
             TilingCategory::ALL.iter().map(|c| c.label()).collect();
         labels.sort_unstable();

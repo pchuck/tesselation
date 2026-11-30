@@ -225,7 +225,11 @@ briefs cite them as `§N`.
   verified cell-against-cell against the reference panel (pinwheel,
   petals, chord straps, bobbin motifs, corner structures all
   correspond).
-- **Status:** committed (M35). 37 tilings, 227 tests.
+- **Status:** committed (M35). 37 tilings. (The test tally this line used
+  to carry was stale — dropped at M254 rather than re-numbered, since a
+  per-arc test count is not a guarded census: the live per-family sizes
+  are pinned by `family_docs_match_registrations` against the register
+  slices, and the suite total belongs to the CHANGELOG entry.)
 
 
 > Follow-up: khatam decomposition — ✅ complete (M36)

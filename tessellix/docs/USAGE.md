@@ -71,7 +71,7 @@ cargo run -p tess-tui -- explore --tiling square --top-k 3 --out leaderboard.jso
 
 Output is a `pic-explorer-leaderboard/v1` JSON document, byte-deterministic across runs (same bytes, two-run test): substrate, region, the sort contract (score ascending, ties by angle, refused sink with rank 0), both axes' score formulas, refused/violation counts, and one row per candidate — axis, substrate id, angle, rank, score, feasibility, and the feature-vector groups: δ rows carry `validity` (core vertices / exit / corner / bad / straight2 / joint), `wall_map` (degree histogram, strand count, face count, min face area), `geometry` (total wall length, strap density, crossings, min crossing angle, crossing density) and `symmetry` (translation / mirror / rotation invariance + fold note); θ rows carry `motifs`, `partition_complete`, `max_partition_error`, `n_cells`, `min_face_area`, `total_area`, `symmetry` and `feasibility_reason`. Lower score is better. The `--csv` variant flattens the same rows into one column-per-field row each; the `--gallery` SVGs are named `<substrate>-d<δ>-r<rank>.svg` / `<substrate>-t<offset>-r<rank>.svg` — δ rows via the decoration-first gallery (fill → interlace → outline-interlace → outline, band 0.1, plain-wall fallback), θ rows via cells-as-tiles. Field-by-field schema: the M170 entry in [CHANGELOG](history/CHANGELOG.md).
 
-**Browse mode** — the tab bar lists the eleven display categories with card counts; below it a responsive card grid shows the active tab's
+**Browse mode** — the tab bar lists the twelve display categories with card counts; below it a responsive card grid shows the active tab's
 tilings as blocks with a half-block raster thumbnail, the tiling name (up to
 two lines), a `group · lattice` line (wallpaper tilings), a short description
 fragment, and `params: n` when the tiling has adjustable parameters. A
@@ -82,6 +82,10 @@ opens with a catalog note reporting the completed catalog.
 In the Wallpaper tab the cards are grouped under crystal-system section
 headers (Oblique, Rectangular, Centered, Square, Hexagonal), ordered by
 lattice kind then wallpaper group; all other tabs appear in registry order.
+The twelfth tab, **Experimental**, is a staging tab for shipped cards whose
+gallery placement is under review (since M254: `rosette-transform-penrose`);
+it is a registry category, not to be confused with the TUI's trailing
+`EXPERIMENTAL` pane (M253), which lists unregistered design configurations.
 Keys: `Tab`/`Shift-Tab` or `1`–`9`/`0` switch tabs (per-tab cursor and
 scroll position are remembered), `↑↓←→` or `hjkl` move the cursor (wraps),
 `PgUp`/`PgDn` or the mouse wheel scroll the grid, `Enter`/`Space` open the
@@ -186,7 +190,7 @@ Like the TUI, it is a **single-pane, two-mode browser** over the shared
 `tess-core::browse` model — no side panel in either mode:
 
 - **Browse mode** — the whole window is the card grid. A tab band
-  (the eleven category tabs with card counts + a search field, one
+  (the twelve category tabs with card counts + a search field, one
   wrapping row) sits over a responsive card grid: the column count is
   computed from the window width (target card ~240 px, fully dynamic
   — no upper bound) and the cards stretch to fill. Card size is

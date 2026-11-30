@@ -319,9 +319,11 @@ impl Tui {
         TilingCategory::ALL.iter().position(|a| *a == c).expect("ALL variant")
     }
 
-    /// Tab/BackTab walk over the 11 registry tabs plus the trailing
+    /// Tab/BackTab walk over the 12 registry tabs plus the trailing
     /// EXPERIMENTAL pane: the pane occupies position `tabs.len()` in
-    /// the cycle (between Nonperiodic and Uniform, both ways).
+    /// the cycle (between Nonperiodic and Uniform, both ways). Digits
+    /// jump only to the first ten tabs (`1`–`9`, `0`); Nonperiodic and
+    /// Experimental are reached by the walk or a click.
     fn switch_tab(&mut self, delta: i32) {
         let n = self.tabs.len() + 1;
         let cur = if self.exp_tab {
@@ -1882,14 +1884,117 @@ mod tests {
     #[test]
     fn registry_tabs_classify_every_tiling_once() {
         let tui = Tui::new();
-        assert_eq!(tui.tabs.len(), 11, "one tab per TilingCategory::ALL entry");
+        assert_eq!(tui.tabs.len(), 12, "one tab per TilingCategory::ALL entry");
         // Multi-tab membership (M76): a tiling appears in its primary
         // tab plus every secondary tab, so the tab sizes sum to the
         // 342 memberships of the 247 registered tilings, not to 247.
         let total: usize = tui.tabs.iter().map(|t| t.cards.len()).sum();
         assert_eq!(total, 342, "247 tilings carry 342 tab memberships");
         let counts: Vec<usize> = tui.tabs.iter().map(|t| t.cards.len()).collect();
-        assert_eq!(counts, vec![11, 20, 112, 17, 15, 81, 30, 8, 24, 6, 18]);
+        assert_eq!(counts, vec![11, 20, 112, 17, 15, 81, 30, 8, 23, 6, 18, 1]);
+    }
+
+    /// Gate (a) of the M254 re-home, at the registry level: the card's
+    /// own `Tiling::category()` reports the new variant, `ALL` carries
+    /// that variant in exactly one slot (last, right after
+    /// `Nonperiodic`), exactly one browse tab claims the card — and the
+    /// FAMILY claim is untouched (this is a tab move, not a
+    /// registration or family change).
+    #[test]
+    fn rosette_transform_penrose_classifies_experimental_exactly_once() {
+        let registry = tess_tilings::registry();
+        let tiling = registry
+            .get("rosette-transform-penrose")
+            .expect("the re-homed card stays registered (247 built-ins)");
+        assert_eq!(tiling.category(), TilingCategory::Experimental);
+        assert_eq!(tiling.category().label(), "Experimental");
+        let slots: Vec<usize> = TilingCategory::ALL
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| **c == TilingCategory::Experimental)
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(slots, vec![11], "one ALL slot, the last one");
+        assert_eq!(
+            TilingCategory::ALL[10],
+            TilingCategory::Nonperiodic,
+            "the staging tab was appended after Nonperiodic"
+        );
+        let tabs = browse::browse_tabs_with(&registry, tess_tilings::classification);
+        let homes: Vec<TilingCategory> = tabs
+            .iter()
+            .filter(|t| t.cards.iter().any(|c| c.id == "rosette-transform-penrose"))
+            .map(|t| t.category)
+            .collect();
+        assert_eq!(
+            homes,
+            vec![TilingCategory::Experimental],
+            "exactly one tab holds the card (no secondary memberships)"
+        );
+        assert!(
+            tess_tilings::classification("rosette-transform-penrose")
+                .families
+                .contains(&"Islamic"),
+            "the re-home is a tab move, not a family change"
+        );
+    }
+
+    /// Gate (b): the new tab's contents and the tab the card left —
+    /// `Experimental` is exactly `[rosette-transform-penrose]`, the
+    /// Quasiperiodic tab no longer lists it and drops to 23.
+    #[test]
+    fn experimental_tab_houses_the_rehomed_rosette_card() {
+        let tui = Tui::new();
+        assert_eq!(tui.tabs.len(), TilingCategory::ALL.len());
+        let exp = &tui.tabs[11];
+        assert_eq!(exp.category, TilingCategory::Experimental);
+        let ids: Vec<&str> = exp.cards.iter().map(|c| c.id).collect();
+        assert_eq!(ids, vec!["rosette-transform-penrose"]);
+        let qp = &tui.tabs[TilingCategory::ALL
+            .iter()
+            .position(|c| *c == TilingCategory::Quasiperiodic)
+            .unwrap()];
+        assert!(
+            !qp.cards.iter().any(|c| c.id == "rosette-transform-penrose"),
+            "the Quasiperiodic tab must no longer list the re-homed card"
+        );
+        assert_eq!(qp.cards.len(), 23, "Quasiperiodic 24 - 1");
+    }
+
+    /// Gate (c): the rendered tab bar covers every `ALL` entry in
+    /// `ALL` order — twelve registry pills, each carrying its live card
+    /// count — and the marked EXPERIMENTAL pane trails behind them (at
+    /// position `tabs.len()`), never in place of a registry tab.
+    #[test]
+    fn tab_bar_covers_the_twelve_registry_tabs_then_the_pane() {
+        let mut term = Terminal::new(TestBackend::new(240, 30)).unwrap();
+        let mut tui = Tui::new();
+        term.draw(|f| render(f, &mut tui)).unwrap();
+        let text = buffer_text(&term);
+        let row0 = text.lines().next().unwrap();
+        assert_eq!(tui.tabs.len(), 12);
+        assert_eq!(tui.tab_rects.len(), 13, "twelve tabs + the pane");
+        let mut after = 0usize;
+        for (i, tab) in tui.tabs.iter().enumerate() {
+            assert_eq!(tab.category, TilingCategory::ALL[i], "ALL order");
+            let pill = format!("{} ({})", tab.category.label(), tab.cards.len());
+            let at = row0
+                .find(&pill)
+                .unwrap_or_else(|| panic!("tab bar missing {pill}: {row0}"));
+            assert!(
+                at >= after,
+                "pills out of ALL order: {pill} at {at}, previous ended {after}: {row0}"
+            );
+            after = at + pill.len();
+        }
+        let pane = "EXPERIMENTAL (10)";
+        let pane_at = row0
+            .find(pane)
+            .unwrap_or_else(|| panic!("the EXPERIMENTAL pane must trail the tabs: {row0}"));
+        assert!(
+            pane_at > after,
+            "the pane trails the twelfth registry tab: {row0}"
+        );
     }
 
     #[test]
@@ -1949,8 +2054,14 @@ mod tests {
     // ---- tab bar ----------------------------------------------------
 
     #[test]
-    fn tab_bar_shows_all_ten_categories_with_counts() {
-        let mut term = Terminal::new(TestBackend::new(200, 30)).unwrap();
+    fn tab_bar_shows_all_categories_with_counts() {
+        // Width: every pill is " {label} ({count}) ", so the twelve
+        // registry tabs run 219 columns and the trailing EXPERIMENTAL
+        // pane takes the row to 238. The old 200 columns already cut the
+        // pane (the eleven tabs ended at 201); the M254 staging pill
+        // spans columns 202-219, so it was invisible there — 240 keeps
+        // the whole row, pane included, on screen.
+        let mut term = Terminal::new(TestBackend::new(240, 30)).unwrap();
         let mut tui = Tui::new();
         term.draw(|f| render(f, &mut tui)).unwrap();
         let text = buffer_text(&term);
@@ -1964,9 +2075,10 @@ mod tests {
 ("Isohedral", 81),
 ("Islamic", 30),
             ("Bonds & dissections", 8),
-            ("Quasiperiodic", 24),
+            ("Quasiperiodic", 23),
             ("Aperiodic", 6),
             ("Nonperiodic", 18),
+            ("Experimental", 1),
         ] {
             assert!(
                 row0.contains(&format!("{} ({n})", label)),
@@ -2238,23 +2350,35 @@ mod tests {
         assert_eq!(tui.tab_idx, 5);
         key(&mut tui, KeyCode::Char('0'));
         assert_eq!(tui.tab_idx, 9);
-        // Wrap both ways (eleven registry tabs plus the trailing
+        // Wrap both ways (twelve registry tabs plus the trailing
         // EXPERIMENTAL pane: Aperiodic is digit-jump '0' = index 9,
         // Tab walks on to Nonperiodic at index 10, then to the
+        // Experimental staging tab at index 11, then to the
         // EXPERIMENTAL pane, then wraps to Uniform — and BackTab
         // wraps to the pane from Uniform).
         key(&mut tui, KeyCode::Tab);
         assert_eq!(tui.tab_idx, 10);
         assert!(!tui.exp_tab);
         key(&mut tui, KeyCode::Tab);
-        assert!(tui.exp_tab, "the EXPERIMENTAL pane follows Nonperiodic");
+        assert_eq!(tui.tab_idx, 11);
+        assert!(
+            !tui.exp_tab,
+            "the Experimental registry tab follows Nonperiodic"
+        );
+        assert_eq!(
+            tui.tabs[11].category,
+            TilingCategory::Experimental,
+            "index 11 is the staging tab"
+        );
+        key(&mut tui, KeyCode::Tab);
+        assert!(tui.exp_tab, "the EXPERIMENTAL pane follows Experimental");
         key(&mut tui, KeyCode::Tab);
         assert_eq!(tui.tab_idx, 0);
         assert!(!tui.exp_tab, "wrapping past the pane returns to Uniform");
         key(&mut tui, KeyCode::BackTab);
         assert!(tui.exp_tab, "BackTab wraps to the EXPERIMENTAL pane");
         key(&mut tui, KeyCode::BackTab);
-        assert_eq!(tui.tab_idx, 10);
+        assert_eq!(tui.tab_idx, 11);
         assert!(!tui.exp_tab);
     }
 
@@ -2472,7 +2596,11 @@ mod tests {
 
     #[test]
     fn search_tab_bar_shows_match_counts() {
-        let mut term = Terminal::new(TestBackend::new(200, 30)).unwrap();
+        // Width: the searched bar is the same twelve pills carrying
+        // per-tab match counts (219 columns, 238 with the EXPERIMENTAL
+        // pane), and a query only shrinks the digits — 240 keeps every
+        // tab visible, which 200 no longer did.
+        let mut term = Terminal::new(TestBackend::new(240, 30)).unwrap();
         let mut tui = fresh_tui();
         term.draw(|f| render(f, &mut tui)).unwrap();
         key(&mut tui, KeyCode::Char('/'));
@@ -2905,7 +3033,6 @@ mod tests {
                 "andritz-bowtie-hexagon-10gon-1",
                 "andritz-bowtie-hexagon-10gon-2",
                 "andritz-bowtie-hexagon-10gon-3",
-                "rosette-transform-penrose",
                 "glb-binary-n7",
                 "girih-14-fold",
                 "shield",
@@ -3400,7 +3527,7 @@ mod tests {
     fn experimental_tab_listing_pins_the_curated_surface() {
         // The pane's own listing pin (gate 7): 10 curated entries.
         // Deliberately separate from the built-ins census: the
-        // registry keeps its 11 tabs and 342 memberships (see
+        // registry keeps its 12 tabs and 342 memberships (see
         // registry_tabs_classify_every_tiling_once — untouched).
         let ids: Vec<&str> = crate::experimental::entries()
             .iter()
@@ -3410,14 +3537,14 @@ mod tests {
         assert_eq!(ids[0], "exp-sc-bands-45");
         assert_eq!(ids[9], "exp-square-interlace-45");
         let tui = fresh_tui();
-        assert_eq!(tui.tabs.len(), 11, "the pane is not a registry tab");
+        assert_eq!(tui.tabs.len(), 12, "the pane is not a registry tab");
         assert!(!tui.exp_tab, "the pane starts closed");
     }
 
     #[test]
     fn experimental_tab_bar_shows_the_marked_tab() {
         // Requirement: the EXPERIMENTAL marking is visible in the tab
-        // title, next to the eleven registry tabs' counts.
+        // title, next to the twelve registry tabs' counts.
         let mut term = Terminal::new(TestBackend::new(240, 30)).unwrap();
         let mut tui = Tui::new();
         term.draw(|f| render(f, &mut tui)).unwrap();
@@ -3427,9 +3554,21 @@ mod tests {
             row0.contains("EXPERIMENTAL (10)"),
             "tab bar must show the marked EXPERIMENTAL tab: {row0}"
         );
-        // The eleven registry labels keep their place ahead of it.
+        // The twelve registry labels keep their place ahead of it; the
+        // M254 staging tab is a registry tab, so its title is the plain
+        // category label, never the all-caps pane marking.
         assert!(row0.contains("Uniform (11)"), "registry tabs intact: {row0}");
         assert!(row0.contains("Nonperiodic (18)"), "registry tabs intact: {row0}");
+        assert!(
+            row0.contains("Experimental (1)"),
+            "the staging registry tab must sit before the pane: {row0}"
+        );
+        let exp_tab_at = row0.find("Experimental (1)").unwrap();
+        let pane_at = row0.find("EXPERIMENTAL (10)").unwrap();
+        assert!(
+            exp_tab_at < pane_at,
+            "Experimental (registry) precedes EXPERIMENTAL (pane): {row0}"
+        );
     }
 
     #[test]

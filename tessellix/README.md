@@ -98,7 +98,7 @@ via the registry (`tess-tui -- list`). Every tiling declares a primary
 display category — its family — plus optional secondary tabs (e.g. the
 self-dual regular tilings also appear in Laves, and seventeen periodic
 tilings anchor the per-group Wallpaper catalog — all 17 groups). The
-eleven tabs:
+twelve tabs:
 **Uniform** (11), **Two-Uniform** (20), **Duals & variants** (112,
 28 primary + 3 self-dual secondaries + 81 isohedral-type realizations),
 **Wallpaper** (17: one card per
@@ -114,20 +114,22 @@ triangle and quadrilateral families; the two Cairo-net templates
 remain isohedral variants — deliberate edge deformations, not
 pentagon types),
 **Islamic** (30), **Bonds & dissections** (8),
-**Quasiperiodic** (24: Penrose family, Ammann–Beenker (both variants),
+**Quasiperiodic** (23: Penrose family, Ammann–Beenker (both variants),
 Stampfli, shield, golden bee, golden triangle, golden rhomboid,
 fractalizing 3.12.12, girih Darb-i Imam, GLB binary n=7, Andritz
 bowtie-hexagon, Andritz 10gon-1, Andritz 10gon-2, Andritz 10gon-3,
 fibonacci-fibonacci,
-wis 12-fold, girih 14-fold,
-rosette-transform-penrose), **Aperiodic** (6: einstein family, CAP
+wis 12-fold, girih 14-fold), **Aperiodic** (6: einstein family, CAP
 cut-and-project,
-Taylor-Socolar, Jeandel-Rao 11-tile Wang tiles), and
+Taylor-Socolar, Jeandel-Rao 11-tile Wang tiles),
 **Nonperiodic** (18: limit-periodic rep-tiles, Hirschhorn,
 pregnant-chair, tangram, octiamond reptile, pentiamond AC factor-2,
 pentiamond AC factor-3, pentiamond AD factor-2, pinwheel, the Darb-i
 Imam decagon documentary patch, half-hex, domino (table),
-period-doubling, thue-morse, period-tripling). Categories
+period-doubling, thue-morse, period-tripling), and
+**Experimental** (1: the staging tab for cards whose gallery placement is
+under review — Kaplan rosette transform over the Penrose P3 substrate,
+re-homed from Quasiperiodic at M254). Categories
 are declared on the tiling (never derived from its symmetry), so the
 grouping is honest about what the mathematics distinguishes; see
 `tess-core/src/category.rs`.

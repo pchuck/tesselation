@@ -2,7 +2,7 @@
 //! the TUI (UI-3; the owner prefers the TUI layout):
 //!
 //! * **Browse** — the whole window is the card grid: a tab band (the
-//!   eleven category tabs + a search field, one wrapping row) over
+//!   twelve category tabs + a search field, one wrapping row) over
 //!   section headers (crystal systems on the Wallpaper tab, rank bands
 //!   on the Laves tab) and cards with lazily generated previews
 //!   (shared `tess_core::raster`). The Wallpaper tab opens
@@ -589,9 +589,10 @@ fn walk_index(n: usize, cur: Option<usize>, step: i32) -> Option<usize> {
 }
 
 /// The `1`–`9`/`0` tab-jump table (G5, the TUI's Browse digits mirrored
-/// at `app_ui.rs` `handle_key`: `'1'..='9' → c − '1'`, `'0' → 9`). The
-/// eleventh tab has no digit — the same ceiling the TUI keeps, and the
-/// reason the lookup is a table rather than arithmetic on the key.
+/// at `app_ui.rs` `handle_key`: `'1'..='9' → c − '1'`, `'0' → 9`). Tabs
+/// past the tenth have no digit — the same ceiling the TUI keeps (since
+/// M254 the eleventh and twelfth are click/walk only), and the reason
+/// the lookup is a table rather than arithmetic on the key.
 const BROWSE_TAB_KEYS: [(egui::Key, usize); 10] = [
     (egui::Key::Num1, 0),
     (egui::Key::Num2, 1),
@@ -1705,8 +1706,8 @@ impl GuiApp {
     ///   deviation from the TUI, which owns no About panel).
     /// * `Enter` / `Space` — open the cursor's card.
     /// * `1`–`9` / `0` — jump to tab 1–9/10 (out-of-range digits are
-    ///   ignored, the TUI's `switch_tab_to` ceiling: the eleventh tab
-    ///   has no digit).
+    ///   ignored, the TUI's `switch_tab_to` ceiling: no tab past the
+    ///   tenth has a digit).
     /// * `/` — focus the search field via `request_focus` on its
     ///   explicit id. The search text is kept (a GUI field is edited
     ///   in place; the TUI's `/`-clears-search would re-key
@@ -5532,7 +5533,8 @@ mod tests {
 
         // Full-family partition over the live browse model: every
         // Islamic-family card, wherever its primary tab is (the 7
-        // off-tab members sit under Quasiperiodic / Nonperiodic).
+        // off-tab members sit under Quasiperiodic / Nonperiodic /
+        // Experimental).
         let tabs = shared_tabs();
         let islamic_cards: Vec<&tess_core::CardMeta> = tabs
             .iter()
@@ -5560,9 +5562,9 @@ mod tests {
         assert_eq!(counts.values().sum::<usize>(), 37, "full family partitions to 37");
 
         // On-tab partition over the Islamic tab alone: the 7 off-tab
-        // family members (incl. the quasiperiodic
-        // rosette-transform-penrose) drop out, and the Andritz section
-        // has no on-tab member.
+        // family members (incl. rosette-transform-penrose, primary
+        // Experimental since the M254 re-home) drop out, and the Andritz
+        // section has no on-tab member.
         let isl = tabs
             .iter()
             .find(|t| t.category == tess_core::TilingCategory::Islamic)
@@ -5923,8 +5925,8 @@ mod tests {
     }
 
     /// G5: `1`–`9`/`0` jump tabs (the TUI's Browse digits: `'1'..='9'`
-    /// → index − 1, `'0'` → 9; the eleventh tab keeps no digit and no
-    /// digit reaches past `tabs.len()`). The jumped tab restores its
+    /// → index − 1, `'0'` → 9; no tab past the tenth keeps a digit and
+    /// no digit reaches past `tabs.len()`). The jumped tab restores its
     /// remembered card — `select_tab`, the click path — and the cursor
     /// (derived from the selection) is inside the new tab.
     #[test]
@@ -5932,7 +5934,11 @@ mod tests {
         let ectx = egui::Context::default();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0));
         let mut gui = fresh_gui();
-        assert_eq!(super::BROWSE_TAB_KEYS.len(), 10, "digits 1-9/0: ten keys, eleven tabs");
+        assert_eq!(
+            super::BROWSE_TAB_KEYS.len(),
+            10,
+            "digits 1-9/0: ten keys, twelve tabs"
+        );
         kbd_pass(&mut gui, &ectx, screen, Vec::new());
 
         kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Num3, egui::Modifiers::NONE)]);

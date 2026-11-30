@@ -14,9 +14,11 @@
 //! ## Feature note
 //!
 //! The substrate lives in the `quasiperiodic` family; this module is in
-//! the `islamic` family. It imports [`PenroseTiling`] directly (the
-//! substrate is a compile-time unit struct, so there is no registry
-//! lookup to fail). This module is declared behind the `islamic`
+//! the `islamic` family. Its registry tab has been `Experimental` since
+//! the M254 re-home, while this module location and its `Islamic` +
+//! `Quasiperiodic` family tag are unchanged. It imports
+//! [`PenroseTiling`] directly (the substrate is a compile-time unit
+//! struct, so there is no registry lookup to fail). This module is declared behind the `islamic`
 //! feature, so the documented hygiene gate (`make check-no-features`,
 //! all families off) still compiles: with every feature off this module
 //! is never compiled. The islamic-only feature subset was already
@@ -171,7 +173,10 @@ impl Tiling for RosetteTransformPenroseTiling {
     }
 
     fn category(&self) -> TilingCategory {
-        TilingCategory::Quasiperiodic
+        // M254 re-home (the user's 2026-11-29 ruling): Quasiperiodic ->
+        // Experimental. Family unchanged (the classify arm still claims
+        // Islamic + Quasiperiodic); only the gallery tab moves.
+        TilingCategory::Experimental
     }
 
     fn params(&self) -> &'static [tess_core::params::ParamSpec] {

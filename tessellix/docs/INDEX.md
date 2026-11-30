@@ -91,7 +91,7 @@ registry name.
   in K₂₁ (μ₂₁ non-Pisot, p = 43 square-class extension certificate);
   per-prototile exact tables + engine data contract + battery design B1–B9,
   implementation-ready, no code yet
-- [docs/TAXONOMY.md](TAXONOMY.md) — the eleven-tab gallery taxonomy (M76; Isohedral added 2026-11-24)
+- [docs/TAXONOMY.md](TAXONOMY.md) — the twelve-tab gallery taxonomy (M76; Isohedral added 2026-11-24; the Experimental staging tab M254)
 - [docs/2D_Tilings_Reference.md](2D_Tilings_Reference.md) — mathematical
   background (uniform/Laves/wallpaper/quasiperiodic/aperiodic reference)
 - [docs/briefs/](briefs/) — work briefs for delegated tiling jobs
