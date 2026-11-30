@@ -589,3 +589,139 @@ pub fn najm_44_3e_0_0_a() -> LatticeTiling {
         color_mode: ColorMode::Pattern,
     }
 }
+
+/// Najm template tiling `([4,4]; 2e, 0, 3e; AC)`, wallpaper group p4m —
+/// the {8,12} strange-star substrate (Kaplan diss. §3.6.1's [4,4] family),
+/// SPIKE-812 hand-pinned and verified at 60 digits.
+///
+/// Template: [4,4] triangle with an octagon (n_A = 4·2) at A and a
+/// dodecagon (n_C = 4·3) at C, both oriented `e` (edge midpoint on the
+/// designated ray); m_B = 0 at the 2-fold edge-midpoint orbit (no
+/// polygon — a filler). Case-3 inflation on the hypotenuse AC: the two
+/// polygons share their equal chord on AC, so the common edge x solves
+/// ½x·(cot 22.5° + cot 15°) = |AC| = 1, i.e.
+/// x = 2/(3 + √2 + √3) = (5√2 + 4√3 − 6 − 3√6)/2 ≈ 0.32540090689572506
+/// (60 digits: 0.325400906895725061763188381477152842360868975078126246404274);
+/// r_A = x/(2 sin 22.5°) = x/√(2−√2) ≈ 0.42515677368714029 (rides f64 —
+/// √(2−√2) is a separate quadratic; no exact-field compositum exists in
+/// fields.rs) and r_C = x/(2 sin 15°) = x(√6+√2)/2 ≈ 0.62862627973693082
+/// (exact in Q(√2,√3,√6)).
+///
+/// Frame (the figure's, |AC| = 1 — mirrors `najm_63_2e_0_3e_ac`'s case-3
+/// AC frame): lattice a1 = (√2, 0), a2 = (0, √2), |det| = 2; octagon
+/// centers on the square grid (4-fold A orbit), dodecagon centers at the
+/// cell centers (√2/2, √2/2) + √2Z² (4-fold C orbit), the m_B = 0 2-fold
+/// points at the edge midpoints (√2/2, 0) and (0, √2/2) (no polygons).
+///
+/// The m_B = 0 2-fold edge midpoints are interstices: a NEW concave
+/// equilateral hexagon filler — all 6 edges = x; 4 convex 75° (V1, V3,
+/// V4, V6) + 2 reflex 210° (V2, V5) = 720°; |area| =
+/// 0.151612686420602877934074504495160473226735175734670713600103 (CW in
+/// V1..V6 order — the signed-area guard flips it to CCW). Hand-pinned per
+/// SPIKE-812 §4 — NOT copied from the bowtie or the [4,4] star (the
+/// 4-pointed-star first candidate is refuted in the spike: 8 edges ≠ the
+/// 6-edge interstice, plus a tip-placement contradiction). The six
+/// closure identities (hex vertex == surrounding octagon/dodecagon
+/// vertex) close at 1e-60: V1 == top dodec 240° + oct@origin 22.5°,
+/// V2 == top dodec 270°, V3 == top dodec 300° + oct@a1 157.5°,
+/// V4 == bottom dodec 60° + oct@a1 202.5°, V5 == bottom dodec 90°,
+/// V6 == bottom dodec 120° + oct@origin 337.5° (bottom dodecagon =
+/// center (√2/2, √2/2) − a2). The rot90 about the origin is a p4m
+/// isometry of the whole tiling, so the B1 hexagon is rot90 of the B0
+/// (post-flip) list — the two B-orbit partners carry the same
+/// orientation.
+///
+/// Census per cell (|det| = 2): 1 octagon + 1 dodecagon + 2 hexagon
+/// fillers (the two [4,4] triangle classes share the single C orbit at
+/// the cell center — 2 dodecagons would demand a negative filler area).
+/// Areas 2√2·r_A² + 3·r_C² + 2·A_filler = 2 exactly
+/// (0.51126162843111225 + 1.18551299872768199 + 2×0.15161268642060288).
+/// Vertex figures fall out of the census: 8 vertices 135.75.150 (octagon
+/// + hexagon + dodecagon) + 4 vertices 210.150 (hexagon reflex corner
+/// against a dodecagon corner) = 12 orbits, 32 corners per cell
+/// (12 dod + 8 oct + 6 + 6 hex).
+///
+/// Pattern seeds by polygon class: dodecagons 0 (largest), octagons 1,
+/// hexagon fillers 2.
+pub fn najm_44_2e_0_3e_ac() -> LatticeTiling {
+    let spec = NajmSpec {
+        p: 4,
+        q: 4,
+        mult: [2, 0, 3],
+        orient: [Feature::Edge, Feature::Vertex, Feature::Edge],
+        inflation: Inflation::Pair(Diad::Ac),
+    };
+    let rr = spec.radii();
+    let (r_a, r_c) = (rr[0], rr[2]);
+    let s2 = 2.0f64.sqrt();
+    let h = s2 / 2.0; // √2/2: cell half-size, dodecagon-center offset
+    let d_a = r_a * (PI / 8.0).cos(); // octagon apothem (x of the vertical chord)
+    let xh2 = r_a * (PI / 8.0).sin(); // x/2 (y-extent of the vertical chord)
+
+    // Octagon at the origin (A orbit): vertices at 22.5° + 45°k. Its
+    // 0°-edge (between the 337.5° and 22.5° vertices) is the vertical
+    // chord x = d_A shared with the B-hexagon; the edge midpoint on the
+    // designated ray A→AB (−45°) is the case-3 contact.
+    let octagon = ngon(Vec2::ZERO, r_a, 8, PI / 8.0);
+    // Dodecagon at the cell center (C orbit): vertices at 240° + 30°k, so
+    // the edge midpoint on the designated ray C→A (225° in the world
+    // frame) is the case-3 contact and the 240°/270°/300° vertices are
+    // the shared hexagon corners. One phase serves the top and bottom
+    // dodecagons alike (translation preserves orientation).
+    let c_center = Vec2::new(h, h);
+    let dodecagon = ngon(c_center, r_c, 12, 4.0 * PI / 3.0);
+
+    // B-hexagon at B0 = (h, 0) (B orbit: the 0°-edge midpoint).
+    // V1..V6 in cell coordinates (octagon @ origin, dodecagon @ (h, h));
+    // V1..V6 order is CW — the signed-area guard below flips it to CCW.
+    let mut b0 = vec![
+        Vec2::new(d_a, xh2),       // V1  75°: oct@origin 22.5°  = top dodec 240°
+        Vec2::new(h, h - r_c),     // V2 210°: top dodec 270°
+        Vec2::new(s2 - d_a, xh2),  // V3  75°: oct@a1 157.5°     = top dodec 300°
+        Vec2::new(s2 - d_a, -xh2), // V4  75°: oct@a1 202.5°     = bottom dodec 60°
+        Vec2::new(h, -h + r_c),    // V5 210°: bottom dodec 90°
+        Vec2::new(d_a, -xh2),      // V6  75°: oct@origin 337.5° = bottom dodec 120°
+    ];
+    if signed_area(&b0) < 0.0 {
+        b0.reverse();
+    }
+    // B1 = rot90 about the origin (center (0, h)); rot90 is a p4m
+    // symmetry, so it maps the CCW B0 list onto the CCW partner.
+    let b1: Vec<Vec2> = b0.iter().map(|p| Vec2::new(-p.y, p.x)).collect();
+
+    let cells = vec![
+        Cell {
+            poly: dodecagon,
+            seed: 0,
+        },
+        Cell {
+            poly: octagon,
+            seed: 1,
+        },
+        Cell {
+            poly: Polygon::from_slice(&b0),
+            seed: 2,
+        },
+        Cell {
+            poly: Polygon::from_slice(&b1),
+            seed: 2,
+        },
+    ];
+
+    LatticeTiling {
+        id: "najm-44-2e-0-3e-ac",
+        name: "Najm template (4,4) AC",
+        description: "Najm-template substrate ([4,4]; 2e, 0, 3e; AC), the {8,12} strange star: regular octagons r_A = x/√(2−√2) and dodecagons r_C = x(√6+√2)/2 sharing the case-3 AC chord x = 2/(3+√2+√3), with a new concave equilateral hexagon filler (all edges = x, 4×75° + 2×210°) at the m_B = 0 2-fold edge midpoints; 1 octagon + 1 dodecagon + 2 fillers per cell, |det| = 2; vertex figures 135.75.150 ×8 + 210.150 ×4; wallpaper group p4m. SPIKE-812 hand-pinned at 60 digits (the 4-pointed-star first candidate was refuted).",
+        lattice: [Vec2::new(s2, 0.0), Vec2::new(0.0, s2)],
+        cells,
+        offset: Vec2::ZERO,
+        group: WallpaperGroup::P4m,
+        lattice_kind: LatticeKind::Square,
+        category: TilingCategory::Islamic,
+        secondary: &[],
+        seed_pattern: SeedPattern::Uniform,
+        params: &SIMILARITY_PARAMS,
+        make_map: similarity_map,
+        color_mode: ColorMode::Pattern,
+    }
+}

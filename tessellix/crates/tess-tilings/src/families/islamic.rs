@@ -84,6 +84,7 @@ pub fn register(mut r: Registry) -> Registry {
         r = r.register(hankin_hex_motifs::hankin_hex_motifs());
         r = r.register(najm::najm_63_2e_0_3e_ac());
         r = r.register(najm::najm_44_3e_0_0_a());
+        r = r.register(najm::najm_44_2e_0_3e_ac());
         r = r.register(najm_63_motifs::najm_63_motifs());
         r = r.register(andritz_bowtie_hexagon::AndritzBowtieHexagonTiling);
         r = r.register(andritz_bowtie_hexagon_10gon_1::AndritzBowtieHexagon10gon1Tiling);
@@ -308,6 +309,13 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             tile_set: Some("dodecagon + concave 4-point stars"),
             ..TilingClass::EMPTY
         },
+        "najm-44-2e-0-3e-ac" => TilingClass {
+            families: &["Islamic"],
+            method: Some("Najm template"),
+            base_tiling: Some("[4,4]; 2e, 0, 3e (AC)"),
+            tile_set: Some("octagon + dodecagon + concave hexagon fillers"),
+            ..TilingClass::EMPTY
+        },
         "hexagram" => TilingClass {
             // The name and description already carry "{6/2}"; the
             // schema adds nothing here and the card falls back to its
@@ -377,6 +385,7 @@ pub(crate) fn lattice_tilings() -> Vec<(&'static str, crate::lattice::LatticeTil
             ("najm-63-motifs", najm_63_motifs::najm_63_motifs()),
             ("najm-63-2e-0-3e-ac", najm::najm_63_2e_0_3e_ac()),
             ("najm-44-3e-0-0-a", najm::najm_44_3e_0_0_a()),
+            ("najm-44-2e-0-3e-ac", najm::najm_44_2e_0_3e_ac()),
     ]
 }
 
@@ -422,6 +431,7 @@ mod census {
         "najm-63-2e-0-3e-ac",
         "najm-63-motifs",
         "najm-44-3e-0-0-a",
+        "najm-44-2e-0-3e-ac",
         "hexagram",
         "girih-bowtie",
         "girih-decagon",
@@ -435,7 +445,7 @@ mod census {
         let r = register(Registry::new());
         assert_eq!(
             r.len(),
-            37,
+            38,
             "islamic family census — update when adding a tiling to this family"
         );
         let have: BTreeSet<&str> = r.iter().map(|t| t.id()).collect();
@@ -4738,6 +4748,295 @@ mod najm_tests {
                 expected,
                 "{}: no dodecagon outside the lattice-point window",
                 t.id
+            );
+        }
+    }
+
+    fn spec_44ac() -> NajmSpec {
+        NajmSpec {
+            p: 4,
+            q: 4,
+            mult: [2, 0, 3],
+            orient: [Feature::Edge, Feature::Vertex, Feature::Edge],
+            inflation: Inflation::Pair(Diad::Ac),
+        }
+    }
+
+    #[test]
+    fn najm_44ac_covers_region() {
+        let t = najm::najm_44_2e_0_3e_ac();
+        check_covers(&t, "najm-44-2e-0-3e-ac", BBox::new(v2(-3.0, -3.0), v2(7.0, 7.0)));
+    }
+
+    #[test]
+    fn najm_44ac_rotated_scaled() {
+        let t = najm::najm_44_2e_0_3e_ac();
+        check_rotated(
+            &t,
+            "najm-44-2e-0-3e-ac",
+            BBox::new(v2(-3.0, -3.0), v2(7.0, 7.0)),
+            1.5,
+            37.0,
+        );
+    }
+
+    #[test]
+    fn najm_44ac_deterministic() {
+        let t = najm::najm_44_2e_0_3e_ac();
+        check_det(&t, "najm-44-2e-0-3e-ac", BBox::new(v2(-3.0, -3.0), v2(7.0, 7.0)));
+    }
+
+    #[test]
+    fn najm_44ac_radii_match_the_spike() {
+        // 60-digit spike pins (SPIKE-812), case 3 on AC.
+        let rr = spec_44ac().radii();
+        assert_eq!(rr[1], 0.0);
+        let x60 = 0.325400906895725061763188381477152842360868975078126246404274;
+        let ra60 = 0.425156773687140292573072824087273630436538010340182311112773;
+        let rc60 = 0.62862627973693081763133739046747378881433932654746767360448;
+        let x = 2.0 * rr[0] * (PI / 8.0).sin();
+        assert!((rr[0] - ra60).abs() < 1e-14, "r_A = {}", rr[0]);
+        assert!((rr[2] - rc60).abs() < 1e-14, "r_C = {}", rr[2]);
+        assert!((x - x60).abs() < 1e-14, "x = {}", x);
+        // Exact identities of the case-3 solution.
+        assert!(
+            (x - 2.0 * rr[2] * (PI / 12.0).sin()).abs() < 1e-14,
+            "equal chords"
+        );
+        assert!(
+            (rr[0] * (PI / 8.0).cos() + rr[2] * (PI / 12.0).cos() - 1.0).abs() < 1e-14,
+            "extents sum to |AC| = 1"
+        );
+        let closed = 0.5
+            * x
+            * ((PI / 8.0).cos() / (PI / 8.0).sin() + (PI / 12.0).cos() / (PI / 12.0).sin());
+        assert!((closed - 1.0).abs() < 1e-14, "x = 2/(cot 22.5° + cot 15°)");
+        // Radical forms: x = (5√2 + 4√3 − 6 − 3√6)/2; r_C = x(√6+√2)/2
+        // (Q(√2,√3,√6)-exact); r_A = x/√(2−√2) (rides f64).
+        let s2 = 2.0f64.sqrt();
+        let s3 = 3.0f64.sqrt();
+        let s6 = 6.0f64.sqrt();
+        assert!((x - (5.0 * s2 + 4.0 * s3 - 6.0 - 3.0 * s6) / 2.0).abs() < 1e-14, "x radical");
+        assert!((rr[2] - x * (s6 + s2) / 2.0).abs() < 1e-14, "r_C = x(√6+√2)/2");
+        assert!((rr[0] - x / (2.0 - s2).sqrt()).abs() < 1e-14, "r_A = x/√(2−√2)");
+    }
+
+    #[test]
+    fn najm_44ac_tile_shapes_and_census() {
+        let t = najm::najm_44_2e_0_3e_ac();
+        let s2 = 2.0f64.sqrt();
+        let h = s2 / 2.0;
+        assert_eq!(t.cells.len(), 4);
+        let seeds: Vec<u32> = t.cells.iter().map(|c| c.seed).collect();
+        assert_eq!(seeds, vec![0, 1, 2, 2]);
+        let lens: Vec<usize> = t.cells.iter().map(|c| c.poly.pts.len()).collect();
+        assert_eq!(lens, vec![12, 8, 6, 6]);
+
+        // Lattice: square, |det| = 2.
+        let det = t.lattice[0].cross(t.lattice[1]).abs();
+        assert!((det - 2.0).abs() < 1e-14, "|det| = 2");
+
+        // Octagon (cell 1): regular, r_A, 135° interior angles.
+        let oct = &t.cells[1].poly.pts;
+        let co = centroid(oct);
+        let r_a = (oct[0] - co).length();
+        for i in 0..8 {
+            assert!(((oct[i] - co).length() - r_a).abs() < 1e-12);
+            assert!(close(interior_angle_deg(oct, i), 135.0));
+        }
+        // Dodecagon (cell 0): regular, r_C, 150° interior angles.
+        let dod = &t.cells[0].poly.pts;
+        let cd = centroid(dod);
+        let r_c = (dod[0] - cd).length();
+        for i in 0..12 {
+            assert!(((dod[i] - cd).length() - r_c).abs() < 1e-12);
+            assert!(close(interior_angle_deg(dod, i), 150.0));
+        }
+
+        // Hexagon fillers (cells 2, 3): equilateral with the common edge
+        // x, angles {75, 75, 75, 75, 210, 210}, equal areas, and the
+        // 60-digit filler area of the spike.
+        let x = 2.0 * r_a * (PI / 8.0).sin();
+        const FILLER_AREA: f64 =
+            0.151612686420602877934074504495160473226735175734670713600103;
+        for k in [2usize, 3] {
+            let b = &t.cells[k].poly.pts;
+            for i in 0..6 {
+                assert!(
+                    ((b[(i + 1) % 6] - b[i]).length() - x).abs() < 1e-12,
+                    "hex {k} edge {i} != x"
+                );
+            }
+            let angs = angles(b);
+            for (&want, &got) in [75.0, 75.0, 75.0, 75.0, 210.0, 210.0].iter().zip(&angs) {
+                assert!(close(want, got), "hex {k} angles {angs:?}");
+            }
+            assert!((t.cells[k].poly.area() - FILLER_AREA).abs() < 1e-13, "hex {k} area");
+        }
+
+        // Cell areas close exactly to |det| = 2 (2√2·r_A² + 3·r_C² + 2·A_fill).
+        let sum: f64 = t.cells.iter().map(|c| c.poly.area()).sum();
+        assert!((sum - det).abs() < 1e-13, "cell area sum != |det|: {sum}");
+        assert!((t.cells[0].poly.area() - 3.0 * r_c * r_c).abs() < 1e-13, "dod = 3 r_C²");
+        assert!((t.cells[1].poly.area() - 2.0 * s2 * r_a * r_a).abs() < 1e-13, "oct = 2√2 r_A²");
+
+        // The six closure identities against the EMITTED table geometry:
+        // every hexagon vertex coincides with a vertex of a surrounding
+        // octagon or dodecagon. The B0 hex's hosts are the top dodec
+        // (cell 0), the bottom dodec (cell 0 − a2), the origin octagon
+        // (cell 1) and the a1 octagon (cell 1 + a1); the B1 hex's hosts
+        // are the top dodec, the left dodec (cell 0 − a1), the origin
+        // octagon and the a2 octagon (cell 1 + a2).
+        let (a1, a2) = (t.lattice[0], t.lattice[1]);
+        let mut env: Vec<Vec2> = Vec::new();
+        env.extend(dod.iter().copied());
+        env.extend(dod.iter().map(|p| *p - a2));
+        env.extend(dod.iter().map(|p| *p - a1));
+        env.extend(oct.iter().copied());
+        env.extend(oct.iter().map(|p| *p + a1));
+        env.extend(oct.iter().map(|p| *p + a2));
+        for k in [2usize, 3] {
+            for q in &t.cells[k].poly.pts {
+                let d = env
+                    .iter()
+                    .map(|p| (*p - *q).length())
+                    .fold(f64::INFINITY, f64::min);
+                assert!(
+                    d < 1e-14,
+                    "hex {k} vertex {q:?} has no coincident host vertex (d = {d})"
+                );
+            }
+        }
+        // The reverse direction: the six host corners are exactly the
+        // emitted hexagon vertices (no stray hex corner, no missing one).
+        let d_a = r_a * (PI / 8.0).cos();
+        let xh2 = r_a * (PI / 8.0).sin();
+        let expected = [
+            v2(d_a, xh2),
+            v2(h, h - r_c),
+            v2(s2 - d_a, xh2),
+            v2(s2 - d_a, -xh2),
+            v2(h, -h + r_c),
+            v2(d_a, -xh2),
+        ];
+        for q in &expected {
+            let d = t.cells[2]
+                .poly
+                .pts
+                .iter()
+                .map(|p| (*p - *q).length())
+                .fold(f64::INFINITY, f64::min);
+            assert!(
+                d < 1e-14,
+                "host corner {q:?} not in the emitted B0 hexagon (d = {d})"
+            );
+        }
+    }
+
+    #[test]
+    fn najm_44ac_p4m_rot90_witnesses() {
+        let t = najm::najm_44_2e_0_3e_ac();
+        let s2 = 2.0f64.sqrt();
+        let h = s2 / 2.0;
+        let (a1, a2) = (t.lattice[0], t.lattice[1]);
+        let rot90 = |p: Vec2| Vec2::new(-p.y, p.x);
+
+        // Canonical face key (same idiom as the p4m cell-table probes):
+        // the CCW list rotated to its lexicographically smallest vertex,
+        // rounded to a 1e-10 grid.
+        fn canon_pts(pts: &[Vec2]) -> Vec<Vec2> {
+            let mut v = pts.to_vec();
+            let mut k = 0;
+            for i in 1..v.len() {
+                let dx = v[i].x - v[k].x;
+                let dy = v[i].y - v[k].y;
+                if dx < -1e-12 || (dx.abs() <= 1e-12 && dy < -1e-12) {
+                    k = i;
+                }
+            }
+            v.rotate_left(k);
+            v
+        }
+        fn key_of(v: &[Vec2]) -> (usize, Vec<i64>) {
+            let mut k = Vec::with_capacity(v.len() * 2);
+            for p in v {
+                k.push((p.x * 1e10).round() as i64);
+                k.push((p.y * 1e10).round() as i64);
+            }
+            (v.len(), k)
+        }
+
+        // (1) rot90 about the origin is an isometry of the tiling: the
+        // multiset of table cells maps to itself up to a lattice
+        // translation (octagon → itself; dodec @ (h, h) → dodec @ (h, h) −
+        // a1; hex B0 → hex B1; hex B1 → hex B0 − a1).
+        let mut unused: std::collections::HashMap<(usize, Vec<i64>), Vec<usize>> =
+            std::collections::HashMap::new();
+        for (j, c) in t.cells.iter().enumerate() {
+            unused.entry(key_of(&canon_pts(&c.poly.pts))).or_default().push(j);
+        }
+        let mut worst = 0.0f64;
+        for (i, c) in t.cells.iter().enumerate() {
+            let img: Vec<Vec2> = c.poly.pts.iter().map(|p| rot90(*p)).collect();
+            let mut best: Option<(f64, usize)> = None;
+            for ta in -1i64..=1 {
+                for tb in -1i64..=1 {
+                    let tr = a1 * ta as f64 + a2 * tb as f64;
+                    let shifted: Vec<Vec2> = img.iter().map(|p| *p + tr).collect();
+                    let cp = canon_pts(&shifted);
+                    let key = key_of(&cp);
+                    if let Some(v) = unused.get(&key) {
+                        if let Some(&j) = v.first() {
+                            let cj = canon_pts(&t.cells[j].poly.pts);
+                            let d = (0..cp.len())
+                                .map(|k| (cp[k] - cj[k]).length())
+                                .fold(0.0f64, f64::max);
+                            if d <= 1e-9 && best.is_none_or(|(bd, _)| d < bd) {
+                                best = Some((d, j));
+                            }
+                        }
+                    }
+                }
+            }
+            let (d, j) = best
+                .unwrap_or_else(|| panic!("rot90(origin): image of cell {i} matches no cell"));
+            if let Some(v) = unused.get_mut(&key_of(&canon_pts(&t.cells[j].poly.pts))) {
+                v.retain(|&x| x != j);
+            }
+            worst = worst.max(d);
+        }
+        let residual: usize = unused.values().map(Vec::len).sum();
+        assert_eq!(
+            residual, 0,
+            "rot90(origin): {residual} table cells unmatched by the 4-fold symmetry"
+        );
+        assert!(worst <= 1e-9, "rot90(origin): worst mismatch {worst}");
+
+        // (2) rot90 about C = (h, h) (the 4-fold dodecagon center): the
+        // origin octagon maps onto the a1 octagon, and the B0 hexagon
+        // maps onto the B1 hexagon + a1 (verified vertex-for-vertex
+        // against the EMITTED table cells).
+        let cctr = Vec2::new(h, h);
+        let rot90c = |p: Vec2| cctr + rot90(p - cctr);
+        fn nearest(pts: &[Vec2], q: Vec2) -> f64 {
+            pts.iter()
+                .map(|p| (*p - q).length())
+                .fold(f64::INFINITY, f64::min)
+        }
+        let oct = &t.cells[1].poly.pts;
+        let oct_a1: Vec<Vec2> = oct.iter().map(|p| *p + a1).collect();
+        for p in oct {
+            assert!(
+                nearest(&oct_a1, rot90c(*p)) < 1e-12,
+                "rot90(C) does not map the origin octagon onto the a1 octagon"
+            );
+        }
+        let b0 = &t.cells[2].poly.pts;
+        let b1_a1: Vec<Vec2> = t.cells[3].poly.pts.iter().map(|p| *p + a1).collect();
+        for p in b0 {
+            assert!(
+                nearest(&b1_a1, rot90c(*p)) < 1e-12,
+                "rot90(C) does not map the B0 hexagon onto the B1 hexagon + a1"
             );
         }
     }}

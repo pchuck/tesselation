@@ -21,7 +21,7 @@
 //! the registry's own interactive surface, not the pane.
 //!
 //! This is a **separate surface**, not a registry change: the built-ins
-//! census (247 tilings / 342 tab memberships, per-tab counts, survival,
+//! census (248 tilings / 343 tab memberships, per-tab counts, survival,
 //! secondaries, color modes) and the CLI flags census (30) are
 //! untouched — the pane adds no [`TilingCategory`](crate::category::TilingCategory),
 //! no card to [`crate::browse`]'s card model, and no CLI flag. (Distinct
