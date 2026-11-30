@@ -172,10 +172,66 @@
 //! enumeration per candidate — staged as the follow-up once this
 //! objective layer is validated on the hankin freedoms (the brief's
 //! "and/or" allows either freedom class to land first).
+//!
+//! # v2 extension (additive; the 22h(b) extension brief, items 1 + 2)
+//!
+//! [`leaderboard_json_v2`] emits the same document with the same
+//! top-level field order under the schema id
+//! `theta-search-leaderboard/v2`; the v1 270-row emission stays
+//! byte-identical (hard gate, pinned in the tests). Two additive items:
+//!
+//! * **Item 1 — continuous refinement (all three axes).** Each
+//!   substrate's rank-1 winner plus its strict local optima (a scored
+//!   row strictly below BOTH grid-order neighbours; boundary rows and
+//!   rows with a refused neighbour never qualify), deduplicated and
+//!   capped at [`REFINEMENT_ROW_CAP`] rows per substrate (rank-1 first,
+//!   then grid order), receive ONE deterministic coordinate-wise
+//!   golden-section refinement ([`INV_PHI`] = (√5−1)/2; refused
+//!   evaluations score +infinity; exact f-ties keep the left bracket
+//!   half; the refined point is the best-evaluated point, exact ties to
+//!   the first-evaluated point). Brackets: contact δ over parent ± 5°;
+//!   two-point θ_e over parent ± 5° at the parent split, then δ_frac
+//!   over parent ± 0.1 at the refined θ_e (fixed order θ_e → δ_frac,
+//!   one pass); motif-θ per class over parent ± 5° in class-index
+//!   order. Each coordinate sweep stops at [`REFINEMENT_EVAL_CAP`]
+//!   total evaluations (one evaluation = one iteration; the initial two
+//!   points plus up to 38 bracket updates) or bracket width below
+//!   [`REFINEMENT_MIN_WIDTH`] (degrees for angles, absolute for
+//!   δ_frac); which one terminated is recorded per coordinate
+//!   (`cap_hit`). Refined rows appear ONLY in the v2 `refined_rows`
+//!   array, each carrying provenance (parent grid-row coordinates,
+//!   per-coordinate bracket, evaluation count, final bracket width,
+//!   cap-hit) and rank 0 — they never join the 270-row grid ranking.
+//!   Pinned findings: the contact axis scores only at the closed grid
+//!   angles, so both contact refinements are all-refused deterministic
+//!   negative results (no new closed angle within ± 5° of 45° or 90°);
+//!   the cell axes have continuous feasible landscapes, and every
+//!   cell-axis refined row scores strictly below its grid parent
+//!   (test `refinement_set_selection_and_provenance`).
+//! * **Item 2 — breadth on the cell axes only.** The additive
+//!   `exterior_area_fraction` (D_cell) = 1 − (Σ bounded face
+//!   areas)/(fundamental-domain tile area), computed from the SAME
+//!   fundamental-domain cell partition v1 already scores (no new
+//!   machinery, no strand census — the module-docs precedent). The v2
+//!   cell score is `100·(1 − B) + 1/(1 + D_cell)`
+//!   ([`documented_cell_score_v2`], [`BALANCE_WEIGHT`] = 100); the v1
+//!   `score` is untouched and both are carried side by side as additive
+//!   columns (`exterior_area_fraction`, `score_v2`). The contact axis
+//!   is untouched (no additive fields). No new sliver term. Pinned
+//!   finding: the hankin engines produce an EXACT partition of the
+//!   fundamental-domain tiles (the engine asserts |Σ face areas − tile
+//!   area| < 1e-9 and the row pipeline gates on ≤ [`AREA_IDENTITY_TOL`]
+//!   = 1e-6), so D_cell is structurally degenerate — at most ~1e-6 per
+//!   scored row, a per-substrate constant — every v2 cell score is its
+//!   v1 score plus ≈ 1, and the v2 cell ordering equals the v1 ordering
+//!   (tests `v2_scores_track_v1_plus_constant` and
+//!   `v2_leaderboard_is_additive_to_v1`). The documented v2 consumer
+//!   tie-break is score_v2 asc, then D_cell asc (equal balance), then
+//!   the v1 deterministic coordinate tie-break ([`v2_cell_tie_break`]).
 
 use tess_core::geometry::{BBox, Vec2};
 use tess_core::strapwork::{plan_decoration, validity_stats, walls, Decoration};
-use tess_core::tiling::Query;
+use tess_core::tiling::{Query, Tile};
 
 use crate::sweep::{bbox_area, delta_grid, params_at_default, REGION};
 
@@ -218,6 +274,30 @@ const PLAN_BAND_W: f64 = 0.1;
 
 /// Partition area-identity tolerance for the cell axes.
 const AREA_IDENTITY_TOL: f64 = 1e-6;
+
+/// Golden-section shrink factor (√5−1)/2 (the v2 refinement sweep).
+pub const INV_PHI: f64 = 0.6180339887498949;
+
+/// Maximum total evaluations per coordinate refinement sweep.
+/// One evaluation IS one iteration: the sweep seeds two evaluations
+/// and then performs at most 38 bracket updates.
+pub const REFINEMENT_EVAL_CAP: usize = 40;
+
+/// A coordinate refinement sweep stops as soon as its bracket width
+/// drops below this (degrees for angle coordinates, absolute for
+/// δ_frac), regardless of the evaluation cap.
+pub const REFINEMENT_MIN_WIDTH: f64 = 1e-3;
+
+/// Maximum refined rows per substrate: the rank-1 winner first, then
+/// the strict local optima in grid order.
+pub const REFINEMENT_ROW_CAP: usize = 4;
+
+/// Refinement bracket half-width for angle coordinates (parent ± 5°).
+pub const REFINEMENT_ANGLE_BRACKET: f64 = 5.0;
+
+/// Refinement bracket half-width for the two-point δ_frac coordinate
+/// (parent ± 0.1).
+pub const REFINEMENT_FRAC_BRACKET: f64 = 0.1;
 
 // ---------------------------------------------------------------------------
 // The objective
@@ -304,6 +384,26 @@ pub fn documented_cell_score(balance: Option<f64>) -> Option<f64> {
     Some(BALANCE_WEIGHT * (1.0 - b))
 }
 
+/// D_cell: the fraction of the fundamental domain left unaccounted for
+/// by the bounded partition cells — `1 − (Σ cell areas)/(region area)`,
+/// region = the fundamental domain (Σ tile areas), from the SAME
+/// partition data v1 already scores.
+pub fn exterior_area_fraction(cell_area_sum: f64, region_area: f64) -> f64 {
+    if region_area <= 0.0 {
+        return 0.0;
+    }
+    1.0 - cell_area_sum / region_area
+}
+
+/// Cell-axis composite score, v2 (additive over v1):
+/// `100·(1 − B) + 1/(1 + D_cell)`, lower is better. The v1 score is the
+/// first term, untouched; `None` (refused) when the balance is
+/// undefined.
+pub fn documented_cell_score_v2(balance: Option<f64>, exterior_area_fraction: f64) -> Option<f64> {
+    let b = balance?;
+    Some(BALANCE_WEIGHT * (1.0 - b) + 1.0 / (1.0 + exterior_area_fraction))
+}
+
 // ---------------------------------------------------------------------------
 // Contact axis (wall surface; any registered substrate)
 // ---------------------------------------------------------------------------
@@ -338,6 +438,13 @@ pub struct ContactRow {
 /// Run the contact axis for one registered substrate over
 /// [`crate::sweep`]'s δ grid (base grid + M165 envelope refinement).
 pub fn run_contact_axis(substrate_id: &str, region: &BBox) -> Vec<ContactRow> {
+    rank_contact_rows(contact_grid(substrate_id, region))
+}
+
+/// The contact-axis rows in grid order (δ ascending), unranked: the raw
+/// per-grid-point evaluations of the axis run. `run_contact_axis` is
+/// this list plus [`rank_contact_rows`].
+fn contact_grid(substrate_id: &str, region: &BBox) -> Vec<ContactRow> {
     let reg = crate::registry();
     let Some(tiling) = reg.get(substrate_id) else {
         return Vec::new();
@@ -361,52 +468,59 @@ pub fn run_contact_axis(substrate_id: &str, region: &BBox) -> Vec<ContactRow> {
                 feasibility_reason: Some(msg.to_string()),
             });
         }
-        return rank_contact_rows(rows);
+        return rows;
     }
     let tiles = &result.tiles;
     for &delta in &grid {
-        let w = walls(tiles, delta);
-        // Strand-level crossing census: the merged wall map's
-        // antiparallel-crossing (Joint) vertices inside the region — the
-        // same pipeline as the fill plan (see the module docs).
-        let count = validity_stats(&w, region).joint;
-        let density = count as f64 / bbox_area(region);
-        let plan = plan_decoration(&w, PLAN_BAND_W, Decoration::Fill, &region.padding(-1e-9));
-        let (balance, interior, face_count, reason) = match plan {
-            Err(e) => (None, 0usize, 0usize, Some(format!("fill precondition failed: {e}"))),
-            Ok(p) => {
-                let face_count = p.faces.len();
-                let interior = p
-                    .faces
-                    .iter()
-                    .filter(|(f, _)| f.iter().all(|&pt| strictly_inside(region, pt)))
-                    .count();
-                match band_balance(&faces_of(&p.faces), region) {
-                    Some(b) => (Some(b), interior, face_count, None),
-                    None => (
-                        None,
-                        interior,
-                        face_count,
-                        Some("band balance undefined (fewer than two interior faces)".to_string()),
-                    ),
-                }
-            }
-        };
-        let score = documented_contact_score(balance, density);
-        rows.push(ContactRow {
-            substrate_id: substrate_id.to_string(),
-            delta_deg: delta,
-            balance,
-            interior_faces: interior,
-            face_count,
-            crossing_count: count,
-            crossing_density: density,
-            score,
-            rank: 0,
-            feasibility_reason: reason,
-        });
+        rows.push(contact_delta_row(substrate_id, tiles, region, delta));
     }
-    rank_contact_rows(rows)
+    rows
+}
+
+/// One contact row at an arbitrary (possibly off-grid) δ: the
+/// per-grid-point body of the axis run, shared with the v2 refinement
+/// evaluator.
+fn contact_delta_row(substrate_id: &str, tiles: &[Tile], region: &BBox, delta_deg: f64) -> ContactRow {
+    // Strand-level crossing census: the merged wall map's
+    // antiparallel-crossing (Joint) vertices inside the region — the
+    // same pipeline as the fill plan (see the module docs).
+    let w = walls(tiles, delta_deg);
+    let count = validity_stats(&w, region).joint;
+    let density = count as f64 / bbox_area(region);
+    let plan = plan_decoration(&w, PLAN_BAND_W, Decoration::Fill, &region.padding(-1e-9));
+    let (balance, interior, face_count, reason) = match plan {
+        Err(e) => (None, 0usize, 0usize, Some(format!("fill precondition failed: {e}"))),
+        Ok(p) => {
+            let face_count = p.faces.len();
+            let interior = p
+                .faces
+                .iter()
+                .filter(|(f, _)| f.iter().all(|&pt| strictly_inside(region, pt)))
+                .count();
+            match band_balance(&faces_of(&p.faces), region) {
+                Some(b) => (Some(b), interior, face_count, None),
+                None => (
+                    None,
+                    interior,
+                    face_count,
+                    Some("band balance undefined (fewer than two interior faces)".to_string()),
+                ),
+            }
+        }
+    };
+    let score = documented_contact_score(balance, density);
+    ContactRow {
+        substrate_id: substrate_id.to_string(),
+        delta_deg,
+        balance,
+        interior_faces: interior,
+        face_count,
+        crossing_count: count,
+        crossing_density: density,
+        score,
+        rank: 0,
+        feasibility_reason: reason,
+    }
 }
 
 fn faces_of(faces: &[(Vec<Vec2>, u8)]) -> Vec<Vec<Vec2>> {
@@ -468,6 +582,12 @@ pub struct TwoPointRow {
     pub min_cell_area: f64,
     /// |Σ cell areas − Σ tile areas| (the partition identity).
     pub max_area_error: f64,
+    /// Σ cell areas of the fundamental-domain partition (0.0 when the
+    /// engine is infeasible): the D_cell numerator complement (v2).
+    pub cell_area_sum: f64,
+    /// Fundamental-domain region area (Σ substrate tile areas): the
+    /// D_cell denominator (v2).
+    pub region_area: f64,
     /// Band balance over all partition cells (`None` = refused).
     pub balance: Option<f64>,
     pub score: Option<f64>,
@@ -482,108 +602,118 @@ fn class0_edge_len(tiles: &[&[Vec2]]) -> f64 {
     (tiles[0][1] - tiles[0][0]).length()
 }
 
+/// The template tiles of one two-point substrate (None when the id is
+/// not a registered two-point substrate).
+#[cfg(feature = "islamic")]
+fn two_point_template(substrate_id: &str) -> Option<Vec<&'static [Vec2]>> {
+    match substrate_id {
+        "hankin-square-two-point" => Some(crate::families::islamic::hankin_square_two_point::tiles()),
+        "hankin-hex-two-point" => Some(crate::families::islamic::hankin_hex::tiles()),
+        _ => None,
+    }
+}
+
+/// One two-point row at an arbitrary (θ_e, δ_frac): the per-grid-point
+/// body of the axis run, shared with the v2 refinement evaluator.
+#[cfg(feature = "islamic")]
+fn two_point_row(
+    substrate_id: &str,
+    tiles: &[&[Vec2]],
+    edge0: f64,
+    tile_area: f64,
+    theta: f64,
+    frac: f64,
+) -> TwoPointRow {
+    use crate::families::islamic::hankin::build_cells;
+    use crate::sweep::panic_payload_message;
+
+    let mut cell_area_sum: f64 = 0.0;
+    let (cells, max_err, reason) =
+        match std::panic::catch_unwind(|| build_cells(&tiles, theta, frac * edge0)) {
+            Err(payload) => (
+                Vec::new(),
+                0.0,
+                Some(format!(
+                    "hankin engine infeasible: {}",
+                    panic_payload_message(&payload)
+                )),
+            ),
+            Ok((cells, report)) => {
+                cell_area_sum =
+                    cells.iter().map(|c| shoelace_area(&c.poly.pts).abs()).sum();
+                let err = (cell_area_sum - tile_area).abs();
+                let reason = if !report.complete {
+                    Some("hankin pairing incomplete".to_string())
+                } else if err > AREA_IDENTITY_TOL {
+                    Some(format!("partition area identity failed: {err:.3e}"))
+                } else {
+                    None
+                };
+                (cells, err, reason)
+            }
+        };
+    let face_refs: Vec<&[Vec2]> = cells.iter().map(|c| c.poly.pts.as_slice()).collect();
+    let min_cell_area = cells
+        .iter()
+        .map(|c| shoelace_area(&c.poly.pts).abs())
+        .fold(f64::INFINITY, f64::min);
+    let min_cell_area = if min_cell_area.is_finite() { min_cell_area } else { 0.0 };
+    let balance = if reason.is_some() {
+        None
+    } else {
+        match band_balance_of(&face_refs) {
+            Some(b) => Some(b),
+            None => {
+                return TwoPointRow {
+                    substrate_id: substrate_id.to_string(),
+                    theta_e_deg: theta,
+                    delta_frac: frac,
+                    n_cells: cells.len(),
+                    min_cell_area,
+                    max_area_error: max_err,
+                    cell_area_sum,
+                    region_area: tile_area,
+                    balance: None,
+                    score: None,
+                    rank: 0,
+                    feasibility_reason: Some(
+                        "band balance undefined (fewer than two cells)".to_string(),
+                    ),
+                };
+            }
+        }
+    };
+    let score = documented_cell_score(balance);
+    TwoPointRow {
+        substrate_id: substrate_id.to_string(),
+        theta_e_deg: theta,
+        delta_frac: frac,
+        n_cells: cells.len(),
+        min_cell_area,
+        max_area_error: max_err,
+        cell_area_sum,
+        region_area: tile_area,
+        balance,
+        score,
+        rank: 0,
+        feasibility_reason: reason,
+    }
+}
+
 /// Run the two-point axis for one hankin two-point substrate: the full
 /// [`TWO_POINT_THETA_GRID`] × [`TWO_POINT_DELTA_GRID`] freedom grid
 /// through the landed `build_cells` engine.
 #[cfg(feature = "islamic")]
 pub fn run_two_point_axis(substrate_id: &str) -> Vec<TwoPointRow> {
-    use crate::families::islamic::hankin::build_cells;
-    use crate::sweep::panic_payload_message;
-
-    let (tiles, _classic_theta) = match substrate_id {
-        "hankin-square-two-point" => (
-            crate::families::islamic::hankin_square_two_point::tiles(),
-            crate::families::islamic::hankin_square_two_point::THETA_E_DEG,
-        ),
-        "hankin-hex-two-point" => (
-            crate::families::islamic::hankin_hex::tiles(),
-            crate::families::islamic::hankin_hex::THETA_E_DEG,
-        ),
-        _ => return Vec::new(),
+    let Some(tiles) = two_point_template(substrate_id) else {
+        return Vec::new();
     };
     let edge0 = class0_edge_len(&tiles);
     let tile_area: f64 = tiles.iter().map(|t| shoelace_area(t).abs()).sum();
     let mut rows = Vec::with_capacity(TWO_POINT_THETA_GRID.len() * TWO_POINT_DELTA_GRID.len());
     for &theta in &TWO_POINT_THETA_GRID {
         for &frac in &TWO_POINT_DELTA_GRID {
-            let built = std::panic::catch_unwind(|| build_cells(&tiles, theta, frac * edge0));
-            let (cells, max_err, reason) = match built {
-                Err(payload) => {
-                    rows.push(TwoPointRow {
-                        substrate_id: substrate_id.to_string(),
-                        theta_e_deg: theta,
-                        delta_frac: frac,
-                        n_cells: 0,
-                        min_cell_area: 0.0,
-                        max_area_error: 0.0,
-                        balance: None,
-                        score: None,
-                        rank: 0,
-                        feasibility_reason: Some(format!(
-                            "hankin engine infeasible: {}",
-                            panic_payload_message(&payload)
-                        )),
-                    });
-                    continue;
-                }
-                Ok((cells, report)) => {
-                    let err = {
-                        let cell_area: f64 =
-                            cells.iter().map(|c| shoelace_area(&c.poly.pts).abs()).sum();
-                        (cell_area - tile_area).abs()
-                    };
-                    let reason = if !report.complete {
-                        Some("hankin pairing incomplete".to_string())
-                    } else if err > AREA_IDENTITY_TOL {
-                        Some(format!("partition area identity failed: {err:.3e}"))
-                    } else {
-                        None
-                    };
-                    (cells, err, reason)
-                }
-            };
-            let face_refs: Vec<&[Vec2]> = cells.iter().map(|c| c.poly.pts.as_slice()).collect();
-            let min_cell_area = cells
-                .iter()
-                .map(|c| shoelace_area(&c.poly.pts).abs())
-                .fold(f64::INFINITY, f64::min);
-            let balance = if reason.is_some() {
-                None
-            } else {
-                match band_balance_of(&face_refs) {
-                    Some(b) => Some(b),
-                    None => {
-                        rows.push(TwoPointRow {
-                            substrate_id: substrate_id.to_string(),
-                            theta_e_deg: theta,
-                            delta_frac: frac,
-                            n_cells: cells.len(),
-                            min_cell_area: if min_cell_area.is_finite() { min_cell_area } else { 0.0 },
-                            max_area_error: max_err,
-                            balance: None,
-                            score: None,
-                            rank: 0,
-                            feasibility_reason: Some(
-                                "band balance undefined (fewer than two cells)".to_string(),
-                            ),
-                        });
-                        continue;
-                    }
-                }
-            };
-            let score = documented_cell_score(balance);
-            rows.push(TwoPointRow {
-                substrate_id: substrate_id.to_string(),
-                theta_e_deg: theta,
-                delta_frac: frac,
-                n_cells: cells.len(),
-                min_cell_area: if min_cell_area.is_finite() { min_cell_area } else { 0.0 },
-                max_area_error: max_err,
-                balance,
-                score,
-                rank: 0,
-                feasibility_reason: reason,
-            });
+            rows.push(two_point_row(substrate_id, &tiles, edge0, tile_area, theta, frac));
         }
     }
     rank_two_point_rows(rows)
@@ -636,6 +766,12 @@ pub struct MotifThetaRow {
     pub min_cell_area: f64,
     /// |Σ cell areas − Σ tile areas|.
     pub max_area_error: f64,
+    /// Σ cell areas of the fundamental-domain partition (0.0 when the
+    /// engine is infeasible): the D_cell numerator complement (v2).
+    pub cell_area_sum: f64,
+    /// Fundamental-domain region area (Σ substrate tile areas): the
+    /// D_cell denominator (v2).
+    pub region_area: f64,
     pub balance: Option<f64>,
     pub score: Option<f64>,
     pub rank: usize,
@@ -689,60 +825,66 @@ fn shift_motif(
     }
 }
 
-/// Run the motif-θ axis for one M163 motif substrate: the full per-class
-/// offset grid (5^k rows) through the landed `build_cells_with_motifs`
-/// engine, offsets relative to each class's classic angle.
+/// The template tiles and classic motifs of one motif-θ substrate
+/// (None when the id is not a registered motif-θ substrate).
 #[cfg(feature = "islamic")]
-pub fn run_motif_theta_axis(substrate_id: &str) -> Vec<MotifThetaRow> {
+fn motif_template(
+    substrate_id: &str,
+) -> Option<(
+    Vec<&'static [Vec2]>,
+    Vec<Option<crate::families::islamic::hankin_motifs::Motif>>,
+)> {
+    match substrate_id {
+        "hankin-4-8-8-motifs" => Some((
+            crate::families::islamic::hankin_4_8_8::tiles(),
+            crate::families::islamic::hankin_4_8_8_motifs::motifs(),
+        )),
+        "hankin-3-12-12" => Some((
+            crate::families::islamic::hankin_3_12_12::tiles(),
+            crate::sweep::classic_motifs_3_12_12(),
+        )),
+        _ => None,
+    }
+}
+
+/// One motif-θ row at arbitrary (possibly off-grid) per-class offsets:
+/// the per-grid-point body of the axis run, shared with the v2
+/// refinement evaluator.
+#[cfg(feature = "islamic")]
+fn motif_row_for(
+    substrate_id: &str,
+    tiles: &[&[Vec2]],
+    base: &[Option<crate::families::islamic::hankin_motifs::Motif>],
+    tile_area: f64,
+    offsets: Vec<f64>,
+) -> MotifThetaRow {
     use crate::families::islamic::hankin_motifs::{build_cells_with_motifs, Motif};
     use crate::sweep::panic_payload_message;
 
-    type BaseMotifs = Vec<Option<Motif>>;
-    let (tiles, base): (Vec<&'static [Vec2]>, BaseMotifs) = match substrate_id {
-        "hankin-4-8-8-motifs" => (
-            crate::families::islamic::hankin_4_8_8::tiles(),
-            crate::families::islamic::hankin_4_8_8_motifs::motifs(),
-        ),
-        "hankin-3-12-12" => (
-            crate::families::islamic::hankin_3_12_12::tiles(),
-            crate::sweep::classic_motifs_3_12_12(),
-        ),
-        _ => return Vec::new(),
-    };
-    let k = tiles.len();
-    assert_eq!(k, base.len(), "one classic motif per substrate tile class");
-    let tile_area: f64 = tiles.iter().map(|t| shoelace_area(t).abs()).sum();
-    let mut rows = Vec::with_capacity(offset_tuples(k).len());
-    for offs in offset_tuples(k) {
-        let motifs: Vec<Option<Motif>> = base
-            .iter()
-            .zip(&offs)
-            .map(|(m, off)| m.as_ref().map(|motif| shift_motif(motif, *off)))
-            .collect();
-        let spec = motif_spec(&motifs);
-        let built = std::panic::catch_unwind(|| build_cells_with_motifs(&tiles, &motifs));
-        let (cells, max_err, reason) = match built {
-            Err(payload) => {
-                rows.push(MotifThetaRow {
-                    substrate_id: substrate_id.to_string(),
-                    offsets: offs,
-                    motifs: spec,
-                    n_cells: 0,
-                    min_cell_area: 0.0,
-                    max_area_error: 0.0,
-                    balance: None,
-                    score: None,
-                    rank: 0,
-                    feasibility_reason: Some(format!(
-                        "motif engine infeasible: {}",
-                        panic_payload_message(&payload)
-                    )),
-                });
-                continue;
-            }
+    assert_eq!(offsets.len(), base.len(), "one offset per substrate tile class");
+    let motifs: Vec<Option<Motif>> = base
+        .iter()
+        .zip(&offsets)
+        .map(|(m, off)| m.as_ref().map(|motif| shift_motif(motif, *off)))
+        .collect();
+    let spec = motif_spec(&motifs);
+    let mut cell_area_sum: f64 = 0.0;
+    let (cells, max_err, reason) =
+        match std::panic::catch_unwind(|| build_cells_with_motifs(&tiles, &motifs)) {
+            Err(payload) => (
+                Vec::new(),
+                0.0,
+                Some(format!(
+                    "motif engine infeasible: {}",
+                    panic_payload_message(&payload)
+                )),
+            ),
             Ok((cells, report)) => {
-                let cell_area: f64 = cells.iter().map(|c| shoelace_area(&c.poly.pts).abs()).sum();
-                let err = (cell_area - tile_area).abs();
+                cell_area_sum = cells
+                    .iter()
+                    .map(|c| shoelace_area(&c.poly.pts).abs())
+                    .sum();
+                let err = (cell_area_sum - tile_area).abs();
                 let reason = if !report.complete {
                     Some("motif pairing incomplete".to_string())
                 } else if err > AREA_IDENTITY_TOL {
@@ -753,50 +895,78 @@ pub fn run_motif_theta_axis(substrate_id: &str) -> Vec<MotifThetaRow> {
                 (cells, err, reason)
             }
         };
-        let face_refs: Vec<&[Vec2]> = cells.iter().map(|c| c.poly.pts.as_slice()).collect();
-        let min_cell_area = cells
-            .iter()
-            .map(|c| shoelace_area(&c.poly.pts).abs())
-            .fold(f64::INFINITY, f64::min);
-        let balance = if reason.is_some() {
-            None
-        } else {
-            match band_balance_of(&face_refs) {
-                Some(b) => Some(b),
-                None => {
-                    rows.push(MotifThetaRow {
-                        substrate_id: substrate_id.to_string(),
-                        offsets: offs,
-                        motifs: spec,
-                        n_cells: cells.len(),
-                        min_cell_area: if min_cell_area.is_finite() { min_cell_area } else { 0.0 },
-                        max_area_error: max_err,
-                        balance: None,
-                        score: None,
-                        rank: 0,
-                        feasibility_reason: Some(
-                            "band balance undefined (fewer than two cells)".to_string(),
-                        ),
-                    });
-                    continue;
-                }
+    let face_refs: Vec<&[Vec2]> = cells.iter().map(|c| c.poly.pts.as_slice()).collect();
+    let min_cell_area = cells
+        .iter()
+        .map(|c| shoelace_area(&c.poly.pts).abs())
+        .fold(f64::INFINITY, f64::min);
+    let min_cell_area = if min_cell_area.is_finite() { min_cell_area } else { 0.0 };
+    let balance = if reason.is_some() {
+        None
+    } else {
+        match band_balance_of(&face_refs) {
+            Some(b) => Some(b),
+            None => {
+                return MotifThetaRow {
+                    substrate_id: substrate_id.to_string(),
+                    offsets,
+                    motifs: spec,
+                    n_cells: cells.len(),
+                    min_cell_area,
+                    max_area_error: max_err,
+                    cell_area_sum,
+                    region_area: tile_area,
+                    balance: None,
+                    score: None,
+                    rank: 0,
+                    feasibility_reason: Some(
+                        "band balance undefined (fewer than two cells)".to_string(),
+                    ),
+                };
             }
-        };
-        let score = documented_cell_score(balance);
-        rows.push(MotifThetaRow {
-            substrate_id: substrate_id.to_string(),
-            offsets: offs,
-            motifs: spec,
-            n_cells: cells.len(),
-            min_cell_area: if min_cell_area.is_finite() { min_cell_area } else { 0.0 },
-            max_area_error: max_err,
-            balance,
-            score,
-            rank: 0,
-            feasibility_reason: reason,
-        });
+        }
+    };
+    let score = documented_cell_score(balance);
+    MotifThetaRow {
+        substrate_id: substrate_id.to_string(),
+        offsets,
+        motifs: spec,
+        n_cells: cells.len(),
+        min_cell_area,
+        max_area_error: max_err,
+        cell_area_sum,
+        region_area: tile_area,
+        balance,
+        score,
+        rank: 0,
+        feasibility_reason: reason,
     }
-    rank_motif_rows(rows)
+}
+
+/// Run the motif-θ axis for one M163 motif substrate: the full per-class
+/// offset grid (5^k rows) through the landed `build_cells_with_motifs`
+/// engine, offsets relative to each class's classic angle.
+#[cfg(feature = "islamic")]
+pub fn run_motif_theta_axis(substrate_id: &str) -> Vec<MotifThetaRow> {
+    rank_motif_rows(motif_grid(substrate_id))
+}
+
+/// The motif-θ axis rows in grid order (odometer, class-0 outermost),
+/// unranked: the raw per-grid-point evaluations of the axis run.
+/// `run_motif_theta_axis` is this list plus [`rank_motif_rows`].
+#[cfg(feature = "islamic")]
+fn motif_grid(substrate_id: &str) -> Vec<MotifThetaRow> {
+    let Some((tiles, base)) = motif_template(substrate_id) else {
+        return Vec::new();
+    };
+    let k = tiles.len();
+    assert_eq!(k, base.len(), "one classic motif per substrate tile class");
+    let tile_area: f64 = tiles.iter().map(|t| shoelace_area(t).abs()).sum();
+    let mut rows = Vec::with_capacity(offset_tuples(k).len());
+    for offs in offset_tuples(k) {
+        rows.push(motif_row_for(substrate_id, &tiles, &base, tile_area, offs));
+    }
+    rows
 }
 
 /// The M170 θ-axis motif spec format, one class per ` | ` separator.
@@ -1036,8 +1206,587 @@ fn contact_ids_of(rows: &[ContactRow]) -> Vec<String> {
 }
 
 // ---------------------------------------------------------------------------
-// Tests
+// v2 item 1 — deterministic golden-section refinement (additive; v2 doc only)
 // ---------------------------------------------------------------------------
+
+/// Per-coordinate refinement provenance (one entry per refined
+/// coordinate, in refinement order).
+#[derive(Debug, Clone)]
+pub struct SweepProvenance {
+    /// The coordinate name (`delta_deg` / `theta_e_deg` / `delta_frac` /
+    /// `offset_{i}`).
+    pub coordinate: String,
+    /// The sweep bracket endpoints (lo, hi).
+    pub bracket: [f64; 2],
+    /// Total evaluations performed (one evaluation = one iteration;
+    /// the initial two points plus the bracket updates).
+    pub iterations: usize,
+    /// Bracket width at termination.
+    pub final_bracket_width: f64,
+    /// True when [`REFINEMENT_EVAL_CAP`], not the width floor,
+    /// terminated the sweep.
+    pub cap_hit: bool,
+}
+
+/// The result of one coordinate sweep: the refined value plus its
+/// provenance.
+#[derive(Debug, Clone)]
+pub struct CoordSweep {
+    /// The best-evaluated point (the refined coordinate value).
+    pub value: f64,
+    /// The objective value at `value` (`None` = every point of the
+    /// sweep was refused).
+    pub score: Option<f64>,
+    pub provenance: SweepProvenance,
+}
+
+/// One refined (off-grid) row: the parent grid row, the per-coordinate
+/// golden-section provenance, and the row at the refined coordinates
+/// (rank 0 — refined rows never join the 270-row grid ranking).
+#[derive(Debug, Clone)]
+pub struct RefinedRow {
+    /// `"contact"`, `"two_point"`, or `"motif_theta"`.
+    pub axis: &'static str,
+    pub substrate_id: String,
+    /// Parent grid-row coordinates, one per refined coordinate, in
+    /// refinement order (contact: `[δ]`; two-point: `[θ_e, δ_frac]`;
+    /// motif-θ: the per-class offsets).
+    pub parent: Vec<f64>,
+    /// The refined coordinates (same order as `parent`).
+    pub refined: Vec<f64>,
+    pub provenance: Vec<SweepProvenance>,
+    /// The v2-shaped row document at the refined coordinates (rank 0;
+    /// cell rows carry the additive `exterior_area_fraction` /
+    /// `score_v2` columns, the contact row carries none).
+    pub row_json: String,
+    /// The documented score at the refined point (`None` = refused).
+    pub score: Option<f64>,
+}
+
+impl RefinedRow {
+    /// The `refined_rows` array entry (byte-deterministic).
+    pub fn json(&self) -> String {
+        let coord_body = |vals: &[f64]| match self.axis {
+            "contact" => format!("\"delta_deg\": {}", json_f(vals[0])),
+            "two_point" => format!(
+                "\"theta_e_deg\": {}, \"delta_frac\": {}",
+                json_f(vals[0]),
+                json_f(vals[1])
+            ),
+            _ => {
+                let offs = vals.iter().map(|v| json_f(*v)).collect::<Vec<_>>().join(", ");
+                format!("\"offsets\": [{offs}]")
+            }
+        };
+        let provenance = self
+            .provenance
+            .iter()
+            .map(|p| {
+                format!(
+                    "{{\"coordinate\": {}, \"bracket\": [{}, {}], \"iterations\": {}, \"final_bracket_width\": {}, \"cap_hit\": {}}}",
+                    json_str(&p.coordinate),
+                    json_f(p.bracket[0]),
+                    json_f(p.bracket[1]),
+                    p.iterations,
+                    json_f(p.final_bracket_width),
+                    p.cap_hit,
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "{{\"axis\": {}, \"substrate_id\": {}, \"parent\": {{{}}}, \"refined\": {{{}}}, \"provenance\": [{provenance}], \"row\": {}}}",
+            json_str(self.axis),
+            json_str(&self.substrate_id),
+            coord_body(&self.parent),
+            coord_body(&self.refined),
+            self.row_json,
+        )
+    }
+}
+
+/// One deterministic coordinate-wise golden-section sweep of a single
+/// parameter over `[a, b]` under `f` (lower is better; `None` =
+/// refused = +infinity). Terminates at the FIRST of: bracket width
+/// below [`REFINEMENT_MIN_WIDTH`], or [`REFINEMENT_EVAL_CAP`] total
+/// evaluations (one evaluation = one iteration; the initial two points
+/// plus up to 38 bracket updates); which one terminated is recorded
+/// (`cap_hit`). No clamping: a coordinate value outside the engine's
+/// domain is refused, not projected back.
+///
+/// Determinism rules: an exact f-tie keeps the LEFT bracket half
+/// (`f(x1) <= f(x2)` → keep `[a, x2]`); the returned point is the
+/// best-evaluated point, exact ties going to the first-evaluated point
+/// (tracked with a strict `<`).
+pub fn golden_section_sweep(
+    coordinate: &str,
+    a: f64,
+    b: f64,
+    mut f: impl FnMut(f64) -> Option<f64>,
+) -> CoordSweep {
+    let mut lo = a;
+    let mut hi = b;
+    // The two golden interior points: x1 = lo + (1−φ)w, x2 = lo + φw.
+    let w = hi - lo;
+    let mut x1 = lo + (1.0 - INV_PHI) * w;
+    let mut x2 = lo + INV_PHI * w;
+    let mut f1 = f(x1);
+    let mut f2 = f(x2);
+    let mut iterations: usize = 2;
+    let mut best_x = x1;
+    let mut best_v = f1.unwrap_or(f64::INFINITY);
+    let mut best_opt = f1;
+    if f2.unwrap_or(f64::INFINITY) < best_v {
+        best_x = x2;
+        best_opt = f2;
+    }
+    let mut cap_hit = false;
+    while hi - lo >= REFINEMENT_MIN_WIDTH && iterations < REFINEMENT_EVAL_CAP {
+        let keep_left = f1.unwrap_or(f64::INFINITY) <= f2.unwrap_or(f64::INFINITY);
+        iterations += 1;
+        if keep_left {
+            // Keep [lo, x2]: x1 becomes the right golden point of the
+            // new bracket; one new point (the left) is evaluated.
+            let new_hi = x2;
+            let new_w = new_hi - lo;
+            let nx = lo + (1.0 - INV_PHI) * new_w;
+            let nf = f(nx);
+            let v = nf.unwrap_or(f64::INFINITY);
+            if v < best_v {
+                best_x = nx;
+                best_v = v;
+                best_opt = nf;
+            }
+            let (kept_x, kept_f) = (x1, f1);
+            hi = new_hi;
+            (x1, f1) = (nx, nf);
+            (x2, f2) = (kept_x, kept_f);
+        } else {
+            // Keep [x1, hi]: x2 becomes the left golden point of the
+            // new bracket; one new point (the right) is evaluated.
+            let new_lo = x1;
+            let new_w = hi - new_lo;
+            let nx = new_lo + INV_PHI * new_w;
+            let nf = f(nx);
+            let v = nf.unwrap_or(f64::INFINITY);
+            if v < best_v {
+                best_x = nx;
+                best_v = v;
+                best_opt = nf;
+            }
+            let (kept_x, kept_f) = (x2, f2);
+            lo = new_lo;
+            (x1, f1) = (kept_x, kept_f);
+            (x2, f2) = (nx, nf);
+        }
+    }
+    // Cap-hit only when the evaluation cap bound the sweep while the
+    // width floor was still not met (width termination wins ties).
+    if iterations >= REFINEMENT_EVAL_CAP && hi - lo >= REFINEMENT_MIN_WIDTH {
+        cap_hit = true;
+    }
+    CoordSweep {
+        value: best_x,
+        score: best_opt,
+        provenance: SweepProvenance {
+            coordinate: coordinate.to_string(),
+            bracket: [a, b],
+            iterations,
+            final_bracket_width: hi - lo,
+            cap_hit,
+        },
+    }
+}
+
+/// Grid indices of the rows selected for refinement on one substrate:
+/// the rank-1 winner first, then the strict local optima in grid order,
+/// deduplicated and capped at [`REFINEMENT_ROW_CAP`].
+///
+/// `scored` is the per-grid-row score in GRID order (row-generation
+/// order: contact δ ascending; two-point θ outer × frac inner; motif-θ
+/// odometer, class-0 outermost). Grid order equals each axis's documented
+/// coordinate tie-break, so the first min-score row in grid order is rank 1.
+fn refinement_targets(scored: &[Option<f64>]) -> Vec<usize> {
+    let n = scored.len();
+    let mut out: Vec<usize> = Vec::new();
+    // Rank-1: the global min score, first occurrence in grid order.
+    let mut best: Option<f64> = None;
+    for &s in scored.iter() {
+        if let Some(s) = s {
+            best = Some(match best {
+                Some(b) => b.min(s),
+                None => s,
+            });
+        }
+    }
+    if let Some(b) = best {
+        if let Some(i) = scored.iter().position(|&s| s == Some(b)) {
+            out.push(i);
+        }
+    }
+    // Strict local optima in grid order: a scored row strictly below BOTH
+    // linear neighbours. Boundary rows never qualify; a refused (None)
+    // neighbour disqualifies the row.
+    for i in 1..n.saturating_sub(1) {
+        let (Some(s), Some(sl), Some(sr)) = (scored[i], scored[i - 1], scored[i + 1]) else {
+            continue;
+        };
+        if s < sl && s < sr {
+            out.push(i);
+        }
+    }
+    // Dedup, preserving first occurrence (rank-1 may also be a local optimum).
+    let mut deduped: Vec<usize> = Vec::new();
+    for &i in &out {
+        if !deduped.contains(&i) {
+            deduped.push(i);
+        }
+    }
+    deduped.truncate(REFINEMENT_ROW_CAP);
+    deduped
+}
+
+/// Distinct contact substrate ids, in first-appearance order.
+fn distinct_ids_contact(rows: &[ContactRow]) -> Vec<String> {
+    let mut seen: Vec<String> = Vec::new();
+    for r in rows {
+        if !seen.contains(&r.substrate_id) {
+            seen.push(r.substrate_id.clone());
+        }
+    }
+    seen
+}
+
+/// One substrate's contact rows restored to grid order (δ ascending —
+/// which equals the documented δ tie-break, so this recovers the
+/// row-generation order the ranking fn then re-sorts).
+fn grid_order_contact<'a>(rows: &'a [ContactRow], id: &str) -> Vec<&'a ContactRow> {
+    let mut v: Vec<&'a ContactRow> = rows.iter().filter(|r| r.substrate_id == id).collect();
+    v.sort_by(|a, b| a.delta_deg.partial_cmp(&b.delta_deg).unwrap());
+    v
+}
+
+/// Refine the selected contact-axis rows for one substrate: one δ bracket
+/// over parent ± [`REFINEMENT_ANGLE_BRACKET`]. The substrate tiling is
+/// generated once and reused across every evaluation of the sweep.
+fn refine_contact_axis(substrate_id: &str, region: &BBox, targets: &[&ContactRow]) -> Vec<RefinedRow> {
+    if targets.is_empty() {
+        return Vec::new();
+    }
+    let reg = crate::registry();
+    let Some(tiling) = reg.get(substrate_id) else {
+        return Vec::new();
+    };
+    let params = params_at_default(tiling);
+    let result = tiling.generate(&params, &Query { region: *region });
+    if result.message.is_some() {
+        // The whole axis is refused: no scored rows to refine.
+        return Vec::new();
+    }
+    let tiles = result.tiles;
+    let mut out = Vec::new();
+    for parent in targets {
+        let delta = parent.delta_deg;
+        let sweep = golden_section_sweep(
+            "delta_deg",
+            delta - REFINEMENT_ANGLE_BRACKET,
+            delta + REFINEMENT_ANGLE_BRACKET,
+            |d| contact_delta_row(substrate_id, &tiles, region, d).score,
+        );
+        let row = contact_delta_row(substrate_id, &tiles, region, sweep.value);
+        out.push(RefinedRow {
+            axis: "contact",
+            substrate_id: substrate_id.to_string(),
+            parent: vec![delta],
+            refined: vec![sweep.value],
+            provenance: vec![sweep.provenance],
+            row_json: contact_row_json(&row),
+            score: row.score,
+        });
+    }
+    out
+}
+
+/// One substrate's two-point rows restored to grid order (θ outer × frac
+/// inner, both ascending — the documented (θ_e, δ_frac) tie-break).
+#[cfg(feature = "islamic")]
+fn grid_order_two_point<'a>(rows: &'a [TwoPointRow], id: &str) -> Vec<&'a TwoPointRow> {
+    let mut v: Vec<&'a TwoPointRow> = rows.iter().filter(|r| r.substrate_id == id).collect();
+    v.sort_by(|a, b| {
+        a.theta_e_deg
+            .partial_cmp(&b.theta_e_deg)
+            .unwrap()
+            .then(a.delta_frac.partial_cmp(&b.delta_frac).unwrap())
+    });
+    v
+}
+
+/// Refine the selected two-point rows for one substrate: θ_e over parent
+/// ± [`REFINEMENT_ANGLE_BRACKET`] at the parent split, then δ_frac over
+/// parent ± [`REFINEMENT_FRAC_BRACKET`] at the refined θ_e (fixed order
+/// θ_e → δ_frac, one pass).
+#[cfg(feature = "islamic")]
+fn refine_two_point_axis(substrate_id: &str, targets: &[&TwoPointRow]) -> Vec<RefinedRow> {
+    if targets.is_empty() {
+        return Vec::new();
+    }
+    let Some(tiles) = two_point_template(substrate_id) else {
+        return Vec::new();
+    };
+    let edge0 = class0_edge_len(&tiles);
+    let tile_area: f64 = tiles.iter().map(|t| shoelace_area(t).abs()).sum();
+    let mut out = Vec::new();
+    for parent in targets {
+        let sweep_theta = golden_section_sweep(
+            "theta_e_deg",
+            parent.theta_e_deg - REFINEMENT_ANGLE_BRACKET,
+            parent.theta_e_deg + REFINEMENT_ANGLE_BRACKET,
+            |t| two_point_row(substrate_id, &tiles, edge0, tile_area, t, parent.delta_frac).score,
+        );
+        let sweep_frac = golden_section_sweep(
+            "delta_frac",
+            parent.delta_frac - REFINEMENT_FRAC_BRACKET,
+            parent.delta_frac + REFINEMENT_FRAC_BRACKET,
+            |fr| {
+                two_point_row(substrate_id, &tiles, edge0, tile_area, sweep_theta.value, fr).score
+            },
+        );
+        let row = two_point_row(
+            substrate_id,
+            &tiles,
+            edge0,
+            tile_area,
+            sweep_theta.value,
+            sweep_frac.value,
+        );
+        out.push(RefinedRow {
+            axis: "two_point",
+            substrate_id: substrate_id.to_string(),
+            parent: vec![parent.theta_e_deg, parent.delta_frac],
+            refined: vec![sweep_theta.value, sweep_frac.value],
+            provenance: vec![sweep_theta.provenance, sweep_frac.provenance],
+            row_json: two_point_row_json_v2(&row),
+            score: row.score,
+        });
+    }
+    out
+}
+
+/// One substrate's motif-θ rows restored to grid order (odometer,
+/// class-0 outermost — lexicographic over the offset tuple).
+#[cfg(feature = "islamic")]
+fn grid_order_motif<'a>(rows: &'a [MotifThetaRow], id: &str) -> Vec<&'a MotifThetaRow> {
+    let mut v: Vec<&'a MotifThetaRow> = rows.iter().filter(|r| r.substrate_id == id).collect();
+    v.sort_by(|a, b| a.offsets.partial_cmp(&b.offsets).unwrap());
+    v
+}
+
+/// Refine the selected motif-θ rows for one substrate: each class's offset
+/// over parent ± [`REFINEMENT_ANGLE_BRACKET`] in class-index order
+/// (coordinate-wise — an earlier class holds its refined value while a
+/// later class is still at its parent offset).
+#[cfg(feature = "islamic")]
+fn refine_motif_axis(substrate_id: &str, targets: &[&MotifThetaRow]) -> Vec<RefinedRow> {
+    if targets.is_empty() {
+        return Vec::new();
+    }
+    let Some((tiles, base)) = motif_template(substrate_id) else {
+        return Vec::new();
+    };
+    let tile_area: f64 = tiles.iter().map(|t| shoelace_area(t).abs()).sum();
+    let mut out = Vec::new();
+    for parent in targets {
+        let mut cur = parent.offsets.clone();
+        let mut provenance = Vec::new();
+        for i in 0..cur.len() {
+            let sweep = golden_section_sweep(
+                &format!("offset_{i}"),
+                cur[i] - REFINEMENT_ANGLE_BRACKET,
+                cur[i] + REFINEMENT_ANGLE_BRACKET,
+                |off| {
+                    let mut o = cur.clone();
+                    o[i] = off;
+                    motif_row_for(substrate_id, &tiles, &base, tile_area, o).score
+                },
+            );
+            cur[i] = sweep.value;
+            provenance.push(sweep.provenance);
+        }
+        let row = motif_row_for(substrate_id, &tiles, &base, tile_area, cur.clone());
+        out.push(RefinedRow {
+            axis: "motif_theta",
+            substrate_id: substrate_id.to_string(),
+            parent: parent.offsets.clone(),
+            refined: cur,
+            provenance,
+            row_json: motif_row_json_v2(&row),
+            score: row.score,
+        });
+    }
+    out
+}
+
+/// The full v2 refinement pass over a search outcome: for each substrate
+/// on each axis, the rank-1 winner plus its strict local optima (capped at
+/// [`REFINEMENT_ROW_CAP`]) each get one deterministic coordinate-wise
+/// golden-section sweep. Axis order is contact → two-point → motif-θ
+/// (k=2 before k=3 within motif-θ, matching substrate order); within a
+/// substrate, rank-1 first then grid order.
+pub fn run_refinement(outcome: &SearchOutcome, region: &BBox) -> Vec<RefinedRow> {
+    let mut out: Vec<RefinedRow> = Vec::new();
+
+    // Contact axis (not islamic-gated).
+    for id in distinct_ids_contact(&outcome.contact_rows) {
+        let grid = grid_order_contact(&outcome.contact_rows, &id);
+        let scored: Vec<Option<f64>> = grid.iter().map(|r| r.score).collect();
+        let targets: Vec<&ContactRow> =
+            refinement_targets(&scored).iter().map(|&i| grid[i]).collect();
+        out.extend(refine_contact_axis(&id, region, &targets));
+    }
+
+    #[cfg(feature = "islamic")]
+    {
+        for &id in TWO_POINT_SUBSTRATES.iter() {
+            let grid = grid_order_two_point(&outcome.two_point_rows, id);
+            if grid.is_empty() {
+                continue;
+            }
+            let scored: Vec<Option<f64>> = grid.iter().map(|r| r.score).collect();
+            let targets: Vec<&TwoPointRow> =
+                refinement_targets(&scored).iter().map(|&i| grid[i]).collect();
+            out.extend(refine_two_point_axis(id, &targets));
+        }
+        for &id in MOTIF_THETA_SUBSTRATES.iter() {
+            let grid = grid_order_motif(&outcome.motif_rows, id);
+            if grid.is_empty() {
+                continue;
+            }
+            let scored: Vec<Option<f64>> = grid.iter().map(|r| r.score).collect();
+            let targets: Vec<&MotifThetaRow> =
+                refinement_targets(&scored).iter().map(|&i| grid[i]).collect();
+            out.extend(refine_motif_axis(id, &targets));
+        }
+    }
+
+    out
+}
+
+// ---------------------------------------------------------------------------
+// v2 item 2 — additive cell-axis breadth (D_cell) + v2 leaderboard emission
+// ---------------------------------------------------------------------------
+
+/// The documented v2 cell-axis consumer ordering (the v2 document's
+/// `tie_break_cells` field): score_v2 ascending, then
+/// exterior_area_fraction (D_cell) ascending — the equal-balance case
+/// where the v1 scores tie — then the v1 deterministic coordinate
+/// tie-breaks (two-point: theta_e_deg asc, delta_frac asc; motif-θ:
+/// offsets lexicographic asc). v2 does NOT re-rank the emitted grid rows
+/// (they keep their v1 ranks); this comparator documents and pins the
+/// order a v2 consumer would apply.
+///
+/// Key tuple: (score_v2, exterior_area_fraction, theta_e_deg, delta_frac,
+/// &offsets). motif-θ rows pass 0.0 for theta_e_deg/delta_frac and their
+/// class offsets; two-point rows pass empty offsets.
+pub fn v2_cell_tie_break(
+    a: &(f64, f64, f64, f64, &[f64]),
+    b: &(f64, f64, f64, f64, &[f64]),
+) -> std::cmp::Ordering {
+    a.0.total_cmp(&b.0)
+        .then_with(|| a.1.total_cmp(&b.1))
+        .then_with(|| a.2.total_cmp(&b.2))
+        .then_with(|| a.3.total_cmp(&b.3))
+        .then_with(|| {
+            for i in 0..a.4.len().min(b.4.len()) {
+                let c = a.4[i].total_cmp(&b.4[i]);
+                if c != std::cmp::Ordering::Equal {
+                    return c;
+                }
+            }
+            a.4.len().cmp(&b.4.len())
+        })
+}
+
+/// v2 two-point row: the v1 row JSON plus the additive
+/// `exterior_area_fraction` (D_cell) and `score_v2` columns. The v1
+/// fields (including `score` and `rank`) are untouched.
+#[cfg(feature = "islamic")]
+fn two_point_row_json_v2(r: &TwoPointRow) -> String {
+    let d = exterior_area_fraction(r.cell_area_sum, r.region_area);
+    let v2 = documented_cell_score_v2(r.balance, d);
+    let base = two_point_row_json(r);
+    debug_assert!(base.ends_with('}'));
+    let body = &base[..base.len() - 1];
+    format!(
+        "{body}, \"exterior_area_fraction\": {}, \"score_v2\": {}}}",
+        json_f(d),
+        json_opt(v2)
+    )
+}
+
+/// v2 motif-θ row: the v1 row JSON plus the additive
+/// `exterior_area_fraction` (D_cell) and `score_v2` columns. The v1
+/// fields (including `score` and `rank`) are untouched.
+#[cfg(feature = "islamic")]
+fn motif_row_json_v2(r: &MotifThetaRow) -> String {
+    let d = exterior_area_fraction(r.cell_area_sum, r.region_area);
+    let v2 = documented_cell_score_v2(r.balance, d);
+    let base = motif_row_json(r);
+    debug_assert!(base.ends_with('}'));
+    let body = &base[..base.len() - 1];
+    format!(
+        "{body}, \"exterior_area_fraction\": {}, \"score_v2\": {}}}",
+        json_f(d),
+        json_opt(v2)
+    )
+}
+
+/// The v2 leaderboard document (byte-deterministic): the v1 document's
+/// shape and top-level field order, with the additive v2 items layered
+/// on — the schema id becomes `theta-search-leaderboard/v2`,
+/// `score_formula_cells` documents the v2 formula, cell-axis rows carry
+/// `exterior_area_fraction` + `score_v2` as additive trailing columns
+/// (the v1 `score`/`rank` are untouched), an additive `tie_break_cells`
+/// field documents the v2 consumer ordering, and an additive
+/// `refined_rows` array carries the continuous-refinement results. The
+/// 270 v1 grid rows are byte-identical between v1 and v2 (hard gate).
+pub fn leaderboard_json_v2(outcome: &SearchOutcome, region: &BBox) -> String {
+    let refined = run_refinement(outcome, region);
+    leaderboard_json_v2_with(outcome, &refined)
+}
+
+/// The v2 leaderboard document built from a precomputed refinement pass
+/// (the same emission as [`leaderboard_json_v2`], minus the refinement
+/// run itself — the test-bundle entry point that refines once).
+pub fn leaderboard_json_v2_with(outcome: &SearchOutcome, refined: &[RefinedRow]) -> String {
+    let contact: Vec<String> = outcome.contact_rows.iter().map(contact_row_json).collect();
+    #[cfg(feature = "islamic")]
+    let tp: Vec<String> = outcome.two_point_rows.iter().map(two_point_row_json_v2).collect();
+    #[cfg(feature = "islamic")]
+    let mo: Vec<String> = outcome.motif_rows.iter().map(motif_row_json_v2).collect();
+    #[cfg(not(feature = "islamic"))]
+    let tp: Vec<String> = Vec::new();
+    #[cfg(not(feature = "islamic"))]
+    let mo: Vec<String> = Vec::new();
+    let contact_ids = contact_ids_of(&outcome.contact_rows);
+    let refined_json: Vec<String> = refined.iter().map(RefinedRow::json).collect();
+    format!(
+        "{{\"schema\": \"theta-search-leaderboard/v2\", \"region\": {{\"min\": [{}, {}], \"max\": [{}, {}]}}, \"substrates\": {{\"contact\": [{}], \"two_point\": [{}], \"motif_theta\": [{}]}}, \"sort\": {{\"contact\": \"score asc, delta_deg asc (refused sink, rank 0)\", \"two_point\": \"score asc, theta_e_deg asc, delta_frac asc (refused sink, rank 0)\", \"motif_theta\": \"score asc, offsets lexicographic (refused sink, rank 0)\"}}, \"score_formula_contact\": \"{} * (1 - band_balance) + 1/(1 + crossing_density); band_balance = 1 - CV(2*abs(area)/perimeter over interior fill faces); refused rows (no fill faces / < 2 interior faces) sink with rank 0\", \"score_formula_cells\": \"{} * (1 - band_balance) + 1/(1 + exterior_area_fraction); exterior_area_fraction = 1 - (sum of bounded cell areas / fundamental-domain tile area); over the complete fundamental-domain partition; refused rows (engine infeasible / area identity failed) sink with rank 0\", \"tie_break_cells\": \"score_v2 asc, then exterior_area_fraction asc (equal balance), then v1 coordinate tie-breaks (theta_e_deg/delta_frac asc; offsets lexicographic)\", \"refinement\": \"golden-section, per-coordinate, one deterministic sweep per refined row: angle brackets parent ± 5.0 degrees, delta_frac ± 0.1 absolute; terminate at 40 evaluations or bracket width < 1e-3 (degrees for angles, absolute for delta_frac), whichever comes first (per-coordinate cap_hit records cap termination); selected rows = rank-1 winner + strict local optima (score strictly below both grid neighbors, in grid order), capped at 4 per substrate (rank-1 first); priority contact → two_point → motif_theta (k=2 before k=3); refined rows carry rank 0 and never join the 270-row grid ranking\", \"freedom_space\": {{\"contact\": \"|delta_grid(substrate)| rows per substrate (17 base + M165 envelope refinement)\", \"two_point\": \"|THETA grid| * |DELTA grid| = 7 * 6 = 42 rows per substrate\", \"motif_theta\": \"5^k rows per substrate (k = tile classes) = 25 + 125\"}}, \"refused_count\": {}, \"contact_rows\": [{}], \"two_point_rows\": [{}], \"motif_theta_rows\": [{}], \"refined_rows\": [{}]}}",
+        json_f(REGION.min.x),
+        json_f(REGION.min.y),
+        json_f(REGION.max.x),
+        json_f(REGION.max.y),
+        contact_ids.join(", "),
+        TWO_POINT_SUBSTRATES.iter().map(|s| json_str(s)).collect::<Vec<_>>().join(", "),
+        MOTIF_THETA_SUBSTRATES.iter().map(|s| json_str(s)).collect::<Vec<_>>().join(", "),
+        BALANCE_WEIGHT,
+        BALANCE_WEIGHT,
+        outcome.refused_count(),
+        contact.join(", "),
+        tp.join(", "),
+        mo.join(", "),
+        refined_json.join(", "),
+    )
+}
 
 #[cfg(test)]
 mod tests {
@@ -1365,5 +2114,499 @@ mod tests {
         if let (Some(fr), Some(ls)) = (first_refused, last_scored) {
             assert!(fr > ls, "refused rows must sink");
         }
+    }
+
+    // -----------------------------------------------------------------
+    // v2 extension (22h(b) items 1 + 2): additive schema + refinement
+    // -----------------------------------------------------------------
+
+    /// One full v2 pipeline run, shared across the v2 tests: the search
+    /// outcome, the v1 document, the refinement pass, and the v2
+    /// document built from the precomputed refinement (the
+    /// [`leaderboard_json_v2`] entry minus the refinement run, so the
+    /// heavy pass happens exactly once per test binary).
+    struct V2Bundle {
+        outcome: SearchOutcome,
+        v1: String,
+        refined: Vec<RefinedRow>,
+        v2: String,
+    }
+
+    static V2_BUNDLE: std::sync::OnceLock<V2Bundle> = std::sync::OnceLock::new();
+
+    fn bundle() -> &'static V2Bundle {
+        V2_BUNDLE.get_or_init(|| {
+            let outcome = run_search(&CONTACT_CHECK_IDS, &REGION);
+            let v1 = leaderboard_json(&outcome);
+            let refined = run_refinement(&outcome, &REGION);
+            let v2 = leaderboard_json_v2_with(&outcome, &refined);
+            V2Bundle { outcome, v1, refined, v2 }
+        })
+    }
+
+    #[test]
+    fn v1_document_length_and_byte_identity_gate() {
+        // The 22h(b) hard gate: the v1 270-row document must stay
+        // byte-identical to the pre-change M252 bank (sha256
+        // 3b8844191508f786702cde42a67d6986be528f6077554eff50a54ff9f4a8e53a,
+        // 100323 bytes — shell-verified against the banked pre-change
+        // artifact in the extension report; no sha2 dependency in-tree,
+        // so the length pin plus the in-test two-run identity carry the
+        // gate).
+        let b = bundle();
+        assert_eq!(b.v1.len(), 100323, "v1 document byte-length pin");
+        assert!(b.v1.contains("\"schema\": \"theta-search-leaderboard/v1\""));
+        let again = leaderboard_json(&run_search(&CONTACT_CHECK_IDS, &REGION));
+        assert_eq!(again, b.v1, "v1 two-run byte identity");
+    }
+
+    #[test]
+    fn v2_leaderboard_is_additive_to_v1() {
+        let b = bundle();
+        // Schema bump; the v2 formula replaces v1's in
+        // `score_formula_cells` (verbatim, as documented in the row
+        // data), and the additive `tie_break_cells` + `refinement`
+        // fields are present.
+        assert!(b.v2.contains("\"schema\": \"theta-search-leaderboard/v2\""));
+        assert!(
+            b.v2.contains(
+                "\"score_formula_cells\": \"100 * (1 - band_balance) + 1/(1 + \
+                 exterior_area_fraction); exterior_area_fraction = 1 - (sum of bounded cell areas \
+                 / fundamental-domain tile area); over the complete fundamental-domain partition; \
+                 refused rows (engine infeasible / area identity failed) sink with rank 0\""
+            ),
+            "v2 score_formula_cells verbatim"
+        );
+        assert!(
+            b.v2.contains(
+                "\"tie_break_cells\": \"score_v2 asc, then exterior_area_fraction asc (equal \
+                 balance), then v1 coordinate tie-breaks (theta_e_deg/delta_frac asc; offsets \
+                 lexicographic)\""
+            ),
+            "v2 tie_break_cells verbatim"
+        );
+        assert!(b.v2.contains("\"refinement\": \"golden-section, per-coordinate"));
+        // Top-level field order: the v1 order plus `tie_break_cells`
+        // and `refinement` right after `score_formula_cells`, and
+        // `refined_rows` appended last.
+        let order = [
+            "\"schema\"",
+            "\"region\"",
+            "\"substrates\"",
+            "\"sort\"",
+            "\"score_formula_contact\"",
+            "\"score_formula_cells\"",
+            "\"tie_break_cells\"",
+            "\"refinement\"",
+            "\"freedom_space\"",
+            "\"refused_count\"",
+            "\"contact_rows\"",
+            "\"two_point_rows\"",
+            "\"motif_theta_rows\"",
+            "\"refined_rows\"",
+        ];
+        let mut pos = 0usize;
+        for key in order {
+            let p = b
+                .v2
+                .find(key)
+                .unwrap_or_else(|| panic!("missing top-level key {key}"));
+            assert!(p >= pos, "top-level key order broken at {key}");
+            pos = p;
+        }
+        // Contact rows: the v1 rows are byte-identical inside the v2
+        // document and carry NO additive columns (the contact axis is
+        // untouched).
+        for r in &b.outcome.contact_rows {
+            let v1j = contact_row_json(r);
+            assert!(b.v2.contains(&v1j), "v1 contact row absent from v2");
+            assert!(
+                !b.v2.contains(&format!("{}, \"exterior_area_fraction\":", &v1j[..v1j.len() - 1])),
+                "contact rows must carry no additive columns"
+            );
+        }
+        // Every refined row's embedded row document is present verbatim.
+        for r in &b.refined {
+            assert!(b.v2.contains(&r.row_json), "refined row_json absent from v2");
+        }
+        #[cfg(feature = "islamic")]
+        {
+            // Cell rows: the v2 row is the v1 row with two additive
+            // trailing columns; the exact v1 row (closing brace
+            // intact) must NOT survive into v2. The hankin engine
+            // partitions the fundamental domain exactly (area identity
+            // < 1e-9), so the D_cell term is degenerate: D_cell ≈ 0 and
+            // score_v2 = score + 1/(1 + D_cell) = score + 1.
+            let mut last = 0usize;
+            for r in &b.outcome.two_point_rows {
+                let v1j = two_point_row_json(r);
+                let v2j = two_point_row_json_v2(r);
+                assert!(b.v2.contains(&v2j), "two-point v2 row absent");
+                assert!(
+                    !b.v2.contains(&v1j),
+                    "exact v1 two-point row must not survive into v2"
+                );
+                assert!(
+                    b.v2.contains(&format!("{}, \"exterior_area_fraction\":", &v1j[..v1j.len() - 1])),
+                    "two-point v2 row = v1 prefix + additive columns"
+                );
+                let p = b.v2.find(&v2j).expect("located above");
+                assert!(p > last, "two-point row order preserved (v2 = v1 order)");
+                last = p;
+                let d = exterior_area_fraction(r.cell_area_sum, r.region_area);
+                if let Some(s) = r.score {
+                    assert!(d.abs() < 1e-6, "D_cell degenerate, got {d}");
+                    assert!(
+                        (r.cell_area_sum - r.region_area).abs() < 1e-6,
+                        "partition area identity"
+                    );
+                    let v2s = documented_cell_score_v2(r.balance, d).unwrap();
+                    assert!(
+                        (v2s - (s + 1.0)).abs() < 1e-4,
+                        "score_v2 = score + 1, got {v2s} (score {s})"
+                    );
+                } else {
+                    assert_eq!(d, 1.0, "refused: empty partition → D_cell = 1");
+                    assert!(v2j.contains("\"score_v2\": null"), "refused → score_v2 null");
+                }
+            }
+            let mut last = 0usize;
+            for r in &b.outcome.motif_rows {
+                let v1j = motif_row_json(r);
+                let v2j = motif_row_json_v2(r);
+                assert!(b.v2.contains(&v2j), "motif v2 row absent");
+                assert!(
+                    !b.v2.contains(&v1j),
+                    "exact v1 motif row must not survive into v2"
+                );
+                let p = b.v2.find(&v2j).expect("located above");
+                assert!(p > last, "motif row order preserved (v2 = v1 order)");
+                last = p;
+                let d = exterior_area_fraction(r.cell_area_sum, r.region_area);
+                if let Some(s) = r.score {
+                    assert!(d.abs() < 1e-6, "D_cell degenerate, got {d}");
+                    assert!(
+                        (r.cell_area_sum - r.region_area).abs() < 1e-6,
+                        "partition area identity"
+                    );
+                    let v2s = documented_cell_score_v2(r.balance, d).unwrap();
+                    assert!(
+                        (v2s - (s + 1.0)).abs() < 1e-4,
+                        "score_v2 = score + 1, got {v2s} (score {s})"
+                    );
+                } else {
+                    assert_eq!(d, 1.0, "refused: empty partition → D_cell = 1");
+                    assert!(v2j.contains("\"score_v2\": null"), "refused → score_v2 null");
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "islamic")]
+    #[test]
+    fn d_cell_pinned_on_hand_checkable_row() {
+        // Pure-function pins (hand arithmetic): D_cell =
+        // 1 − (Σ cell areas)/(region area).
+        assert_eq!(exterior_area_fraction(1.0, 1.0), 0.0);
+        assert_eq!(exterior_area_fraction(0.0, 1.0), 1.0);
+        assert_eq!(exterior_area_fraction(0.5, 1.0), 0.5);
+        assert_eq!(exterior_area_fraction(0.5, 0.0), 0.0, "empty region → 0");
+        assert_eq!(documented_cell_score_v2(Some(1.0), 0.0), Some(1.0));
+        assert_eq!(documented_cell_score_v2(Some(0.5), 0.0), Some(51.0));
+        assert_eq!(documented_cell_score_v2(None, 0.5), None);
+        // Hand-checkable row: the classic two-point square (θ_e = 45°,
+        // δ_frac = 0.5). The substrate's fundamental domain is ONE unit
+        // square (area exactly 1.0), and the hankin engine's 7-cell
+        // classic partition (4 triangles + 2 pentagons + 1 decagon) is
+        // area-exact (the v1 row's max_area_error is 0). So D_cell =
+        // 1 − 1/1 = 0 exactly and score_v2 = score + 1 exactly — the
+        // v1/v2 ordering is identical on this axis by construction.
+        let b = bundle();
+        let r = b
+            .outcome
+            .two_point_rows
+            .iter()
+            .find(|r| {
+                r.substrate_id == "hankin-square-two-point"
+                    && (r.theta_e_deg - 45.0).abs() < 1e-9
+                    && (r.delta_frac - 0.5).abs() < 1e-9
+            })
+            .expect("classic (45°, 0.5) row");
+        assert_eq!(r.region_area, 1.0, "unit-square fundamental domain");
+        assert_eq!(r.n_cells, 7, "classic face count");
+        assert_eq!(r.max_area_error, 0.0, "partition is area-exact");
+        assert_eq!(r.cell_area_sum, 1.0, "Σ cell areas = tile area");
+        let d = exterior_area_fraction(r.cell_area_sum, r.region_area);
+        assert_eq!(d, 0.0, "D_cell = 0 on the exact partition");
+        assert_eq!(
+            documented_cell_score_v2(r.balance, d),
+            r.score.map(|s| s + 1.0),
+            "score_v2 = score + 1/(1 + 0) = score + 1"
+        );
+    }
+
+    #[test]
+    fn v2_tie_break_pins() {
+        use std::cmp::Ordering::{Equal, Greater, Less};
+        let base = (1.0, 0.25, 30.0, 0.5, &[] as &[f64]);
+        assert_eq!(
+            v2_cell_tie_break(&base, &(1.0, 0.25, 30.0, 0.5, &[] as &[f64])),
+            Equal
+        );
+        // Level 1: score_v2 ascending.
+        let hi_score = (2.0, 0.0, 0.0, 0.0, &[] as &[f64]);
+        assert_eq!(v2_cell_tie_break(&base, &hi_score), Less);
+        assert_eq!(v2_cell_tie_break(&hi_score, &base), Greater);
+        // Level 2: D_cell ascending at equal score (the equal-balance
+        // case the breadth term exists to break).
+        let lo_d = (1.0, 0.1, 30.0, 0.5, &[] as &[f64]);
+        assert_eq!(v2_cell_tie_break(&lo_d, &base), Less);
+        assert_eq!(v2_cell_tie_break(&base, &lo_d), Greater);
+        // Level 3: the v1 deterministic coordinate tie-breaks.
+        assert_eq!(
+            v2_cell_tie_break(&base, &(1.0, 0.25, 31.0, 0.5, &[] as &[f64])),
+            Less
+        );
+        assert_eq!(
+            v2_cell_tie_break(&(1.0, 0.25, 30.0, 0.4, &[] as &[f64]), &base),
+            Less
+        );
+        // Level 4: offsets lexicographic (motif-θ shape passes 0.0 for
+        // theta/frac), shorter tuple first at a full prefix tie.
+        assert_eq!(
+            v2_cell_tie_break(&(1.0, 0.25, 0.0, 0.0, &[1.0, 0.0] as &[f64]),
+                              &(1.0, 0.25, 0.0, 0.0, &[1.0, 2.0] as &[f64])),
+            Less
+        );
+        assert_eq!(
+            v2_cell_tie_break(&(1.0, 0.25, 0.0, 0.0, &[] as &[f64]),
+                              &(1.0, 0.25, 0.0, 0.0, &[5.0] as &[f64])),
+            Less
+        );
+        // Full mixed order: D_cell decides before coordinates, the
+        // higher score_v2 always sinks last.
+        let mut v: Vec<(f64, f64, f64, f64, Vec<f64>)> = vec![
+            (1.0, 0.25, 30.0, 0.5, vec![5.0]),
+            (2.0, 0.00, 0.0, 0.0, vec![0.0]),
+            (1.0, 0.10, 99.0, 9.0, vec![]),
+            (1.0, 0.25, 30.0, 0.5, vec![]),
+        ];
+        v.sort_by(|a, b| {
+            v2_cell_tie_break(&(a.0, a.1, a.2, a.3, &a.4), &(b.0, b.1, b.2, b.3, &b.4))
+        });
+        assert_eq!(v[0], (1.0, 0.10, 99.0, 9.0, Vec::new()), "D_cell before coordinates");
+        assert_eq!(v[1], (1.0, 0.25, 30.0, 0.5, Vec::new()), "empty offsets first at full tie");
+        assert_eq!(v[2], (1.0, 0.25, 30.0, 0.5, vec![5.0]));
+        assert_eq!(v[3], (2.0, 0.0, 0.0, 0.0, vec![0.0]), "highest score_v2 sinks");
+        assert!(v
+            .iter()
+            .zip(v.iter().skip(1))
+            .all(|(a, b)| {
+                v2_cell_tie_break(&(a.0, a.1, a.2, a.3, &a.4), &(b.0, b.1, b.2, b.3, &b.4)) == Less
+            }));
+    }
+
+    /// Pin one refined row: axis, substrate, parent coordinates,
+    /// refined coordinates (1e-9), the documented score, and the
+    /// per-coordinate sweep provenance (bracket = parent ± half-width,
+    /// width-floor termination — 22 evaluations on a 10° angle bracket,
+    /// 14 on a 0.2 frac bracket — with `cap_hit` false and the final
+    /// width inside (6e-4, 1e-3)).
+    #[cfg(feature = "islamic")]
+    fn pin_refined(
+        r: &RefinedRow,
+        axis: &str,
+        substrate: &str,
+        parent: &[f64],
+        refined: &[f64],
+        score: Option<f64>,
+        half_widths: &[f64],
+        iters: &[usize],
+    ) {
+        assert_eq!(r.axis, axis, "{substrate}: axis");
+        assert_eq!(r.substrate_id, substrate);
+        assert_eq!(r.parent, parent, "{substrate}: parent");
+        assert_eq!(r.refined.len(), refined.len());
+        for (i, &want) in refined.iter().enumerate() {
+            assert!(
+                (r.refined[i] - want).abs() < 1e-9,
+                "{substrate} {axis} coord {i}: got {}, want {want}",
+                r.refined[i]
+            );
+        }
+        match (r.score, score) {
+            (None, None) => {}
+            (Some(g), Some(w)) => assert!((g - w).abs() < 1e-9, "{substrate}: score = {g} (want {w})"),
+            other => panic!("{substrate}: score mismatch {other:?}"),
+        }
+        assert_eq!(r.provenance.len(), refined.len(), "{substrate}: provenance len");
+        for (i, p) in r.provenance.iter().enumerate() {
+            let hw = half_widths[i];
+            assert_eq!(p.bracket, [parent[i] - hw, parent[i] + hw], "{substrate}: bracket {i}");
+            assert_eq!(p.iterations, iters[i], "{substrate}: iterations {i}");
+            assert!(
+                p.final_bracket_width < 1e-3,
+                "{substrate}: width {i} = {}",
+                p.final_bracket_width
+            );
+            assert!(
+                p.final_bracket_width > 6e-4,
+                "{substrate}: width {i} = {}",
+                p.final_bracket_width
+            );
+            assert!(!p.cap_hit, "{substrate}: cap hit {i}");
+        }
+    }
+
+    #[cfg(feature = "islamic")]
+    #[test]
+    fn refinement_set_selection_and_provenance_pinned() {
+        // The full v2 refinement census: 18 rows — 2 contact + 8
+        // two-point (4 per substrate) + 8 motif-θ (4 per substrate),
+        // in the documented priority order contact → two_point →
+        // motif_theta (k=2 before k=3), rank-1 first then grid order
+        // within each substrate. Every sweep terminates on the width
+        // floor (22 evaluations, 10° angle bracket; 14 evaluations,
+        // 0.2 frac bracket), no cap hit. Values pinned from the probe
+        // run: shortest-roundtrip f64 literals at 1e-9.
+        let b = bundle();
+        assert_eq!(b.refined.len(), 18);
+        let ang_hw: &[f64] = &[5.0];
+        let ang_iters: &[usize] = &[22];
+        let tp_hw: &[f64] = &[5.0, 0.1];
+        let tp_iters: &[usize] = &[22, 14];
+        let m2_hw: &[f64] = &[5.0, 5.0];
+        let m2_iters: &[usize] = &[22, 22];
+        let m3_hw: &[f64] = &[5.0, 5.0, 5.0];
+        let m3_iters: &[usize] = &[22, 22, 22];
+
+        // Contact axis: both parents refine (and are refused — see
+        // `contact_refinement_is_all_refused`).
+        pin_refined(&b.refined[0], "contact", "square",
+            &[45.0], &[43.819660112501055], None, ang_hw, ang_iters);
+        pin_refined(&b.refined[1], "contact", "truncated-square",
+            &[90.0], &[88.81966011250105], None, ang_hw, ang_iters);
+
+        // Two-point, hankin-square-two-point: targets (30,0) [rank-1
+        // winner], (35,0), (35,0.5), (40,0.5) [strict local optima,
+        // grid order].
+        pin_refined(&b.refined[2], "two_point", "hankin-square-two-point",
+            &[30.0, 0.0], &[25.000252506123434, -7.331374358573702e-5],
+            Some(3.3974673471031114), tp_hw, tp_iters);
+        pin_refined(&b.refined[3], "two_point", "hankin-square-two-point",
+            &[35.0, 0.0], &[30.000252506123434, -7.331374358573702e-5],
+            Some(13.657096162759252), tp_hw, tp_iters);
+        pin_refined(&b.refined[4], "two_point", "hankin-square-two-point",
+            &[35.0, 0.5], &[36.479700545730225, 0.57522426798755],
+            Some(21.30095547630321), tp_hw, tp_iters);
+        pin_refined(&b.refined[5], "two_point", "hankin-square-two-point",
+            &[40.0, 0.5], &[36.479652321351836, 0.57522426798755],
+            Some(21.30101488566466), tp_hw, tp_iters);
+
+        // Two-point, hankin-hex-two-point: targets (30,0.5) [rank-1],
+        // (35,0.5), (40,0.5), (45,0.5).
+        pin_refined(&b.refined[6], "two_point", "hankin-hex-two-point",
+            &[30.0, 0.5], &[25.000252506123434, 0.5997627517420715],
+            Some(16.309879901646795), tp_hw, tp_iters);
+        pin_refined(&b.refined[7], "two_point", "hankin-hex-two-point",
+            &[35.0, 0.5], &[30.000252506123434, 0.5997627517420715],
+            Some(16.86282323993076), tp_hw, tp_iters);
+        pin_refined(&b.refined[8], "two_point", "hankin-hex-two-point",
+            &[40.0, 0.5], &[35.00025250612344, 0.5997627517420715],
+            Some(23.133479454467178), tp_hw, tp_iters);
+        pin_refined(&b.refined[9], "two_point", "hankin-hex-two-point",
+            &[45.0, 0.5], &[40.00025250612344, 0.5997627517420715],
+            Some(31.280609324709374), tp_hw, tp_iters);
+
+        // Motif-θ, hankin-4-8-8-motifs (k=2): targets [10,0] [rank-1],
+        // [−10,0], [−5,0], [0,0].
+        pin_refined(&b.refined[10], "motif_theta", "hankin-4-8-8-motifs",
+            &[10.0, 0.0], &[14.999747493876566, 0.3791404248170359],
+            Some(70.66083079024706), m2_hw, m2_iters);
+        pin_refined(&b.refined[11], "motif_theta", "hankin-4-8-8-motifs",
+            &[-10.0, 0.0], &[-10.47750113342266, -0.21174450504008602],
+            Some(47.67587396888844), m2_hw, m2_iters);
+        pin_refined(&b.refined[12], "motif_theta", "hankin-4-8-8-motifs",
+            &[-5.0, 0.0], &[-0.00025250612343448523, 0.4037788263468338],
+            Some(82.58889914164888), m2_hw, m2_iters);
+        pin_refined(&b.refined[13], "motif_theta", "hankin-4-8-8-motifs",
+            &[0.0, 0.0], &[4.999747493876566, 0.39981240866572015],
+            Some(78.94534635988954), m2_hw, m2_iters);
+
+        // Motif-θ, hankin-3-12-12 (k=3): targets [10,10,10] [rank-1],
+        // [−10,−10,10], [−10,−5,10], [−10,0,10].
+        pin_refined(&b.refined[14], "motif_theta", "hankin-3-12-12",
+            &[10.0, 10.0, 10.0], &[14.999747493876566; 3],
+            Some(60.79520834017828), m3_hw, m3_iters);
+        pin_refined(&b.refined[15], "motif_theta", "hankin-3-12-12",
+            &[-10.0, -10.0, 10.0],
+            &[-5.000252506123434, -5.000252506123434, 14.999747493876566],
+            Some(92.35348733333956), m3_hw, m3_iters);
+        pin_refined(&b.refined[16], "motif_theta", "hankin-3-12-12",
+            &[-10.0, -5.0, 10.0],
+            &[-5.000252506123434, -0.00025250612343448523, 14.999747493876566],
+            Some(91.16356510414053), m3_hw, m3_iters);
+        pin_refined(&b.refined[17], "motif_theta", "hankin-3-12-12",
+            &[-10.0, 0.0, 10.0],
+            &[-5.000252506123434, 4.999747493876566, 14.999747493876566],
+            Some(90.33121088242072), m3_hw, m3_iters);
+    }
+
+    #[test]
+    fn contact_refinement_is_all_refused() {
+        // 22h(b) negative result (open item 2): NO off-grid contact δ
+        // escapes the fill precondition. Both contact parents — the
+        // square δ = 45° rank-1 weave and the truncated-square δ = 90°
+        // tetrakis dual — refine to refused points. The refined values
+        // are still pinned: the sweep is deterministic even when the
+        // objective is +∞ over the whole bracket (every candidate δ
+        // outside the exact closure angles fails the fill
+        // precondition), and the tie rule keeps the left bracket half
+        // on exact +∞ ties, so the trajectory is fixed.
+        let b = bundle();
+        let contacts: Vec<&RefinedRow> = b
+            .refined
+            .iter()
+            .take_while(|r| r.axis == "contact")
+            .collect();
+        assert_eq!(contacts.len(), 2, "exactly the two contact substrates");
+        for r in &contacts {
+            assert!(r.score.is_none(), "refined contact row must be refused");
+            assert!(r.row_json.contains("\"score\": null"), "refused row json: {}", r.row_json);
+            assert!(
+                r.row_json.contains("fill precondition"),
+                "honest reason: {}",
+                r.row_json
+            );
+            // The contact axis is untouched by the v2 additive columns.
+            assert!(!r.row_json.contains("exterior_area_fraction"));
+            assert!(!r.row_json.contains("score_v2"));
+            for p in &r.provenance {
+                assert_eq!(p.iterations, 22, "all-+∞ sweep still width-terminated");
+                assert!(!p.cap_hit);
+            }
+        }
+        assert!(
+            (contacts[0].refined[0] - 43.819660112501055).abs() < 1e-9,
+            "square refined δ = {}",
+            contacts[0].refined[0]
+        );
+        assert!(
+            (contacts[1].refined[0] - 88.81966011250105).abs() < 1e-9,
+            "truncated-square refined δ = {}",
+            contacts[1].refined[0]
+        );
+    }
+
+    #[test]
+    fn v2_document_two_run_byte_identity() {
+        // A second full refinement pass + emission over the same
+        // outcome must reproduce the v2 document byte-for-byte (the
+        // M170 two-run byte-identity bar applied to the v2 pipeline).
+        let b = bundle();
+        let refined_again = run_refinement(&b.outcome, &REGION);
+        let v2_again = leaderboard_json_v2_with(&b.outcome, &refined_again);
+        assert_eq!(b.v2, v2_again, "v2 two-run byte identity");
+        assert!(v2_again.len() > b.v1.len(), "v2 extends v1 additively");
     }
 }

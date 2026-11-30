@@ -2094,6 +2094,39 @@ quasiperiodic hosts later).
   400, D=1) — documented in-module, never tuned. Bonner-corrections leg
   stays ⛔ book-gated (24g).
   - **Effort** L, **tier** strong, after 24b.
+  - **22h(b) extension (additive; v1 untouched — hard gate held):**
+    (1) deterministic coordinate-wise golden-section continuous
+    refinement of the selected rows (rank-1 winner + strict local
+    optima in grid order, ≤ 4 per substrate, rank-1 first; contact δ
+    parent ± 5°, two-point θₑ ± 5° then δ_frac ± 0.1 fixed order,
+    motif-θ per-class ± 5° in index order; one sweep per coordinate,
+    40-evaluation cap OR 1e-3 width floor, per-coordinate `cap_hit`
+    provenance), emitted ONLY in the new schema
+    `theta-search-leaderboard/v2` as a trailing `refined_rows` array
+    (rank 0, never joined into the 270-row grid ranking). (2) additive
+    cell-axis breadth: `D_cell = 1 − (Σ bounded cell areas)/(
+    fundamental-domain tile area)` from the SAME partition data v1
+    scores (no strand-crossing census on cell axes), `score_v2 =
+    100·(1−B) + 1/(1+D_cell)` carried as additive `score_v2` /
+    `exterior_area_fraction` columns on cell rows (v1 `score`/`rank`
+    untouched; contact axis and its formula untouched), plus a
+    documented `tie_break_cells` consumer ordering (score_v2 asc →
+    D_cell asc → v1 coordinate tie-breaks). Pinned findings: the v1
+    document is byte-identical pre/post (100323 bytes; length +
+    two-run in tests, sha256 shell-verified against the banked
+    pre-change artifact); the hankin engines partition the
+    fundamental domain exactly, so D_cell ≈ 0 (within ~3e-16,
+    occasionally negative FP noise) on every scored cell row and
+    score_v2 = score + 1 within 1e-4 — the breadth term is
+    structurally degenerate on these substrates (v2 ordering = v1
+    ordering); the formula, the D_cell ASCENDING tie-break, and one
+    hand-checkable exact partition row (classic two-point square:
+    region area 1.0, 7 cells, D_cell = 0 exactly) are pinned in tests
+    for the first substrate family that doesn't partition exactly.
+    Contact refinement is a deterministic NEGATIVE result: every
+    refined δ (both substrates, 22-evaluation width-terminated sweeps,
+    cap not hit) is refused by the fill precondition — no off-grid δ
+    escapes the closure constraint.
 - **24g. Bonner polygonal systems** — the *subdivision* path to
   multi-level patterns: nested polygonal systems (4-fold, 5-fold, …)
   subdividing into child polygons with prescribed motifs, producing
