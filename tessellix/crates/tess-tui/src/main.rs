@@ -196,6 +196,7 @@
 //!
 
 mod app_ui;
+mod experimental;
 mod raster;
 mod thumb;
 

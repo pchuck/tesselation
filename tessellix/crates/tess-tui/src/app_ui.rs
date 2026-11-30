@@ -21,6 +21,16 @@
 //! * **Search** — `/` filters cards by name/id/description across all
 //!   tabs; the tab bar shows per-tab match counts and the active tab
 //!   jumps to the first tab with a match.
+//! * **EXPERIMENTAL pane** — a yellow trailing pseudo-tab (after
+//!   Nonperiodic, reached by Tab/BackTab wrap or click) over the
+//!   curated entry table in [`crate::experimental`]: unproven design
+//!   configurations (existing tiling + exact export flags + report
+//!   provenance), one `[EXP]`-marked row each with a detail card.
+//!   Not a [`TilingCategory`] and no registry card: the built-ins
+//!   census is untouched. `Enter` renders the entry's base tiling
+//!   (decorated flags are SVG-export-only; the pane quotes the exact
+//!   command); `←`/`→` then walk the entry list, `Esc` returns to
+//!   the pane.
 //!
 //! Mouse: left-click a tab to switch, left-click a card to select +
 //! open Render, wheel scrolls the grid (Browse) or zooms (Render).
@@ -88,6 +98,21 @@ struct Tui {
     /// Active tab (Browse / Search) and the tab prev/next walks in
     /// Render (the selected tiling's own category).
     tab_idx: usize,
+    /// True while the trailing EXPERIMENTAL pane (the curated entry
+    /// table in [`crate::experimental`]) is the active pane. The pane
+    /// is NOT a [`TilingCategory`]: it lives outside `tabs`,
+    /// `cursors` and `scroll`, so the built-ins census is untouched.
+    /// `tab_idx` keeps the last real tab to return to.
+    exp_tab: bool,
+    /// Cursor within the experimental entry list (a single-column
+    /// list; `exp_scroll` is its topmost visible row, auto-clamped
+    /// into view on draw).
+    exp_cursor: usize,
+    exp_scroll: usize,
+    /// Set while Render mode was opened from an experimental entry:
+    /// `←`/`→` then walk the entry list instead of the tiling's own
+    /// category tab ([`Tui::walk`]).
+    exp_render: Option<usize>,
     /// Per-tab card cursor, indexed by [`TilingCategory::ALL`] position.
     cursors: [usize; TilingCategory::ALL.len()],
     /// Per-tab grid scroll: index of the topmost grid row, same
@@ -248,6 +273,10 @@ impl Tui {
             app: App::new(registry, 8.0),
             tabs,
             tab_idx: 0,
+            exp_tab: false,
+            exp_cursor: 0,
+            exp_scroll: 0,
+            exp_render: None,
             cursors: [0; TilingCategory::ALL.len()],
             scroll: [0; TilingCategory::ALL.len()],
             mode: Mode::Browse,
@@ -290,15 +319,31 @@ impl Tui {
         TilingCategory::ALL.iter().position(|a| *a == c).expect("ALL variant")
     }
 
+    /// Tab/BackTab walk over the 11 registry tabs plus the trailing
+    /// EXPERIMENTAL pane: the pane occupies position `tabs.len()` in
+    /// the cycle (between Nonperiodic and Uniform, both ways).
     fn switch_tab(&mut self, delta: i32) {
-        let n = self.tabs.len() as i32;
-        self.tab_idx = ((self.tab_idx as i32) + delta).rem_euclid(n) as usize;
+        let n = self.tabs.len() + 1;
+        let cur = if self.exp_tab {
+            self.tabs.len()
+        } else {
+            self.tab_idx
+        };
+        let next = ((cur as i32 + delta).rem_euclid(n as i32)) as usize;
+        self.exp_tab = next == self.tabs.len();
+        if !self.exp_tab {
+            self.tab_idx = next;
+        }
         self.dirty = true;
     }
 
     fn switch_tab_to(&mut self, idx: usize) {
         if idx < self.tabs.len() {
             self.tab_idx = idx;
+            self.exp_tab = false;
+            self.dirty = true;
+        } else if idx == self.tabs.len() {
+            self.exp_tab = true;
             self.dirty = true;
         }
     }
@@ -319,6 +364,17 @@ impl Tui {
     fn scroll_by(&mut self, step: i32) {
         let ci = self.cat_idx(self.active_tab().category);
         self.scroll[ci] = (self.scroll[ci] as i32 + step).max(0) as usize;
+        self.dirty = true;
+    }
+
+    /// Move the EXPERIMENTAL pane's cursor by `step`, wrapping within
+    /// the entry list.
+    fn move_exp_cursor(&mut self, step: i32) {
+        let n = crate::experimental::entries().len() as i32;
+        if n == 0 {
+            return;
+        }
+        self.exp_cursor = ((self.exp_cursor as i32 + step).rem_euclid(n)) as usize;
         self.dirty = true;
     }
 
@@ -481,6 +537,24 @@ impl Tui {
         let cat = self.active_tab().category;
         self.select_id_synced(id);
         self.cursors[self.cat_idx(cat)] = card_idx;
+        self.exp_render = None;
+        self.mode = Mode::Render;
+        self.params_open = false;
+        self.dirty = true;
+    }
+
+    /// Enter Render on an experimental entry's base tiling,
+    /// remembering the entry so `←`/`→` walk the entry list and the
+    /// status line carries the EXPERIMENTAL marker. The decorated
+    /// flags themselves are export-only (the raster paints the plain
+    /// tiling) — the pane shows the exact export command, and the
+    /// gallery renders are the visual artifacts.
+    fn open_exp_entry(&mut self, i: usize) {
+        let Some(e) = crate::experimental::entries().get(i) else {
+            return;
+        };
+        self.select_id_synced(e.tiling);
+        self.exp_render = Some(i);
         self.mode = Mode::Render;
         self.params_open = false;
         self.dirty = true;
@@ -488,8 +562,23 @@ impl Tui {
 
     /// Prev/next tiling in the selected tiling's own category tab
     /// (the tab order), updating the browse cursor so `Esc` lands on
-    /// the walked card.
+    /// the walked card. While an EXPERIMENTAL entry opened Render,
+    /// walks the curated entry list instead — the pane's list is the
+    /// user's review queue, and the registry tabs are never mixed in.
     fn walk(&mut self, dir: i32) {
+        if let Some(e) = self.exp_render {
+            let entries = crate::experimental::entries();
+            let n = entries.len() as i32;
+            if n == 0 {
+                return;
+            }
+            let next = ((e as i32 + dir).rem_euclid(n)) as usize;
+            self.exp_cursor = next;
+            self.exp_render = Some(next);
+            self.select_id_synced(entries[next].tiling);
+            self.dirty = true;
+            return;
+        }
         let ci = self.cat_idx(self.app.tiling().category());
         let tab = &self.tabs[ci];
         let n = tab.cards.len() as i32;
@@ -558,6 +647,48 @@ impl Tui {
                 }
                 _ => {}
             },
+            Mode::Browse if self.exp_tab => {
+                // The EXPERIMENTAL pane: a single-column cursor over
+                // the curated entry table (crate::experimental). Only
+                // navigation, opening and the catalog-search escape
+                // are bound here; card-size and preview-mode keys are
+                // registry-grid surface.
+                match code {
+                    KeyCode::Char('q') => return false,
+                    KeyCode::Tab => self.switch_tab(1),
+                    KeyCode::BackTab => self.switch_tab(-1),
+                    KeyCode::Up
+                    | KeyCode::Char('k')
+                    | KeyCode::Left
+                    | KeyCode::Char('h') => self.move_exp_cursor(-1),
+                    KeyCode::Down
+                    | KeyCode::Char('j')
+                    | KeyCode::Right
+                    | KeyCode::Char('l') => self.move_exp_cursor(1),
+                    KeyCode::Enter | KeyCode::Char(' ') => {
+                        let i = self.exp_cursor;
+                        self.open_exp_entry(i);
+                    }
+                    KeyCode::PageUp => {
+                        self.exp_scroll = self.exp_scroll.saturating_sub(5);
+                        self.dirty = true;
+                    }
+                    KeyCode::PageDown => {
+                        self.exp_scroll += 5;
+                        self.dirty = true;
+                    }
+                    // '/' searches the built-in catalog: leave the
+                    // pane (the curated table is small, and search is
+                    // registry-card surface).
+                    KeyCode::Char('/') => {
+                        self.exp_tab = false;
+                        self.search.clear();
+                        self.mode = Mode::Search;
+                        self.dirty = true;
+                    }
+                    _ => {}
+                }
+            }
             Mode::Browse => match code {
                 KeyCode::Char('q') => return false,
                 KeyCode::Char('/') => {
@@ -601,6 +732,7 @@ impl Tui {
                 KeyCode::Esc | KeyCode::Char('b') => {
                     self.mode = Mode::Browse;
                     self.params_open = false;
+                    self.exp_render = None;
                     self.dirty = true;
                 }
                 KeyCode::Char('p') => {
@@ -681,6 +813,18 @@ impl Tui {
     fn handle_mouse(&mut self, me: MouseEvent) {
         match self.mode {
             Mode::Browse => match me.kind {
+                // EXPERIMENTAL pane: wheel scrolls the entry list;
+                // the card hit rects are cleared on the pane's draw,
+                // so clicks select no card there (Tab/Enter keys open
+                // the highlighted entry).
+                MouseEventKind::ScrollUp if self.exp_tab => {
+                    self.exp_scroll = self.exp_scroll.saturating_sub(1);
+                    self.dirty = true;
+                }
+                MouseEventKind::ScrollDown if self.exp_tab => {
+                    self.exp_scroll += 1;
+                    self.dirty = true;
+                }
                 MouseEventKind::Down(MouseButton::Left) => {
                     if let Some(i) = tab_at(&self.tab_rects, me.column, me.row) {
                         self.switch_tab_to(i);
@@ -902,7 +1046,11 @@ fn render_browse(frame: &mut Frame, tui: &mut Tui, area: Rect) {
         ])
         .split(area);
     render_tab_bar(frame, tui, outer[0]);
-    render_card_grid(frame, tui, outer[1]);
+    if tui.exp_tab {
+        render_exp_pane(frame, tui, outer[1]);
+    } else {
+        render_card_grid(frame, tui, outer[1]);
+    }
     render_status_browse(frame, tui, outer[2]);
 }
 
@@ -924,6 +1072,26 @@ fn render_tab_bar(frame: &mut Frame, tui: &mut Tui, rect: Rect) {
         spans.push(Span::raw(text).style(style));
         tui.tab_rects.push(Rect::new(rect.x + x, rect.y, w, 1));
         x += w;
+    }
+    // The trailing EXPERIMENTAL pseudo-tab over the curated entry
+    // table (crate::experimental): painted in yellow — apart from
+    // the cyan selection of shipped surface — so nothing in the pane
+    // can be mistaken for a built-in. The full word marks the tab
+    // title itself (the pane's requirement); it is reached by
+    // Tab/BackTab wrap and by click, not by a digit jump.
+    {
+        let n = crate::experimental::entries().len();
+        let text = format!(" EXPERIMENTAL ({n}) ");
+        let w = text.chars().count() as u16;
+        let style = if tui.exp_tab {
+            Style::default()
+                .fg(Color::Yellow)
+                .add_modifier(Modifier::REVERSED)
+        } else {
+            Style::default().fg(Color::Yellow)
+        };
+        spans.push(Span::raw(text).style(style));
+        tui.tab_rects.push(Rect::new(rect.x + x, rect.y, w, 1));
     }
     frame
         .render_widget(Paragraph::new(Line::from(spans)), rect);
@@ -1185,6 +1353,13 @@ fn render_status_browse(frame: &mut Frame, tui: &mut Tui, rect: Rect) {
             truncate(&tui.search, 24),
             tui.match_counts().iter().sum::<usize>()
         ),
+        // The EXPERIMENTAL pane's own status line: the registry
+        // status line (with its "tab i/n" denominator) belongs to
+        // the card grid.
+        _ if tui.exp_tab => format!(
+            " ⚗ EXPERIMENTAL · {} curated entries (unproven) │ arrows move · enter renders the base tiling (decorations are export-only) · tab switches panes · / searches the catalog · q quit",
+            crate::experimental::entries().len()
+        ),
         _ => {
             let mode_hint = match tui.preview_mode {
                 Some(m) => format!(" · mode {}", m.label()),
@@ -1203,6 +1378,177 @@ fn render_status_browse(frame: &mut Frame, tui: &mut Tui, rect: Rect) {
         Paragraph::new(truncate(&status, rect.width as usize))
             .style(Style::default().fg(Color::DarkGray)),
         rect,
+    );
+}
+
+// -------------------------------------------------------------------
+// EXPERIMENTAL pane: the trailing pseudo-tab over crate::experimental
+// -------------------------------------------------------------------
+
+/// The curated entry pane: a single-column `[EXP] <id>` list (left)
+/// and the highlighted entry's detail card (right) — title, id and
+/// status, base tiling, the exact export command, provenance and
+/// note, under a base-tiling thumbnail from the shared thumb cache.
+/// The raster cannot draw the decorated flags (strapwork bands,
+/// weaves and interlace are SVG-export-only), so the canvas shows
+/// the plain base tiling while the pane quotes the exact command
+/// that renders the design; the gallery renders under
+/// `.scratch/experimental-tab/gallery/` are the visual artifacts.
+/// Everything here is yellow-bordered and `[EXP]`-marked — nothing
+/// in the pane reads as shipped surface.
+fn render_exp_pane(frame: &mut Frame, tui: &mut Tui, rect: Rect) {
+    // The card-grid hit rects belong to the browse grid: stale rects
+    // must not swallow clicks while the pane is up.
+    tui.card_rects.clear();
+    let entries = crate::experimental::entries();
+    if entries.is_empty() || rect.width == 0 || rect.height == 0 {
+        return;
+    }
+    let list_w = 34u16.min(rect.width);
+    let (list, detail) = if rect.width > list_w + 24 {
+        (
+            Rect::new(rect.x, rect.y, list_w, rect.height),
+            Rect::new(
+                rect.x + list_w,
+                rect.y,
+                rect.width - list_w,
+                rect.height,
+            ),
+        )
+    } else {
+        (rect, Rect::ZERO)
+    };
+    // Keep the cursor row in view (single-column rows of height 1
+    // inside the 2-row border).
+    let visible = list.height.saturating_sub(2) as usize;
+    if visible > 0 {
+        if tui.exp_cursor < tui.exp_scroll {
+            tui.exp_scroll = tui.exp_cursor;
+        } else if tui.exp_cursor >= tui.exp_scroll + visible {
+            tui.exp_scroll = tui.exp_cursor + 1 - visible;
+        }
+    }
+    let off = tui.exp_scroll.min(entries.len() - 1);
+    let lines: Vec<Line> = entries[off..]
+        .iter()
+        .enumerate()
+        .map(|(k, e)| {
+            let i = off + k;
+            let sel = i == tui.exp_cursor;
+            let style = if sel {
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::REVERSED)
+            } else {
+                Style::default().fg(Color::Gray)
+            };
+            let row = format!("{} [EXP] {}", if sel { "▶" } else { " " }, e.id);
+            Line::from(
+                Span::raw(truncate(&row, list.width.saturating_sub(3) as usize)).style(style),
+            )
+        })
+        .collect();
+    frame.render_widget(
+        Paragraph::new(Text::from(lines)).block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(Color::Yellow))
+                .title(format!(" EXPERIMENTAL · {} curated entries ", entries.len())),
+        ),
+        list,
+    );
+    if detail.width == 0 {
+        return;
+    }
+    let e = &entries[tui.exp_cursor.min(entries.len() - 1)];
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Yellow))
+        .title(" unproven design configuration ");
+    let inner = block.inner(detail);
+    frame.render_widget(block, detail);
+    let iw = inner.width as usize;
+    let ih = inner.height as usize;
+    if iw < 4 || ih < 4 {
+        return;
+    }
+    // Top: the base tiling's thumbnail (the raster's honest share of
+    // the design); bottom: the metadata, wrapped.
+    let thumb_h = (inner.height / 2).clamp(3, ih.saturating_sub(5).max(3) as u16);
+    let t = tui
+        .app
+        .registry()
+        .get(e.tiling)
+        .expect("entry tiling is registered");
+    let params = ParamSet::default_for(t.params());
+    let mode = tui
+        .preview_mode
+        .unwrap_or_else(|| t.default_color_mode())
+        .preview_mode();
+    let palette256: &[u8] = match mode {
+        ColorMode::Gray => &tui.palette256_gray,
+        ColorMode::PatternGray => &tui.palette256_pattern_gray,
+        ColorMode::Role => &tui.palette256_role,
+        ColorMode::Metatile => &tui.palette256_metatile,
+        ColorMode::Orientation => &tui.palette256_orientation,
+        ColorMode::Level => &tui.palette256_level,
+        ColorMode::Orbit => &tui.palette256_orbit,
+        _ => &tui.palette256,
+    };
+    let pv = tui.thumbs.get_or_generate(
+        t,
+        &params,
+        palette256,
+        iw.max(1) as u32,
+        thumb_h as u32,
+        mode,
+    );
+    let map = |c: u8| match c {
+        raster::BORDER => Color::Indexed(tui.border256),
+        raster::GAP => Color::Indexed(tui.gap256),
+        c => Color::Indexed(c),
+    };
+    let buf = frame.buffer_mut();
+    let thumb = &pv.thumb;
+    for r in 0..(thumb_h as usize).min(thumb.rows.len()) {
+        for x in 0..iw.min(thumb.w as usize) {
+            let (top, bot) = thumb.rows[r][x];
+            let cell = &mut buf[Position {
+                x: inner.x + x as u16,
+                y: inner.y + r as u16,
+            }];
+            cell.set_char('▀');
+            cell.set_style(Style::default().fg(map(top)).bg(map(bot)));
+        }
+    }
+    let dim = Style::default().fg(Color::Gray);
+    let dimmer = Style::default().fg(Color::DarkGray);
+    let bold = Style::default()
+        .fg(Color::Yellow)
+        .add_modifier(Modifier::BOLD);
+    let text = Text::from(vec![
+        Line::from(Span::styled(e.title, bold)),
+        Line::from(Span::raw(format!("id: {} · status: {}", e.id, e.status))).style(dim),
+        Line::from(Span::raw(format!("base tiling: {}", e.tiling))).style(dim),
+        Line::from(vec![
+            Span::styled("export: ", bold),
+            Span::raw(crate::experimental::command_line(e)),
+        ]),
+        Line::from(Span::raw(format!("provenance: {}", e.provenance))).style(dim),
+        Line::from(Span::raw(e.note)).style(dim),
+        Line::from(Span::raw(
+            "canvas = base tiling; the decorated render is SVG-export-only",
+        ))
+        .style(dimmer),
+    ]);
+    frame.render_widget(
+        Paragraph::new(text).wrap(Wrap { trim: false }),
+        Rect::new(
+            inner.x,
+            inner.y + thumb_h,
+            inner.width,
+            ih.saturating_sub(thumb_h as usize) as u16,
+        ),
     );
 }
 
@@ -1309,13 +1655,27 @@ fn render_render_view(frame: &mut Frame, tui: &mut Tui, area: Rect) {
     if tui.prototile_insets {
         aperiodic_flags.push_str(" · i:prototile-insets");
     }
+    let exp_prefix = match tui.exp_render {
+        Some(i) => format!(
+            "[EXPERIMENTAL {}] ",
+            crate::experimental::entries()[i].id
+        ),
+        None => String::new(),
+    };
+    let walk_hint = if tui.exp_render.is_some() {
+        " ←/→ prev/next entry"
+    } else {
+        " ←/→ prev/next"
+    };
     let status = format!(
-        " {} [{}] · {} · tiles {}{} │ esc back · ←/→ prev/next · hjkl pan · +/- zoom · c/d color cycle/reset · f/o/m/i aperiodic toggles · r reset · p params",
+        " {}{} [{}] · {} · tiles {}{} │ esc back{} · hjkl pan · +/- zoom · c/d color cycle/reset · f/o/m/i aperiodic toggles · r reset · p params",
+        exp_prefix,
         t.name(),
         t.id(),
         result.symmetry.group,
         result.tiles.len(),
         aperiodic_flags,
+        walk_hint,
     );
     frame.render_widget(
         Paragraph::new(truncate(&status, outer[2].width as usize))
@@ -1450,6 +1810,10 @@ mod tests {
             app: App::new(registry, 8.0),
             tabs,
             tab_idx: 0,
+            exp_tab: false,
+            exp_cursor: 0,
+            exp_scroll: 0,
+            exp_render: None,
             cursors: [0; TilingCategory::ALL.len()],
             scroll: [0; TilingCategory::ALL.len()],
             mode: Mode::Browse,
@@ -1874,14 +2238,24 @@ mod tests {
         assert_eq!(tui.tab_idx, 5);
         key(&mut tui, KeyCode::Char('0'));
         assert_eq!(tui.tab_idx, 9);
-        // Wrap both ways (eleven tabs: Aperiodic is digit-jump '0' =
-        // index 9, Tab walks on to Nonperiodic at index 10, then wraps).
+        // Wrap both ways (eleven registry tabs plus the trailing
+        // EXPERIMENTAL pane: Aperiodic is digit-jump '0' = index 9,
+        // Tab walks on to Nonperiodic at index 10, then to the
+        // EXPERIMENTAL pane, then wraps to Uniform — and BackTab
+        // wraps to the pane from Uniform).
         key(&mut tui, KeyCode::Tab);
         assert_eq!(tui.tab_idx, 10);
+        assert!(!tui.exp_tab);
+        key(&mut tui, KeyCode::Tab);
+        assert!(tui.exp_tab, "the EXPERIMENTAL pane follows Nonperiodic");
         key(&mut tui, KeyCode::Tab);
         assert_eq!(tui.tab_idx, 0);
+        assert!(!tui.exp_tab, "wrapping past the pane returns to Uniform");
+        key(&mut tui, KeyCode::BackTab);
+        assert!(tui.exp_tab, "BackTab wraps to the EXPERIMENTAL pane");
         key(&mut tui, KeyCode::BackTab);
         assert_eq!(tui.tab_idx, 10);
+        assert!(!tui.exp_tab);
     }
 
     #[test]
@@ -3018,5 +3392,160 @@ mod tests {
         tui.large_tile_outline = false;
         let sq_off = canvas_bgs(&mut tui);
         assert_eq!(sq_on, sq_off, "untagged, unreflected canvas: both toggles are no-ops");
+    }
+
+    // ---- EXPERIMENTAL pane ------------------------------------------
+
+    #[test]
+    fn experimental_tab_listing_pins_the_curated_surface() {
+        // The pane's own listing pin (gate 7): 10 curated entries.
+        // Deliberately separate from the built-ins census: the
+        // registry keeps its 11 tabs and 341 memberships (see
+        // registry_tabs_classify_every_tiling_once — untouched).
+        let ids: Vec<&str> = crate::experimental::entries()
+            .iter()
+            .map(|e| e.id)
+            .collect();
+        assert_eq!(ids.len(), 10, "ten curated entries");
+        assert_eq!(ids[0], "exp-sc-bands-45");
+        assert_eq!(ids[9], "exp-square-interlace-45");
+        let tui = fresh_tui();
+        assert_eq!(tui.tabs.len(), 11, "the pane is not a registry tab");
+        assert!(!tui.exp_tab, "the pane starts closed");
+    }
+
+    #[test]
+    fn experimental_tab_bar_shows_the_marked_tab() {
+        // Requirement: the EXPERIMENTAL marking is visible in the tab
+        // title, next to the eleven registry tabs' counts.
+        let mut term = Terminal::new(TestBackend::new(240, 30)).unwrap();
+        let mut tui = Tui::new();
+        term.draw(|f| render(f, &mut tui)).unwrap();
+        let text = buffer_text(&term);
+        let row0 = text.lines().next().unwrap();
+        assert!(
+            row0.contains("EXPERIMENTAL (10)"),
+            "tab bar must show the marked EXPERIMENTAL tab: {row0}"
+        );
+        // The eleven registry labels keep their place ahead of it.
+        assert!(row0.contains("Uniform (11)"), "registry tabs intact: {row0}");
+        assert!(row0.contains("Nonperiodic (18)"), "registry tabs intact: {row0}");
+    }
+
+    #[test]
+    fn experimental_pane_lists_and_details_entries() {
+        let mut term = Terminal::new(TestBackend::new(120, 30)).unwrap();
+        let mut tui = fresh_tui();
+        tui.tab_idx = tui.tabs.len() - 1; // Nonperiodic
+        key(&mut tui, KeyCode::Tab); // → the pane
+        assert!(tui.exp_tab);
+        term.draw(|f| render(f, &mut tui)).unwrap();
+        let text = buffer_text(&term);
+        assert!(text.contains("EXPERIMENTAL"), "pane title missing: {text}");
+        assert!(
+            text.contains("exp-sc-bands-45"),
+            "first entry id missing: {text}"
+        );
+        assert!(text.contains("[EXP]"), "entry markers missing: {text}");
+        // The detail card carries the config command and provenance.
+        assert!(
+            text.contains("girih-star-cross"),
+            "detail base tiling missing: {text}"
+        );
+        assert!(
+            text.contains("--strapwork-bands"),
+            "detail export flags missing: {text}"
+        );
+        assert!(
+            text.contains("exp-bands"),
+            "detail provenance missing: {text}"
+        );
+        assert!(text.contains("experimental"), "detail status missing: {text}");
+        // The cursor moves to the second entry.
+        key(&mut tui, KeyCode::Down);
+        assert_eq!(tui.exp_cursor, 1);
+        term.draw(|f| render(f, &mut tui)).unwrap();
+        let text = buffer_text(&term);
+        assert!(
+            text.contains("exp-sc-bands-75"),
+            "second entry must become the detail card: {text}"
+        );
+    }
+
+    #[test]
+    fn experimental_enter_renders_base_walks_entries_esc_returns_to_pane() {
+        let mut term = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        let mut tui = fresh_tui();
+        tui.exp_tab = true;
+        term.draw(|f| render(f, &mut tui)).unwrap();
+        key(&mut tui, KeyCode::Enter);
+        assert_eq!(tui.mode, Mode::Render);
+        assert_eq!(tui.exp_render, Some(0));
+        assert_eq!(
+            tui.app.tiling().id(),
+            crate::experimental::entries()[0].tiling,
+            "enter renders the entry's base tiling"
+        );
+        term.draw(|f| render(f, &mut tui)).unwrap();
+        let text = buffer_text(&term);
+        assert!(
+            text.contains("EXPERIMENTAL exp-sc-bands-45"),
+            "the render status must mark the experimental entry: {text}"
+        );
+        // ←/→ walk the entry list (never the registry tab).
+        key(&mut tui, KeyCode::Right);
+        assert_eq!(tui.exp_render, Some(1));
+        assert_eq!(tui.exp_cursor, 1);
+        assert_eq!(tui.app.tiling().id(), crate::experimental::entries()[1].tiling);
+        // Esc returns to the pane, cursor following the walk.
+        key(&mut tui, KeyCode::Esc);
+        assert_eq!(tui.mode, Mode::Browse);
+        assert!(tui.exp_tab, "esc returns to the EXPERIMENTAL pane");
+        assert_eq!(tui.exp_cursor, 1, "the pane cursor follows the walk");
+        assert_eq!(tui.exp_render, None, "the walk state clears on exit");
+    }
+
+    #[test]
+    fn experimental_entries_export_smoke() {
+        // Gate 7: every seeded entry renders through the real export
+        // path — exit-Ok and a non-trivial SVG. Modest 400×300 view:
+        // the reviewed surface is the flag set, not the capture size
+        // (the cited reports own the measurement-size pins; the
+        // gallery holds full-size reference renders).
+        let tmp = std::env::temp_dir()
+            .join(format!("tess_tui_exp_smoke_{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).expect("temp dir");
+        for e in crate::experimental::entries() {
+            let path = tmp.join(format!("{}.svg", e.id));
+            let mut args = crate::experimental::export_args(e);
+            args.extend(
+                [
+                    "--width",
+                    "400",
+                    "--height",
+                    "300",
+                    "--out",
+                    path.to_str().expect("utf-8 temp path"),
+                ]
+                .map(str::to_string),
+            );
+            crate::export(&args)
+                .unwrap_or_else(|err| panic!("entry {} export failed: {err}", e.id));
+            let bytes = std::fs::read(&path)
+                .unwrap_or_else(|_| panic!("entry {} wrote no SVG", e.id));
+            assert!(
+                bytes.len() > 1000,
+                "entry {} SVG suspiciously small: {} B",
+                e.id,
+                bytes.len()
+            );
+            assert!(
+                bytes.starts_with(b"<svg"),
+                "entry {} is not an SVG document",
+                e.id
+            );
+            let _ = std::fs::remove_file(&path);
+        }
+        let _ = std::fs::remove_dir(&tmp);
     }
 }
