@@ -1403,7 +1403,28 @@ fn render_exp_pane(frame: &mut Frame, tui: &mut Tui, rect: Rect) {
     // must not swallow clicks while the pane is up.
     tui.card_rects.clear();
     let entries = crate::experimental::entries();
-    if entries.is_empty() || rect.width == 0 || rect.height == 0 {
+    if rect.width == 0 || rect.height == 0 {
+        return;
+    }
+    // Empty state (a ruled drop can empty the table): render the
+    // pane's one honest sentence instead of a blank screen, detail
+    // panel suppressed. Strictly BEFORE the `entries.len() - 1`
+    // scroll clamp below, which would underflow on an empty table.
+    if entries.is_empty() {
+        frame.render_widget(
+            Paragraph::new(Text::from(Span::styled(
+                crate::experimental::empty_state_line(),
+                Style::default().fg(Color::Gray),
+            )))
+            .wrap(Wrap { trim: false })
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .border_style(Style::default().fg(Color::Yellow))
+                    .title(" EXPERIMENTAL · 0 curated entries "),
+            ),
+            rect,
+        );
         return;
     }
     let list_w = 34u16.min(rect.width);
@@ -1537,6 +1558,7 @@ fn render_exp_pane(frame: &mut Frame, tui: &mut Tui, rect: Rect) {
             Span::raw(crate::experimental::command_line(e)),
         ]),
         Line::from(Span::raw(format!("provenance: {}", e.provenance))).style(dim),
+        Line::from(Span::raw(format!("origin: {}", e.origin))).style(dim),
         Line::from(Span::raw(e.note)).style(dim),
         Line::from(Span::raw(
             "canvas = base tiling; the decorated render is SVG-export-only",
@@ -1987,9 +2009,9 @@ mod tests {
             );
             after = at + pill.len();
         }
-        let pane = "EXPERIMENTAL (10)";
+        let pane = format!("EXPERIMENTAL ({})", crate::experimental::entries().len());
         let pane_at = row0
-            .find(pane)
+            .find(pane.as_str())
             .unwrap_or_else(|| panic!("the EXPERIMENTAL pane must trail the tabs: {row0}"));
         assert!(
             pane_at > after,
@@ -3525,17 +3547,18 @@ mod tests {
 
     #[test]
     fn experimental_tab_listing_pins_the_curated_surface() {
-        // The pane's own listing pin (gate 7): 10 curated entries.
-        // Deliberately separate from the built-ins census: the
-        // registry keeps its 12 tabs and 342 memberships (see
-        // registry_tabs_classify_every_tiling_once — untouched).
+        // The pane's own listing pin: 4 curated composition entries
+        // (the ruled boot state). Deliberately separate from the
+        // built-ins census: the registry keeps its 12 tabs and 342
+        // memberships (see registry_tabs_classify_every_tiling_once —
+        // untouched).
         let ids: Vec<&str> = crate::experimental::entries()
             .iter()
             .map(|e| e.id)
             .collect();
-        assert_eq!(ids.len(), 10, "ten curated entries");
-        assert_eq!(ids[0], "exp-sc-bands-45");
-        assert_eq!(ids[9], "exp-square-interlace-45");
+        assert_eq!(ids.len(), 4, "four curated entries");
+        assert_eq!(ids[0], "exp-hc-weave-star26");
+        assert_eq!(*ids.last().unwrap(), "exp-hc-ang75-plain26");
         let tui = fresh_tui();
         assert_eq!(tui.tabs.len(), 12, "the pane is not a registry tab");
         assert!(!tui.exp_tab, "the pane starts closed");
@@ -3551,7 +3574,7 @@ mod tests {
         let text = buffer_text(&term);
         let row0 = text.lines().next().unwrap();
         assert!(
-            row0.contains("EXPERIMENTAL (10)"),
+            row0.contains("EXPERIMENTAL (4)"),
             "tab bar must show the marked EXPERIMENTAL tab: {row0}"
         );
         // The twelve registry labels keep their place ahead of it; the
@@ -3564,7 +3587,7 @@ mod tests {
             "the staging registry tab must sit before the pane: {row0}"
         );
         let exp_tab_at = row0.find("Experimental (1)").unwrap();
-        let pane_at = row0.find("EXPERIMENTAL (10)").unwrap();
+        let pane_at = row0.find("EXPERIMENTAL (4)").unwrap();
         assert!(
             exp_tab_at < pane_at,
             "Experimental (registry) precedes EXPERIMENTAL (pane): {row0}"
@@ -3582,22 +3605,28 @@ mod tests {
         let text = buffer_text(&term);
         assert!(text.contains("EXPERIMENTAL"), "pane title missing: {text}");
         assert!(
-            text.contains("exp-sc-bands-45"),
+            text.contains("exp-hc-weave-star26"),
             "first entry id missing: {text}"
         );
         assert!(text.contains("[EXP]"), "entry markers missing: {text}");
-        // The detail card carries the config command and provenance.
+        // The detail card carries the config command, provenance and
+        // the honest origin line (the creative contribution).
         assert!(
-            text.contains("girih-star-cross"),
+            text.contains("dodecagon-hexagram-honeycomb"),
             "detail base tiling missing: {text}"
         );
         assert!(
-            text.contains("--strapwork-bands"),
+            text.contains("--medallion-weave"),
             "detail export flags missing: {text}"
         );
         assert!(
-            text.contains("exp-bands"),
+            text.contains("exp-dip"),
             "detail provenance missing: {text}"
+        );
+        assert!(text.contains("origin:"), "detail origin line missing: {text}");
+        assert!(
+            text.contains("Kaplan/Hankin"),
+            "detail origin must name the inherited machinery: {text}"
         );
         assert!(text.contains("experimental"), "detail status missing: {text}");
         // The cursor moves to the second entry.
@@ -3606,7 +3635,7 @@ mod tests {
         term.draw(|f| render(f, &mut tui)).unwrap();
         let text = buffer_text(&term);
         assert!(
-            text.contains("exp-sc-bands-75"),
+            text.contains("exp-hc-weave-plain26"),
             "second entry must become the detail card: {text}"
         );
     }
@@ -3628,7 +3657,10 @@ mod tests {
         term.draw(|f| render(f, &mut tui)).unwrap();
         let text = buffer_text(&term);
         assert!(
-            text.contains("EXPERIMENTAL exp-sc-bands-45"),
+            text.contains(&format!(
+                "EXPERIMENTAL {}",
+                crate::experimental::entries()[0].id
+            )),
             "the render status must mark the experimental entry: {text}"
         );
         // ←/→ walk the entry list (never the registry tab).

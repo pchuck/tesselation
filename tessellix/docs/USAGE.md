@@ -91,6 +91,29 @@ scroll position are remembered), `↑↓←→` or `hjkl` move the cursor (wraps
 `PgUp`/`PgDn` or the mouse wheel scroll the grid, `Enter`/`Space` open the
 selected tiling in Render mode, `/` starts a search, `q` quits.
 
+**EXPERIMENTAL pane** — trailing the twelve category tabs is a yellow
+`EXPERIMENTAL (N)` pseudo-tab (N = the number of posted entries; one
+further `Tab`/`Shift-Tab` stop, wrapping in both directions). The pane is
+the review surface for original **unproven design configurations**, not a
+registry view: its entries live in the shared curated table
+`tess_core::experimental` (both front ends read it), and each entry is a
+*decorated display configuration* of a registered base tiling — not a new
+tiling. A single-column `[EXP] <id>` list (cursor `▶`, `PgUp`/`PgDn` or
+the wheel scroll it) sits beside a detail card: a base-tiling thumbnail,
+the title, `id · status`, the base tiling, the **exact `export` command**
+that renders the decorated configuration, its provenance, an honest
+**origin line** (what is the creative contribution vs inherited
+machinery), and a note — everything yellow-bordered and `[EXP]`-marked.
+Keys: `↑↓←→`/`hjkl` move the cursor (wraps), `Enter`/`Space` open the
+*base tiling* in Render mode — the decorated rendering (strapwork bands,
+weaves, interlace) is SVG-export-only, and the status line carries an
+`[EXPERIMENTAL <id>]` marker while it is open; there `←`/`→` walk the
+**entry list** and `Esc` returns to the pane (not to the registry grid).
+`/` leaves the pane and searches the catalog; digits are ignored in the
+pane (tab jumps are registry-only). The pane's cursor is its own — the
+registry tabs' per-tab memory is never touched. With no entries posted the
+pane shows its one honest contract line instead of a blank list.
+
 **Search** — `/` opens a prompt in the status bar; the query filters
 cards by name, id, and description (case-insensitive) across all tabs.
 The tab bar shows per-tab match counts and the active tab jumps to the
@@ -211,6 +234,23 @@ Like the TUI, it is a **single-pane, two-mode browser** over the shared
   case-insensitively; the tab row shows per-tab match counts and the
   active tab jumps to the first tab with a match. Clicking a card
   opens Render mode; per-tab selection is remembered.
+- **EXPERIMENTAL pane** — a yellow `EXPERIMENTAL (N)` pill trails the
+  tab band (N = the posted-entry count; `Tab`/`Shift-Tab` walk the band
+  through it, wrapping both ways — the TUI parity). It replaces the card
+  grid with the same curated surface the TUI pane shows: a single-column
+  entry list (`▶ [EXP] <id> — <title>`, the wheel scrolls it) and a detail
+  card with a lazy base-tiling preview (rasterized at the pane's own
+  cache size — pane entries never rasterize into the card grid), title,
+  `id:`, `status:`, base tiling, the exact `export` command line in
+  monospace, provenance, the origin line, the note, and the caption that
+  the decorated render is SVG-export-only. `↑↓←→`/`hjkl` move the cursor
+  (wraps); `Enter`/`Space` open the *base tiling* in Render mode, where
+  the top strip marks the entry with a yellow `[EXPERIMENTAL <id>]` label
+  and `◀`/`▶` walk the **entry list**; `Esc` returns to the pane, and
+  `/` leaves the pane and focuses the search field. Digits stay
+  registry-only. A registry pill click returns to the grid with that
+  tab's remembered selection — even when the pane's Enter had moved the
+  selection onto another tab's tiling.
 - **Render mode** — the whole window is the canvas (drag to pan,
   scroll to zoom anchored at the cursor). A top strip offers `← back`,
   `◀`/`▶` prev/next (walking the current tab's order, wrapping), a

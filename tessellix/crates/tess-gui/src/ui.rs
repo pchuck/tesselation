@@ -193,6 +193,25 @@ pub struct GuiApp {
     /// so switching back to a tab restores that tab's card (and,
     /// WYSIWYG, the canvas shows it immediately).
     tab_selected: Vec<Option<String>>,
+    /// EXPERIMENTAL pane (`tess_core::experimental`): Browse mode shows
+    /// the curated entry pane instead of the registry card grid. The
+    /// pane is NOT a registry tab: `active_tab` keeps the last registry
+    /// tab and the pane never enters `tab_selected`'s indexing domain
+    /// (coexistence by construction). Tab/BackTab wrap treats it as the
+    /// position trailing all registry pills (the TUI's `switch_tab`);
+    /// band clicks set and clear the flag.
+    exp_tab: bool,
+    /// The pane's cursor: position in `tess_core::experimental::entries()`.
+    /// Clamped at paint time; never per-tab memory.
+    exp_cursor: usize,
+    /// A Render mode opened from the pane: the index of the rendered
+    /// entry in `entries()`. `None` = registry-opened (or not rendering).
+    /// While Some, `walk_render` walks the ENTRY list (never a registry
+    /// tab), the render bar shows a yellow `[EXPERIMENTAL <id>]` marker
+    /// beside the tiling name, and leaving keeps `exp_tab` — a
+    /// pane-opened render returns to the pane, a registry-opened one
+    /// was never in the pane (the TUI's `exp_render` pairing).
+    exp_render: Option<usize>,
     /// The search text the active tab was last auto-jumped for. A
     /// different text re-jumps the active tab to the first tab with a
     /// match (the TUI's search behavior); clearing does not jump.
@@ -863,6 +882,9 @@ impl GuiApp {
             tabs,
             active_tab,
             tab_selected,
+            exp_tab: false,
+            exp_cursor: 0,
+            exp_render: None,
             search_at_jump: String::new(),
             last_highlighted: (active_tab, selected),
             card_textures: HashMap::new(),
@@ -1010,10 +1032,271 @@ impl GuiApp {
     }
 }
 
+/// The EXPERIMENTAL pane's preview raster size (px). Deliberately
+/// distinct from every card-grid size: the preview's cache key embeds
+/// the exact pixel size ([`card_key`]), so the pane never re-uses a
+/// card-grid texture — and the pane rasterizes exactly ONE preview
+/// while its panel is visible (the heavy decorated configs stay
+/// export-only, never grid-rendered).
+const EXP_PREVIEW_W: u32 = 480;
+const EXP_PREVIEW_H: u32 = 360;
+
+impl GuiApp {
+    // ---- EXPERIMENTAL pane (`tess_core::experimental`) ----
+
+    /// ODM-1 companion: the Browse/pane keyboard model OWNS Tab
+    /// (band walking), but egui's focus chain sees the same press in
+    /// `begin_pass` and claims focus for the first focusable widget
+    /// during the frame — and `wants_keyboard_input()` is true for ANY
+    /// focused widget, so the next Tab would cycle egui focus instead
+    /// of walking pills. Release focus on every Tab frame: Tab stays
+    /// band-navigation. A Tab inside a focused field leaves the field
+    /// WITHOUT walking (the keyboard guard skips the handler that
+    /// frame) — the right "leave the field, do not jump tabs" feel;
+    /// `/`'s `request_focus` path never involves Tab and is untouched.
+    fn release_tab_focus(ctx: &egui::Context) {
+        let tab_pressed = ctx.input(|i| {
+            i.events.iter().any(|e| {
+                matches!(e, egui::Event::Key { key: egui::Key::Tab, pressed: true, .. })
+            })
+        });
+        if tab_pressed {
+            if let Some(f) = ctx.memory(|m| m.focused()) {
+                ctx.memory_mut(|m| m.surrender_focus(f));
+            }
+        }
+    }
+
+    /// Move the pane's cursor by `step`, wrapping within the entry
+    /// list — the TUI's `move_exp_cursor`, 0-safe (an empty const table
+    /// has no cursor to move).
+    fn move_exp_cursor(&mut self, step: i32) {
+        let n = tess_core::experimental::entries().len() as i32;
+        if n == 0 {
+            return;
+        }
+        self.exp_cursor = ((self.exp_cursor as i32 + step).rem_euclid(n)) as usize;
+    }
+
+    /// Tab/BackTab wrap over the band's domain: the registry tabs
+    /// `0..tabs.len()` plus the trailing EXPERIMENTAL pane at position
+    /// `tabs.len()` — the TUI's `switch_tab`. Entering the pane keeps
+    /// `active_tab`; leaving always restores that tab's per-tab memory
+    /// through [`GuiApp::restore_tab`] (the index can be unchanged while
+    /// the pane's Enter path moved the selection elsewhere).
+    fn walk_tab_band(&mut self, delta: i32) {
+        let n = self.tabs.len() + 1;
+        let cur = if self.exp_tab {
+            self.tabs.len()
+        } else {
+            self.active_tab
+        };
+        let next = ((cur as i32 + delta).rem_euclid(n as i32)) as usize;
+        if next == self.tabs.len() {
+            self.exp_tab = true;
+        } else {
+            self.exp_tab = false;
+            self.restore_tab(next);
+        }
+    }
+
+    /// Open the pane's cursor entry: select its BASE tiling (the canvas
+    /// shows the base pattern; the decorated configuration is
+    /// SVG-export-only), mark the render as pane-owned and enter Render
+    /// mode — the SAME full-resolution evaluation surface the registry
+    /// uses (no new zoom machinery). 0-safe exactly like the TUI's
+    /// `open_exp_entry`.
+    fn open_exp_entry(&mut self) {
+        let Some(e) = tess_core::experimental::entries().get(self.exp_cursor) else {
+            return;
+        };
+        self.select_id_synced(e.tiling);
+        self.exp_render = Some(self.exp_cursor);
+        self.mode = GuiMode::Render;
+        self.params_open = true;
+    }
+
+    /// The pane's keyboard model, reached from
+    /// [`GuiApp::draw_experimental_pane`] behind the same
+    /// `!ctx.wants_keyboard_input()` guard as browse/render:
+    ///
+    /// * arrows + `h`/`j`/`k`/`l` — move the entry cursor (the list is
+    ///   single-column, so both axis pairs step ±1; wrapping, 0-safe);
+    /// * `Enter` / `Space` — open the cursor's entry (0-safe no-op);
+    /// * `/` — leave the pane and focus the search field (the TUI's
+    ///   pane→browse bridge);
+    /// * `Tab` / `Shift+Tab` — wrap back into the registry (ODM-1);
+    /// * digits — IGNORED (registry-only jumps, like the TUI);
+    /// * PageUp/PageDown — left to the list's `ScrollArea`.
+    fn pane_keys(&mut self, ctx: &egui::Context) {
+        let (up, down, left, right, open, slash, tab_fwd, tab_back) = ctx.input(|i| {
+            // The same lowercase-`h` split as `browse_keys`: Shift+H
+            // stays the About-panel toggle in [`eframe::App::update`].
+            let h_left = i.events.iter().any(|e| {
+                matches!(e, egui::Event::Key { key: egui::Key::H, pressed: true, modifiers, .. } if !modifiers.shift)
+            });
+            let mut tab_fwd = false;
+            let mut tab_back = false;
+            for e in &i.events {
+                if let egui::Event::Key { key: egui::Key::Tab, pressed: true, modifiers, .. } = e {
+                    if modifiers.shift {
+                        tab_back = true;
+                    } else {
+                        tab_fwd = true;
+                    }
+                }
+            }
+            (
+                i.key_pressed(egui::Key::ArrowUp) || i.key_pressed(egui::Key::K),
+                i.key_pressed(egui::Key::ArrowDown) || i.key_pressed(egui::Key::J),
+                i.key_pressed(egui::Key::ArrowLeft) || h_left,
+                i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::L),
+                i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space),
+                i.key_pressed(egui::Key::Slash),
+                tab_fwd,
+                tab_back,
+            )
+        });
+        if tab_fwd {
+            self.walk_tab_band(1);
+            return;
+        }
+        if tab_back {
+            self.walk_tab_band(-1);
+            return;
+        }
+        if up || left {
+            self.move_exp_cursor(-1);
+        }
+        if down || right {
+            self.move_exp_cursor(1);
+        }
+        if open {
+            self.open_exp_entry();
+        }
+        if slash {
+            self.exp_tab = false;
+            ctx.memory_mut(|m| m.request_focus(browse_search_id()));
+            // Drop the paired "/" Text exactly as `browse_keys` does: a
+            // TextEdit processes text the frame it gains focus, so the
+            // pane exit must not pre-type the filter.
+            ctx.input_mut(|i| {
+                if let Some(pos) = i
+                    .events
+                    .iter()
+                    .rposition(|e| matches!(e, egui::Event::Text(t) if t == "/"))
+                {
+                    i.events.remove(pos);
+                }
+            });
+        }
+    }
+
+    /// The EXPERIMENTAL pane: the Browse-mode surface that replaces the
+    /// registry card grid — a single-column entry list (left, its own
+    /// `ScrollArea`, wheel scrolls natively) and a detail card (right)
+    /// with the lazy base-tiling preview, the exact export command line
+    /// and the honest provenance/origin/note. The tab band stays live:
+    /// a registry pill click, `/` or Tab leaves the pane. The empty
+    /// state is honest (`empty_state_line()`, detail suppressed).
+    fn draw_experimental_pane(&mut self, ctx: &egui::Context) {
+        if !ctx.wants_keyboard_input() {
+            self.pane_keys(ctx);
+        }
+        egui::CentralPanel::default().show(ctx, |ui| {
+            self.draw_tab_row(ui);
+            ui.separator();
+            let entries = tess_core::experimental::entries();
+            if entries.is_empty() {
+                // Honest empty state — the SAME line the TUI pane draws:
+                // what the bar is, and that nothing is posted yet. No
+                // detail card to draw.
+                egui::ScrollArea::vertical()
+                    .id_salt("exp-list")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.label(
+                            egui::RichText::new(tess_core::experimental::empty_state_line())
+                                .weak(),
+                        );
+                    });
+                return;
+            }
+            let cursor = self.exp_cursor.min(entries.len() - 1);
+            let sel = entries[cursor];
+            ui.columns(2, |cols| {
+                let (list, rest) = cols.split_at_mut(1);
+                let (list, detail) = (&mut list[0], &mut rest[0]);
+                egui::ScrollArea::vertical()
+                    .id_salt("exp-list")
+                    .auto_shrink([false, false])
+                    .show(list, |ui| {
+                        for (i, e) in entries.iter().enumerate() {
+                            let mark = if i == cursor { "▶" } else { " " };
+                            if ui
+                                .selectable_label(
+                                    i == cursor,
+                                    format!("{mark} [EXP] {} — {}", e.id, e.title),
+                                )
+                                .clicked()
+                            {
+                                self.exp_cursor = i;
+                            }
+                        }
+                    });
+                egui::ScrollArea::vertical()
+                    .id_salt("exp-detail")
+                    .auto_shrink([false, false])
+                    .show(detail, |ui| {
+                        // Lazy preview through the SHARED raster path at
+                        // the pane's OWN size — the size is in the cache
+                        // key, so this never re-keys a card-grid texture
+                        // (and the grid never rasterizes a pane entry).
+                        let tex =
+                            self.preview_texture(ctx, sel.tiling, EXP_PREVIEW_W, EXP_PREVIEW_H);
+                        ui.add(
+                            egui::Image::from_texture(&tex).fit_to_exact_size(egui::vec2(
+                                EXP_PREVIEW_W as f32,
+                                EXP_PREVIEW_H as f32,
+                            )),
+                        );
+                        ui.label(egui::RichText::new(sel.title).strong().size(15.0));
+                        ui.label(format!("id: {}", sel.id));
+                        ui.label(format!("status: {}", sel.status));
+                        ui.label(format!("base tiling: {}", sel.tiling));
+                        ui.label(
+                            egui::RichText::new(tess_core::experimental::command_line(&sel))
+                                .monospace(),
+                        );
+                        ui.label(format!("provenance: {}", sel.provenance));
+                        ui.label(egui::RichText::new(format!("origin: {}", sel.origin)).weak());
+                        ui.label(sel.note);
+                        ui.label(
+                            egui::RichText::new(
+                                "canvas = base tiling; the decorated render is SVG-export-only",
+                            )
+                            .italics()
+                            .weak(),
+                        );
+                    });
+            });
+        });
+    }
+}
+
 impl GuiApp {
     /// Browse mode: the tab band (tabs + search, one wrapping row) over
     /// the card grid filling the window.
     fn draw_browse(&mut self, ctx: &egui::Context) {
+        // The EXPERIMENTAL pane replaces the registry grid while it is
+        // open (the tab band stays live inside — a registry pill click
+        // leaves the pane). Every pane interaction, keys included,
+        // lives in [`GuiApp::draw_experimental_pane`].
+        if self.exp_tab {
+            self.draw_experimental_pane(ctx);
+            Self::release_tab_focus(ctx);
+            return;
+        }
         // Card-size controls, consumed BEFORE the scroll area is
         // created. Ctrl+wheel and trackpad pinch arrive through egui's
         // `zoom_delta()` (egui 0.29 diverts ctrl/cmd-scroll away from
@@ -1063,6 +1346,7 @@ impl GuiApp {
                 self.draw_card_grid(ctx, ui);
             });
         });
+        Self::release_tab_focus(ctx);
     }
 
     /// Set a new card target width (clamped to
@@ -1336,6 +1620,11 @@ impl GuiApp {
         if !ctx.wants_keyboard_input() {
             if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                 self.mode = GuiMode::Browse;
+                // The pane pairing (the TUI's :735/:540-era Escape rule):
+                // the render's entry identity is dropped, and `exp_tab`
+                // is DELIBERATELY HELD — a pane-opened render returns to
+                // the pane, a registry-opened one was never in the pane.
+                self.exp_render = None;
             }
             if ctx.input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
                 self.walk_render(-1);
@@ -1349,6 +1638,8 @@ impl GuiApp {
             ui.horizontal(|ui| {
                 if ui.button("← back").clicked() {
                     self.mode = GuiMode::Browse;
+                    // Same pane pairing as Escape.
+                    self.exp_render = None;
                 }
                 ui.separator();
                 if ui.button("◀").clicked() {
@@ -1395,6 +1686,20 @@ impl GuiApp {
                 }
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     ui.label(self.app.tiling().name());
+                    // The honest no-status-line adjustment: a pane-opened
+                    // render marks itself yellow beside the tiling name,
+                    // so the base-tiling canvas is never mistaken for the
+                    // curated decorated configuration (which is
+                    // SVG-export-only).
+                    if let Some(i) = self.exp_render {
+                        if let Some(e) = tess_core::experimental::entries().get(i) {
+                            ui.label(
+                                egui::RichText::new(format!("[EXPERIMENTAL {}]", e.id))
+                                    .color(egui::Color32::from_rgb(255, 200, 60))
+                                    .strong(),
+                            );
+                        }
+                    }
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("⟲ reset").clicked() {
@@ -1504,6 +1809,7 @@ impl GuiApp {
         // so the band loop's borrow of `self.tabs` does not collide
         // with the mutable `select_tab` call.
         let mut clicked: Option<usize> = None;
+        let mut exp_clicked = false;
         ui.horizontal_wrapped(|ui| {
             for (i, tab) in self.tabs.iter().enumerate() {
                 let count = if searching {
@@ -1520,6 +1826,24 @@ impl GuiApp {
                 {
                     clicked = Some(i);
                 }
+            }
+            // The trailing EXPERIMENTAL pane pill (mirrors the TUI's
+            // tab bar): yellow — apart from the shipped surface's
+            // selection styling, so nothing in the pane can be mistaken
+            // for a built-in — and trailing, never replacing a registry
+            // pill. The count is ALWAYS the entry table's size: search
+            // never scopes the pane (registry pills search-filter; this
+            // one does not).
+            let exp_label =
+                format!("EXPERIMENTAL ({})", tess_core::experimental::entries().len());
+            if ui
+                .selectable_label(
+                    self.exp_tab,
+                    egui::RichText::new(&exp_label).color(egui::Color32::from_rgb(255, 200, 60)),
+                )
+                .clicked()
+            {
+                exp_clicked = true;
             }
             ui.add(
                 egui::TextEdit::singleline(&mut self.search)
@@ -1555,7 +1879,20 @@ impl GuiApp {
             }
         });
         if let Some(i) = clicked {
-            self.select_tab(i);
+            if self.exp_tab {
+                // Leaving the pane through a registry pill: restore that
+                // tab's card even when the index is unchanged — the
+                // pane's Enter path moved the selection to the entry's
+                // base tiling, so `select_tab`'s early-return would
+                // leave it stranded in another tab's domain.
+                self.exp_tab = false;
+                self.restore_tab(i);
+            } else {
+                self.select_tab(i);
+            }
+        }
+        if exp_clicked {
+            self.exp_tab = true;
         }
     }
 
@@ -1565,6 +1902,21 @@ impl GuiApp {
     /// and that tab's selection memory so returning to Browse lands on
     /// the walked card.
     fn walk_render(&mut self, step: i32) {
+        if let Some(cur) = self.exp_render {
+            // A pane-opened render walks the curated ENTRY list, never
+            // a registry tab — and never `tab_selected` (the pane is not
+            // in the tab indexing domain). 0-safe, wrapping: the TUI's
+            // render-mode entry walk.
+            let n = tess_core::experimental::entries().len();
+            let Some(next) = walk_index(n, Some(cur), step) else {
+                return;
+            };
+            self.exp_cursor = next;
+            self.exp_render = Some(next);
+            let tiling = tess_core::experimental::entries()[next].tiling;
+            self.select_id_synced(tiling);
+            return;
+        }
         let ci = self
             .tabs
             .iter()
@@ -1606,6 +1958,10 @@ impl GuiApp {
     fn select_card(&mut self, id: &str) {
         self.select_id_synced(id);
         self.tab_selected[self.active_tab] = Some(id.to_string());
+        // A registry-opened render is never pane-owned: Esc from here
+        // lands on the grid, and Left/Right walk the tab, not the
+        // entry list.
+        self.exp_render = None;
         self.mode = GuiMode::Render;
         self.params_open = true;
     }
@@ -1617,6 +1973,14 @@ impl GuiApp {
         if idx == self.active_tab {
             return;
         }
+        self.restore_tab(idx);
+    }
+
+    /// The restoration half of [`GuiApp::select_tab`] without the
+    /// same-index early return: make `idx` the active tab and restore its
+    /// remembered card. Used by the pane exits (band click, Tab wrap),
+    /// where the index can be unchanged while the selection is not.
+    fn restore_tab(&mut self, idx: usize) {
         self.active_tab = idx;
         if let Some(id) = entry_selection(&self.tabs[idx], self.tab_selected[idx].as_deref()) {
             self.select_id_synced(id);
@@ -1712,8 +2076,11 @@ impl GuiApp {
     ///   explicit id. The search text is kept (a GUI field is edited
     ///   in place; the TUI's `/`-clears-search would re-key
     ///   `search_at_jump` for no benefit).
+    /// * `Tab` / `Shift+Tab` — wrap the band through the trailing
+    ///   EXPERIMENTAL pane position ([`GuiApp::walk_tab_band`], the
+    ///   TUI's `switch_tab` parity — ODM-1).
     fn browse_keys(&mut self, ctx: &egui::Context) {
-        let (tab_jump, up, down, left, right, open, slash) = ctx.input(|i| {
+        let (tab_jump, up, down, left, right, open, slash, tab_fwd, tab_back) = ctx.input(|i| {
             let tab = BROWSE_TAB_KEYS
                 .iter()
                 .find(|(k, _)| i.key_pressed(*k))
@@ -1724,6 +2091,20 @@ impl GuiApp {
             let h_left = i.events.iter().any(|e| {
                 matches!(e, egui::Event::Key { key: egui::Key::H, pressed: true, modifiers, .. } if !modifiers.shift)
             });
+            // ODM-1: Tab/BackTab (egui reports Shift+Tab as `Tab` with
+            // the Shift modifier) walk the band through the trailing
+            // EXPERIMENTAL position — the TUI's `switch_tab` parity.
+            let mut tab_fwd = false;
+            let mut tab_back = false;
+            for e in &i.events {
+                if let egui::Event::Key { key: egui::Key::Tab, pressed: true, modifiers, .. } = e {
+                    if modifiers.shift {
+                        tab_back = true;
+                    } else {
+                        tab_fwd = true;
+                    }
+                }
+            }
             (
                 tab,
                 i.key_pressed(egui::Key::ArrowUp) || i.key_pressed(egui::Key::K),
@@ -1732,8 +2113,18 @@ impl GuiApp {
                 i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::L),
                 i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space),
                 i.key_pressed(egui::Key::Slash),
+                tab_fwd,
+                tab_back,
             )
         });
+        if tab_fwd {
+            self.walk_tab_band(1);
+            return;
+        }
+        if tab_back {
+            self.walk_tab_band(-1);
+            return;
+        }
         if let Some(idx) = tab_jump {
             if idx < self.tabs.len() {
                 self.select_tab(idx);
@@ -2104,16 +2495,32 @@ impl GuiApp {
         w: u32,
         h: u32,
     ) -> egui::TextureHandle {
+        self.preview_texture(ctx, card.id, w, h)
+    }
+
+    /// The shared preview raster path of the card grid and the
+    /// EXPERIMENTAL pane: generate tiling `id` at exactly `w`×`h`,
+    /// cached per `(id, preview params, mode, size)`. The exact pixel
+    /// size is IN the key, so a pane preview never re-keys a card-grid
+    /// texture (or vice versa). The pipeline is [`GuiApp::card_texture`]'s
+    /// (±10-unit probe → preview window → shrink-retry → raster → ramp).
+    fn preview_texture(
+        &mut self,
+        ctx: &egui::Context,
+        id: &'static str,
+        w: u32,
+        h: u32,
+    ) -> egui::TextureHandle {
         let tiling = self
             .app
             .registry()
-            .get(card.id)
+            .get(id)
             .expect("card id must be registered");
         let params = ParamSet::default_for(tiling.params());
         let preview_params = preview_params(&params, tiling.id());
         let params_str = preview_params_str(tiling.params(), &preview_params);
         let mode = self.card_preview_mode(tiling).preview_mode();
-        let key = card_key(card.id, &params_str, mode, w, h);
+        let key = card_key(id, &params_str, mode, w, h);
         if let Some(t) = self.card_textures.get(&key) {
             return t.clone();
         }
@@ -2790,6 +3197,9 @@ mod tests {
             tabs,
             active_tab,
             tab_selected,
+            exp_tab: false,
+            exp_cursor: 0,
+            exp_render: None,
             search_at_jump: String::new(),
             last_highlighted: (active_tab, selected),
             card_textures: HashMap::new(),
@@ -6222,5 +6632,396 @@ mod tests {
         let before = gui.app.selected_id().to_string();
         kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
         assert_ne!(gui.app.selected_id(), before, "after Enter commits, the walk keys work again");
+    }
+
+    // ---- EXPERIMENTAL pane (the curated-surface port) ----
+
+    /// One real headless frame of whichever mode `gui` is in (the exact
+    /// `kbd_pass` dispatch — so `draw_browse` routes into the pane when
+    /// `exp_tab`), returning the pass's `FullOutput` so text assertions
+    /// can read the painted galleys.
+    fn pane_out(
+        gui: &mut super::GuiApp,
+        ectx: &egui::Context,
+        screen: egui::Rect,
+        events: Vec<egui::Event>,
+    ) -> egui::FullOutput {
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            events,
+            ..Default::default()
+        };
+        ectx.run(input, |ectx| match gui.mode {
+            super::GuiMode::Browse => gui.draw_browse(ectx),
+            super::GuiMode::Render => gui.draw_render(ectx),
+        })
+    }
+
+    /// The painted galleys of a pass, joined for `contains` assertions.
+    fn text_of(out: &egui::FullOutput) -> String {
+        painted_text(&out.shapes).join("\n")
+    }
+
+    /// The rect of the first painted galley containing `needle`
+    /// (panics when absent — the caller asserts existence by
+    /// `text_of().contains` first when it wants a nicer message).
+    fn painted_rect_containing(out: &egui::FullOutput, needle: &str) -> egui::Rect {
+        painted_text_rects(&out.shapes)
+            .into_iter()
+            .zip(painted_text(&out.shapes))
+            .find(|(_, t)| t.contains(needle))
+            .map(|(r, _)| r)
+            .unwrap_or_else(|| panic!("no painted galley contains {needle:?}"))
+    }
+
+    /// The headless click recipe (hover + press + release at `pos`, the
+    /// `preview_row_pass` precedent: the three events land in one pass
+    /// and `clicked()` fires).
+    fn click_at(pos: egui::Pos2) -> Vec<egui::Event> {
+        vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]
+    }
+
+    /// The band carries BOTH names side by side (ODM-4): the trailing
+    /// yellow `EXPERIMENTAL (N)` pane pill with N = the entry table's
+    /// size, and the registry's own `Experimental` card tab — and the
+    /// pill's count is never search-scoped. Clicking the pill opens the
+    /// pane and the next pass paints the entry list.
+    #[test]
+    fn experimental_band_pill_coexists_with_registry_tab_and_click_opens_pane() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+        assert!(!gui.exp_tab);
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        let texts = painted_text(&out.shapes);
+        let entries = tess_core::experimental::entries();
+        let pane_needle = format!("EXPERIMENTAL ({})", entries.len());
+        let reg_tab = tess_core::TilingCategory::Experimental;
+        let reg = gui
+            .tabs
+            .iter()
+            .find(|t| t.category == reg_tab)
+            .expect("registry keeps an Experimental tab");
+        let reg_needle = format!("{} ({})", reg_tab, reg.card_count());
+        assert!(
+            texts.iter().any(|t| t == &pane_needle),
+            "trailing EXPERIMENTAL pill missing from the band: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|t| t == &reg_needle),
+            "the registry's Experimental card tab must keep its own pill: {texts:?}"
+        );
+        // Search never scopes the pane (trap 5): with a registry filter
+        // that matches nothing, the pill still reports the full table.
+        gui.search = "zzz-no-such-card".to_string();
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        assert!(
+            painted_text(&out.shapes)
+                .iter()
+                .any(|t| t == &pane_needle),
+            "the pane label is the table count, never a search-match count"
+        );
+        gui.search.clear();
+        // Click the pill → the pane opens; the next pass paints the
+        // entry list, not the registry grid.
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        let r = painted_rect_containing(&out, &pane_needle);
+        pane_out(&mut gui, &ectx, screen, click_at(r.center()));
+        assert!(gui.exp_tab, "the pill click opens the pane");
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        assert!(
+            text_of(&out).contains(entries[0].id),
+            "the opened pane must list the curated entries"
+        );
+    }
+
+    /// A registry pill click leaves the pane and restores that tab's
+    /// selection memory: even when the index is UNCHANGED (the
+    /// `select_tab` early-return would strand the pane's base-tiling
+    /// selection in another tab's domain), the grid lands back on the
+    /// tab's remembered card.
+    #[test]
+    fn registry_pill_click_leaves_pane_and_restores_tab_memory() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+        let uni = gui
+            .tabs
+            .iter()
+            .position(|t| t.category == tess_core::TilingCategory::Uniform)
+            .unwrap();
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        let uni_label = format!(
+            "{} ({})",
+            tess_core::TilingCategory::Uniform,
+            gui.tabs[uni].card_count()
+        );
+        let r = painted_rect_containing(&out, &uni_label);
+        let p = r.center();
+        gui.exp_tab = true;
+        pane_out(&mut gui, &ectx, screen, Vec::new());
+        // Same-index click while in the pane: leave + force-restore.
+        pane_out(&mut gui, &ectx, screen, click_at(p));
+        assert!(!gui.exp_tab, "a registry pill click leaves the pane");
+        assert_eq!(gui.active_tab, uni);
+        assert!(gui
+            .tabs
+            .iter()
+            .any(|t| t.cards.iter().any(|c| c.id == gui.app.selected_id())),
+            "the selection must be a registered card again");
+        assert_eq!(
+            gui.tab_selected[uni].as_deref(),
+            Some(gui.app.selected_id()),
+            "the tab's memory and the selection are in lockstep"
+        );
+    }
+
+    /// The pane lists every curated entry (`[EXP]`-marked, cursor
+    /// arrow on the selected row) and the detail card carries the
+    /// honest full surface: title, id, status, base tiling, the
+    /// monospace export command, provenance, the ORIGIN line, the note
+    /// and the SVG-export-only caption. The lazy preview rasterizes at
+    /// the pane's OWN cache-key size. Digits are ignored in the pane.
+    #[test]
+    fn experimental_pane_lists_and_details_entries() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+        gui.exp_tab = true;
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        let text = text_of(&out);
+        let entries = tess_core::experimental::entries();
+        for e in entries {
+            assert!(
+                text.contains(e.id) && text.contains(e.title),
+                "entry {} must be listed with its title",
+                e.id
+            );
+        }
+        assert!(text.contains("[EXP]"), "entries must be [EXP]-marked");
+        assert!(text.contains('▶'), "the cursor row must be marked");
+        let e = entries[0];
+        for needle in [
+            &format!("id: {}", e.id)[..],
+            &format!("status: {}", e.status)[..],
+            &format!("base tiling: {}", e.tiling)[..],
+            "provenance:",
+            "origin:",
+            "Kaplan",
+            "tess-tui export",
+            "--medallion-weave",
+            "--interstitial-weave",
+            "SVG-export-only",
+        ] {
+            assert!(
+                text.contains(needle),
+                "the detail card must carry {needle:?}: {text}"
+            );
+        }
+        // The lazy preview entered the shared cache under the PANE's
+        // own size — never a re-used card-grid texture.
+        assert!(
+            gui.card_textures.keys().any(|k| k.starts_with(&format!("{}|", e.tiling))
+                && k.ends_with(&format!(
+                    "|{}x{}",
+                    super::EXP_PREVIEW_W,
+                    super::EXP_PREVIEW_H
+                ))),
+            "the pane must rasterize its preview at its own key size: {:?}",
+            gui.card_textures.keys().collect::<Vec<_>>()
+        );
+        // Digits stay registry-only: the pane ignores tab jumps.
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Num1, egui::Modifiers::NONE)]);
+        assert_eq!(gui.exp_cursor, 0, "digits must not move the pane cursor");
+        // Down moves the cursor; the detail card follows.
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowDown, egui::Modifiers::NONE)]);
+        assert_eq!(gui.exp_cursor, 1);
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        assert!(
+            text_of(&out).contains(&format!("id: {}", entries[1].id)),
+            "the detail card must follow the cursor"
+        );
+    }
+
+    /// The pane's key model: arrows/`hjkl` wrap the cursor (through
+    /// both ends), `Enter` opens the entry into the full Render surface
+    /// with the yellow `[EXPERIMENTAL <id>]` marker, Left/Right walk
+    /// the ENTRY list, and Escape returns to Browse with the entry
+    /// identity dropped but `exp_tab` HELD — while a registry-opened
+    /// render was never in the pane.
+    #[test]
+    fn experimental_pane_enter_renders_walks_entries_esc_returns_to_pane() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+        gui.exp_tab = true;
+        pane_out(&mut gui, &ectx, screen, Vec::new());
+        let n = tess_core::experimental::entries().len();
+        // Wrap forward through the last entry.
+        gui.exp_cursor = n - 1;
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::J, egui::Modifiers::NONE)]);
+        assert_eq!(gui.exp_cursor, 0, "the entry cursor wraps forward");
+        // Wrap backward through the first entry.
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::K, egui::Modifiers::NONE)]);
+        assert_eq!(gui.exp_cursor, n - 1, "the entry cursor wraps backward");
+        // Open entry 0: Render mode, the selection is the base tiling,
+        // the render is pane-owned.
+        gui.exp_cursor = 0;
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Enter, egui::Modifiers::NONE)]);
+        assert_eq!(gui.mode, super::GuiMode::Render);
+        assert_eq!(gui.exp_render, Some(0));
+        assert_eq!(gui.app.selected_id(), tess_core::experimental::entries()[0].tiling);
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        assert!(
+            text_of(&out).contains(&format!(
+                "[EXPERIMENTAL {}]",
+                tess_core::experimental::entries()[0].id
+            )),
+            "the render bar must mark the pane-opened entry"
+        );
+        // Right walks the ENTRY list, not a registry tab.
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
+        assert_eq!(gui.exp_render, Some(1));
+        assert_eq!(gui.exp_cursor, 1, "the pane cursor follows the walk");
+        // Escape: Browse, entry identity dropped, the pane is held.
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Escape, egui::Modifiers::NONE)]);
+        assert_eq!(gui.mode, super::GuiMode::Browse);
+        assert_eq!(gui.exp_render, None);
+        assert!(gui.exp_tab, "a pane-opened render escapes back to the pane");
+        // The registry path: a registry-opened render must NOT land in
+        // the pane.
+        gui.exp_tab = false;
+        gui.select_card("penrose");
+        assert_eq!(gui.exp_render, None, "a registry render is never pane-owned");
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Escape, egui::Modifiers::NONE)]);
+        assert_eq!(gui.mode, super::GuiMode::Browse);
+        assert!(!gui.exp_tab, "the registry render's Escape returns to the grid");
+    }
+
+    /// `/` is the pane→browse bridge: it leaves the pane AND focuses
+    /// the search field, and the paired `/` Text never pre-types the
+    /// filter (the exact `browse_keys` behavior).
+    #[test]
+    fn pane_slash_leaves_pane_and_focuses_search() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+        gui.exp_tab = true;
+        pane_out(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![
+                key_ev(egui::Key::Slash, egui::Modifiers::NONE),
+                egui::Event::Text("/".to_string()),
+            ],
+        );
+        assert!(!gui.exp_tab, "`/` leaves the pane");
+        assert_eq!(
+            ectx.memory(|m| m.focused()),
+            Some(super::browse_search_id()),
+            "`/` focuses the search field"
+        );
+    }
+
+    /// ODM-1: Tab/BackTab walk the band domain — every registry pill
+    /// then the trailing pane, wrapping both ways (the TUI's
+    /// `switch_tab` parity) — from the registry grid and out of the
+    /// pane.
+    #[test]
+    fn tab_keys_wrap_through_the_experimental_pane() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+        pane_out(&mut gui, &ectx, screen, Vec::new());
+        // Pin the start: walk from the first registry pill.
+        gui.active_tab = 0;
+        // Forward: every registry tab then the pane, and the pane wraps
+        // back to tab 0.
+        for i in 0..gui.tabs.len() {
+            assert_eq!(gui.active_tab, i, "walking the pills in order (pos {i})");
+            assert!(!gui.exp_tab);
+            pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Tab, egui::Modifiers::NONE)]);
+        }
+        assert!(gui.exp_tab, "Tab past the last registry tab opens the pane");
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Tab, egui::Modifiers::NONE)]);
+        assert!(!gui.exp_tab, "Tab past the pane returns to the registry");
+        assert_eq!(gui.active_tab, 0);
+        // Backward: BackTab from tab 0 wraps into the pane; BackTab out
+        // lands on the last registry tab.
+        pane_out(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![key_ev(egui::Key::Tab, egui::Modifiers::SHIFT)],
+        );
+        assert!(gui.exp_tab, "BackTab from the first tab wraps into the pane");
+        pane_out(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![key_ev(egui::Key::Tab, egui::Modifiers::SHIFT)],
+        );
+        assert!(!gui.exp_tab);
+        assert_eq!(gui.active_tab, gui.tabs.len() - 1);
+    }
+
+    /// Coexistence in the walk path: rendering and walking curated
+    /// entries touches NO registry tab-selection memory — the pane
+    /// lives outside `tab_selected`'s indexing domain (the same rule
+    /// the TUI pins).
+    #[test]
+    fn pane_render_walk_never_touches_registry_tab_memory() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+        pane_out(&mut gui, &ectx, screen, Vec::new());
+        let before = gui.tab_selected.clone();
+        let at = gui.active_tab;
+        gui.exp_tab = true;
+        pane_out(&mut gui, &ectx, screen, Vec::new());
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Enter, egui::Modifiers::NONE)]);
+        assert_eq!(gui.mode, super::GuiMode::Render);
+        for _ in 0..3 {
+            pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
+        }
+        assert_eq!(gui.exp_render, Some(3), "the walk stepped through the entry list");
+        assert_eq!(gui.exp_cursor, 3, "the pane cursor follows the walk");
+        assert_eq!(gui.active_tab, at, "the registry tab is untouched");
+        assert_eq!(gui.tab_selected, before, "per-tab memory is untouched");
+    }
+
+    /// §8.3.8 registry resolution (the GUI-side copy of the tess-tui
+    /// test): every curated entry's base `tiling` resolves in the GUI's
+    /// own registry — the pane previews and renders through
+    /// `registry().get(id)`, so an unresolvable id would panic the
+    /// detail card, not just mislabel it.
+    #[test]
+    fn every_pane_entry_tiling_resolves_in_the_registry() {
+        let gui = fresh_gui();
+        let entries = tess_core::experimental::entries();
+        assert!(!entries.is_empty(), "the pane boots with postings");
+        for e in entries {
+            assert!(
+                gui.app.registry().get(e.tiling).is_some(),
+                "pane entry {} must point at a registered tiling (got {})",
+                e.id,
+                e.tiling
+            );
+        }
     }
 }

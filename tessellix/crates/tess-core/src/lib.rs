@@ -19,6 +19,7 @@ pub mod browse;
 pub mod category;
 pub mod classify;
 pub mod construction;
+pub mod experimental;
 pub mod geometry;
 pub mod paint;
 pub mod params;
