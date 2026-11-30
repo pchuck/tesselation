@@ -214,8 +214,8 @@ pub fn nonperiodic_rank(c: &CardMeta) -> u8 {
 ///   five `docs/families/islamic.md` sections, §1 Classic compositions
 ///   (the residual bucket — the method-less hexagram sorts here), §2
 ///   Girih tiles, §3 Hankin constructions, §4 Najm templates, and the
-///   Andritz σ-frame walks. Only the 31 primary-Islamic cards are on
-///   the Islamic tab (classic 6 / girih 6 / hankin 15 / najm 4, in
+///   Andritz σ-frame walks. Only the 32 primary-Islamic cards are on
+///   the Islamic tab (classic 6 / girih 6 / hankin 15 / najm 5, in
 ///   register order); the 7 off-tab family members (the two
 ///   Darb-i-Imam realizations, primary Quasiperiodic/Nonperiodic, the
 ///   four Andritz walks, primary Quasiperiodic, and the rosette-

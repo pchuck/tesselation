@@ -1909,11 +1909,11 @@ mod tests {
         assert_eq!(tui.tabs.len(), 12, "one tab per TilingCategory::ALL entry");
         // Multi-tab membership (M76): a tiling appears in its primary
         // tab plus every secondary tab, so the tab sizes sum to the
-        // 343 memberships of the 248 registered tilings, not to 248.
+        // 344 memberships of the 249 registered tilings, not to 249.
         let total: usize = tui.tabs.iter().map(|t| t.cards.len()).sum();
-        assert_eq!(total, 343, "248 tilings carry 343 tab memberships");
+        assert_eq!(total, 344, "249 tilings carry 344 tab memberships");
         let counts: Vec<usize> = tui.tabs.iter().map(|t| t.cards.len()).collect();
-        assert_eq!(counts, vec![11, 20, 112, 17, 15, 81, 31, 8, 23, 6, 18, 1]);
+        assert_eq!(counts, vec![11, 20, 112, 17, 15, 81, 32, 8, 23, 6, 18, 1]);
     }
 
     /// Gate (a) of the M254 re-home, at the registry level: the card's
@@ -1927,7 +1927,7 @@ mod tests {
         let registry = tess_tilings::registry();
         let tiling = registry
             .get("rosette-transform-penrose")
-            .expect("the re-homed card stays registered (248 built-ins)");
+            .expect("the re-homed card stays registered (249 built-ins)");
         assert_eq!(tiling.category(), TilingCategory::Experimental);
         assert_eq!(tiling.category().label(), "Experimental");
         let slots: Vec<usize> = TilingCategory::ALL
@@ -2095,7 +2095,7 @@ mod tests {
             ("Wallpaper", 17),
 ("Pentagon Types", 15),
 ("Isohedral", 81),
-("Islamic", 31),
+("Islamic", 32),
             ("Bonds & dissections", 8),
             ("Quasiperiodic", 23),
             ("Aperiodic", 6),
@@ -3549,9 +3549,9 @@ mod tests {
     fn experimental_tab_listing_pins_the_curated_surface() {
         // The pane's own listing pin: 25 curated composition entries
         // (the ruled post-batch-4 state). Deliberately separate from the
-        // built-ins census: the registry keeps its 12 tabs and 343
+        // built-ins census: the registry keeps its 12 tabs and 344
         // memberships (see registry_tabs_classify_every_tiling_once —
-        // re-pinned 342→343 by the M262 landing; the pane pin stays 25).
+        // re-pinned 343→344 by this landing; the pane pin stays 25).
         let ids: Vec<&str> = crate::experimental::entries()
             .iter()
             .map(|e| e.id)

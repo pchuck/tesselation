@@ -8,7 +8,7 @@ Adding a tiling here touches only this family: `families/islamic.rs`
 `lattice_tilings` entries) plus the new module and its doc row below.
 Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 
-## Implemented (38 tilings)
+## Implemented (39 tilings)
 
 ### 1. Classic compositions
 
@@ -64,6 +64,7 @@ Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 | `najm-63-2e-0-3e-ac` | Najm template ([6,3]; 2e, 0, 3e; AC) | p6m | najm-generator substrate (diss. §3.6.1 Fig. 3.21): dodecagons + enneagons sharing equal chords, x = 2/(cot 15° + cot 20°), concave equilateral bowties (70°/220°) at the 2-fold points; 6 tiles/cell, |det| = 3√3/2 (M99) |
 | `najm-44-3e-0-0-a` | Najm template ([4,4]; 3e, 0, 0; A) | p4m | najm-generator substrate (diss. §3.6.1 Fig. 3.22): dodecagons r = √6−√2 on 2Z² sharing chords across odd grid lines + concave equilateral 4-pointed stars (side 4−2√3, 60° tips, 210° notches); exact Q(√2,√3) (M99) |
 | `najm-44-2e-0-3e-ac` | Najm template ([4,4]; 2e, 0, 3e; AC) | p4m | najm-generator substrate (diss. §3.6.1 Fig. 3.22, {8,12} strange-star row): case-3 AC on \|AC\| = 1 — octagons r_A = x/√(2−√2) at the 2Z² corners + dodecagons r_C = x(√6+√2)/2 at the half-lattice points, x = 2/(3+√2+√3) = (5√2+4√3−6−3√6)/2 (60-digit pins; r_A rides f64), plus a NEW hand-pinned concave equilateral hexagon filler (all six edges x, 75°×4 + 210°×2) at the two 2-fold edge midpoints (the 4-pointed-star first candidate was refuted — SPIKE-812 §7); 4 tiles/cell, \|det\| = 2, area census 2√2·r_A² + 3·r_C² + 2·A_hex = 2; vertex figures 135.75.150 ×8 + 210.150 ×4 |
+| `najm-63-3v-0-3e-ac` | Najm template ([6,3]; 3v, 0, 3e; AC) | p6m | najm-generator substrate (diss. §3.6.1 Fig. 3.21, {9,18} strange-star row): case-B AC on \|AC\| = 1 — 18-gons r_A = 2 sin 20° at the 6-fold corners + enneagons r_C = 2 sin 10° = b₉²−2 (K9-exact) at the 3-fold corners, x = 2/(cot 10° + cot 20°) = 4 sin 10° sin 20° (60-digit pins; r_A rides f64), plus a NEW hand-pinned concave equilateral octagon filler (all eight edges x, 60°×4 + 200°×2 + 220°×2) at the three 2-fold edge midpoints (the naive 680° hexagon first candidate was refuted — SPIKE-918 §4); 6 tiles/cell, \|det\| = 3√3/2, area census 36 sin³20° + 2·18 sin²10° sin40° + 3·A_oct = 3√3/2; vertex figures 160.140.60 ×12 + 160.200 ×6 + 140.220 ×6 |
 | `najm-63-motifs` | Najm motif plate ([6,3]; 2e, 0, 3e; AC) | p6m | Kaplan §3.5 design elements on the najm-63-2e-0-3e-ac substrate (six cell polygons reused verbatim): ideal rosette θ = π/12, depth s = 3 on the dodecagon — 12 hexagonal petals + 48-gon core (48 segments); star ring θ = 35°, s = 2 on each enneagon — 9 quads + 18-gon core (18 segments; chosen over the ideal 20° whose s ≤ 1 star is a 3–6 px rim band, 20°'s degenerate doubled chords and 40°'s measured collinear overlaps, 0.236-deep at 1e-16 perpendicular distance, which the engine rejects); bowties kept plain via Motif::None (single faces); 36 faces per ⟨(√3,0),(√3/2,3/2)⟩ cell, Σ areas = |det|; p6m exact on the torus segment multiset (rot60/rot120 and mirrors at 0°/30° through the dodecagon centre; rot60 at the enneagon centre and half-lattice translations fail) |
 
 ### Andritz σ-frame walks (quasiperiodic substitutions — outside the four sections above)
@@ -548,7 +549,7 @@ briefs cite them as `§N`.
   substrates, and 22d's θ(x) strips stay a rendering feature.
 
 
-### 56. Najm template substrates — ([6,3]; 2e, 0, 3e; AC), ([4,4]; 3e, 0, 0; A) and ([4,4]; 2e, 0, 3e; AC) ✅ (M99 + the strange-stars-812 AC substrate)
+### 56. Najm template substrates — ([6,3]; 2e, 0, 3e; AC), ([4,4]; 3e, 0, 0; A), ([4,4]; 2e, 0, 3e; AC) and ([6,3]; 3v, 0, 3e; AC) ✅ (M99 + the strange-stars-812 and strange-stars-918 AC substrates)
 
 - **Motif:** the two substrate tilings of the Najm construction
   (Kaplan diss. §3.6.1, Fig. 3.21 / Fig. 3.22 second row), produced by
@@ -626,24 +627,54 @@ briefs cite them as `§N`.
   coincides with a surrounding octagon/dodecagon vertex) hold against
   the emitted table geometry at < 1e-14 (Rust battery `najm_44ac_*`,
   six tests).
-- **Verification (spikes `t22b_spike.py` mpmath-60 + sympy and
-  SPIKE-812; Rust `najm_tests`, 17 tests):** all three substrates
-  verified edge-to-edge (588/588 and 192/192 torus edge pairings for
-  the two M99 entries; SPIKE-812's 196-tile patch with 0 triple-shared
-  edges and 40000-point exact coverage for the AC (4,4) substrate),
-  exactly-once coverage on 130²/140² grids, area censuses closed
-  exactly (sympy; the AC substrate at 7.8e-62 in f64), shared-chord
-  identities < 1e-55, bowtie/star/hexagon equilateral + angle
-  multisets, rot180 orientation witness, solver fidelity against two
-  extra dissertation examples ([6,3];4e,3v,3e ABC and
-  [4,4];3e,2e,3v;A=0.6 sequential). Rust tests: covers/rotated/
+- **`najm-63-3v-0-3e-ac` (p6m, hexagonal):** the {9,18} strange-star
+  row of Fig. 3.21 — case-3 AC on |AC| = 1 with m_A = 3v (18-gons on
+  the 6-fold points, Case B: vertex on the AB ray) and m_C = 3e
+  (enneagons on the 3-fold points), m_B = 0: x = 2/(cot 10° + cot
+  20°) = 4 sin 10° sin 20° = 0.23756469845553882520…; r_A = 2 sin
+  20° = 0.68404028665133746608… (degree 6 — not in K9, rides f64,
+  pinned by 1e-14 identities), r_C = 2 sin 10° = b₉² − 2 (b₉ = 2
+  cos(2π/9), K9-exact) = 0.34729635533386069770…. The m_B = 0 hole
+  is a hand-pinned concave equilateral octagon (all eight edges x;
+  interior angles 60°×4 + 200°×2 + 220°×2; |area| =
+  0.15333130841782217114…): the naive 680° hexagon first candidate
+  was refuted (SPIKE-918 §4). One 18-gon + 2 enneagons + 3 octagon
+  fillers per cell; 36 sin³20° + 2·18 sin²10° sin40° + 3·A_oct =
+  3√3/2 = |det| (closed at 0.0); vertex figures 160.140.60 ×12
+  (degree 3) + 160.200 ×6 (degree 2) + 140.220 ×6 (degree 2). p6m
+  witnesses: rot60 about the origin, rot120 about a C0 enneagon
+  centre, and rot180 about the bm octagon centre — multiset
+  invariance of the 6-cell table up to a lattice translation (the
+  (a2−a1)/2 octagon maps to itself + 2a1 − a2, so the ±2 window is
+  load-bearing); the eight octagon closure identities (every octagon
+  vertex coincides with a surrounding 18-gon/enneagon vertex) hold
+  against the emitted table geometry at < 1e-14 (Rust battery
+  `najm_63_3v_*`, seven tests).
+- **Verification (spikes `t22b_spike.py` mpmath-60 + sympy,
+  SPIKE-812 and SPIKE-918; Rust `najm_tests`, 24 tests):** all four
+  substrates verified edge-to-edge (588/588 and 192/192 torus edge
+  pairings for the two M99 entries; SPIKE-812's 196-tile patch with 0
+  triple-shared edges and 40000-point exact coverage for the AC (4,4)
+  substrate; SPIKE-918's 9×9 patch with all 412 interior edges
+  exactly 2-way and 20000-point exact coverage for the AC (6,3)
+  substrate), exactly-once coverage on 130²/140² grids, area
+  censuses closed exactly (sympy; the AC (4,4) substrate at 7.8e-62 in
+  f64, the AC (6,3) substrate at 0.0), shared-chord identities
+  < 1e-55, bowtie/star/hexagon/octagon equilateral + angle multisets
+  (the AC (6,3) octagon: all eight edges = x at 1e-14, D2-symmetric
+  about its three centres), rot180 orientation witness, solver
+  fidelity against two extra dissertation examples ([6,3];4e,3v,3e ABC
+  and [4,4];3e,2e,3v;A=0.6 sequential). Rust tests: covers/rotated/
   deterministic per entry, radii vs emitted f64 constants (1e-14),
   regularity/equilateral/angle checks, area census vs |det|,
   primitive-lattice witness (dodecagon centers = exactly the declared
-  lattice over a generated patch), the AC substrate's 60-digit closure
-  identities and p4m rot90 witnesses. M76 symmetry-legality test
-  passes both bases (p6m/Hexagonal via the 60° equal pair,
-  p4m/Square via the orthonormal pair).
+  lattice over a generated patch), the AC (4,4) substrate's 60-digit
+  closure identities and p4m rot90 witnesses, and the AC (6,3)
+  substrate's 60-digit closure identities with p6m witnesses (rot60 at
+  the origin, rot120 at an enneagon centre, rot180 at an octagon
+  centre). M76 symmetry-legality test passes both bases
+  (p6m/Hexagonal via the 60° equal pair, p4m/Square via the
+  orthonormal pair).
 - **Status:** landed (M99). 89 → 91 tilings, 101 → 103 memberships,
   Islamic 12 → 14, 626 → 637 tests. The generator covers Euclidean
   [4,4]/[6,3] instances; hole decomposition is per-entry (22a/22c
@@ -1139,6 +1170,7 @@ Each member's full specification — algorithm, exact geometry, verification, so
 - [`najm-63-motifs`](../tilings/najm-63-motifs.md) — Najm motif plate (6,3 rosette + stars)
 - [`najm-44-3e-0-0-a`](../tilings/najm-44-3e-0-0-a.md) — Najm template (4,4)
 - [`najm-44-2e-0-3e-ac`](../tilings/najm-44-2e-0-3e-ac.md) — Najm template (4,4) AC
+- [`najm-63-3v-0-3e-ac`](../tilings/najm-63-3v-0-3e-ac.md) — Najm template (6,3) 3v AC
 - [`girih-bowtie`](../tilings/girih-bowtie.md) — Girih Bowtie (72.72.216)
 - [`girih-decagon`](../tilings/girih-decagon.md) — Girih Decagon (10.6.10)
 - [`girih-pentagon`](../tilings/girih-pentagon.md) — Girih Pentagon (5.5.4.4)

@@ -85,6 +85,7 @@ pub fn register(mut r: Registry) -> Registry {
         r = r.register(najm::najm_63_2e_0_3e_ac());
         r = r.register(najm::najm_44_3e_0_0_a());
         r = r.register(najm::najm_44_2e_0_3e_ac());
+        r = r.register(najm::najm_63_3v_0_3e_ac());
         r = r.register(najm_63_motifs::najm_63_motifs());
         r = r.register(andritz_bowtie_hexagon::AndritzBowtieHexagonTiling);
         r = r.register(andritz_bowtie_hexagon_10gon_1::AndritzBowtieHexagon10gon1Tiling);
@@ -316,6 +317,13 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             tile_set: Some("octagon + dodecagon + concave hexagon fillers"),
             ..TilingClass::EMPTY
         },
+        "najm-63-3v-0-3e-ac" => TilingClass {
+            families: &["Islamic"],
+            method: Some("Najm template"),
+            base_tiling: Some("[6,3]; 3v, 0, 3e (AC)"),
+            tile_set: Some("18-gon + enneagon + concave octagon fillers"),
+            ..TilingClass::EMPTY
+        },
         "hexagram" => TilingClass {
             // The name and description already carry "{6/2}"; the
             // schema adds nothing here and the card falls back to its
@@ -386,6 +394,7 @@ pub(crate) fn lattice_tilings() -> Vec<(&'static str, crate::lattice::LatticeTil
             ("najm-63-2e-0-3e-ac", najm::najm_63_2e_0_3e_ac()),
             ("najm-44-3e-0-0-a", najm::najm_44_3e_0_0_a()),
             ("najm-44-2e-0-3e-ac", najm::najm_44_2e_0_3e_ac()),
+            ("najm-63-3v-0-3e-ac", najm::najm_63_3v_0_3e_ac()),
     ]
 }
 
@@ -432,6 +441,7 @@ mod census {
         "najm-63-motifs",
         "najm-44-3e-0-0-a",
         "najm-44-2e-0-3e-ac",
+        "najm-63-3v-0-3e-ac",
         "hexagram",
         "girih-bowtie",
         "girih-decagon",
@@ -445,7 +455,7 @@ mod census {
         let r = register(Registry::new());
         assert_eq!(
             r.len(),
-            38,
+            39,
             "islamic family census — update when adding a tiling to this family"
         );
         let have: BTreeSet<&str> = r.iter().map(|t| t.id()).collect();
@@ -5039,7 +5049,411 @@ mod najm_tests {
                 "rot90(C) does not map the B0 hexagon onto the B1 hexagon + a1"
             );
         }
-    }}
+    }
+
+    // ---- najm-63-3v-0-3e-ac — the {9,18} strange star (SPIKE-918) ----
+    //
+    // The case-B 18-gon at A (vertex on the AB ray) is the only
+    // instantiation of the [6,3] template; the m_B = 0 2-fold orbit is
+    // filled by a new concave equilateral octagon (SPIKE-918 §4), not by
+    // the naive 680° hexagon filler (refuted).
+
+    fn spec_63_3v() -> NajmSpec {
+        NajmSpec {
+            p: 6,
+            q: 3,
+            mult: [3, 0, 3],
+            orient: [Feature::Vertex, Feature::Vertex, Feature::Edge],
+            inflation: Inflation::Pair(Diad::Ac),
+        }
+    }
+
+    #[test]
+    fn najm_63_3v_covers_region() {
+        let t = najm::najm_63_3v_0_3e_ac();
+        check_covers(&t, "najm-63-3v-0-3e-ac", BBox::new(v2(-3.0, -3.0), v2(7.0, 7.0)));
+    }
+
+    #[test]
+    fn najm_63_3v_rotated_scaled() {
+        let t = najm::najm_63_3v_0_3e_ac();
+        check_rotated(
+            &t,
+            "najm-63-3v-0-3e-ac",
+            BBox::new(v2(-3.0, -3.0), v2(7.0, 7.0)),
+            1.5,
+            37.0,
+        );
+    }
+
+    #[test]
+    fn najm_63_3v_deterministic() {
+        let t = najm::najm_63_3v_0_3e_ac();
+        check_det(&t, "najm-63-3v-0-3e-ac", BBox::new(v2(-3.0, -3.0), v2(7.0, 7.0)));
+    }
+
+    #[test]
+    fn najm_63_3v_radii_match_the_spike() {
+        // 60-digit spike pins (SPIKE-918 §1), case 3 on AC with the
+        // 18-gon / enneagon pair.
+        let rr = spec_63_3v().radii();
+        assert_eq!(rr[1], 0.0);
+        let x60 = 0.237564698455538825206039707673173660398481249629304209524245;
+        let ra60 = 0.684040286651337466088199229364519161526166735028321256930097;
+        let rc60 = 0.347296355333860697703433253538629592000751354368138774472483;
+        let x = 2.0 * rr[0] * (PI / 18.0).sin();
+        assert!((rr[0] - ra60).abs() < 1e-14, "r_A = {}", rr[0]);
+        assert!((rr[2] - rc60).abs() < 1e-14, "r_C = {}", rr[2]);
+        assert!((x - x60).abs() < 1e-14, "x = {}", x);
+        // Exact identities of the case-3 solution.
+        assert!(
+            (x - 2.0 * rr[2] * (PI / 9.0).sin()).abs() < 1e-14,
+            "equal chords"
+        );
+        assert!(
+            (rr[0] * (PI / 18.0).cos() + rr[2] * (PI / 9.0).cos() - 1.0).abs() < 1e-14,
+            "extents sum to |AC| = 1"
+        );
+        let closed = 0.5
+            * x
+            * ((PI / 18.0).cos() / (PI / 18.0).sin()
+                + (PI / 9.0).cos() / (PI / 9.0).sin());
+        assert!((closed - 1.0).abs() < 1e-14, "x = 2/(cot 10 + cot 20)");
+        assert!(
+            (x - 4.0 * (PI / 18.0).sin() * (PI / 9.0).sin()).abs() < 1e-14,
+            "x = 4 sin 10 sin 20"
+        );
+        assert!((rr[0] - 2.0 * (PI / 9.0).sin()).abs() < 1e-14, "r_A = 2 sin 20");
+        // r_C = 2 sin 10 = b_9^2 - 2 (K9-exact; b_9 = 2cos(2pi/9)).
+        let b9 = 2.0 * (2.0 * PI / 9.0).cos();
+        assert!(
+            (rr[2] - (b9 * b9 - 2.0)).abs() < 1e-14,
+            "r_C = b_9^2 - 2"
+        );
+    }
+
+    #[test]
+    fn najm_63_3v_census_areas_close() {
+        let t = najm::najm_63_3v_0_3e_ac();
+        assert_eq!(t.cells.len(), 6);
+        let seeds: Vec<u32> = t.cells.iter().map(|c| c.seed).collect();
+        assert_eq!(seeds, vec![0, 1, 1, 2, 2, 2]);
+        let lens: Vec<usize> = t.cells.iter().map(|c| c.poly.pts.len()).collect();
+        assert_eq!(lens, vec![18, 9, 9, 8, 8, 8]);
+
+        // Lattice: hexagonal, |det| = 3*sqrt(3)/2.
+        let s3 = 3.0f64.sqrt();
+        let det = t.lattice[0].cross(t.lattice[1]).abs();
+        assert!((det - 1.5 * s3).abs() < 1e-14, "|det| = 3*sqrt(3)/2");
+
+        // 18-gon (cell 0): regular, 160 deg interior angles, side x.
+        let g18 = &t.cells[0].poly.pts;
+        let cg = centroid(g18);
+        let r_a = (g18[0] - cg).length();
+        let x = 2.0 * r_a * (PI / 18.0).sin();
+        for i in 0..18 {
+            assert!(((g18[i] - cg).length() - r_a).abs() < 1e-12);
+            assert!(close(interior_angle_deg(g18, i), 160.0));
+            assert!(((g18[(i + 1) % 18] - g18[i]).length() - x).abs() < 1e-12);
+        }
+
+        // Enneagons (cells 1, 2): regular, 140 deg interior angles,
+        // equal areas; the two C classes differ in absolute orientation
+        // (delta 20 deg), not in shape.
+        let e0 = &t.cells[1].poly.pts;
+        let e1 = &t.cells[2].poly.pts;
+        let c0e = centroid(e0);
+        let r_c = (e0[0] - c0e).length();
+        for e in [e0, e1] {
+            let ce = centroid(e);
+            for i in 0..9 {
+                assert!(((e[i] - ce).length() - r_c).abs() < 1e-12);
+                assert!(close(interior_angle_deg(e, i), 140.0));
+            }
+        }
+        assert!(
+            (t.cells[1].poly.area() - t.cells[2].poly.area()).abs() < 1e-13,
+            "enneagon areas differ"
+        );
+
+        // 60-digit spike area pins (SPIKE-918).
+        const A18: f64 =
+            1.44031523573310797131718105964458302936062728073562414230518;
+        const A9: f64 =
+            0.348883525183370727768588154706989957112851982964056871706511;
+        const FILLER_AREA: f64 =
+            0.15333130841782217114560404773341520227595887801727768545517;
+        assert!((t.cells[0].poly.area() - A18).abs() < 1e-13, "18-gon area");
+        assert!(
+            (t.cells[0].poly.area() - 36.0 * (PI / 9.0).sin().powi(3)).abs() < 1e-13,
+            "18-gon area = 36 sin^3 20"
+        );
+        assert!((t.cells[1].poly.area() - A9).abs() < 1e-13, "enneagon area");
+        assert!(
+            (t.cells[1].poly.area()
+                - 18.0 * (PI / 18.0).sin().powi(2) * (2.0 * PI / 9.0).sin())
+            .abs()
+                < 1e-13,
+            "enneagon area = 18 sin^2 10 sin 40"
+        );
+        for k in [3usize, 4, 5] {
+            assert!(
+                (t.cells[k].poly.area() - FILLER_AREA).abs() < 1e-13,
+                "octagon {k} area"
+            );
+        }
+
+        // Cell areas close exactly to |det| = 3*sqrt(3)/2:
+        // 36 sin^3 20 + 2 * (18 sin^2 10 sin 40) + 3 * A_oct.
+        let sum: f64 = t.cells.iter().map(|c| c.poly.area()).sum();
+        assert!((sum - det).abs() < 1e-13, "cell area sum != |det|: {sum}");
+    }
+
+    #[test]
+    fn najm_63_3v_p6m_exact() {
+        let t = najm::najm_63_3v_0_3e_ac();
+        let s3 = 3.0f64.sqrt();
+        let s3h = s3 / 2.0;
+        let (a1, a2) = (t.lattice[0], t.lattice[1]);
+        let bm = v2(s3h, 0.0);
+        let c0 = v2(s3h, 0.5);
+
+        // Canonical face key (same idiom as the M262 p4m witnesses):
+        // the CCW list rotated to its lexicographically smallest vertex,
+        // rounded to a 1e-10 grid.
+        fn canon_pts(pts: &[Vec2]) -> Vec<Vec2> {
+            let mut v = pts.to_vec();
+            let mut k = 0;
+            for i in 1..v.len() {
+                let dx = v[i].x - v[k].x;
+                let dy = v[i].y - v[k].y;
+                if dx < -1e-12 || (dx.abs() <= 1e-12 && dy < -1e-12) {
+                    k = i;
+                }
+            }
+            v.rotate_left(k);
+            v
+        }
+        fn key_of(v: &[Vec2]) -> (usize, Vec<i64>) {
+            let mut k = Vec::with_capacity(v.len() * 2);
+            for p in v {
+                k.push((p.x * 1e10).round() as i64);
+                k.push((p.y * 1e10).round() as i64);
+            }
+            (v.len(), k)
+        }
+
+        // The three p6m witnesses: rot60 about the origin (a 6-fold A
+        // vertex), rot120 about C0 (a 3-fold C vertex), rot180 about
+        // bm = a1/2 (a 2-fold B edge midpoint). Each must carry the
+        // multiset of table cells onto itself up to one lattice
+        // translation (5x5 window: rot180(bm) sends the (a2-a1)/2
+        // octagon to itself + 2a1 - a2; all candidates in a key's list
+        // are tried, so a key collision can never mask a real miss).
+        let transforms: Vec<(Box<dyn Fn(Vec2) -> Vec2>, &str)> = vec![
+            (
+                Box::new(move |p: Vec2| {
+                    Vec2::new(0.5 * p.x - s3h * p.y, s3h * p.x + 0.5 * p.y)
+                }),
+                "rot60(origin)",
+            ),
+            (
+                Box::new(move |p: Vec2| {
+                    let q = p - c0;
+                    c0 + Vec2::new(-0.5 * q.x - s3h * q.y, s3h * q.x - 0.5 * q.y)
+                }),
+                "rot120(C0)",
+            ),
+            (Box::new(move |p: Vec2| bm * 2.0 - p), "rot180(bm)"),
+        ];
+        for (tf, tag) in &transforms {
+            let mut unused: std::collections::HashMap<(usize, Vec<i64>), Vec<usize>> =
+                std::collections::HashMap::new();
+            for (j, c) in t.cells.iter().enumerate() {
+                unused
+                    .entry(key_of(&canon_pts(&c.poly.pts)))
+                    .or_default()
+                    .push(j);
+            }
+            let mut worst = 0.0f64;
+            for (i, c) in t.cells.iter().enumerate() {
+                let img: Vec<Vec2> = c.poly.pts.iter().map(|p| tf(*p)).collect();
+                let mut best: Option<(f64, usize)> = None;
+                for ta in -2i64..=2 {
+                    for tb in -2i64..=2 {
+                        let tr = a1 * ta as f64 + a2 * tb as f64;
+                        let shifted: Vec<Vec2> = img.iter().map(|p| *p + tr).collect();
+                        let cp = canon_pts(&shifted);
+                        let key = key_of(&cp);
+                        if let Some(v) = unused.get(&key) {
+                            for &j in v {
+                                let cj = canon_pts(&t.cells[j].poly.pts);
+                                let d = (0..cp.len())
+                                    .map(|k| (cp[k] - cj[k]).length())
+                                    .fold(0.0f64, f64::max);
+                                if d <= 1e-9 && best.is_none_or(|(bd, _)| d < bd) {
+                                    best = Some((d, j));
+                                }
+                            }
+                        }
+                    }
+                }
+                let (d, j) = best
+                    .unwrap_or_else(|| panic!("{tag}: image of cell {i} matches no cell"));
+                if let Some(v) = unused.get_mut(&key_of(&canon_pts(&t.cells[j].poly.pts))) {
+                    v.retain(|&x| x != j);
+                }
+                worst = worst.max(d);
+            }
+            let residual: usize = unused.values().map(Vec::len).sum();
+            assert_eq!(
+                residual, 0,
+                "{tag}: {residual} table cells unmatched by the symmetry"
+            );
+            assert!(worst <= 1e-9, "{tag}: worst mismatch {worst}");
+        }
+
+        // Vertex-level spot checks (direct images, no translation):
+        fn nearest(pts: &[Vec2], q: Vec2) -> f64 {
+            pts.iter()
+                .map(|p| (*p - q).length())
+                .fold(f64::INFINITY, f64::min)
+        }
+        let rot60 = |p: Vec2| Vec2::new(0.5 * p.x - s3h * p.y, s3h * p.x + 0.5 * p.y);
+        let rot180b = |p: Vec2| bm * 2.0 - p;
+        let rot120c = |p: Vec2| {
+            let q = p - c0;
+            c0 + Vec2::new(-0.5 * q.x - s3h * q.y, s3h * q.x - 0.5 * q.y)
+        };
+        let g18 = &t.cells[0].poly.pts;
+        let g18_a1: Vec<Vec2> = g18.iter().map(|p| *p + a1).collect();
+        let e0 = &t.cells[1].poly.pts;
+        let e1 = &t.cells[2].poly.pts;
+        let o0 = &t.cells[3].poly.pts;
+        let o1 = &t.cells[4].poly.pts;
+        let o2a1: Vec<Vec2> = t.cells[5].poly.pts.iter().map(|p| *p + a1).collect();
+        // rot60 about the origin: 18-gon invariant; oct0 -> oct1.
+        for p in g18 {
+            assert!(nearest(g18, rot60(*p)) < 1e-12, "rot60: 18-gon not invariant");
+        }
+        for p in o0 {
+            assert!(nearest(o1, rot60(*p)) < 1e-12, "rot60: oct0 not onto oct1");
+        }
+        // rot180 about bm: enneagons swap; 18@0 -> 18@a1; oct0 D2-invariant.
+        for p in e0 {
+            assert!(nearest(e1, rot180b(*p)) < 1e-12, "rot180: enne0 not onto enne1");
+        }
+        for p in e1 {
+            assert!(nearest(e0, rot180b(*p)) < 1e-12, "rot180: enne1 not onto enne0");
+        }
+        for p in g18 {
+            assert!(nearest(&g18_a1, rot180b(*p)) < 1e-12, "rot180: 18@0 not onto 18@a1");
+        }
+        for p in o0 {
+            assert!(nearest(o0, rot180b(*p)) < 1e-12, "rot180: oct0 not D2-invariant");
+        }
+        // rot120 about C0: 18@0 -> 18@a1; oct0 -> oct2 + a1.
+        for p in g18 {
+            assert!(nearest(&g18_a1, rot120c(*p)) < 1e-12, "rot120: 18@0 not onto 18@a1");
+        }
+        for p in o0 {
+            assert!(nearest(&o2a1, rot120c(*p)) < 1e-12, "rot120: oct0 not onto oct2 + a1");
+        }
+    }
+
+    #[test]
+    fn najm_63_3v_octagon_geometry() {
+        let t = najm::najm_63_3v_0_3e_ac();
+        let s3 = 3.0f64.sqrt();
+        let (a1, a2) = (t.lattice[0], t.lattice[1]);
+        let bm = v2(s3 / 2.0, 0.0);
+
+        // Common edge x from the emitted 18-gon.
+        let g18 = &t.cells[0].poly.pts;
+        let cg = centroid(g18);
+        let r_a = (g18[0] - cg).length();
+        let x = 2.0 * r_a * (PI / 18.0).sin();
+
+        // The three octagon fillers (cells 3, 4, 5): all 8 edges = x,
+        // angle multiset {60 x4, 200 x2, 220 x2}, D2-symmetric about
+        // their 2-fold center (bm, a2/2, (a2 - a1)/2).
+        let centers = [bm, a2 * 0.5, (a2 - a1) * 0.5];
+        for (k, ctr) in [3usize, 4, 5].iter().zip(centers) {
+            let o = &t.cells[*k].poly.pts;
+            assert_eq!(o.len(), 8);
+            for i in 0..8 {
+                assert!(
+                    ((o[(i + 1) % 8] - o[i]).length() - x).abs() < 1e-12,
+                    "oct {k} edge {i} != x"
+                );
+            }
+            let angs = angles(o);
+            for (&want, &got) in [60.0, 60.0, 60.0, 60.0, 200.0, 200.0, 220.0, 220.0]
+                .iter()
+                .zip(&angs)
+            {
+                assert!(close(want, got), "oct {k} angles {angs:?}");
+            }
+            // D2: rot180 about the 2-fold center maps the octagon onto
+            // itself, vertex-wise.
+            for p in o {
+                let q = ctr * 2.0 - *p;
+                let d = o
+                    .iter()
+                    .map(|u| (*u - q).length())
+                    .fold(f64::INFINITY, f64::min);
+                assert!(d < 1e-12, "oct {k} not rot180-invariant about {ctr:?}");
+            }
+        }
+
+        // Closure identities: every oct0 vertex coincides with a vertex
+        // of a surrounding 18-gon or enneagon (18@0, 18@a1, C0, C0'),
+        // and the reverse pin set (SPIKE-918 §4) lands in oct0 exactly.
+        let e0 = &t.cells[1].poly.pts;
+        let e1 = &t.cells[2].poly.pts;
+        let o0 = &t.cells[3].poly.pts;
+        let mut env: Vec<Vec2> = Vec::new();
+        env.extend(g18.iter().copied());
+        env.extend(g18.iter().map(|p| *p + a1));
+        env.extend(e0.iter().copied());
+        env.extend(e1.iter().copied());
+        for q in o0 {
+            let d = env
+                .iter()
+                .map(|p| (*p - *q).length())
+                .fold(f64::INFINITY, f64::min);
+            assert!(
+                d < 1e-14,
+                "oct0 vertex {q:?} has no coincident host vertex (d = {d})"
+            );
+        }
+        // Reverse pin check: the eight host corners of the bm octagon.
+        let a20 = PI / 9.0; // 20 degrees
+        let u = r_a * a20.cos();
+        let v = r_a * a20.sin();
+        let r_c = 2.0 * (PI / 18.0).sin();
+        let expected = [
+            v2(r_a, 0.0),
+            v2(u, v),
+            v2(s3 / 2.0, 0.5 - r_c),
+            v2(s3 - u, v),
+            v2(s3 - r_a, 0.0),
+            v2(s3 - u, -v),
+            v2(s3 / 2.0, r_c - 0.5),
+            v2(u, -v),
+        ];
+        for q in &expected {
+            let d = o0
+                .iter()
+                .map(|p| (*p - *q).length())
+                .fold(f64::INFINITY, f64::min);
+            assert!(
+                d < 1e-14,
+                "host corner {q:?} not in the emitted oct0 (d = {d})"
+            );
+        }
+    }
+}
 
 
 
