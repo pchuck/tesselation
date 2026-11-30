@@ -3400,7 +3400,7 @@ mod tests {
     fn experimental_tab_listing_pins_the_curated_surface() {
         // The pane's own listing pin (gate 7): 10 curated entries.
         // Deliberately separate from the built-ins census: the
-        // registry keeps its 11 tabs and 341 memberships (see
+        // registry keeps its 11 tabs and 342 memberships (see
         // registry_tabs_classify_every_tiling_once — untouched).
         let ids: Vec<&str> = crate::experimental::entries()
             .iter()

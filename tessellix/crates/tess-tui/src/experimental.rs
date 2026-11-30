@@ -4,8 +4,8 @@
 //! where new designs are linked for review").
 //!
 //! This is a **separate surface**, not a registry change: the built-ins
-//! census (246 tilings / 341 tab memberships, per-tab counts, survival,
-//! secondaries, color modes) and the CLI flags census (28) are
+//! census (247 tilings / 342 tab memberships, per-tab counts, survival,
+//! secondaries, color modes) and the CLI flags census (30) are
 //! untouched — the pane adds no [`tess_core::category::TilingCategory`],
 //! no card to `tess-core`'s browse model, and no CLI flag. Each entry
 //! is a *design configuration*: an existing registered tiling id plus
