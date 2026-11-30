@@ -498,7 +498,10 @@ mod tests {
         //   unchanged; the card's FamilyTag stays None and its module
         //   stays in families/islamic/. The TUI's EXPERIMENTAL pane is
         //   a separate surface and gains NO entry (entry_count_and_ids
-        //   stays 10). Renderer untouched: the gallery export stays
+        //   stays 10 — the at-M253 state; superseded at M256 when the
+        //   pane table moved to tess-core with its own count assert:
+        //   4 entries at M256, 7 at M258). Renderer untouched: the
+        //   gallery export stays
         //   4,049 faces / 718,170 B / FNV-1a-64 344285b9cb07d87a.
         // -> M257 (2026-11-29, dual-overlay-ih worktree, M-number assigned at pick):
         //   --dual-overlay extends from the 31 LatticeTiling duals to
