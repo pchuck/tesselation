@@ -79,7 +79,7 @@ pub struct ExpEntry {
     pub status: &'static str,
 }
 
-/// The curated surface (20 entries, all class-(b) compositions per the
+/// The curated surface (25 entries, all class-(b) compositions per the
 /// ruling of 2026-11-30), grouped by source experiment. Measurement
 /// values quoted in the notes are the cited reports' numbers at their
 /// capture size; the gallery renders
@@ -519,6 +519,121 @@ pub const ENTRIES: &[ExpEntry] = &[
                1200×800 convention.",
         status: EXPERIMENTAL_STATUS,
     },
+    // --- batch-4: ih dual-overlay postings — the M257 centroid-dual
+    // overlay over the 81 isohedral cards (.scratch/dual-overlay-impl/REPORT.md §4).
+    ExpEntry {
+        id: "exp-ih1-dual-overlay",
+        title: "IH1-p1 hexagon dual+primal overlay (M257 --dual-overlay)",
+        tiling: "ih1-p1-hexagon",
+        flags: "--dual-overlay",
+        provenance: "exp-dual-overlay-ih — .scratch/dual-overlay-impl/REPORT.md",
+        origin: "Composed a dual+primal view of the published \
+                 ih1-p1-hexagon substrate via M257 --dual-overlay \
+                 machinery (centroid dual over the 81 ih cards) — class (b) \
+                 composition; inherited: M257 dual-overlay machinery \
+                 (dual_cells ih arm) + the published ih1-p1-hexagon substrate.",
+        note: "400×400: 387,105 B / FNV 4447aea174887fee \
+               (4920093126393626606). stdout: 367 primal, +724 dual \
+               (IH_PILOT_PINS (367, 724)). r1/r2 byte-identical fresh \
+               at the worktree binary. Cross-base parity vs M257 golden: \
+               387,105 B / FNV 4920093126393626606 (test-pinned \
+               dual_overlay_on_state_goldens_ih1_ih27, L6957; \
+               .scratch/dual-overlay-impl/REPORT.md §4) — MATCH at this base. \
+               Two-group contract (<g id=\"primal\"> then <g id=\"dual\">). \
+               Gate NOT RUN (no gate recorded in this census); det recorded \
+               fresh at the worktree binary.",
+        status: EXPERIMENTAL_STATUS,
+    },
+    ExpEntry {
+        id: "exp-ih27-dual-overlay",
+        title: "IH27-pgg pentagon dual+primal overlay (M257 --dual-overlay)",
+        tiling: "ih27-pgg-pentagon",
+        flags: "--dual-overlay",
+        provenance: "exp-dual-overlay-ih — .scratch/dual-overlay-impl/REPORT.md",
+        origin: "Composed a dual+primal view of the published \
+                 ih27-pgg-pentagon substrate via M257 --dual-overlay \
+                 machinery (centroid dual over the 81 ih cards) — class (b) \
+                 composition; inherited: M257 dual-overlay machinery \
+                 (dual_cells ih arm) + the published ih27-pgg-pentagon substrate.",
+        note: "400×400: 563,466 B / FNV 4576e4f1f33f9f16 \
+               (5005439763688169238). stdout: 676 primal, +937 dual \
+               (IH_PILOT_PINS (676, 937)). r1/r2 byte-identical fresh \
+               at the worktree binary. Cross-base parity vs M257 golden: \
+               563,466 B / FNV 5005439763688169238 (test-pinned \
+               dual_overlay_on_state_goldens_ih1_ih27, L6957; \
+               .scratch/dual-overlay-impl/REPORT.md §4) — MATCH at this base. \
+               Two-group contract (<g id=\"primal\"> then <g id=\"dual\">). \
+               Gate NOT RUN (no gate recorded in this census); det recorded \
+               fresh at the worktree binary.",
+        status: EXPERIMENTAL_STATUS,
+    },
+    ExpEntry {
+        id: "exp-ih77-dual-overlay",
+        title: "IH77-p6m triangle dual+primal overlay (M257 --dual-overlay)",
+        tiling: "ih77-p6m-triangle",
+        flags: "--dual-overlay",
+        provenance: "exp-dual-overlay-ih — .scratch/dual-overlay-impl/REPORT.md",
+        origin: "Composed a dual+primal view of the published \
+                 ih77-p6m-triangle substrate via M257 --dual-overlay \
+                 machinery (centroid dual over the 81 ih cards) — class (b) \
+                 composition; inherited: M257 dual-overlay machinery \
+                 (dual_cells ih arm) + the published ih77-p6m-triangle substrate.",
+        note: "400×400: 394,183 B / FNV 1a3911a0d9f70ca4 \
+               (1889560901207919780). stdout: 1560 primal, +743 dual \
+               (IH_PILOT_PINS (1560, 743)). r1/r2 byte-identical fresh \
+               at the worktree binary. Cross-base parity vs M257 supplementary \
+               golden: 394,183 B / FNV 1889560901207919780 (REPORT.md §4 — \
+               supplementary, report-only, NOT test-pinned: no byte-pin test, \
+               tile counts only in IH_PILOT_PINS) — MATCH at this base. \
+               Two-group contract (<g id=\"primal\"> then <g id=\"dual\">). \
+               Gate NOT RUN (no gate recorded in this census); det recorded \
+               fresh at the worktree binary.",
+        status: EXPERIMENTAL_STATUS,
+    },
+    ExpEntry {
+        id: "exp-ih10-dual-overlay",
+        title: "IH10-p3 hexagon dual+primal overlay (M257 --dual-overlay)",
+        tiling: "ih10-p3-hexagon",
+        flags: "--dual-overlay",
+        provenance: "exp-dual-overlay-ih — .scratch/dual-overlay-impl/REPORT.md",
+        origin: "Composed a dual+primal view of the published \
+                 ih10-p3-hexagon substrate via M257 --dual-overlay \
+                 machinery (centroid dual over the 81 ih cards) — class (b) \
+                 composition; inherited: M257 dual-overlay machinery \
+                 (dual_cells ih arm) + the published ih10-p3-hexagon substrate.",
+        note: "400×400: 229,090 B / FNV f38d496ccacc0267 \
+               (17549764054540354151). stdout: 187 primal, +350 dual \
+               (stdout-verified, no IH_PILOT_PINS entry). r1/r2 byte-identical \
+               fresh at the worktree binary — first byte-pins for ih10 \
+               (capability evidence: 10/81, first-third hexagon band). No prior \
+               byte pin (M257 pilots were ih1/ih27/ih77 only). Two-group \
+               contract (<g id=\"primal\"> then <g id=\"dual\">). Gate NOT RUN \
+               (no gate recorded in this census); det recorded fresh at the \
+               worktree binary.",
+        status: EXPERIMENTAL_STATUS,
+    },
+    ExpEntry {
+        id: "exp-ih45-dual-overlay",
+        title: "IH45-cm quadrilateral dual+primal overlay (M257 --dual-overlay)",
+        tiling: "ih45-cm-quadrilateral",
+        flags: "--dual-overlay",
+        provenance: "exp-dual-overlay-ih — .scratch/dual-overlay-impl/REPORT.md",
+        origin: "Composed a dual+primal view of the published \
+                 ih45-cm-quadrilateral substrate via M257 --dual-overlay \
+                 machinery (centroid dual over the 81 ih cards) — class (b) \
+                 composition; inherited: M257 dual-overlay machinery \
+                 (dual_cells ih arm) + the published ih45-cm-quadrilateral substrate.",
+        note: "400×400: 246,745 B / FNV 50b1bd8e3f2f1d84 \
+               (5814637012555079044). stdout: 484 primal, +441 dual \
+               (stdout-verified, no IH_PILOT_PINS entry). r1/r2 byte-identical \
+               fresh at the worktree binary — first byte-pins for ih45 \
+               (capability evidence: 45/81, mid-range quadrilateral). No prior \
+               byte pin (M257 pilots were ih1/ih27/ih77 only). Two-group \
+               contract (<g id=\"primal\"> then <g id=\"dual\">). Gate NOT RUN \
+               (no gate recorded in this census); det recorded fresh at the \
+               worktree binary.",
+        status: EXPERIMENTAL_STATUS,
+    },
 ];
 
 /// The curated table.
@@ -584,7 +699,7 @@ mod tests {
     /// at every posting/drop micro-landing.
     #[test]
     fn entry_count_and_ids() {
-        assert_eq!(entries().len(), 20);
+        assert_eq!(entries().len(), 25);
         let ids: Vec<&str> = entries().iter().map(|e| e.id).collect();
         assert_eq!(
             ids,
@@ -609,6 +724,11 @@ mod tests {
                 "exp-hc-bands-max6",
                 "exp-hc-bands-s3",
                 "exp-hc-bands-palette-invert",
+                "exp-ih1-dual-overlay",
+                "exp-ih27-dual-overlay",
+                "exp-ih77-dual-overlay",
+                "exp-ih10-dual-overlay",
+                "exp-ih45-dual-overlay",
             ]
         );
     }
