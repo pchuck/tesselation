@@ -85,9 +85,11 @@
 //!                                  same frame: two named groups
 //!                                  (<g id="primal"> then <g id="dual">),
 //!                                  sharing the scaffolding.
-//!                                  Available for the 31 Laves/dual-and-
-//!                                  regular LatticeTiling cards; everything
-//!                                  else is a named refusal. Composes with
+//!                                  Available for the 31 LatticeTiling
+//!                                  cards (the Laves, dual-and-regular
+//!                                  set) and all 81 isohedral cards;
+//!                                  everything else is a named refusal.
+//!                                  Composes with
 //!                                  --strapwork / --deform / --mirror /
 //!                                  --highlight-supertiles. Mutually
 //!                                  exclusive with --decoration and with
@@ -950,10 +952,11 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
 /// `mirror` and `highlight_supertiles` compose with the overlay exactly
 /// as with the plain render — each group mirrors/highlights itself.
 ///
-/// Named refusals: the card is not in the 31-id dualizable set (the 5
-/// isohedral cards and every other non-lattice card), the dual is
-/// degenerate for the query, or generation refused. The overlay never
-/// silently drops a dual.
+/// Named refusals: the card is not dualizable (only the 31 LatticeTiling
+/// cards and the 81 isohedral cards are — every other card: aperiodic,
+/// girih, hankin, non-lattice wallpaper families, carry no centroid
+/// dual), the dual is degenerate for the query, or generation refused.
+/// The overlay never silently drops a dual.
 fn render_dual_overlay(
     a: &ExportArgs,
     region: &tess_core::BBox,
@@ -963,11 +966,11 @@ fn render_dual_overlay(
 ) -> Result<(String, usize), String> {
     let card = tess_tilings::dual::dual_primal_for(&a.tiling).ok_or_else(|| {
         format!(
-            "card '{}' is not dualizable: --dual-overlay renders a card + its centroid dual, available for the 31 Laves/dual-and-regular LatticeTiling cards (see `tess-tui list`); the 81 isohedral cards and non-lattice cards carry no centroid dual",
+            "card '{}' is not dualizable: --dual-overlay renders a card + its centroid dual, available for the 31 LatticeTiling cards (the Laves, dual-and-regular set — see `tess-tui list`) and all 81 isohedral cards; non-lattice cards (aperiodic, girih, hankin, non-lattice wallpaper families) carry no centroid dual",
             a.tiling
         )
     })?;
-    let dual_tiling = tess_tilings::dual::dual(&card).ok_or_else(|| {
+    let dual_tiling = tess_tilings::dual::dual(&card, params).ok_or_else(|| {
         format!(
             "card '{}': centroid dual is degenerate (no dual cells); refusing to emit a partial overlay",
             a.tiling
@@ -6745,7 +6748,7 @@ mod tests {
         let result = tiling.generate(&params, &tess_core::Query { region });
         assert!(result.message.is_none(), "primal refused: {:?}", result.message);
         let card = tess_tilings::dual::dual_primal_for(tiling_id).expect("card is not dualizable");
-        let dual = tess_tilings::dual::dual(&card).expect("dual is degenerate");
+        let dual = tess_tilings::dual::dual(&card, &params).expect("dual is degenerate");
         let dual_result = dual.generate(&params, &tess_core::Query { region });
         assert!(dual_result.message.is_none(), "dual refused: {:?}", dual_result.message);
         (result.tiles.len(), dual_result.tiles.len())
@@ -6822,12 +6825,27 @@ mod tests {
 
     #[test]
     fn dual_overlay_export_emits_two_named_groups_with_tile_counts() {
-        // One machine dual (kuniform-dual-p6m) and one Laves-family card
-        // (tetrakis-square): each emits two named groups, the primal
-        // group painting before the dual, and each group's fill/path
-        // census equal the generator's tile count (1 fill + 1 outline
-        // path per tile).
-        for tiling_id in ["tetrakis-square", "kuniform-dual-p6m", "hexagon"] {
+        // One machine dual (kuniform-dual-p6m), one Laves-family card
+        // (tetrakis-square), and the three isohedral pilots (ih1/ih27/
+        // ih77): each emits two named groups, the primal group painting
+        // before the dual, and each group's fill/path census equal the
+        // generator's tile count (1 fill + 1 outline path per tile).
+        // The pilots' (primal, dual) counts are pinned to the review
+        // spike-derived numbers at this exact view (400×400px, world
+        // 20×20, scale 1, rotation 0).
+        const IH_PILOT_PINS: [(&str, (usize, usize)); 3] = [
+            ("ih1-p1-hexagon", (367, 724)),
+            ("ih27-pgg-pentagon", (676, 937)),
+            ("ih77-p6m-triangle", (1560, 743)),
+        ];
+        for tiling_id in [
+            "tetrakis-square",
+            "kuniform-dual-p6m",
+            "hexagon",
+            "ih1-p1-hexagon",
+            "ih27-pgg-pentagon",
+            "ih77-p6m-triangle",
+        ] {
             let out = dual_tmp(tiling_id);
             let mut argv: Vec<String> = [
                 "--tiling", tiling_id, "--dual-overlay",
@@ -6845,6 +6863,15 @@ mod tests {
             assert!(p < d, "{tiling_id}: primal must paint before the dual");
 
             let (primal_n, dual_n) = dual_expected_tile_counts(tiling_id);
+            if let Some((_, want)) =
+                IH_PILOT_PINS.iter().find(|(id, _)| *id == tiling_id)
+            {
+                assert_eq!(
+                    (primal_n, dual_n),
+                    *want,
+                    "{tiling_id}: pinned pilot counts at the default export view"
+                );
+            }
             let p_slice = dual_group_slice(&svg, r#"<g id="primal">"#);
             let d_slice = dual_group_slice(&svg, r#"<g id="dual">"#);
             assert_eq!(
@@ -6872,20 +6899,105 @@ mod tests {
     }
 
     #[test]
-    fn dual_overlay_export_is_coercion_free_named_error_for_ih_card() {
-        let out = dual_tmp("ih");
+    fn dual_overlay_export_is_coercion_free_for_ih27_pgg_pentagon() {
+        // Flipped refusal test: ih27-pgg-pentagon — one of the 81
+        // isohedral cards — is dualizable now, and exports the two named
+        // groups with the spike-pinned counts (primal 676, dual 937 at
+        // 400×400 / world 20×20 / scale 1 / rotation 0).
+        let out = dual_tmp("ih27-pgg-pentagon");
         let mut argv: Vec<String> = [
             "--tiling", "ih27-pgg-pentagon", "--dual-overlay",
+            "--width", "400", "--height", "400",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        argv.extend(["--out".to_string(), out.to_string_lossy().to_string()]);
+        super::export(&argv).expect("ih27-pgg-pentagon is dualizable");
+        let svg = std::fs::read_to_string(&out).expect("SVG readable");
+        let p = svg.find(r#"<g id="primal">"#).expect("primal group");
+        let d = svg.find(r#"<g id="dual">"#).expect("dual group");
+        assert!(p < d, "primal must paint before the dual");
+        let (primal_n, dual_n) = dual_expected_tile_counts("ih27-pgg-pentagon");
+        assert_eq!((primal_n, dual_n), (676, 937), "pinned ih27 pilot counts");
+        assert_eq!(
+            dual_group_slice(&svg, r#"<g id="dual">"#)
+                .matches(r#"fill="rgb("#)
+                .count(),
+            dual_n,
+            "dual fills must equal the tile count"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+
+    #[test]
+    fn dual_overlay_refuses_non_dualizable_cards_by_name() {
+        // The refusal re-target after the 81 isohedral cards joined the
+        // dualizable set: `chair` (a reptile — non-lattice) still refuses
+        // with a named error that states the 31 + 81 surface, and no
+        // partial SVG is written.
+        let out = dual_tmp("chair");
+        let mut argv: Vec<String> = [
+            "--tiling", "chair", "--dual-overlay",
             "--width", "100", "--height", "100",
         ]
         .iter()
         .map(|s| s.to_string())
         .collect();
         argv.extend(["--out".to_string(), out.to_string_lossy().to_string()]);
-        let err = super::export(&argv).expect_err("ih27-pgg-pentagon is not dualizable");
+        let err = super::export(&argv).expect_err("chair is not dualizable");
         assert!(err.contains("not dualizable"), "{err}");
-        assert!(err.contains("ih27-pgg-pentagon"), "{err}");
+        assert!(err.contains("chair"), "{err}");
+        assert!(err.contains("31 LatticeTiling"), "{err}");
+        assert!(err.contains("81 isohedral"), "{err}");
         assert!(!out.exists(), "no partial SVG must be written on refusal");
+    }
+
+    #[test]
+    fn dual_overlay_on_state_goldens_ih1_ih27() {
+        // The new on-state golden pins (house M251 pattern): the two ih
+        // pilot dual exports at the recorded argv, byte length + FNV-1a
+        // 64. The dual face order is deterministic by construction — the
+        // orbit table is a BTreeMap keyed on the 1e6-grid fractional
+        // lattice coordinates, faces emitted in key order with each
+        // orbit's representative the lexicographically first (a, k)
+        // contribution — so the bytes re-derive exactly (re-rendered
+        // three times, byte-compared, at pin capture).
+        let cases: &[(&str, &[&str], u64, usize)] = &[
+            (
+                "dual_ih1",
+                &[
+                    "--tiling", "ih1-p1-hexagon", "--dual-overlay",
+                    "--width", "400", "--height", "400",
+                ],
+                4920093126393626606,
+                387105,
+            ),
+            (
+                "dual_ih27",
+                &[
+                    "--tiling", "ih27-pgg-pentagon", "--dual-overlay",
+                    "--width", "400", "--height", "400",
+                ],
+                5005439763688169238,
+                563466,
+            ),
+        ];
+        for (tag, base, want_hash, want_len) in cases {
+            let svg = export_svg(tag, base, &[]);
+            assert_eq!(
+                svg.len(),
+                *want_len,
+                "{tag}: on-state byte length {} != pinned {want_len}",
+                svg.len()
+            );
+            let got = fnv1a64(svg.as_bytes());
+            assert_eq!(
+                got,
+                *want_hash,
+                "{tag}: on-state FNV-1a 64 {got} != pinned {want_hash}"
+            );
+        }
     }
 
     #[test]

@@ -11,6 +11,8 @@
 use tess_core::Registry;
 use tess_core::classify::TilingClass;
 
+use super::isohedral::instance::IhTiling;
+
 /// Submodules: the exact `Q(√3)` field, the generic engine over pinned
 /// Tactile type records, the shared `Tiling` plumbing, the generated
 /// per-type data tables (`data_ih*`, spike5 codegen), and one module per
@@ -183,89 +185,51 @@ mod ih90;
 mod ih91;
 mod ih93;
 
-/// The family's registry slice, in within-tab order.
+/// The family's instances, in within-tab (register) order — the single
+/// source of truth for the family: [`register`] registers a by-value
+/// loop over it, and the promoted `'static` view ([`TILING_TABLE`])
+/// backs [`instance_by_id`] (the overlay lookup's isohedral arm), so
+/// registration and lookup can never drift. (A `&[&IhTiling]` list
+/// cannot feed `Registry::register`, which takes tilings by value and
+/// `IhTiling` is not `Clone` — hence the const array + derived static
+/// view.)
+pub(crate) const TILINGS: [IhTiling; 81] = [
+    ih1::TILING, ih2::TILING, ih3::TILING, ih4::TILING, ih5::TILING,
+    ih6::TILING, ih7::TILING, ih8::TILING, ih9::TILING, ih10::TILING,
+    ih11::TILING, ih12::TILING, ih13::TILING, ih14::TILING, ih15::TILING,
+    ih16::TILING, ih17::TILING, ih18::TILING, ih20::TILING, ih21::TILING,
+    ih22::TILING, ih23::TILING, ih24::TILING, ih25::TILING, ih26::TILING,
+    ih27::TILING, ih28::TILING, ih29::TILING, ih30::TILING, ih31::TILING,
+    ih32::TILING, ih33::TILING, ih34::TILING, ih36::TILING, ih37::TILING,
+    ih38::TILING, ih39::TILING, ih40::TILING, ih41::TILING, ih42::TILING,
+    ih43::TILING, ih44::TILING, ih45::TILING, ih46::TILING, ih47::TILING,
+    ih49::TILING, ih50::TILING, ih51::TILING, ih52::TILING, ih53::TILING,
+    ih54::TILING, ih55::TILING, ih56::TILING, ih57::TILING, ih58::TILING,
+    ih59::TILING, ih61::TILING, ih62::TILING, ih64::TILING, ih66::TILING,
+    ih67::TILING, ih68::TILING, ih69::TILING, ih71::TILING, ih72::TILING,
+    ih73::TILING, ih74::TILING, ih76::TILING, ih77::TILING, ih78::TILING,
+    ih79::TILING, ih81::TILING, ih82::TILING, ih83::TILING, ih84::TILING,
+    ih85::TILING, ih86::TILING, ih88::TILING, ih90::TILING, ih91::TILING,
+    ih93::TILING,
+];
+
+/// The promoted `'static` view of [`TILINGS`] (the lookup side).
+pub(crate) static TILING_TABLE: &[IhTiling] = &TILINGS;
+
+/// The registered instance for a card id — the overlay lookup's
+/// isohedral arm (`dual_primal_for`): registration and lookup share
+/// [`TILINGS`], so every registered ih card resolves and no other id
+/// does.
+pub(crate) fn instance_by_id(id: &str) -> Option<&'static IhTiling> {
+    TILING_TABLE.iter().find(|t| t.id == id)
+}
+
+/// The family's registry slice, in within-tab order (a by-value loop
+/// over [`TILINGS`] — one source of truth).
 pub fn register(mut r: Registry) -> Registry {
-    r = r.register(ih1::TILING);
-    r = r.register(ih2::TILING);
-    r = r.register(ih3::TILING);
-    r = r.register(ih4::TILING);
-    r = r.register(ih5::TILING);
-    r = r.register(ih6::TILING);
-    r = r.register(ih7::TILING);
-    r = r.register(ih8::TILING);
-    r = r.register(ih9::TILING);
-    r = r.register(ih10::TILING);
-    r = r.register(ih11::TILING);
-    r = r.register(ih12::TILING);
-    r = r.register(ih13::TILING);
-    r = r.register(ih14::TILING);
-    r = r.register(ih15::TILING);
-    r = r.register(ih16::TILING);
-    r = r.register(ih17::TILING);
-    r = r.register(ih18::TILING);
-    r = r.register(ih20::TILING);
-    r = r.register(ih21::TILING);
-    r = r.register(ih22::TILING);
-    r = r.register(ih23::TILING);
-    r = r.register(ih24::TILING);
-    r = r.register(ih25::TILING);
-    r = r.register(ih26::TILING);
-    r = r.register(ih27::TILING);
-    r = r.register(ih28::TILING);
-    r = r.register(ih29::TILING);
-    r = r.register(ih30::TILING);
-    r = r.register(ih31::TILING);
-    r = r.register(ih32::TILING);
-    r = r.register(ih33::TILING);
-    r = r.register(ih34::TILING);
-    r = r.register(ih36::TILING);
-    r = r.register(ih37::TILING);
-    r = r.register(ih38::TILING);
-    r = r.register(ih39::TILING);
-    r = r.register(ih40::TILING);
-    r = r.register(ih41::TILING);
-    r = r.register(ih42::TILING);
-    r = r.register(ih43::TILING);
-    r = r.register(ih44::TILING);
-    r = r.register(ih45::TILING);
-    r = r.register(ih46::TILING);
-    r = r.register(ih47::TILING);
-    r = r.register(ih49::TILING);
-    r = r.register(ih50::TILING);
-    r = r.register(ih51::TILING);
-    r = r.register(ih52::TILING);
-    r = r.register(ih53::TILING);
-    r = r.register(ih54::TILING);
-    r = r.register(ih55::TILING);
-    r = r.register(ih56::TILING);
-    r = r.register(ih57::TILING);
-    r = r.register(ih58::TILING);
-    r = r.register(ih59::TILING);
-    r = r.register(ih61::TILING);
-    r = r.register(ih62::TILING);
-    r = r.register(ih64::TILING);
-    r = r.register(ih66::TILING);
-    r = r.register(ih67::TILING);
-    r = r.register(ih68::TILING);
-    r = r.register(ih69::TILING);
-    r = r.register(ih71::TILING);
-    r = r.register(ih72::TILING);
-    r = r.register(ih73::TILING);
-    r = r.register(ih74::TILING);
-    r = r.register(ih76::TILING);
-    r = r.register(ih77::TILING);
-    r = r.register(ih78::TILING);
-    r = r.register(ih79::TILING);
-    r = r.register(ih81::TILING);
-    r = r.register(ih82::TILING);
-    r = r.register(ih83::TILING);
-    r = r.register(ih84::TILING);
-    r = r.register(ih85::TILING);
-    r = r.register(ih86::TILING);
-    r = r.register(ih88::TILING);
-    r = r.register(ih90::TILING);
-    r = r.register(ih91::TILING);
-    r = r.register(ih93::TILING);
+    for t in TILINGS {
+        r = r.register(t);
+    }
     r
 }
 

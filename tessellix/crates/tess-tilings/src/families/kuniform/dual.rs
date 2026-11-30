@@ -1,4 +1,9 @@
-//! Face-centroid duals of periodic (lattice) tilings.
+//! Face-centroid duals of periodic (lattice) tilings — extended (design
+//! `DESIGN-DUAL-IH`) to the isohedral cards via [`DualPrimal`]:
+//! [`dual`] dispatches on the primal, the lattice arm taking the
+//! unchanged [`dual_cells`] path and the isohedral arm building the
+//! dual geometry per call at the caller's parameters
+//! ([`isohedral_dual_cells`]).
 //!
 //! [`dual`] constructs the centroid (Laves-style) dual of a
 //! [`LatticeTiling`]: one dual vertex at each primal face center, one
@@ -48,10 +53,18 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use tess_core::category::TilingCategory;
 use tess_core::geometry::{Polygon, Vec2};
+use tess_core::params::ParamSet;
 use tess_core::view::ColorMode;
 
 use crate::kuniform;
 use crate::lattice::{similarity_map, Cell, LatticeTiling, SeedPattern, SIMILARITY_PARAMS};
+
+#[cfg(feature = "isohedral")]
+use crate::families::isohedral;
+#[cfg(feature = "isohedral")]
+use crate::families::isohedral::engine as ih_engine;
+#[cfg(feature = "isohedral")]
+use crate::families::isohedral::instance::IhTiling;
 
 /// Fractional lattice coordinates are rounded to this grid to group
 /// primal vertices into translation orbits (far below the separation of
@@ -162,92 +175,333 @@ fn dual_cells(primal: &LatticeTiling) -> Option<Vec<((i64, i64), Polygon)>> {
     Some(out)
 }
 
+/// The overlay lookup's primal: a registered `LatticeTiling` card table
+/// (the 31 dualizable lattice cards) or a registered isohedral instance
+/// (the 81 ih cards), whose dual geometry is built per call at the
+/// caller's parameters.
+///
+/// `private_interfaces` is deliberately allowed: the `Isohedral` payload
+/// is the family's `pub(crate)` `IhTiling` static, handed across the
+/// crate boundary as an opaque handle (callers pass it to [`dual`]
+/// without naming the type). Publishing the `IhTiling` type chain
+/// instead would widen the family's public surface; NOT exposing the
+/// enum would force `dual_primal_for`/`dual` behind a combined
+/// convenience call and change the designed call shape (design
+/// `DESIGN-DUAL-IH` §Q2.2).
+#[allow(private_interfaces)]
+pub enum DualPrimal {
+    /// The 31 lattice cards (8 Laves cards, 20 machine duals, 3
+    /// regulars) — by value, as the lookup arms construct them.
+    Lattice(LatticeTiling),
+    /// The 81 isohedral cards (feature `isohedral`): a registered
+    /// instance (the family's static table).
+    #[cfg(feature = "isohedral")]
+    Isohedral(&'static IhTiling),
+}
+
+/// Polygon area centroid (shoelace), deterministic in `pts` order —
+/// the ih construction's face anchor (ih faces are not regular in
+/// general; on a regular face this equals the vertex average).
+#[cfg(feature = "isohedral")]
+fn area_centroid(pts: &[Vec2]) -> Vec2 {
+    let n = pts.len();
+    let (mut a2, mut cx, mut cy) = (0.0f64, 0.0f64, 0.0f64);
+    for i in 0..n {
+        let (x1, y1) = (pts[i].x, pts[i].y);
+        let (x2, y2) = (pts[(i + 1) % n].x, pts[(i + 1) % n].y);
+        let cr = x1 * y2 - x2 * y1;
+        a2 += cr;
+        cx += (x1 + x2) * cr;
+        cy += (y1 + y2) * cr;
+    }
+    Vec2::new(cx / (3.0 * a2), cy / (3.0 * a2))
+}
+
+/// Doubled signed area of a polygon (CCW positive, y-up).
+#[cfg(feature = "isohedral")]
+fn shoelace_area2(pts: &[Vec2]) -> f64 {
+    let n = pts.len();
+    let mut s = 0.0f64;
+    for i in 0..n {
+        let a = pts[i];
+        let b = pts[(i + 1) % n];
+        s += a.x * b.y - b.x * a.y;
+    }
+    s
+}
+
+/// Cross product of (a−o, b−o).
+#[cfg(feature = "isohedral")]
+fn cross(o: Vec2, a: Vec2, b: Vec2) -> f64 {
+    (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+}
+
+/// Proper segment intersection (shared endpoints excluded).
+#[cfg(feature = "isohedral")]
+fn seg_int(p1: Vec2, p2: Vec2, p3: Vec2, p4: Vec2) -> bool {
+    let d1 = cross(p3, p4, p1);
+    let d2 = cross(p3, p4, p2);
+    let d3 = cross(p1, p2, p3);
+    let d4 = cross(p1, p2, p4);
+    ((d1 > 0.0 && d2 < 0.0) || (d1 < 0.0 && d2 > 0.0))
+        && ((d3 > 0.0 && d4 < 0.0) || (d3 < 0.0 && d4 > 0.0))
+}
+
+/// Closed-polyline simplicity: no two non-adjacent edges properly
+/// cross, no repeated consecutive vertices.
+#[cfg(feature = "isohedral")]
+fn is_simple(pts: &[Vec2]) -> bool {
+    let n = pts.len();
+    for i in 0..n {
+        if pts[i] == pts[(i + 1) % n] {
+            return false;
+        }
+    }
+    for i in 0..n {
+        for j in (i + 1)..n {
+            if (i + 1) % n == j || (j + 1) % n == i {
+                continue; // adjacent edges share an endpoint
+            }
+            if seg_int(pts[i], pts[(i + 1) % n], pts[j], pts[(j + 1) % n]) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// The card's lattice vectors (the TC forms) as floats — the synthetic
+/// dual wrapper's `lattice`, in the card's local frame (identity
+/// similarity; the declared scale/rotation params ride the wrapper's
+/// `similarity_map`).
+#[cfg(feature = "isohedral")]
+fn isohedral_lattice(t: &IhTiling, params: &ParamSet) -> Option<[Vec2; 2]> {
+    let p = ih_engine::resolve_params(t.data, t.defaults, params, t.shape_ids);
+    let g = ih_engine::build_geom(t.data, &p);
+    Some([
+        Vec2::new(g.t1.0.to_f64(), g.t1.1.to_f64()),
+        Vec2::new(g.t2.0.to_f64(), g.t2.1.to_f64()),
+    ])
+}
+
+/// The centroid dual of an isohedral card at the caller's resolved
+/// parameters — one dual face per primal-vertex orbit of the card's
+/// fundamental cell (design `DESIGN-DUAL-IH` §Q1.2; the executable spec
+/// is the spike's `build_orbits`/`dual_faces`).
+///
+/// Each of the `na` aspect tiles at lattice position (0, 0) contributes
+/// its corners `w = fl(T_a(v_k))` — exact `Q(√3)` arithmetic through
+/// the aspect transform, one `to_f64` per coordinate (the crate's only
+/// rounding step; corners of the same world vertex from different tiles
+/// are bit-identical) — keyed into translation orbits by the same 1e6
+/// grid as [`dual_cells`] over the lattice vectors. Each orbit's
+/// contributions are the face anchors minus the shared corner, where
+/// the anchor is the **area centroid** of the emitted f64 polygon.
+/// Contribution vectors are translation-invariant, so one period's
+/// corners carry, per orbit, the full incident-face set of any orbit
+/// member; the orbit table *is* the vertex figure. Faces come out in
+/// orbit-key (BTreeMap) order, sorted counterclockwise around the
+/// orbit's representative.
+///
+/// `None` on a degenerate lattice, or when a guard fires: fewer than
+/// three contributions at an orbit, or a dual face that is not a simple
+/// CCW polygon. Measured never on the 81 shipped cards (every declared
+/// face configuration has minimum degree 3; the guards are a
+/// robustness slot — the existing degenerate-dual refusal names them).
+#[cfg(feature = "isohedral")]
+fn isohedral_dual_cells(
+    t: &IhTiling,
+    params: &ParamSet,
+) -> Option<Vec<((i64, i64), Polygon)>> {
+    let p = ih_engine::resolve_params(t.data, t.defaults, params, t.shape_ids);
+    let g = ih_engine::build_geom(t.data, &p);
+    // Local frame (identity similarity): the declared scale/rotation
+    // params are applied afterwards by the wrapper's `similarity_map` —
+    // exactly the mechanism the 31 lattice duals use.
+    let t1w = Vec2::new(g.t1.0.to_f64(), g.t1.1.to_f64());
+    let t2w = Vec2::new(g.t2.0.to_f64(), g.t2.1.to_f64());
+    let inv = LatticeInv::new(t1w, t2w)?;
+
+    let mut orbits: BTreeMap<(i64, i64), (Vec<Vec2>, Vec2)> = BTreeMap::new();
+    for a in 0..t.data.na {
+        // The aspect tile at lattice position (0, 0): its emitted f64
+        // polygon (single `to_f64` per coordinate) and its corners.
+        let tr = ih_engine::tile_transform(&g, a, 0, 0);
+        let poly = ih_engine::tile_polygon(t.data, &g, &tr);
+        let c = area_centroid(&poly.pts);
+        for k in 0..t.data.nv {
+            let (vx, vy) = g.verts[k];
+            let (wx, wy) = tr.apply(vx, vy);
+            let w = Vec2::new(wx.to_f64(), wy.to_f64());
+            let key = orbit_key(&inv, w);
+            let e = orbits.entry(key).or_insert_with(|| (Vec::new(), w));
+            e.0.push(c - w);
+        }
+    }
+
+    let mut out = Vec::with_capacity(orbits.len());
+    for (k, (offs, vrep)) in &orbits {
+        if offs.len() < 3 {
+            return None;
+        }
+        // vrep is a stored corner, the orbit's representative.
+        let mut pts: Vec<Vec2> = offs.iter().map(|o| *vrep + *o).collect();
+        // Counterclockwise (y-up) around the representative.
+        pts.sort_by(|u, v| {
+            let ang = |p: &Vec2| {
+                let d = *p - *vrep;
+                d.y.atan2(d.x)
+            };
+            ang(u).total_cmp(&ang(v))
+        });
+        // Robustness slot (measured never to fire on the 81): a dual
+        // face must be a simple CCW polygon.
+        if !is_simple(&pts) || shoelace_area2(&pts) <= 0.0 {
+            return None;
+        }
+        out.push((*k, Polygon::from_slice(&pts)));
+    }
+    Some(out)
+}
+
 /// The centroid dual of `primal`, with placeholder identity (`"dual"`) —
 /// for oracle and test use; the named constructors below carry the
 /// catalog metadata.
-pub fn dual(primal: &LatticeTiling) -> Option<LatticeTiling> {
-    let cells = dual_cells(primal)?;
-    Some(LatticeTiling {
-        id: "dual",
-        name: "Dual (placeholder)",
-        description: "Face-centroid dual of a LatticeTiling (placeholder metadata).",
-        lattice: primal.lattice,
-        cells: cells
-            .into_iter()
-            .enumerate()
-            .map(|(i, (_, poly))| Cell {
-                poly,
-                seed: i as u32,
+///
+/// The [`DualPrimal::Lattice`] arm ignores `params` and takes the
+/// unchanged [`dual_cells`] path bit-for-bit (primal faces are regular,
+/// so the vertex average is the face center). The
+/// [`DualPrimal::Isohedral`] arm resolves the card's shape parameters
+/// from `params` and builds the dual geometry at call time
+/// ([`isohedral_dual_cells`]); the caller's `params` are the same
+/// resolved set the primal render used, so non-default shape parameters
+/// quantize identically for both groups.
+pub fn dual(primal: &DualPrimal, params: &ParamSet) -> Option<LatticeTiling> {
+    match primal {
+        DualPrimal::Lattice(primal) => {
+            let cells = dual_cells(primal)?;
+            Some(LatticeTiling {
+                id: "dual",
+                name: "Dual (placeholder)",
+                description: "Face-centroid dual of a LatticeTiling (placeholder metadata).",
+                lattice: primal.lattice,
+                cells: cells
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (_, poly))| Cell {
+                        poly,
+                        seed: i as u32,
+                    })
+                    .collect(),
+                offset: Vec2::ZERO,
+                group: primal.group,
+                lattice_kind: primal.lattice_kind,
+                category: TilingCategory::Laves,
+                secondary: &[],
+                seed_pattern: SeedPattern::Uniform,
+                params: &SIMILARITY_PARAMS,
+                make_map: similarity_map,
+                color_mode: ColorMode::Pattern,
             })
-            .collect(),
-        offset: Vec2::ZERO,
-        group: primal.group,
-        lattice_kind: primal.lattice_kind,
-        category: TilingCategory::Laves,
-        secondary: &[],
-        seed_pattern: SeedPattern::Uniform,
-        params: &SIMILARITY_PARAMS,
-        make_map: similarity_map,
-        color_mode: ColorMode::Pattern,
-    })
+        }
+        #[cfg(feature = "isohedral")]
+        DualPrimal::Isohedral(t) => {
+            let cells = isohedral_dual_cells(t, params)?;
+            let lattice = isohedral_lattice(t, params)?;
+            Some(LatticeTiling {
+                id: "dual",
+                name: "Dual (placeholder)",
+                description: "Face-centroid dual of an IhTiling (placeholder metadata).",
+                lattice,
+                cells: cells
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (_, poly))| Cell {
+                        poly,
+                        seed: i as u32,
+                    })
+                    .collect(),
+                offset: Vec2::ZERO,
+                group: t.group,
+                lattice_kind: t.lattice,
+                category: TilingCategory::Laves,
+                secondary: &[],
+                seed_pattern: SeedPattern::Uniform,
+                params: &SIMILARITY_PARAMS,
+                make_map: similarity_map,
+                color_mode: ColorMode::Pattern,
+            })
+        }
+    }
 }
 
 /// The overlay lookup: the card's own `LatticeTiling` for the 31
 /// dualizable card ids (8 Laves cards, 20 machine duals, 3 regulars),
-/// by id. The overlay is "card + dual(card)": the caller (the atlas
-/// export) uses this table as the primal group, then applies [`dual`] to
-/// it for the dual group.
+/// by id, and the registered isohedral instance for the 81 `ih*` cards
+/// (design `DESIGN-DUAL-IH` §Q2.2; registration and lookup share the
+/// family's static table, so they can never drift). The overlay is
+/// "card + dual(card)": the caller (the atlas export) uses this table
+/// as the primal group, then applies [`dual`] to it for the dual group.
 ///
-/// Returns `None` for the 81 isohedral (`ih*`) cards — `IhTiling`-based,
-/// not `LatticeTiling` — and for anything outside the 31-id set, so the
-/// caller can emit a named refusal instead of a silent drop. The
-/// `uniform`/`laves` arms are feature-gated like the sibling test
+/// Returns `None` for every other id (aperiodic, girih, hankin,
+/// non-lattice wallpaper families — the refusal surface stays closed),
+/// so the caller can emit a named refusal instead of a silent drop.
+/// The `uniform`/`laves` arms are feature-gated like the sibling test
 /// oracle (the root re-exports vanish with their features); the
 /// `kuniform` arms are always in scope.
-pub fn dual_primal_for(card_id: &str) -> Option<LatticeTiling> {
+pub fn dual_primal_for(card_id: &str) -> Option<DualPrimal> {
     match card_id {
         #[cfg(feature = "uniform")]
-        "square" => Some(crate::square::spec()),
+        "square" => Some(DualPrimal::Lattice(crate::square::spec())),
         #[cfg(feature = "uniform")]
-        "hexagon" => Some(crate::hexagon::spec()),
+        "hexagon" => Some(DualPrimal::Lattice(crate::hexagon::spec())),
         #[cfg(feature = "uniform")]
-        "triangle" => Some(crate::triangle::spec()),
+        "triangle" => Some(DualPrimal::Lattice(crate::triangle::spec())),
         #[cfg(feature = "laves")]
-        "tetrakis-square" => Some(crate::laves::tetrakis_square()),
+        "tetrakis-square" => Some(DualPrimal::Lattice(crate::laves::tetrakis_square())),
         #[cfg(feature = "laves")]
-        "rhombille" => Some(crate::laves::rhombille()),
+        "rhombille" => Some(DualPrimal::Lattice(crate::laves::rhombille())),
         #[cfg(feature = "laves")]
-        "triakis-triangular" => Some(crate::laves::triakis_triangular()),
+        "triakis-triangular" => {
+            Some(DualPrimal::Lattice(crate::laves::triakis_triangular()))
+        }
         #[cfg(feature = "laves")]
-        "deltoidal-trihexagonal" => Some(crate::laves::deltoidal_trihexagonal()),
+        "deltoidal-trihexagonal" => {
+            Some(DualPrimal::Lattice(crate::laves::deltoidal_trihexagonal()))
+        }
         #[cfg(feature = "laves")]
-        "kisrhombille" => Some(crate::laves::kisrhombille()),
+        "kisrhombille" => Some(DualPrimal::Lattice(crate::laves::kisrhombille())),
         #[cfg(feature = "laves")]
-        "prismatic-pentagonal" => Some(crate::laves::prismatic_pentagonal()),
+        "prismatic-pentagonal" => {
+            Some(DualPrimal::Lattice(crate::laves::prismatic_pentagonal()))
+        }
         #[cfg(feature = "laves")]
-        "floret-pentagonal" => Some(crate::laves::floret_pentagonal()),
+        "floret-pentagonal" => Some(DualPrimal::Lattice(crate::laves::floret_pentagonal())),
         #[cfg(feature = "laves")]
-        "cairo-pentagonal" => Some(crate::cairo::cairo_pentagonal()),
-        "kuniform-dual-p6m" => Some(kuniform_dual_p6m()),
-        "kuniform-dual-n18" => Some(kuniform_dual_n18()),
-        "kuniform-dual-n9" => Some(kuniform_dual_n9()),
-        "kuniform-dual-n8" => Some(kuniform_dual_n8()),
-        "kuniform-dual-n5" => Some(kuniform_dual_n5()),
-        "kuniform-dual-n1" => Some(kuniform_dual_n1()),
-        "kuniform-dual-n13" => Some(kuniform_dual_n13()),
-        "kuniform-dual-n20" => Some(kuniform_dual_n20()),
-        "kuniform-dual-pmm" => Some(kuniform_dual_pmm()),
-        "kuniform-dual-n12" => Some(kuniform_dual_n12()),
-        "kuniform-dual-n19" => Some(kuniform_dual_n19()),
-        "kuniform-dual-n2" => Some(kuniform_dual_n2()),
-        "kuniform-dual-n16" => Some(kuniform_dual_n16()),
-        "kuniform-dual-n4" => Some(kuniform_dual_n4()),
-        "kuniform-dual-n3" => Some(kuniform_dual_n3()),
-        "kuniform-dual-n14" => Some(kuniform_dual_n14()),
-        "kuniform-dual-n15" => Some(kuniform_dual_n15()),
-        "kuniform-dual-n7" => Some(kuniform_dual_n7()),
-        "kuniform-dual-n6" => Some(kuniform_dual_n6()),
-        "kuniform-dual-n17" => Some(kuniform_dual_n17()),
+        "cairo-pentagonal" => Some(DualPrimal::Lattice(crate::cairo::cairo_pentagonal())),
+        "kuniform-dual-p6m" => Some(DualPrimal::Lattice(kuniform_dual_p6m())),
+        "kuniform-dual-n18" => Some(DualPrimal::Lattice(kuniform_dual_n18())),
+        "kuniform-dual-n9" => Some(DualPrimal::Lattice(kuniform_dual_n9())),
+        "kuniform-dual-n8" => Some(DualPrimal::Lattice(kuniform_dual_n8())),
+        "kuniform-dual-n5" => Some(DualPrimal::Lattice(kuniform_dual_n5())),
+        "kuniform-dual-n1" => Some(DualPrimal::Lattice(kuniform_dual_n1())),
+        "kuniform-dual-n13" => Some(DualPrimal::Lattice(kuniform_dual_n13())),
+        "kuniform-dual-n20" => Some(DualPrimal::Lattice(kuniform_dual_n20())),
+        "kuniform-dual-pmm" => Some(DualPrimal::Lattice(kuniform_dual_pmm())),
+        "kuniform-dual-n12" => Some(DualPrimal::Lattice(kuniform_dual_n12())),
+        "kuniform-dual-n19" => Some(DualPrimal::Lattice(kuniform_dual_n19())),
+        "kuniform-dual-n2" => Some(DualPrimal::Lattice(kuniform_dual_n2())),
+        "kuniform-dual-n16" => Some(DualPrimal::Lattice(kuniform_dual_n16())),
+        "kuniform-dual-n4" => Some(DualPrimal::Lattice(kuniform_dual_n4())),
+        "kuniform-dual-n3" => Some(DualPrimal::Lattice(kuniform_dual_n3())),
+        "kuniform-dual-n14" => Some(DualPrimal::Lattice(kuniform_dual_n14())),
+        "kuniform-dual-n15" => Some(DualPrimal::Lattice(kuniform_dual_n15())),
+        "kuniform-dual-n7" => Some(DualPrimal::Lattice(kuniform_dual_n7())),
+        "kuniform-dual-n6" => Some(DualPrimal::Lattice(kuniform_dual_n6())),
+        "kuniform-dual-n17" => Some(DualPrimal::Lattice(kuniform_dual_n17())),
+        #[cfg(feature = "isohedral")]
+        _ => isohedral::instance_by_id(card_id).map(DualPrimal::Isohedral),
+        #[cfg(not(feature = "isohedral"))]
         _ => None,
     }
 }
@@ -976,14 +1230,18 @@ mod dual_tests {
 
     // ── dual_primal_for: the overlay lookup (C2) ──────────────────────
 
-    /// Every dualizable card id resolves to its card's own table — the
-    /// primal group — and the lookup names exactly the 31 cards the
-    /// overlay may render. The 81 isohedral cards (ih*) and anything else
-    /// return None, so the CLI emits a named refusal.
-    #[cfg(all(feature = "uniform", feature = "laves"))]
+    /// Every dualizable card id resolves to its primal — the 31 lattice
+    /// cards to their own `LatticeTiling` tables, the 81 isohedral cards
+    /// to their registered instances (the id list derived from the
+    /// family's table, so the test cannot drift from the registry). The
+    /// lookup names exactly the 31 + 81 = 112 cards the overlay may
+    /// render; every other id — registered non-lattice cards (`chair`),
+    /// unshipped ih numbers, malformed ids — returns `None`, so the CLI
+    /// emits a named refusal.
+    #[cfg(all(feature = "uniform", feature = "laves", feature = "isohedral"))]
     #[test]
-    fn dual_primal_for_covers_the_31_dualizable_cards() {
-        let dualizable = [
+    fn dual_primal_for_covers_the_dualizable_card_set() {
+        let lattice_ids = [
             "square", "hexagon", "triangle",
             "tetrakis-square", "rhombille", "triakis-triangular",
             "deltoidal-trihexagonal", "kisrhombille", "prismatic-pentagonal",
@@ -996,40 +1254,38 @@ mod dual_tests {
             "kuniform-dual-n14", "kuniform-dual-n15", "kuniform-dual-n7",
             "kuniform-dual-n6", "kuniform-dual-n17",
         ];
-        assert_eq!(dualizable.len(), 31);
-        for id in dualizable {
-            let card = dual_primal_for(id).unwrap_or_else(|| panic!("{id}: dualizable card must resolve"));
-            assert_eq!(card.id, id, "card table carries its own id");
+        assert_eq!(lattice_ids.len(), 31);
+        for id in lattice_ids {
+            match dual_primal_for(id) {
+                Some(DualPrimal::Lattice(card)) => {
+                    assert_eq!(card.id, id, "card table carries its own id");
+                }
+                _ => panic!("{id}: must resolve as Lattice"),
+            }
         }
+        // The 81 isohedral cards, derived from the family's registry
+        // table — registration and lookup share it, so every registered
+        // ih card resolves.
+        let ih_ids: Vec<&'static str> =
+            crate::families::isohedral::TILING_TABLE.iter().map(|t| t.id).collect();
+        assert_eq!(ih_ids.len(), 81);
+        for id in &ih_ids {
+            match dual_primal_for(id) {
+                Some(DualPrimal::Isohedral(t)) => {
+                    assert_eq!(&t.id, id, "instance carries its own id");
+                }
+                _ => panic!("{id}: must resolve as Isohedral"),
+            }
+        }
+        // The two surfaces are disjoint: 31 + 81 = 112 dualizable cards.
+        assert_eq!(lattice_ids.len() + ih_ids.len(), 112);
+        // Everything else refuses — registered non-lattice cards, the
+        // unshipped ih numbers (IH35/48/60/63/65/70/75/80/87/89/92 per
+        // the M244 note — if one ships later, this assertion forces the
+        // refusal-surface census update), and malformed ids.
         for id in [
-            "ih1-p1-hexagon", "ih2-pg-hexagon", "ih3-pg-hexagon",
-            "ih4-p2-hexagon", "ih5-pgg-hexagon", "ih6-pgg-hexagon",
-            "ih7-p3-hexagon", "ih8-p2-hexagon", "ih9-pgg-hexagon",
-            "ih10-p3-hexagon", "ih11-p6-hexagon", "ih12-cm-hexagon",
-            "ih13-pmg-hexagon", "ih14-cm-hexagon", "ih15-pmg-hexagon",
-            "ih16-p31m-hexagon", "ih17-cmm-hexagon", "ih18-p31m-hexagon",
-            "ih20-p6m-hexagon", "ih21-p6-pentagon", "ih22-cm-pentagon",
-            "ih23-p2-pentagon", "ih24-pmg-pentagon", "ih25-pgg-pentagon",
-            "ih26-cmm-pentagon", "ih27-pgg-pentagon", "ih28-p4-pentagon",
-            "ih29-p4g-pentagon", "ih30-p31m-quadrilateral", "ih31-p6-quadrilateral",
-            "ih32-p6m-quadrilateral", "ih33-p3-quadrilateral", "ih34-p6-quadrilateral",
-            "ih36-p31m-quadrilateral", "ih37-p6m-quadrilateral", "ih38-p31m-triangle",
-            "ih39-p6-triangle", "ih40-p6m-triangle", "ih41-p1-quadrilateral",
-            "ih42-pm-quadrilateral", "ih43-pg-quadrilateral", "ih44-pg-quadrilateral",
-            "ih45-cm-quadrilateral", "ih46-p2-quadrilateral", "ih47-p2-quadrilateral",
-            "ih49-pmg-quadrilateral", "ih50-pmg-quadrilateral", "ih51-pgg-quadrilateral",
-            "ih52-pgg-quadrilateral", "ih53-pgg-quadrilateral", "ih54-cmm-quadrilateral",
-            "ih55-p4-quadrilateral", "ih56-p4g-quadrilateral", "ih57-p2-quadrilateral",
-            "ih58-pmg-quadrilateral", "ih59-pgg-quadrilateral", "ih61-p4-quadrilateral",
-            "ih62-p4-quadrilateral", "ih64-pm-quadrilateral", "ih66-pmg-quadrilateral",
-            "ih67-cmm-quadrilateral", "ih68-cm-quadrilateral", "ih69-pmg-quadrilateral",
-            "ih71-p4g-quadrilateral", "ih72-pmm-quadrilateral", "ih73-p4g-quadrilateral",
-            "ih74-cmm-quadrilateral", "ih76-p4m-quadrilateral", "ih77-p6m-triangle",
-            "ih78-cmm-triangle", "ih79-p4-triangle", "ih81-p4g-triangle",
-            "ih82-p4m-triangle", "ih83-cm-triangle", "ih84-p2-triangle",
-            "ih85-pmg-triangle", "ih86-pgg-triangle", "ih88-p6-triangle",
-            "ih90-p6-triangle", "ih91-cmm-triangle", "ih93-p6m-triangle",
-            "square-2", "not-a-real-id",
+            "chair", "ih35", "ih48", "ih60", "ih63", "ih65", "ih70", "ih75",
+            "ih80", "ih87", "ih89", "ih92", "square-2", "not-a-real-id",
         ] {
             assert!(dual_primal_for(id).is_none(), "{id}: must not resolve");
         }
@@ -1039,18 +1295,221 @@ mod dual_tests {
     /// the card's own table: the helper returns a freshly constructed
     /// table identical in lattice to the registry's — so the caller can
     /// hand it straight to [`dual`] and generate both groups from the
-    /// same params.
+    /// same params. (The isohedral arm carries the instance itself; the
+    /// synthetic wrapper [`dual`] builds for it is lattice-offset-zero
+    /// by construction — see the gate-B battery.)
     #[cfg(all(feature = "uniform", feature = "laves"))]
     #[test]
     fn dual_primal_for_returns_offset_zero_lattice_tables() {
         for id in ["tetrakis-square", "kuniform-dual-n18", "square"] {
-            let card = dual_primal_for(id).unwrap();
-            assert_eq!(card.offset, Vec2::ZERO);
-            assert!(!card.cells.is_empty());
+            match dual_primal_for(id) {
+                Some(DualPrimal::Lattice(card)) => {
+                    assert_eq!(card.offset, Vec2::ZERO);
+                    assert!(!card.cells.is_empty());
+                }
+                _ => panic!("{id}: must resolve as Lattice"),
+            }
         }
     }
 
-    /// One dual under test, with the machine-derived face-class census.
+    // ── Gate B: the 81 isohedral duals at default params ──────────────
+
+    /// The review spike's measured orbit census (`.scratch/dual-overlay-review/
+    /// raw/dual_census.tsv`, one row per shipped card, all `ok=1`): per
+    /// card, the number of vertex orbits — one dual face per orbit, so
+    /// also the synthetic wrapper's cell count. Keyed by the short ih
+    /// number (`t.id`'s leading segment); the row order matches the
+    /// family table's register order.
+    #[cfg(feature = "isohedral")]
+    const IH_DUAL_ORBIT_CENSUS: [(&str, usize); 81] = [
+        ("ih1", 2), ("ih2", 4), ("ih3", 4), ("ih4", 4),
+        ("ih5", 8), ("ih6", 8), ("ih7", 6), ("ih8", 2),
+        ("ih9", 4), ("ih10", 2), ("ih11", 2), ("ih12", 2),
+        ("ih13", 4), ("ih14", 2), ("ih15", 4), ("ih16", 6),
+        ("ih17", 2), ("ih18", 2), ("ih20", 2), ("ih21", 9),
+        ("ih22", 3), ("ih23", 3), ("ih24", 6), ("ih25", 6),
+        ("ih26", 3), ("ih27", 6), ("ih28", 6), ("ih29", 6),
+        ("ih30", 6), ("ih31", 6), ("ih32", 6), ("ih33", 3),
+        ("ih34", 3), ("ih36", 3), ("ih37", 3), ("ih38", 3),
+        ("ih39", 3), ("ih40", 3), ("ih41", 1), ("ih42", 2),
+        ("ih43", 2), ("ih44", 2), ("ih45", 2), ("ih46", 2),
+        ("ih47", 2), ("ih49", 4), ("ih50", 4), ("ih51", 4),
+        ("ih52", 4), ("ih53", 4), ("ih54", 4), ("ih55", 4),
+        ("ih56", 8), ("ih57", 1), ("ih58", 2), ("ih59", 2),
+        ("ih61", 2), ("ih62", 1), ("ih64", 1), ("ih66", 2),
+        ("ih67", 2), ("ih68", 1), ("ih69", 2), ("ih71", 4),
+        ("ih72", 1), ("ih73", 2), ("ih74", 1), ("ih76", 1),
+        ("ih77", 6), ("ih78", 2), ("ih79", 2), ("ih81", 4),
+        ("ih82", 2), ("ih83", 1), ("ih84", 1), ("ih85", 2),
+        ("ih86", 2), ("ih88", 3), ("ih90", 1), ("ih91", 1),
+        ("ih93", 1),
+    ];
+
+    /// Cyclic sequence match up to rotation and reversal (the spike's
+    /// `dihedral_match`).
+    #[cfg(feature = "isohedral")]
+    fn dihedral_match(seq: &[usize], declared: &[usize]) -> bool {
+        if seq.is_empty() || seq.len() != declared.len() {
+            return false;
+        }
+        let n = seq.len();
+        let reversed: Vec<usize> = declared.iter().rev().copied().collect();
+        [declared, &reversed[..]].iter().any(|cand| {
+            (0..n).any(|s| {
+                seq[s..]
+                    .iter()
+                    .chain(seq[..s].iter())
+                    .copied()
+                    .eq(cand.iter().copied())
+            })
+        })
+    }
+
+    /// Gate B: every shipped isohedral card duals at its default shape
+    /// parameters, and the construction reproduces the review spike's
+    /// measured census exactly — per card: the orbit/face count (the
+    /// pinned census), every dual face a simple CCW polygon, the area
+    /// identity Σ face areas == |det(t1, t2)| within 1e-12 relative, and
+    /// each aspect's corner-orbit-degree sequence dihedral-matching the
+    /// declared `face_config` (the classification's V-string — the
+    /// dual's vertex configuration, one entry per primal corner).
+    #[cfg(feature = "isohedral")]
+    #[test]
+    fn isohedral_duals_cover_all_81_cards_at_default_params() {
+        for t in crate::families::isohedral::TILING_TABLE {
+            let id = t.id;
+            let params = &ParamSet::EMPTY;
+            let short = id.split('-').next().unwrap();
+            let want_orbits = IH_DUAL_ORBIT_CENSUS
+                .iter()
+                .find(|(cid, _)| *cid == short)
+                .unwrap_or_else(|| panic!("{short}: not in the orbit census"))
+                .1;
+
+            let cells = isohedral_dual_cells(t, params)
+                .unwrap_or_else(|| panic!("{id}: dual guards fired at default params"));
+            assert_eq!(cells.len(), want_orbits, "{id}: orbit count");
+
+            // C2/C3: every face a simple CCW polygon.
+            for (k, poly) in &cells {
+                assert!(is_simple(&poly.pts), "{id}: face {k:?} not simple");
+                assert!(shoelace_area2(&poly.pts) > 0.0, "{id}: face {k:?} not CCW");
+            }
+
+            // C4: the area identity — the faces of one period sum to the
+            // lattice cell area.
+            let p = ih_engine::resolve_params(t.data, t.defaults, params, t.shape_ids);
+            let g = ih_engine::build_geom(t.data, &p);
+            let t1w = Vec2::new(g.t1.0.to_f64(), g.t1.1.to_f64());
+            let t2w = Vec2::new(g.t2.0.to_f64(), g.t2.1.to_f64());
+            let det = (t1w.x * t2w.y - t1w.y * t2w.x).abs();
+            let area_sum: f64 =
+                cells.iter().map(|(_, poly)| shoelace_area2(&poly.pts) / 2.0).sum();
+            let rel = (area_sum - det).abs() / det;
+            assert!(rel < 1e-12, "{id}: area identity off by {rel:e} relative");
+
+            // C5: each aspect's corner-orbit-degree sequence dihedrally
+            // matches the declared face_config (V-string of the dual).
+            let declared: Vec<usize> = crate::families::isohedral::classification(id)
+                .unwrap_or_else(|| panic!("{id}: no classification"))
+                .face_config
+                .unwrap_or_else(|| panic!("{id}: no face_config"))
+                .trim_start_matches('V')
+                .split('.')
+                .map(|s| s.parse().expect("face_config entry"))
+                .collect();
+            let inv = LatticeInv::new(t1w, t2w).unwrap();
+            let sizes: std::collections::HashMap<(i64, i64), usize> =
+                cells.iter().map(|(k, poly)| (*k, poly.pts.len())).collect();
+            for a in 0..t.data.na {
+                let tr = ih_engine::tile_transform(&g, a, 0, 0);
+                let seq: Vec<usize> = (0..t.data.nv)
+                    .map(|k| {
+                        let (wx, wy) = tr.apply(g.verts[k].0, g.verts[k].1);
+                        let w = Vec2::new(wx.to_f64(), wy.to_f64());
+                        sizes[&orbit_key(&inv, w)]
+                    })
+                    .collect();
+                assert!(
+                    dihedral_match(&seq, &declared),
+                    "{id}: aspect {a} orbit degrees {seq:?} vs declared {declared:?}"
+                );
+            }
+        }
+    }
+
+    /// Gate D sync: the overlay lookup and the registry agree, and the
+/// Laves-tab sectioning is untouched. (i) already lives in
+/// [`dual_primal_for_covers_the_dualizable_card_set`] (the must-resolve
+/// list derived from the family table); here: (ii) iterating the full
+/// registry, exactly 31 ids resolve as `Lattice` (none of them
+/// Isohedral-primary), exactly 81 resolve as `Isohedral` (all of them
+/// Isohedral-primary), and every other registered card refuses — and
+/// (iii) three sampled ih cards still route to the `"isohedral
+/// variants"` Laves section via the tess-core section key (the
+/// classification surface is untouched by this landing), while a
+/// rank-1 Catalan primary still routes to its own band.
+#[cfg(all(feature = "uniform", feature = "laves", feature = "isohedral"))]
+#[test]
+fn dual_primal_for_stays_in_sync_with_the_registry() {
+    use tess_core::browse::section_key;
+    let registry = crate::registry();
+    let mut n_lattice = 0usize;
+    let mut n_ih = 0usize;
+    for t in registry.iter() {
+        let id = t.id();
+        match dual_primal_for(id) {
+            Some(DualPrimal::Lattice(lt)) => {
+                assert_eq!(lt.id, id, "{id}: lattice resolution carries the card's own id");
+                assert_ne!(
+                    t.category(),
+                    TilingCategory::Isohedral,
+                    "{id}: a Lattice resolution must never hit an ih card"
+                );
+                n_lattice += 1;
+            }
+            Some(DualPrimal::Isohedral(inst)) => {
+                assert_eq!(inst.id, id, "{id}: ih resolution carries the card's own id");
+                assert_eq!(
+                    t.category(),
+                    TilingCategory::Isohedral,
+                    "{id}: every instance_by_id resolution must be Isohedral-primary"
+                );
+                n_ih += 1;
+            }
+            None => {
+                assert_ne!(
+                    t.category(),
+                    TilingCategory::Isohedral,
+                    "{id}: every registered ih card must resolve (the overlay surface is closed over the registry)"
+                );
+            }
+        }
+    }
+    assert_eq!(n_lattice, 31, "exactly the 31 lattice cards resolve as Lattice");
+    assert_eq!(n_ih, 81, "exactly the 81 ih cards resolve as Isohedral");
+
+    // (iii) the sampled ih ids still section under "isohedral variants".
+    for id in ["ih1-p1-hexagon", "ih27-pgg-pentagon", "ih77-p6m-triangle"] {
+        let t = registry.get(id).expect("sampled ih card registered");
+        let meta = tess_core::browse::card_meta_with(t, crate::classification(id));
+        assert_eq!(
+            section_key(TilingCategory::Laves, &meta),
+            "isohedral variants",
+            "{id}: Laves section key unchanged"
+        );
+    }
+    // ...while a rank-1 Catalan primary keeps its own band.
+    let t = registry.get("tetrakis-square").expect("tetrakis-square registered");
+    let meta = tess_core::browse::card_meta_with(t, crate::classification("tetrakis-square"));
+    assert_eq!(
+        section_key(TilingCategory::Laves, &meta),
+        "self-dual regulars & Catalan duals",
+        "tetrakis-square: Laves section key unchanged"
+    );
+}
+
+/// One dual under test, with the machine-derived face-class census.
     /// `classes` lists (vertex count, count in cell, exact per-face area)
     /// for each congruence class, machine-derived during M98/M102/M106.
     /// `group` is the wallpaper group measured by the symmetry probes
@@ -2900,8 +3359,9 @@ mod dual_tests {
             false
         }
 
-        fn oracle(primal: &LatticeTiling, laves: &LatticeTiling, label: &str) {
-            let d = dual(primal).unwrap_or_else(|| panic!("{label}: dual() returned None"));
+        fn oracle(primal: LatticeTiling, laves: &LatticeTiling, label: &str) {
+            let d = dual(&DualPrimal::Lattice(primal), &ParamSet::EMPTY)
+                .unwrap_or_else(|| panic!("{label}: dual() returned None"));
             // 1. Same lattice basis, same offset.
             for i in 0..2 {
                 let dl = (d.lattice[i] - laves.lattice[i]).length();
@@ -2959,37 +3419,37 @@ mod dual_tests {
         #[test]
         fn dual_reproduces_laves_tables() {
             oracle(
-                &archimedean::truncated_square(),
+                archimedean::truncated_square(),
                 &laves::tetrakis_square(),
                 "4.8.8 -> tetrakis-square",
             );
             oracle(
-                &archimedean::trihexagonal(),
+                archimedean::trihexagonal(),
                 &laves::rhombille(),
                 "3.6.3.6 -> rhombille",
             );
             oracle(
-                &archimedean::truncated_hexagonal(),
+                archimedean::truncated_hexagonal(),
                 &laves::triakis_triangular(),
                 "3.12.12 -> triakis-triangular",
             );
             oracle(
-                &archimedean::rhombitrihexagonal(),
+                archimedean::rhombitrihexagonal(),
                 &laves::deltoidal_trihexagonal(),
                 "3.4.6.4 -> deltoidal-trihexagonal",
             );
             oracle(
-                &archimedean::truncated_trihexagonal(),
+                archimedean::truncated_trihexagonal(),
                 &laves::kisrhombille(),
                 "4.6.12 -> kisrhombille",
             );
             oracle(
-                &archimedean::elongated_triangular(),
+                archimedean::elongated_triangular(),
                 &laves::prismatic_pentagonal(),
                 "3.3.3.4.4 -> prismatic-pentagonal",
             );
             oracle(
-                &archimedean::snub_trihexagonal(),
+                archimedean::snub_trihexagonal(),
                 &laves::floret_pentagonal(),
                 "3.3.3.3.6 -> floret-pentagonal (chiral, reversal allowed)",
             );
