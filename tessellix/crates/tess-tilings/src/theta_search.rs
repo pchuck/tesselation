@@ -228,6 +228,45 @@
 //!   `v2_leaderboard_is_additive_to_v1`). The documented v2 consumer
 //!   tie-break is score_v2 asc, then D_cell asc (equal balance), then
 //!   the v1 deterministic coordinate tie-break ([`v2_cell_tie_break`]).
+//!
+//! # Export freedoms (the CLI rebuild-cells route) and the
+//! hankin-3-12-12 engine split
+//!
+//! [`two_point_cells`] and [`motif_offset_cells`] are the CLI-facing
+//! rebuild-cells route: they re-run the landed engines for ONE substrate
+//! at ONE caller-chosen freedom value so `tess-tui export` can render a
+//! freedom value the registered cards do not bake. They own the named
+//! refusals (non-carrier ids, class-count mismatches, out-of-range
+//! values, engine-infeasible freedom points) and never touch the
+//! registration bakes.
+//!
+//! **The hankin-3-12-12 engine split (documented, never silently
+//! unified).** One registered id can reach its cells through TWO
+//! different engines:
+//!
+//! * the **registered** `hankin-3-12-12` card bakes the single-point
+//!   ray-inference engine at registration —
+//!   `hankin::build_cells(&tiles(), THETA_E_DEG = 45°, DELTA = 0.5)`
+//!   (`families/islamic/hankin_3_12_12.rs`);
+//! * the **motif-θ axis** (and [`motif_offset_cells`]) evaluates the
+//!   SAME id through the design-element MOTIF engine —
+//!   `hankin_motifs::build_cells_with_motifs` over the canonical Kaplan
+//!   reading [`crate::sweep::classic_motifs_3_12_12`].
+//!
+//! MEASURED at the classic assignment (all-zero offsets): the two
+//! engines produce ONE partition — same cell census (21 = 21), same
+//! pairing seeds — encoded ≤ 2 ulp apart per vertex coordinate, so the
+//! rebuilt render is byte-identical to the bare export there. (The
+//! landing brief anticipated two different partitions at offset 0; the
+//! census falsified that, and the falsification is pinned in the
+//! wrapper test rather than tuned away.) What the split preserves is
+//! ROUTING, not bytes: a bare export always renders the registered
+//! single-point bake (its card bytes never move), while
+//! [`motif_offset_cells`] always re-runs the motif-path engine — which
+//! is the only path that can express non-zero offsets (partitions the
+//! registered bake cannot represent). Silently swapping the registered
+//! engine — or silently falling back to it under `--motif-offset` —
+//! would move existing card bytes and is out of scope by ruling.
 
 use tess_core::geometry::{BBox, Vec2};
 use tess_core::strapwork::{plan_decoration, validity_stats, walls, Decoration};
@@ -1059,6 +1098,131 @@ pub fn run_search(contact_ids: &[&str], region: &BBox) -> SearchOutcome {
             .flat_map(|id| run_motif_theta_axis(id))
             .collect(),
     }
+}
+
+// ---------------------------------------------------------------------------
+// Export freedoms (the CLI rebuild-cells route; module docs carry the
+// hankin-3-12-12 engine-split note)
+// ---------------------------------------------------------------------------
+
+/// Rebuild the hankin cells of one two-point substrate at one
+/// caller-chosen freedom point: `theta_e_deg` in degrees (absolute
+/// engine angle; the landed classic is 45°) and `delta_frac` as a
+/// fraction of the substrate's class-0 edge length in [0.0, 1.0] (the
+/// engine range; the v2 search grid is [0.0, 0.5]; the landed classic is
+/// 0.5). The engine call is exactly the two-point axis's —
+/// `hankin::build_cells(&tiles, theta_e_deg, delta_frac * class0_edge_len)`
+/// — so a rebuilt render at the registered classic values is
+/// byte-identical to the registered card (pinned). Named refusals:
+/// non-carrier ids, non-finite/out-of-range values, and
+/// engine-infeasible freedom points (the axis's catch_unwind convention,
+/// surfaced as an `Err` instead of a process panic).
+#[cfg(feature = "islamic")]
+pub fn two_point_cells(
+    substrate_id: &str,
+    theta_e_deg: f64,
+    delta_frac: f64,
+) -> Result<(Vec<crate::lattice::Cell>, crate::families::islamic::hankin::HankinReport), String> {
+    use crate::families::islamic::hankin::build_cells;
+    use crate::sweep::panic_payload_message;
+
+    let tiles = two_point_template(substrate_id).ok_or_else(|| {
+        format!(
+            "--two-point-theta/--two-point-delta apply only to the two-point carriers ({}); tiling '{substrate_id}' is not one",
+            TWO_POINT_SUBSTRATES.join(", ")
+        )
+    })?;
+    if !theta_e_deg.is_finite() {
+        return Err(format!(
+            "bad two-point theta {theta_e_deg}: expected a finite angle"
+        ));
+    }
+    if !delta_frac.is_finite() || !(0.0..=1.0).contains(&delta_frac) {
+        return Err(format!(
+            "bad two-point delta {delta_frac}: expected a finite fraction in [0.0, 1.0]"
+        ));
+    }
+    let edge0 = class0_edge_len(&tiles);
+    std::panic::catch_unwind(|| build_cells(&tiles, theta_e_deg, delta_frac * edge0)).map_err(
+        |payload| {
+            format!(
+                "two-point engine infeasible at theta_e = {theta_e_deg} degrees, delta = {delta_frac}: {}",
+                panic_payload_message(&payload)
+            )
+        },
+    )
+}
+
+/// Rebuild the motif cells of one motif-θ substrate with per-class
+/// offsets (degrees, relative to each class's classic motif angle; the
+/// all-zero list IS the classic assignment). See the module-doc
+/// hankin-3-12-12 engine-split note: `hankin-3-12-12` dispatches to the
+/// MOTIF-path engine over the canonical Kaplan reading
+/// ([`crate::sweep::classic_motifs_3_12_12`]) — never to the registered
+/// single-point engine (the route preserves engine routing; at the
+/// classic assignment the two engines encode one partition ≤ 2 ulp
+/// apart). Named refusals: non-carrier ids, class-count
+/// mismatches, non-finite offsets, engine-infeasible assignments.
+#[cfg(feature = "islamic")]
+pub fn motif_offset_cells(
+    substrate_id: &str,
+    offsets: &[f64],
+) -> Result<(Vec<crate::lattice::Cell>, crate::families::islamic::hankin::HankinReport), String> {
+    use crate::families::islamic::hankin_motifs::{build_cells_with_motifs, Motif};
+    use crate::sweep::panic_payload_message;
+
+    let (tiles, base): (Vec<&'static [Vec2]>, Vec<Option<Motif>>) = match substrate_id {
+        "hankin-4-8-8-motifs" => (
+            crate::families::islamic::hankin_4_8_8::tiles(),
+            crate::families::islamic::hankin_4_8_8_motifs::motifs(),
+        ),
+        // ENGINE SPLIT (module docs): the motif-θ surface evaluates
+        // this id on the motif-path engine over the canonical Kaplan
+        // reading — the registered card bakes the single-point engine.
+        // At the classic assignment the two encode one partition ≤ 2 ulp
+        // apart; at non-zero offsets only this route can express the
+        // partition. Never fall back to the registered engine here.
+        "hankin-3-12-12" => (
+            crate::families::islamic::hankin_3_12_12::tiles(),
+            crate::sweep::classic_motifs_3_12_12(),
+        ),
+        other => {
+            return Err(format!(
+                "--motif-offset applies only to the motif-theta carriers ({}); tiling '{other}' is not one",
+                MOTIF_THETA_SUBSTRATES.join(", ")
+            ))
+        }
+    };
+    if offsets.len() != base.len() {
+        return Err(format!(
+            "--motif-offset expects one offset per tile class of '{substrate_id}' ({} classes, classic assignment order), got {}",
+            base.len(),
+            offsets.len()
+        ));
+    }
+    for &off in offsets {
+        if !off.is_finite() {
+            return Err(format!(
+                "bad --motif-offset value {off}: offsets must be finite"
+            ));
+        }
+    }
+    let motifs: Vec<Option<Motif>> = base
+        .iter()
+        .zip(offsets)
+        .map(|(m, off)| m.as_ref().map(|motif| shift_motif(motif, *off)))
+        .collect();
+    std::panic::catch_unwind(|| build_cells_with_motifs(&tiles, &motifs)).map_err(|payload| {
+        format!(
+            "motif engine infeasible at offsets [{}]: {}",
+            offsets
+                .iter()
+                .map(|o| format!("{o}"))
+                .collect::<Vec<_>>()
+                .join(", "),
+            panic_payload_message(&payload)
+        )
+    })
 }
 
 impl SearchOutcome {
@@ -2608,5 +2772,142 @@ mod tests {
         let v2_again = leaderboard_json_v2_with(&b.outcome, &refined_again);
         assert_eq!(b.v2, v2_again, "v2 two-run byte identity");
         assert!(v2_again.len() > b.v1.len(), "v2 extends v1 additively");
+    }
+
+    // ------------------------------------------------------------------
+    // Export freedoms (the CLI rebuild-cells route) — wrapper pins
+    // ------------------------------------------------------------------
+
+    #[cfg(feature = "islamic")]
+    #[test]
+    fn export_wrappers_classic_agreement_and_refusals() {
+        // Classic agreement (the export-route A1 gate, library side):
+        // the rebuilt cells at the registered classic freedom values are
+        // EXACTLY the registered card's baked cells on the carriers
+        // whose rebuild engine coincides with the registration bake AND
+        // whose classic δ encoding coincides. The SQUARE carrier's
+        // class-0 edge is exactly 1.0, so the fraction route
+        // (0.5 * edge0) reproduces the registration's absolute split
+        // 0.5 bit-for-bit — exact cell equality.
+        let registered = crate::families::islamic::hankin_square_two_point::hankin_square_two_point();
+        let (cells, report) =
+            two_point_cells("hankin-square-two-point", 45.0, 0.5).expect("classic rebuild");
+        assert!(report.complete, "classic rebuild pairing complete");
+        assert_eq!(cells.len(), registered.cells.len(), "square cell census");
+        for (a, b) in cells.iter().zip(&registered.cells) {
+            assert_eq!(a.seed, b.seed, "square seed");
+            assert_eq!(a.poly.pts, b.poly.pts, "square cell vertices");
+        }
+        // The HEX carrier's class-0 edge is 1.0 only to 1 ulp
+        // (edge0 = 0.9999999999999999, because 0.8660254037844386² ≠ 0.75
+        // exactly), while the registration bakes the ABSOLUTE split
+        // DELTA = 0.5 — so the fraction route at the classic fraction
+        // (0.5 * edge0 = 0.49999999999999994, the v2 axis's own
+        // delta_frac semantics) differs from the registered bake by
+        // ≤ 2 ulp per vertex. This is a pre-existing landed-code nuance
+        // (the landed v2 two-point axis evaluates the same fraction),
+        // documented here and pinned NUMERICALLY (byte-identity is
+        // asserted for the square and motif carriers instead).
+        let registered = crate::families::islamic::hankin_hex::hankin_hex_two_point();
+        let (cells, report) =
+            two_point_cells("hankin-hex-two-point", 45.0, 0.5).expect("classic rebuild");
+        assert!(report.complete, "classic rebuild pairing complete");
+        assert_eq!(cells.len(), registered.cells.len(), "hex cell census");
+        let mut max_d = 0.0_f64;
+        for (a, b) in cells.iter().zip(&registered.cells) {
+            assert_eq!(a.seed, b.seed, "hex seed");
+            assert_eq!(a.poly.pts.len(), b.poly.pts.len(), "hex face vertex count");
+            for (p, q) in a.poly.pts.iter().zip(&b.poly.pts) {
+                max_d = max_d.max((p.x - q.x).abs()).max((p.y - q.y).abs());
+            }
+        }
+        assert!(
+            max_d < 1e-15,
+            "hex classic rebuild must agree with the registered bake to << 1e-15 (measured max |Δ| = {max_d})"
+        );
+        let registered = crate::families::islamic::hankin_4_8_8_motifs::hankin_4_8_8_motifs();
+        let (cells, report) =
+            motif_offset_cells("hankin-4-8-8-motifs", &[0.0, 0.0]).expect("classic rebuild");
+        assert!(report.complete, "classic rebuild pairing complete");
+        assert_eq!(cells.len(), registered.cells.len(), "cell census");
+        for (a, b) in cells.iter().zip(&registered.cells) {
+            assert_eq!(a.seed, b.seed, "seed");
+            assert_eq!(a.poly.pts, b.poly.pts, "cell vertices");
+        }
+        // THE 3-12-12 ENGINE-ENCODING PIN (the route's honesty anchor; see
+        // the module-doc engine-split note). The registered card bakes
+        // the single-point engine; the motif-θ route evaluates the SAME
+        // id through the motif-path engine over the canonical Kaplan
+        // reading. MEASURED at the classic assignment (offset 0): same
+        // cell census, same pairing seeds — ONE partition, two engine
+        // encodings that differ by ≤ 2 ulp per vertex coordinate (the
+        // landing brief's anticipated "two different partitions at
+        // offset 0" was FALSIFIED by this census: 21 = 21 cells, 0 seed
+        // diffs, 26 vertex coordinates off by ≤ 4.45e-16, renders
+        // byte-identical). The divergence materializes only at non-zero
+        // offsets — partitions the registered single-point bake cannot
+        // express — and the route still never rewrites the registered
+        // bake. Pin: census + seeds equal, geometry NOT bit-identical,
+        // all deltas < 1e-15.
+        let registered = crate::families::islamic::hankin_3_12_12::hankin_3_12_12();
+        let (cells, report) =
+            motif_offset_cells("hankin-3-12-12", &[0.0, 0.0, 0.0]).expect("motif rebuild");
+        assert!(report.complete, "motif rebuild pairing complete");
+        assert_eq!(
+            cells.len(),
+            registered.cells.len(),
+            "census: one partition, two engine encodings"
+        );
+        let mut seed_diffs = 0usize;
+        let mut geo_diffs = 0usize;
+        let mut max_d = 0.0_f64;
+        for (a, b) in cells.iter().zip(&registered.cells) {
+            if a.seed != b.seed {
+                seed_diffs += 1;
+            }
+            assert_eq!(a.poly.pts.len(), b.poly.pts.len(), "face vertex count");
+            for (p, q) in a.poly.pts.iter().zip(&b.poly.pts) {
+                let d = (p.x - q.x).abs().max((p.y - q.y).abs());
+                if d > 0.0 {
+                    geo_diffs += 1;
+                }
+                max_d = max_d.max(d);
+            }
+        }
+        assert_eq!(
+            seed_diffs, 0,
+            "the pairing structure must be identical at the classic assignment"
+        );
+        assert!(
+            geo_diffs > 0,
+            "the two engine encodings must not be bit-identical — if this fires the single-point and motif-path engines converged bit-for-bit and the engine-split documentation (module docs + USAGE --motif-offset row) needs re-derivation"
+        );
+        assert!(
+            max_d < 1e-15,
+            "the encodings differ only at float-ulp level (measured max |Δ| = {max_d:e})"
+        );
+        // Named refusals (never a silent fallback).
+        let err = two_point_cells("hankin-4-8-8-motifs", 45.0, 0.5).map(|_| ()).unwrap_err();
+        assert!(
+            err.contains("two-point carriers") && err.contains("hankin-4-8-8-motifs"),
+            "named refusal: {err}"
+        );
+        let err = motif_offset_cells("hankin-square-two-point", &[0.0, 0.0]).map(|_| ()).unwrap_err();
+        assert!(
+            err.contains("motif-theta carriers") && err.contains("hankin-square-two-point"),
+            "named refusal: {err}"
+        );
+        let err = motif_offset_cells("hankin-4-8-8-motifs", &[0.0]).map(|_| ()).unwrap_err();
+        assert!(
+            err.contains("one offset per tile class") && err.contains("2 classes"),
+            "named refusal: {err}"
+        );
+        let err = motif_offset_cells("hankin-3-12-12", &[0.0, 0.0]).map(|_| ()).unwrap_err();
+        assert!(
+            err.contains("one offset per tile class") && err.contains("3 classes"),
+            "named refusal: {err}"
+        );
+        let err = two_point_cells("hankin-square-two-point", 45.0, 1.5).map(|_| ()).unwrap_err();
+        assert!(err.contains("[0.0, 1.0]"), "named refusal: {err}");
     }
 }

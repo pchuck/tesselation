@@ -215,8 +215,9 @@ fn main() {
         Some("list") => list(),
         Some("export") => export(&args[1..]),
         Some("explore") => explore(&args[1..]),
+        Some("theta") => theta(&args[1..]),
         Some(other) => Err(format!(
-            "unknown command: {other}\nusage: tess-tui [list | export ... | explore ...]"
+            "unknown command: {other}\nusage: tess-tui [list | export ... | explore ... | theta ...]"
         )),
     };
     if let Err(e) = result {
@@ -347,6 +348,39 @@ struct ExportArgs {
     /// duplicates, and no forbidden consecutive triple
     /// {(165°,0°,15°), (45°,60°,75°), (105°,120°,135°)}.
     construction_classes: Vec<u8>,
+    /// `--two-point-theta DEG`: the two-point θ_e contact-angle freedom
+    /// (degrees, absolute engine angle) on the two-point carriers
+    /// (`hankin-square-two-point`, `hankin-hex-two-point`) — the hankin
+    /// cells are rebuilt through the landed two-point engine
+    /// (`theta_search::two_point_cells`) at θ_e = DEG before the render,
+    /// replacing the card's registered classic cells (θ_e = 45°). The
+    /// absent pair member (`--two-point-delta`) defaults to the
+    /// registered classic δ = 0.5 (the `--scale` defaulting rule).
+    /// Parse time: finite value; render time: carrier check + engine
+    /// feasibility. Refused with `--deform`.
+    two_point_theta: Option<f64>,
+    /// `--two-point-delta FRAC`: the two-point split-δ freedom as a
+    /// fraction of the carrier's class-0 edge length, in [0.0, 1.0]
+    /// (the engine range; the v2 search grid is [0.0, 0.5]). δ = 0 is
+    /// the one-point midpoint regime. The value matches the v2
+    /// leaderboard's `delta_frac` semantics. Absent pair member
+    /// defaults to the registered classic θ_e = 45°. Refused with
+    /// `--deform`.
+    two_point_delta: Option<f64>,
+    /// `--motif-offset LIST`: the motif-θ freedom — per-class
+    /// motif-angle offsets in degrees, comma-separated, relative to each
+    /// class's classic motif assignment, on the motif-θ carriers
+    /// (`hankin-4-8-8-motifs`, 2 classes; `hankin-3-12-12`, 3 classes).
+    /// The cells are rebuilt through the motif-path engine
+    /// (`theta_search::motif_offset_cells`); for `hankin-3-12-12` that
+    /// engine route differs from the registered single-point bake (the
+    /// documented engine split — measured one partition ≤ 2 ulp apart at
+    /// the classic assignment, byte-identical renders there; non-zero
+    /// offsets are only expressible on the motif route; the registered
+    /// bake is never rewritten). Parse time: finite, non-empty list;
+    /// render time: carrier check + class-count match. Refused with
+    /// `--deform`, `--medallion-weave`, `--motif`, `--interstitial-weave`.
+    motif_offset: Option<Vec<f64>>,
 }
 
 /// Parse a float CLI value, rejecting NaN and infinities: they would
@@ -498,6 +532,9 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
         palette: tess_core::svg::Palette::Classic,
         construction_lines: false,
         construction_classes: tess_core::construction::DEFAULT_CLASSES.to_vec(),
+        two_point_theta: None,
+        two_point_delta: None,
+        motif_offset: None,
     };
     let mut i = 0;
     let mut band_w_seen = false;
@@ -641,6 +678,31 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
                     finite(y_s, "--center y")?,
                 ));
             }
+            "--two-point-theta" => {
+                a.two_point_theta = Some(finite(&next(&mut i)?, "--two-point-theta")?);
+            }
+            "--two-point-delta" => {
+                let v = finite(&next(&mut i)?, "--two-point-delta")?;
+                if !(0.0..=1.0).contains(&v) {
+                    return Err(format!(
+                        "bad --two-point-delta {v}: expected a fraction in [0.0, 1.0] (the engine range; the v2 search grid is [0.0, 0.5])"
+                    ));
+                }
+                a.two_point_delta = Some(v);
+            }
+            "--motif-offset" => {
+                // Offset-relative grammar ONLY (the arbitrary motif-spec
+                // grammar stays internal to the evaluator): a
+                // comma-separated finite f64 per tile class. The
+                // class-count check is a render-time (export-pipeline)
+                // named refusal — the carrier is resolved there.
+                let v = next(&mut i)?;
+                let mut offsets = Vec::new();
+                for (k, part) in v.split(',').enumerate() {
+                    offsets.push(finite(part, &format!("--motif-offset offset {k}"))?);
+                }
+                a.motif_offset = Some(offsets);
+            }
             "--param" => {
                 let v = next(&mut i)?;
                 let (id, value) = v
@@ -684,6 +746,33 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
     }
     if a.medallion_weave && a.strapwork.is_none() {
         return Err("--medallion-weave requires --strapwork DEG".into());
+    }
+    // ── θ-freedom conflicts (the rebuild-cells route re-runs the cell
+    //    engines, so any flag that consumes the registered cells or
+    //    re-reads the medallion layer off them is a named conflict;
+    //    mirroring the --construction-lines exclusion cluster) ──
+    if (a.two_point_theta.is_some() || a.two_point_delta.is_some()) && a.deform.is_some() {
+        return Err(
+            "--two-point-theta/--two-point-delta are not applicable with --deform (the deformation profile consumes the registered cells; the two-point route rebuilds them)"
+                .into(),
+        );
+    }
+    if a.motif_offset.is_some() && a.deform.is_some() {
+        return Err(
+            "--motif-offset is not applicable with --deform (the deformation profile consumes the registered cells; the motif-offset route rebuilds them)"
+                .into(),
+        );
+    }
+    for (flag, on) in [
+        ("--medallion-weave", a.medallion_weave),
+        ("--motif", a.motif.is_some()),
+        ("--interstitial-weave", a.interstitial_weave.is_some()),
+    ] {
+        if a.motif_offset.is_some() && on {
+            return Err(format!(
+                "{flag} and --motif-offset are mutually exclusive: {flag} reads the medallion layer off the registered cells, which --motif-offset rebuilds"
+            ));
+        }
     }
     if a.motif.is_some() && a.deform.is_some() {
         return Err(
@@ -1040,7 +1129,21 @@ fn export(args: &[String]) -> Result<(), String> {
             .find(|s| s.id.as_str() == id)
             .ok_or_else(|| {
                 let name = a.tiling.clone();
-                format!("unknown parameter '{id}' for tiling '{name}' (see `tess-tui list`)")
+                // The cell-axis carriers' underdetermined θ/δ freedoms
+                // are NOT --param parameters (a typed flag surface, not
+                // the generic parameter-override grammar): the refusal
+                // names the freedom flags for the four cell-axis
+                // carriers.
+                let freedom = match name.as_str() {
+                    "hankin-square-two-point" | "hankin-hex-two-point" => {
+                        "; this carrier's cell freedoms are the --two-point-theta/--two-point-delta flags"
+                    }
+                    "hankin-4-8-8-motifs" | "hankin-3-12-12" => {
+                        "; this carrier's cell freedom is the --motif-offset flag"
+                    }
+                    _ => "",
+                };
+                format!("unknown parameter '{id}' for tiling '{name}' (see `tess-tui list`{freedom})")
             })?;
         let v = match spec.kind {
             ParamKind::Float { .. } => {
@@ -1071,7 +1174,58 @@ fn export(args: &[String]) -> Result<(), String> {
         tess_core::Vec2::new(cx - world_w / 2.0, cy - world_h / 2.0),
         tess_core::Vec2::new(cx + world_w / 2.0, cy + world_h / 2.0),
     );
-    let result = tiling.generate(&params, &tess_core::Query { region });
+    // The θ-freedom rebuild-cells route (--two-point-theta /
+    // --two-point-delta / --motif-offset): when any of the three is set,
+    // the carrier's cells are rebuilt through the landed θ-search engines
+    // (theta_search::two_point_cells / motif_offset_cells — the named
+    // refusals for non-carriers, class-count mismatches and infeasible
+    // freedom points live there) and the rebuilt instance (the registered
+    // carrier constructor with cells replaced) generates the tiles. The
+    // SAME pipeline (walls, overlays, modes, SVG emission) then runs on
+    // the rebuilt tiles. Absent flags = the registered path,
+    // byte-identical (the off-state contract).
+    let rebuilt: Option<tess_tilings::lattice::LatticeTiling> =
+        if a.two_point_theta.is_some() || a.two_point_delta.is_some() || a.motif_offset.is_some()
+        {
+            let (cells, report) = if let Some(offsets) = &a.motif_offset {
+                tess_tilings::theta_search::motif_offset_cells(&a.tiling, offsets)?
+            } else {
+                // The absent pair member defaults to the registered
+                // classic (θ_e = 45°, δ = 0.5 — the hankin
+                // square/hex two-point registration constants), the
+                // same defaulting rule as --scale.
+                let theta = a.two_point_theta.unwrap_or(45.0);
+                let delta = a.two_point_delta.unwrap_or(0.5);
+                tess_tilings::theta_search::two_point_cells(&a.tiling, theta, delta)?
+            };
+            if !report.complete {
+                return Err(format!(
+                    "the θ-freedom rebuild for '{}' produced an incomplete pairing",
+                    a.tiling
+                ));
+            }
+            let mut rt = match a.tiling.as_str() {
+                "hankin-square-two-point" => tess_tilings::families::islamic::hankin_square_two_point::hankin_square_two_point(),
+                "hankin-hex-two-point" => tess_tilings::families::islamic::hankin_hex::hankin_hex_two_point(),
+                "hankin-4-8-8-motifs" => tess_tilings::families::islamic::hankin_4_8_8_motifs::hankin_4_8_8_motifs(),
+                "hankin-3-12-12" => tess_tilings::families::islamic::hankin_3_12_12::hankin_3_12_12(),
+                // Unreachable: the wrappers above refuse non-carrier ids
+                // by name before this match runs.
+                other => {
+                    return Err(format!(
+                        "tiling '{other}' does not carry a θ-search cell freedom"
+                    ))
+                }
+            };
+            rt.cells = cells;
+            Some(rt)
+        } else {
+            None
+        };
+    let result = match &rebuilt {
+        Some(rt) => rt.generate(&params, &tess_core::Query { region }),
+        None => tiling.generate(&params, &tess_core::Query { region }),
+    };
     if let Some(msg) = result.message {
         return Err(msg.into());
     }
@@ -1840,6 +1994,83 @@ fn explore(args: &[String]) -> Result<(), String> {
     if let Some(dir) = &a.gallery {
         let (written, skipped) = explore_write_gallery(&outcome, dir, a.top_k)?;
         println!("wrote {} gallery SVG(s) into {dir} ({skipped} refused row(s) skipped)", written);
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// theta — the whole-search v2 leaderboard emission (docs/USAGE.md `theta`)
+// ---------------------------------------------------------------------------
+
+/// Parsed `tess-tui theta` arguments (no registry or filesystem access
+/// at parse time; the subcommand takes no search-shaping flags — the
+/// banked document covers the whole search, and a CLI filter would need
+/// a schema trace that does not exist in the v2 document).
+#[derive(Debug)]
+struct ThetaArgs {
+    /// `--out PATH`: write the v2 leaderboard JSON to PATH instead of
+    /// printing it to stdout.
+    out: Option<String>,
+}
+
+/// Parse + validate theta arguments. Pure: named errors, no registry,
+/// no filesystem — the search runs in [`theta`].
+fn parse_theta(args: &[String]) -> Result<ThetaArgs, String> {
+    let mut a = ThetaArgs { out: None };
+    let mut i = 0;
+    let next = |i: &mut usize| -> Result<String, String> {
+        if *i >= args.len() {
+            return Err(format!(
+                "missing value for {}",
+                args[(*i).saturating_sub(1)]
+            ));
+        }
+        let v = args[*i].clone();
+        *i += 1;
+        Ok(v)
+    };
+    while i < args.len() {
+        let key = args[i].as_str();
+        i += 1;
+        match key {
+            "--out" | "-o" => a.out = Some(next(&mut i)?),
+            other => return Err(format!("unknown option {other}")),
+        }
+    }
+    Ok(a)
+}
+
+/// The v2 leaderboard document via the LANDED caller-computed path —
+/// `run_search` → `run_refinement` → `leaderboard_json_v2_with` — the
+/// exact call order of the landed V2_BUNDLE probe (the module-test
+/// bundle and the landed two-run test). NOT `leaderboard_json_v2`
+/// (which re-runs the refinement internally — the module-test-only
+/// entry): the CLI must mirror the banked-document probe call order so
+/// byte-identity with the banked artifact holds by construction. No
+/// RNG, no time, no filesystem in the search itself.
+fn theta_v2_document() -> (String, usize) {
+    use tess_tilings::theta_search::{
+        leaderboard_json_v2_with, run_refinement, run_search, CONTACT_CHECK_IDS,
+    };
+    let outcome = run_search(&CONTACT_CHECK_IDS, &tess_tilings::sweep::REGION);
+    let refined = run_refinement(&outcome, &tess_tilings::sweep::REGION);
+    let refined_n = refined.len();
+    (leaderboard_json_v2_with(&outcome, &refined), refined_n)
+}
+
+/// `tess-tui theta` — run the whole-search θ-search (the two contact
+/// substrates plus both hankin freedom axes: two-point and motif-θ) and
+/// emit the `theta-search-leaderboard/v2` document to stdout (or
+/// `--out PATH`). Modeled on `explore`; byte-deterministic across runs.
+fn theta(args: &[String]) -> Result<(), String> {
+    let a = parse_theta(args)?;
+    let (json, refined_n) = theta_v2_document();
+    match &a.out {
+        Some(out) => {
+            std::fs::write(out, &json).map_err(|e| format!("failed to write {out}: {e}"))?;
+            println!("wrote {out} ({refined_n} refined rows)");
+        }
+        None => print!("{json}"),
     }
     Ok(())
 }
@@ -2628,6 +2859,162 @@ mod tests_explore_contract {
 // (usage_band_w_requires_decoration_matches_doc): the doc claim and the
 // enforcement are asserted together — parse_export errors with a named parse
 // error when `--band-w` is given without `--decoration`.
+// Doc-vs-code coupling pins + byte gates for docs/USAGE.md's `theta`
+// section and the v2 leaderboard emission (modeled on the explore
+// contract module): the theta flag set matches parse_theta, the
+// emission is byte-deterministic across runs (document and CLI levels),
+// and the emitted document is pinned to the banked artifact's bytes
+// (FNV-1a-64 + length; the full sha256 equality is re-measured against
+// the CLI output at landing in the job report). No CLI process spawn;
+// purely test-only.
+#[cfg(test)]
+mod tests_theta_contract {
+    use super::{parse_theta, theta, theta_v2_document};
+
+    fn args(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn usage_doc() -> String {
+        // Baked into the binary at compile time (include_str!) — the doc
+        // and the compiled pins share one commit; a docs/USAGE.md change
+        // forces a recompile, closing the mid-suite doc/binary race
+        // window.
+        include_str!("../../../docs/USAGE.md").to_string()
+    }
+
+    /// FNV-1a 64 (offset basis 0xcbf29ce484222325, prime 0x100000001b3).
+    fn fnv1a64(bytes: &[u8]) -> u64 {
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in bytes {
+            h ^= *b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        h
+    }
+
+    #[test]
+    fn usage_theta_flag_set_matches_code() {
+        let doc = usage_doc();
+        // The theta table documents exactly the flag set parse_theta
+        // accepts: the --out row (default stdout), matched by its unique
+        // meaning-cell anchor.
+        let anchor = "write the v2 leaderboard JSON to PATH instead of printing it";
+        let positions: Vec<usize> = doc.match_indices(anchor).map(|(i, _)| i).collect();
+        assert_eq!(
+            positions.len(),
+            1,
+            "docs/USAGE.md: the theta --out row anchor must be unique"
+        );
+        let line_start = doc[..positions[0]].rfind('\n').map(|p| p + 1).unwrap_or(0);
+        let line_end = doc[positions[0]..]
+            .find('\n')
+            .map(|i| positions[0] + i)
+            .unwrap_or(doc.len());
+        let line = &doc[line_start..line_end];
+        let cells: Vec<String> = line.split('|').map(|c| c.trim().to_string()).collect();
+        assert!(
+            cells.len() >= 4,
+            "docs/USAGE.md: theta --out row must be flag|default|meaning: {line:?}"
+        );
+        let doc_flag = cells[1]
+            .trim_start_matches('`')
+            .trim_end_matches('`')
+            .split(' ')
+            .next()
+            .unwrap();
+        assert_eq!(
+            doc_flag, "--out",
+            "docs/USAGE.md: theta table row flag cell: {line:?}"
+        );
+        // The section exists, names the v2 schema exactly once, and
+        // states the emission path this subcommand reuses.
+        assert_eq!(
+            doc.matches("`theta-search-leaderboard/v2`").count(),
+            1,
+            "docs/USAGE.md: the theta section must name the v2 schema exactly once"
+        );
+        assert!(
+            doc.contains("**theta** —"),
+            "docs/USAGE.md: the theta walkthrough paragraph must be present"
+        );
+        assert!(
+            doc.contains("`run_search` → `run_refinement` → `leaderboard_json_v2_with`"),
+            "docs/USAGE.md: the theta section must state the caller-computed emission path"
+        );
+        // Each documented flag parses (both spellings); unknown options
+        // are named parse errors.
+        for flag in ["--out", "-o"] {
+            parse_theta(&args(&[flag, "x"]))
+                .unwrap_or_else(|e| panic!("docs/USAGE.md: theta {flag} must parse ({e})"));
+        }
+        let err = parse_theta(&args(&["--bogus"])).unwrap_err();
+        assert!(
+            err.contains("unknown option --bogus"),
+            "docs/USAGE.md: unknown theta option must be a named parse error, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn theta_v2_document_is_two_run_byte_identical() {
+        // B1 (document level): the whole-search v2 emission is a pure
+        // function of the fixed probe — two full search + refinement +
+        // emission passes produce the same bytes.
+        let (a, n_a) = theta_v2_document();
+        let (b, n_b) = theta_v2_document();
+        assert_eq!(a, b, "theta v2 document two-run byte identity");
+        assert_eq!(n_a, n_b, "refined row count is deterministic");
+        assert!(
+            a.starts_with("{\"schema\": \"theta-search-leaderboard/v2\""),
+            "the document must lead with the v2 schema"
+        );
+    }
+
+    #[test]
+    fn theta_cli_two_runs_produce_identical_bytes() {
+        // B1 (CLI level): two `theta --out` runs write identical files
+        // (mirrors explore_two_runs_produce_identical_bytes).
+        let tmp = std::env::temp_dir();
+        let name = std::process::id().to_string();
+        let out_a = tmp.join(format!("tess_theta_a_{name}.json"));
+        let out_b = tmp.join(format!("tess_theta_b_{name}.json"));
+        for out in [&out_a, &out_b] {
+            theta(&args(&["--out", &out.to_string_lossy()])).expect("theta succeeds");
+        }
+        assert_eq!(
+            std::fs::read(&out_a).unwrap(),
+            std::fs::read(&out_b).unwrap(),
+            "theta CLI two-run byte identity"
+        );
+        let _ = std::fs::remove_file(&out_a);
+        let _ = std::fs::remove_file(&out_b);
+    }
+
+    #[test]
+    fn theta_v2_document_matches_the_banked_bytes() {
+        // B2 (in-suite surrogate): the emitted document is pinned to the
+        // banked artifact's bytes — .scratch/theta-search-ext/v2_final.json
+        // (137,591 B, sha256 dedebfc60452b6c1d1d617c0622507f9891c7375c22c
+        // 07b17f235b327b274217, FNV-1a-64 0x1a807fe9b7013ece, 18 refined
+        // rows), produced by the landed caller-computed path this
+        // subcommand reuses, so the CLI route (theta → theta_v2_document)
+        // emits exactly these bytes by construction; the full-sha256 CLI
+        // equality is re-measured at landing in the job report.
+        let (json, refined_n) = theta_v2_document();
+        assert_eq!(refined_n, 18, "refined row count");
+        assert_eq!(json.len(), 137_591, "banked byte length");
+        assert_eq!(
+            fnv1a64(json.as_bytes()),
+            0x1a807fe9b7013ece,
+            "banked FNV-1a-64"
+        );
+        assert!(
+            json.starts_with("{\"schema\": \"theta-search-leaderboard/v2\", \"region\":"),
+            "schema + region must lead the document"
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests_export_contract {
     use super::{export, parse_export};
@@ -2825,6 +3212,9 @@ mod tests_export_contract {
             ("prototile-inset overlay for the 14 shaped", "--prototile-insets"),
             ("restrained islamic 3-tone palette", "--strapwork-bands"),
             ("role→color taxonomy", "--palette"),
+            ("θ_e contact-angle freedom on the two-point carriers", "--two-point-theta"),
+            ("split-δ freedom as a fraction of the carrier's class-0 edge", "--two-point-delta"),
+            ("per-class motif-angle offsets in degrees, comma-separated", "--motif-offset"),
             ("output SVG file", "--out"),
         ];
         let mut documented: Vec<String> = Vec::new();
@@ -2846,7 +3236,9 @@ mod tests_export_contract {
             "--dual-overlay", "--symmetry-overlay", "--vertex-orbits",
             "--highlight-reflected", "--large-tile-outline", "--tile-marks",
             "--prototile-insets", "--strapwork-bands", "--palette", "--interstitial-weave",
-            "--construction-lines", "--construction-classes", "--out", "-o",
+            "--construction-lines", "--construction-classes",
+            "--two-point-theta", "--two-point-delta", "--motif-offset",
+            "--out", "-o",
         ];
         for flag in expected {
             assert!(
@@ -2949,6 +3341,11 @@ mod tests_export_contract {
                 ],
                 "--palette",
             ),
+            (
+                &["--tiling", "hankin-square-two-point", "--two-point-theta", "38", "--two-point-delta", "0.25"],
+                "--two-point-theta/--two-point-delta",
+            ),
+            (&["--tiling", "hankin-4-8-8-motifs", "--motif-offset", "5,-5"], "--motif-offset"),
             (&["--tiling", "square", "--out", "a.svg"], "--out"),
             (&["--tiling", "square", "-o", "b.svg"], "-o"),
         ];
@@ -4602,6 +4999,217 @@ mod tests_export_contract {
         .expect_err("non-i64 depth must be refused at resolution");
         assert_eq!(err, "bad value for parameter 'depth': abc");
     }
+
+    // ── θ-freedom flags (--two-point-theta / --two-point-delta /
+    //    --motif-offset): parse-time value validation, parse-time
+    //    conflicts, render-time carrier refusals. The rebuild-cells byte
+    //    gates live in `mod tests` (classic agreement / two-run
+    //    determinism / defaulting / the 3-12-12 engine-split pin); the
+    //    wrapper-level cell pins live in tess-tilings' theta_search
+    //    tests. ──
+
+    #[test]
+    fn theta_freedom_flags_parse_value_validation() {
+        // Range: --two-point-delta is a fraction in [0.0, 1.0] at parse
+        // time (the engine range; the v2 search grid is [0.0, 0.5]).
+        for v in ["1.5", "-0.1", "2"] {
+            let err = parse_export(&args(&["--tiling", "square", "--two-point-delta", v]))
+                .unwrap_err();
+            assert!(
+                err.contains("[0.0, 1.0]"),
+                "delta {v} must be range-refused, got {err:?}"
+            );
+        }
+        // Finite: non-finite values are named parse errors on both
+        // two-point flags.
+        for (flag, v) in [
+            ("--two-point-theta", "nan"),
+            ("--two-point-theta", "inf"),
+            ("--two-point-delta", "nan"),
+        ] {
+            let err = parse_export(&args(&["--tiling", "square", flag, v])).unwrap_err();
+            assert!(
+                err.contains(flag) && err.contains("finite"),
+                "{flag} {v} must be finite-refused, got {err:?}"
+            );
+        }
+        // --motif-offset: comma-separated finite f64s; an empty or
+        // non-numeric part is a named parse error carrying the offset
+        // index.
+        let err = parse_export(&args(&["--tiling", "square", "--motif-offset", ""])).unwrap_err();
+        assert!(
+            err.contains("--motif-offset"),
+            "an empty list must be refused, got {err:?}"
+        );
+        let err = parse_export(&args(&["--tiling", "square", "--motif-offset", "5,x"])).unwrap_err();
+        assert!(
+            err.contains("--motif-offset offset 1"),
+            "a bad part must name its index, got {err:?}"
+        );
+        let err = parse_export(&args(&["--tiling", "square", "--motif-offset", "5,,5"])).unwrap_err();
+        assert!(
+            err.contains("--motif-offset offset 1"),
+            "an empty middle part must be refused, got {err:?}"
+        );
+        // Missing values are named (the shared next() contract).
+        let err = parse_export(&args(&["--tiling", "square", "--two-point-theta"])).unwrap_err();
+        assert!(
+            err.contains("missing value for --two-point-theta"),
+            "got {err:?}"
+        );
+        // The allowed compositions parse: --strapwork and (for the
+        // two-point pair) the medallion flags are NOT conflicts.
+        parse_export(&args(&[
+            "--tiling", "square", "--strapwork", "45", "--two-point-theta", "38",
+        ]))
+        .expect("two-point × --strapwork is not a conflict");
+        parse_export(&args(&[
+            "--tiling", "square", "--strapwork", "45", "--medallion-weave",
+            "--two-point-delta", "0.25",
+        ]))
+        .expect("two-point × the medallion flags is not a conflict");
+        parse_export(&args(&[
+            "--tiling", "square", "--strapwork", "45", "--motif-offset", "5,5",
+        ]))
+        .expect("--motif-offset × --strapwork is not a conflict");
+    }
+
+    #[test]
+    fn theta_freedom_flags_parse_conflicts() {
+        // The two-point pair × --deform (one message names the pair).
+        let err = parse_export(&args(&[
+            "--tiling", "square", "--two-point-theta", "38",
+            "--deform", "sine", "60", "15", "1",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("--two-point-theta/--two-point-delta") && err.contains("--deform"),
+            "two-point × --deform must name both, got {err:?}"
+        );
+        // --two-point-delta alone hits the same pair conflict.
+        let err = parse_export(&args(&[
+            "--tiling", "square", "--two-point-delta", "0.25",
+            "--deform", "linear", "1", "0", "0", "1",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("--two-point-theta/--two-point-delta"),
+            "got {err:?}"
+        );
+        // --motif-offset × --deform.
+        let err = parse_export(&args(&[
+            "--tiling", "square", "--motif-offset", "5,5",
+            "--deform", "radial", "1", "0", "0", "0", "1", "2",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("--motif-offset") && err.contains("--deform"),
+            "got {err:?}"
+        );
+        // --motif-offset × the medallion-layer readers (each refusal
+        // names both flags).
+        for (extra, flag) in [
+            (vec!["--medallion-weave"], "--medallion-weave"),
+            (vec!["--motif", "aa"], "--motif"),
+            (vec!["--interstitial-weave", "star:45"], "--interstitial-weave"),
+        ] {
+            let mut argv: Vec<&str> = vec![
+                "--tiling",
+                "dodecagon-hexagram-honeycomb",
+                "--strapwork",
+                "60",
+            ];
+            if flag == "--motif" {
+                // `--motif`'s carrier is penrose/ammann-beenker; `aa` is
+                // one of its known motif names (the conflict fires at
+                // parse time before any carrier check).
+                argv = vec!["--tiling", "penrose", "--strapwork", "36"];
+            }
+            argv.extend_from_slice(&extra);
+            argv.extend_from_slice(&["--motif-offset", "5,5"]);
+            let err = parse_export(&args(&argv)).unwrap_err();
+            assert!(
+                err.contains(flag) && err.contains("--motif-offset"),
+                "{flag} × --motif-offset must name both flags, got {err:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn theta_freedom_flags_render_carrier_refusals() {
+        // Non-carriers are named render refusals (the wrappers refuse in
+        // the rebuild branch; parse accepts — the carrier is resolved in
+        // the pipeline, the parse/render split the USAGE rows document).
+        let err = export(&args(&[
+            "--tiling", "square", "--two-point-theta", "38",
+            "--width", "200", "--height", "200",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("two-point carriers") && err.contains("square"),
+            "square must be refused by name, got {err:?}"
+        );
+        let err = export(&args(&[
+            "--tiling", "square", "--motif-offset", "5,5",
+            "--width", "200", "--height", "200",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("motif-theta carriers") && err.contains("square"),
+            "got {err:?}"
+        );
+        // Cross-family refusals: each freedom flag refuses the other
+        // family's carriers by name.
+        let err = export(&args(&[
+            "--tiling", "hankin-4-8-8-motifs", "--two-point-theta", "38",
+            "--width", "200", "--height", "200",
+        ]))
+        .unwrap_err();
+        assert!(err.contains("two-point carriers"), "got {err:?}");
+        let err = export(&args(&[
+            "--tiling", "hankin-square-two-point", "--motif-offset", "5,5",
+            "--width", "200", "--height", "200",
+        ]))
+        .unwrap_err();
+        assert!(err.contains("motif-theta carriers"), "got {err:?}");
+        // Class-count mismatches are named refusals.
+        let err = export(&args(&[
+            "--tiling", "hankin-4-8-8-motifs", "--motif-offset", "5",
+            "--width", "200", "--height", "200",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("one offset per tile class") && err.contains("2 classes"),
+            "got {err:?}"
+        );
+        let err = export(&args(&[
+            "--tiling", "hankin-3-12-12", "--motif-offset", "0,0",
+            "--width", "200", "--height", "200",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("one offset per tile class") && err.contains("3 classes"),
+            "got {err:?}"
+        );
+        // The `--param` refusal on a carrier hints its freedom flags (the
+        // cell freedoms are typed flags, not --param parameters; the hint
+        // never makes --param an alternate spelling).
+        let err = export(&args(&[
+            "--tiling", "hankin-square-two-point", "--param", "theta_e=38",
+            "--width", "200", "--height", "200",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("unknown parameter 'theta_e'") && err.contains("--two-point-theta"),
+            "the refusal must hint the freedom flags, got {err:?}"
+        );
+        let err = export(&args(&[
+            "--tiling", "hankin-3-12-12", "--param", "offset=5",
+            "--width", "200", "--height", "200",
+        ]))
+        .unwrap_err();
+        assert!(err.contains("--motif-offset"), "got {err:?}");
+    }
 }
 
 #[cfg(test)]
@@ -5211,6 +5819,203 @@ mod tests {
             h = h.wrapping_mul(0x100000001b3);
         }
         h
+    }
+
+    // ── θ-freedom export route (--two-point-theta / --two-point-delta /
+    //    --motif-offset): rendered byte gates. Classic agreement (A1),
+    //    two-run determinism (A2), the absent-pair defaulting ruling, and
+    //    the hankin-3-12-12 engine-encoding pin. The wrapper-level
+    //    cell-equality pins live in tess-tilings' theta_search tests;
+    //    these pins are the rendered bytes. ──
+
+    /// FNV-1a-64 of the `hankin-3-12-12` classic-point export (400×300;
+    /// the bare registered bake and the rebuilt-at-offset-0 render
+    /// coincide byte-for-byte — one partition, two engine encodings
+    /// ≤ 2 ulp apart, measured in the tess-tilings wrapper census).
+    const T312_CLASSIC_FNV: u64 = 0xce5be4ad0b5052d6; // 208070 B @ 400×300
+
+    #[test]
+    fn theta_freedom_classic_agreement_bytes() {
+        // A1 (square arm): the rebuilt-at-classic render (θ_e = 45°,
+        // δ = 0.5) is byte-identical to the bare export — the square
+        // carrier's class-0 edge is exactly 1.0, so the fraction route
+        // reproduces the registration's absolute split bit-for-bit.
+        let base: &[&str] = &[
+            "--tiling", "hankin-square-two-point", "--width", "400", "--height", "300",
+        ];
+        assert_eq!(
+            export_svg("tp_sq_bare", base, &[]),
+            export_svg(
+                "tp_sq_classic",
+                base,
+                &["--two-point-theta", "45", "--two-point-delta", "0.5"]
+            ),
+            "square two-point: rebuilt-at-classic must equal the bare export byte-for-byte"
+        );
+        // A1 (4.8.8 motif arm): all-zero offsets are the classic
+        // assignment — byte-identical to the bare export.
+        let base: &[&str] = &[
+            "--tiling", "hankin-4-8-8-motifs", "--width", "400", "--height", "300",
+        ];
+        assert_eq!(
+            export_svg("m488_bare", base, &[]),
+            export_svg("m488_zero", base, &["--motif-offset", "0,0"]),
+            "4-8-8 motifs: rebuilt-at-classic must equal the bare export byte-for-byte"
+        );
+        // A1 (hex arm): the rebuilt-at-classic render is byte-identical to
+        // the bare export — measured. At the CELL level the hex carrier's
+        // class-0 edge is 1.0 only to 1 ulp (0.8660254037844386² ≠ 0.75
+        // exactly) while the registration bakes the ABSOLUTE split
+        // DELTA = 0.5, so the fraction route (0.5·edge0 — the v2 axis's
+        // own delta_frac semantics) rebuilds vertices ≤ 2 ulp off the
+        // registered bake (pinned numerically, max |Δ| < 1e-15, in
+        // tess-tilings' theta_search wrapper test); at the RENDER level
+        // that ≤ 1e-15 delta vanishes under the SVG's 4-decimal
+        // coordinate stringification for this view, so the bytes
+        // coincide. If this assert ever fires, either the registration's
+        // absolute-δ encoding or the renderer's coordinate precision
+        // changed — re-pin both arms.
+        let base: &[&str] = &[
+            "--tiling", "hankin-hex-two-point", "--width", "400", "--height", "300",
+        ];
+        assert_eq!(
+            export_svg("tp_hex_bare", base, &[]),
+            export_svg(
+                "tp_hex_classic",
+                base,
+                &["--two-point-theta", "45", "--two-point-delta", "0.5"]
+            ),
+            "hex two-point: rebuilt-at-classic must equal the bare export byte-for-byte (the ≤ 1-ulp cell delta vanishes at 4-decimal rendering)"
+        );
+        // A1 (3-12-12 arm): rebuilt-at-offset-0 goes through the MOTIF-path
+        // engine while the bare export renders the registered single-point
+        // bake. MEASURED (the tess-tilings wrapper census): one partition,
+        // two engine encodings ≤ 2 ulp apart (21 = 21 cells, 0 seed diffs,
+        // 26 vertex coordinates off by ≤ 4.45e-16) — the rendered bytes
+        // coincide at the classic assignment (the ulp delta vanishes at
+        // 4-decimal rendering); non-zero offsets are where the route
+        // renders partitions the registered bake cannot express. The
+        // routing rule stands (the registered bake is never rewritten)
+        // and the byte-level pin:
+        let base: &[&str] = &[
+            "--tiling", "hankin-3-12-12", "--width", "400", "--height", "300",
+        ];
+        let bare = export_svg("t312_bare", base, &[]);
+        let rebuilt = export_svg("t312_zero", base, &["--motif-offset", "0,0,0"]);
+        assert_eq!(
+            bare, rebuilt,
+            "3-12-12: rebuilt-at-classic must equal the bare export byte-for-byte (one partition, two engine encodings ≤ 2 ulp apart)"
+        );
+        assert_eq!(
+            fnv1a64(bare.as_bytes()),
+            T312_CLASSIC_FNV,
+            "3-12-12 classic-point render (both engine routes coincide)"
+        );
+    }
+
+    #[test]
+    fn theta_freedom_two_run_determinism_bytes() {
+        // A2: every freedom flag at ≥ 2 values renders byte-identically
+        // across two runs (the house determinism bar, no FNV shortcut —
+        // full byte equality).
+        let cases: &[(&[&str], &[&str])] = &[
+            (
+                &["--tiling", "hankin-square-two-point", "--width", "400", "--height", "300"],
+                &["--two-point-theta", "30"],
+            ),
+            (
+                &["--tiling", "hankin-square-two-point", "--width", "400", "--height", "300"],
+                &["--two-point-theta", "60"],
+            ),
+            (
+                &["--tiling", "hankin-square-two-point", "--width", "400", "--height", "300"],
+                &["--two-point-delta", "0.0"],
+            ),
+            (
+                &["--tiling", "hankin-square-two-point", "--width", "400", "--height", "300"],
+                &["--two-point-delta", "0.25"],
+            ),
+            (
+                &["--tiling", "hankin-hex-two-point", "--width", "400", "--height", "300"],
+                &["--two-point-theta", "35", "--two-point-delta", "0.3"],
+            ),
+            (
+                &["--tiling", "hankin-4-8-8-motifs", "--width", "400", "--height", "300"],
+                &["--motif-offset", "5,-5"],
+            ),
+            (
+                &["--tiling", "hankin-4-8-8-motifs", "--width", "400", "--height", "300"],
+                &["--motif-offset", "10,-10"],
+            ),
+            (
+                &["--tiling", "hankin-3-12-12", "--width", "400", "--height", "300"],
+                &["--motif-offset", "10,-5,0"],
+            ),
+        ];
+        for (i, (base, extra)) in cases.iter().enumerate() {
+            let a = export_svg(&format!("tfr_a{i}"), base, extra);
+            let b = export_svg(&format!("tfr_b{i}"), base, extra);
+            assert_eq!(a, b, "case {i} ({extra:?}): two runs must be byte-identical");
+        }
+    }
+
+    #[test]
+    fn theta_freedom_absent_pair_member_defaults_to_classic() {
+        // The defaulting ruling: an absent member of the two-point pair
+        // defaults to the registered classic (θ_e = 45°, δ = 0.5 — the
+        // hankin square/hex registration constants, the --scale
+        // defaulting rule). The defaulting must be byte-invisible:
+        // each single-flag render equals the explicit-both render (and
+        // on the square carrier the both-at-classic render equals the
+        // bare export — pinned in theta_freedom_classic_agreement_bytes).
+        let base: &[&str] = &[
+            "--tiling", "hankin-square-two-point", "--width", "400", "--height", "300",
+        ];
+        let both = export_svg(
+            "tfd_both",
+            base,
+            &["--two-point-theta", "45", "--two-point-delta", "0.5"],
+        );
+        assert_eq!(
+            export_svg("tfd_theta_only", base, &["--two-point-theta", "45"]),
+            both,
+            "--two-point-delta absent must default to δ = 0.5"
+        );
+        assert_eq!(
+            export_svg("tfd_delta_only", base, &["--two-point-delta", "0.5"]),
+            both,
+            "--two-point-theta absent must default to θ_e = 45°"
+        );
+        // The same defaulting on the hex carrier. MEASURED: the rebuilt
+        // cells differ from the registered bake by ≤ 2 ulp per vertex
+        // (the fraction route's 0.5·edge0 vs the baked ABSOLUTE δ = 0.5;
+        // edge0 = 1.0 only to 1 ulp) but the renders coincide — so the
+        // single-flag, explicit-both, AND bare renders are all
+        // byte-identical here (the bare equality is also pinned in
+        // theta_freedom_classic_agreement_bytes).
+        let base: &[&str] = &[
+            "--tiling", "hankin-hex-two-point", "--width", "400", "--height", "300",
+        ];
+        let both = export_svg(
+            "tfdh_both",
+            base,
+            &["--two-point-theta", "45", "--two-point-delta", "0.5"],
+        );
+        assert_eq!(
+            export_svg("tfdh_bare", base, &[]),
+            both,
+            "hex: the explicit-both classic render equals the bare export byte-for-byte"
+        );
+        assert_eq!(
+            export_svg("tfdh_theta_only", base, &["--two-point-theta", "45"]),
+            both,
+            "hex: --two-point-delta absent must default to δ = 0.5"
+        );
+        assert_eq!(
+            export_svg("tfdh_delta_only", base, &["--two-point-delta", "0.5"]),
+            both,
+            "hex: --two-point-theta absent must default to θ_e = 45°"
+        );
     }
 
     #[test]
