@@ -78,7 +78,7 @@ pub struct ExpEntry {
     pub status: &'static str,
 }
 
-/// The curated surface (17 entries, all class-(b) compositions per the
+/// The curated surface (20 entries, all class-(b) compositions per the
 /// ruling of 2026-11-30), grouped by source experiment. Measurement
 /// values quoted in the notes are the cited reports' numbers at their
 /// capture size; the gallery renders
@@ -443,6 +443,81 @@ pub const ENTRIES: &[ExpEntry] = &[
                (δ=75 byte-identical). Canvas is 1200×1200, not the 1200×800 convention.",
         status: EXPERIMENTAL_STATUS,
     },
+    // --- exp-construction-alpha: the bands-composition heavy siblings +
+    // the repaint-mode sibling (.scratch/exp-construction-alpha/REPORT.md).
+    ExpEntry {
+        id: "exp-hc-bands-max6",
+        title: "Honeycomb construction-lines × strapwork-bands, maximal size-6 S-set {0,45,75,105,120,165}",
+        tiling: "dodecagon-hexagram-honeycomb",
+        flags: "--strapwork 60 --construction-lines --construction-classes \
+                0,45,75,105,120,165 --strapwork-bands",
+        provenance: "exp-construction-alpha — .scratch/exp-construction-alpha/REPORT.md",
+        origin: "Composed a fill-style composition (construction-lines × \
+                 strapwork-bands) with the maximal size-6 S-set \
+                 {0,45,75,105,120,165} — the same bands render class as \
+                 bands-default-S at the maximal class-set density (588,351 \
+                 paths; the default-S row records 3,999); inherited: \
+                 construction-lines machinery, strapwork-bands machinery, \
+                 and the published dodecagon-hexagram-honeycomb substrate.",
+        note: "1200×1200: 66,767,232 B / FNV 4f891dc8403f57ae \
+               (5731144746714224558). HEAVY: 66.8 MB / 588,351 paths / \
+               ~55–102 s wall at the worktree binary (54.65/101.61 s r1/r2, \
+               r2 a system-load outlier; recon at the 91c1e39 binary measured \
+               56.55/59.62 s) — 1 of 2 heavy bands rows; gate NOT RUN (pre-existing \
+               census record — no gate in this census); r1/r2 byte-identical \
+               fresh at the worktree binary. Canvas is 1200×1200, not the \
+               1200×800 convention.",
+        status: EXPERIMENTAL_STATUS,
+    },
+    ExpEntry {
+        id: "exp-hc-bands-s3",
+        title: "Honeycomb construction-lines × strapwork-bands, dense size-3 S-set {15,75,135}",
+        tiling: "dodecagon-hexagram-honeycomb",
+        flags: "--strapwork 60 --construction-lines --construction-classes \
+                15,75,135 --strapwork-bands",
+        provenance: "exp-construction-alpha — .scratch/exp-construction-alpha/REPORT.md",
+        origin: "Composed a fill-style composition (construction-lines × \
+                 strapwork-bands) with the dense size-3 S-set \
+                 {15,75,135} — the bands render class at a dense low-\
+                 degree configuration; inherited: construction-lines \
+                 machinery, strapwork-bands machinery, and the published \
+                 dodecagon-hexagram-honeycomb substrate.",
+        note: "1200×1200: 32,612,555 B / FNV a30c4406e81a0f19 \
+               (11748840324357295897). HEAVY: 32.6 MB / 287,367 paths / \
+               ~25 s wall at the worktree binary (24.72/25.31 s r1/r2; recon at \
+               the 91c1e39 binary measured 27.14/27.25 s) — 2 of 2 heavy bands \
+               rows; gate NOT RUN (pre-existing census record — no gate in this \
+               census); r1/r2 byte-identical fresh at the worktree binary. \
+               Canvas is 1200×1200, not the 1200×800 convention.",
+        status: EXPERIMENTAL_STATUS,
+    },
+    ExpEntry {
+        id: "exp-hc-bands-palette-invert",
+        title: "Honeycomb construction-lines × strapwork-bands — palette invert",
+        tiling: "dodecagon-hexagram-honeycomb",
+        flags: "--strapwork 60 --construction-lines --strapwork-bands \
+                --palette invert",
+        provenance: "exp-construction-alpha — .scratch/exp-construction-alpha/REPORT.md",
+        origin: "Composed a repaint-mode composition (construction-lines × \
+                 strapwork-bands × --palette invert) — an arm-swap palette \
+                 repaint of the same 3-tone faces (classic face0 rgb(42,82,132) \
+                 → invert rgb(198,138,61)) over the bands carrier; the only \
+                 creative content over row 12 is the repaint mode; honest \
+                 alternative reading (a); inherited: strapwork-bands \
+                 machinery + palette machinery (M249) and the published \
+                 dodecagon-hexagram-honeycomb substrate.",
+        note: "1200×1200: 453,617 B / FNV 085d0901983bf331 \
+               (602647827591197489). Repaint-only, not a new geometry class: \
+               same geometry/paths (3,999)/faces (2692/1307/1)/data-deco as \
+               bands-default-S, +1,385 B; ordering constraint (bands-default-S \
+               first) satisfied by table order — batch-2 exp-hc-bands-default sits \
+               above this row in the curated table; LOW priority; never promote \
+               above row 12. Gate NOT RUN (pre-existing \
+               census record — no gate in this census); r1/r2 byte-identical \
+               fresh at the worktree binary. Canvas is 1200×1200, not the \
+               1200×800 convention.",
+        status: EXPERIMENTAL_STATUS,
+    },
 ];
 
 /// The curated table.
@@ -502,13 +577,13 @@ mod tests {
         status: EXPERIMENTAL_STATUS,
     };
 
-    /// This surface's OWN count assert: the pane lists exactly 17
+    /// This surface's OWN count assert: the pane lists exactly 20
     /// curated entries with these stable ids, in this order. Separate
     /// from — and never merged into — the built-ins census. Updated
     /// at every posting/drop micro-landing.
     #[test]
     fn entry_count_and_ids() {
-        assert_eq!(entries().len(), 17);
+        assert_eq!(entries().len(), 20);
         let ids: Vec<&str> = entries().iter().map(|e| e.id).collect();
         assert_eq!(
             ids,
@@ -530,6 +605,9 @@ mod tests {
                 "exp-hc-construction-orbits",
                 "exp-hc-construction-sym-overlay",
                 "exp-hc-bands-default",
+                "exp-hc-bands-max6",
+                "exp-hc-bands-s3",
+                "exp-hc-bands-palette-invert",
             ]
         );
     }

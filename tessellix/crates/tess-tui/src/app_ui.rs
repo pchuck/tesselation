@@ -3547,18 +3547,18 @@ mod tests {
 
     #[test]
     fn experimental_tab_listing_pins_the_curated_surface() {
-        // The pane's own listing pin: 17 curated composition entries
-        // (the ruled post-batch-2 state). Deliberately separate from the
+        // The pane's own listing pin: 20 curated composition entries
+        // (the ruled post-batch-3 state). Deliberately separate from the
         // built-ins census: the registry keeps its 12 tabs and 343
         // memberships (see registry_tabs_classify_every_tiling_once —
-        // re-pinned 342→343 by this landing; the pane pin stays 17).
+        // re-pinned 342→343 by the M262 landing; the pane pin stays 20).
         let ids: Vec<&str> = crate::experimental::entries()
             .iter()
             .map(|e| e.id)
             .collect();
-        assert_eq!(ids.len(), 17, "seventeen curated entries");
+        assert_eq!(ids.len(), 20, "twenty curated entries");
         assert_eq!(ids[0], "exp-hc-weave-star26");
-        assert_eq!(*ids.last().unwrap(), "exp-hc-bands-default");
+        assert_eq!(*ids.last().unwrap(), "exp-hc-bands-palette-invert");
         let tui = fresh_tui();
         assert_eq!(tui.tabs.len(), 12, "the pane is not a registry tab");
         assert!(!tui.exp_tab, "the pane starts closed");
@@ -3574,7 +3574,7 @@ mod tests {
         let text = buffer_text(&term);
         let row0 = text.lines().next().unwrap();
         assert!(
-            row0.contains("EXPERIMENTAL (17)"),
+            row0.contains("EXPERIMENTAL (20)"),
             "tab bar must show the marked EXPERIMENTAL tab: {row0}"
         );
         // The twelve registry labels keep their place ahead of it; the
@@ -3587,7 +3587,7 @@ mod tests {
             "the staging registry tab must sit before the pane: {row0}"
         );
         let exp_tab_at = row0.find("Experimental (1)").unwrap();
-        let pane_at = row0.find("EXPERIMENTAL (17)").unwrap();
+        let pane_at = row0.find("EXPERIMENTAL (20)").unwrap();
         assert!(
             exp_tab_at < pane_at,
             "Experimental (registry) precedes EXPERIMENTAL (pane): {row0}"
