@@ -239,6 +239,12 @@ fn list() -> Result<(), String> {
 #[derive(Debug)]
 struct ExportArgs {
     tiling: String,
+    /// `--abs CARD_ID`: render an absolute-geometry card from the
+    /// `tess_core::abs` registry instead of a tiling (design S4; argument
+    /// parse only at L1 — the route calls `render_svg_abs` with the card's
+    /// exact wire bbox and the fixed default paint constant, ODM-3).
+    /// Carries only `--out`; every other export flag is a named refusal.
+    abs_card: Option<String>,
     width: u32,
     height: u32,
     out: String,
@@ -504,6 +510,7 @@ fn resolve_deform<'a>(
 fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
     let mut a = ExportArgs {
         tiling: String::new(),
+        abs_card: None,
         width: 1200,
         height: 800,
         out: "tessellix.svg".into(),
@@ -539,6 +546,9 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
     let mut i = 0;
     let mut band_w_seen = false;
     let mut classes_seen = false;
+    // Flag keys as seen on the CLI (in order), used by the --abs carry
+    // audit below.
+    let mut keys: Vec<&str> = Vec::new();
     let next = |i: &mut usize| -> Result<String, String> {
         if *i >= args.len() {
             return Err(format!(
@@ -553,8 +563,10 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
     while i < args.len() {
         let key = args[i].as_str();
         i += 1;
+        keys.push(key);
         match key {
             "--tiling" => a.tiling = next(&mut i)?,
+            "--abs" => a.abs_card = Some(next(&mut i)?),
             "--width" => {
                 a.width = next(&mut i)?
                     .parse::<u32>()
@@ -716,8 +728,24 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
             other => return Err(format!("unknown option {other}")),
         }
     }
-    if a.tiling.is_empty() {
+    if a.tiling.is_empty() && a.abs_card.is_none() {
         return Err("--tiling is required (see `tess-tui list`)".into());
+    }
+    if let Some(id) = &a.abs_card {
+        if id.is_empty() {
+            return Err("--abs requires a card id (see `tess-tui export --abs sphere-33`)".into());
+        }
+        // The abs route owns its render surface (bbox-fit, fixed default
+        // paint): every tiling-export flag is a named refusal, never a
+        // silent no-op (house doctrine, M251 precedent).
+        if let Some(k) = keys
+            .iter()
+            .find(|k| **k != "--abs" && **k != "--out" && **k != "-o")
+        {
+            return Err(format!(
+                "{k} is a tiling-export flag: --abs renders carry only --out (the card renders at its exact wire bbox with the fixed default palette)"
+            ));
+        }
     }
     if a.width == 0 || a.height == 0 {
         return Err("--width and --height must be > 0".into());
@@ -1098,6 +1126,37 @@ fn render_dual_overlay(
 
 fn export(args: &[String]) -> Result<(), String> {
     let a = parse_export(args)?;
+
+    // `export --abs CARD_ID` (design S4, absolute-geometry L1): additive
+    // route to `render_svg_abs` — faces (two-tone chamber coloring), true
+    // 36-arc wire, card-exact bbox; the fixed default paint constant is
+    // `svg_abs::ABS_DEFAULT_PAINT` (ODM-3, documented in the USAGE row).
+    // Miter/offset join elements are computed and battery-verified inside
+    // the plan but their render path is L4. No render/svg.rs code is on
+    // this path (S4 "what does NOT change").
+    if let Some(id) = &a.abs_card {
+        let card = tess_core::abs::abs_registry_lookup(id).ok_or_else(|| {
+            format!(
+                "unknown abs card: {id} (registry: {})",
+                tess_core::abs::abs_registry()
+                    .iter()
+                    .map(|c| c.id)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })?;
+        let svg = match card.id {
+            "sphere-33" => tess_core::abs::svg_abs::render_svg_abs(
+                &tess_core::abs::wire_bbox(),
+                &tess_core::abs::plan(),
+                tess_core::abs::svg_abs::ABS_DEFAULT_PAINT,
+            ),
+            other => return Err(format!("abs card '{other}' has no render route at L1")),
+        };
+        std::fs::write(&a.out, svg).map_err(|e| format!("failed to write {}: {e}", a.out))?;
+        println!("wrote {} (abs card {})", a.out, card.id);
+        return Ok(());
+    }
 
     let registry = tess_tilings::registry();
     let tiling = registry
@@ -3186,6 +3245,7 @@ mod tests_export_contract {
         let doc = usage_doc();
         let rows = [
             ("tiling id, see `list` |", "--tiling"),
+            ("absolute-geometry card render route", "--abs"),
             ("SVG canvas size in px", "--width"),
             ("uniform scale", "--scale"),
             ("rotation in degrees", "--rotation"),
@@ -3238,7 +3298,7 @@ mod tests_export_contract {
             "--prototile-insets", "--strapwork-bands", "--palette", "--interstitial-weave",
             "--construction-lines", "--construction-classes",
             "--two-point-theta", "--two-point-delta", "--motif-offset",
-            "--out", "-o",
+            "--abs", "--out", "-o",
         ];
         for flag in expected {
             assert!(
@@ -3348,11 +3408,37 @@ mod tests_export_contract {
             (&["--tiling", "hankin-4-8-8-motifs", "--motif-offset", "5,-5"], "--motif-offset"),
             (&["--tiling", "square", "--out", "a.svg"], "--out"),
             (&["--tiling", "square", "-o", "b.svg"], "-o"),
+            (&["--abs", "sphere-33"], "--abs"),
         ];
         for (argv, what) in cases {
             parse_export(&args(argv))
                 .unwrap_or_else(|e| panic!("docs/USAGE.md: documented flag {what} must parse: {e}"));
         }
+
+        // The --abs row's carry contract: only --out rides; every other
+        // flag (including --tiling) is a named parse refusal, and an
+        // empty card id is named at parse time. Values are valid so the
+        // refusal under test is the carry audit, not a value parse error.
+        for (extra, flag) in [
+            (["--tiling", "square"], "--tiling"),
+            (["--strapwork", "45"], "--strapwork"),
+            (["--palette", "invert"], "--palette"),
+        ] {
+            let mut argv: Vec<&str> = vec!["--abs", "sphere-33"];
+            argv.extend_from_slice(&extra);
+            let err = parse_export(&args(&argv)).unwrap_err();
+            assert!(
+                err.contains("--abs renders carry only --out"),
+                "docs/USAGE.md: {flag} with --abs must be a named refusal, got {err:?}"
+            );
+        }
+        let err = parse_export(&args(&["--abs", "sphere-33", "-o", "a.svg"])).unwrap();
+        assert_eq!(err.abs_card.as_deref(), Some("sphere-33"));
+        let err = parse_export(&args(&["--abs", ""])).unwrap_err();
+        assert!(
+            err.contains("--abs requires a card id"),
+            "docs/USAGE.md: empty --abs id must be a named parse error, got {err:?}"
+        );
 
         // --band-w WITHOUT --decoration is a named parse error (the doc's
         // "requires `--decoration`" requirement); it is not silently accepted.
@@ -5412,6 +5498,66 @@ mod tests {
         let svg = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{tag}: {e}"));
         let _ = std::fs::remove_file(&path);
         svg
+    }
+
+    /// The `export --abs sphere-33` route gate (BRIEF §5.3 end-to-end):
+    /// the CLI writes the card render — 24 face paths of true `A` arcs
+    /// (zero `L`), 36 wire arcs, no join emit — with the viewBox at the
+    /// card's exact analytic wire bbox; re-rendering is byte-identical
+    /// (determinism gate 4 through the CLI route); an unknown card id is
+    /// a named error.
+    #[test]
+    fn abs_export_route_renders_the_card() {
+        let svg = export_svg("abs_sphere33", &["--abs"], &["sphere-33"]);
+        let mut faces = 0;
+        let mut face_arcs = 0;
+        let mut face_lines = 0;
+        let mut wires = 0;
+        let mut others = 0;
+        for seg in svg.split("<path ") {
+            let Some(rest) = seg.strip_prefix("data-abs=\"") else {
+                continue;
+            };
+            let tag = rest.split('"').next().unwrap();
+            let d = seg.split("d=\"").nth(1).unwrap().split('"').next().unwrap();
+            match tag {
+                "face0" | "face1" => {
+                    faces += 1;
+                    face_arcs += d.matches('A').count();
+                    face_lines += d.matches('L').count();
+                }
+                "wire" => wires += 1,
+                _ => others += 1,
+            }
+        }
+        assert_eq!(faces, 24, "24 arc-bounded tiles");
+        assert_eq!(face_arcs, 72, "three true arcs per face");
+        assert_eq!(face_lines, 0, "polyline tile walls leaked");
+        assert_eq!(wires, 36, "true-arc wire layer");
+        assert_eq!(others, 0, "decoration render is L4 — no join emit");
+        // viewBox = exact analytic wire bbox (BRIEF §3 closed forms).
+        let s10 = 10.0f64.sqrt();
+        let s5 = 5.0f64.sqrt();
+        let w = 5.0 + 2.0 * s10;
+        let h = 2.0 * (s5 + s10);
+        assert!(
+            svg.contains(&format!(r#"viewBox="0 0 {w:.4} {h:.4}""#)),
+            "viewBox must be the analytic wire bbox"
+        );
+        // Determinism: the CLI route re-renders byte-identical.
+        let svg2 = export_svg("abs_sphere33_b", &["--abs"], &["sphere-33"]);
+        assert_eq!(svg, svg2, "abs export must be deterministic");
+        // Unknown card id: named error listing the registry.
+        let path = std::env::temp_dir().join(format!("tess_tui_abs_bogus_{}.svg", std::process::id()));
+        let err = super::export(&args(&[
+            "--abs",
+            "bogus",
+            "--out",
+            &path.to_string_lossy(),
+        ]))
+        .unwrap_err();
+        assert!(err.contains("unknown abs card: bogus"), "{err:?}");
+        assert!(err.contains("sphere-33"), "{err:?}");
     }
 
     #[test]

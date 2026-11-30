@@ -609,3 +609,181 @@ pub fn build_cells_with_segments(
     }
     assemble_cells(all_faces, per_tile)
 }
+
+#[cfg(test)]
+mod abs_oracle {
+    //! D9 ORACLE gate (absolute-geometry L1): the `Euclid` implementation
+    //! of tess-core's `AbsGeom::ray_meet` must be the engine's own
+    //! straight-line arithmetic — asserted bit-for-bit against this
+    //! module's private `ray_pair_intersection` (same `det` guard, same
+    //! `t1`/`t2` derivations, same `TOL`). Engine output equals the Euclid
+    //! output filtered through the tile half-plane test, the engine's one
+    //! extra step. This lives here because `ray_pair_intersection` is
+    //! private; the gate touches no production line.
+
+    use super::*;
+    use tess_core::abs::{AbsGeom, Euclid, GeoRay};
+
+    const BIG: f64 = 1e18;
+
+    fn square(half: f64) -> Vec<Vec2> {
+        vec![
+            Vec2::new(-half, -half),
+            Vec2::new(half, -half),
+            Vec2::new(half, half),
+            Vec2::new(-half, half),
+        ]
+    }
+
+    fn ngon(n: usize, radius: f64, phase: f64) -> Vec<Vec2> {
+        (0..n)
+            .map(|i| {
+                let a = phase + std::f64::consts::TAU * i as f64 / n as f64;
+                Vec2::new(radius * a.cos(), radius * a.sin())
+            })
+            .collect()
+    }
+
+    /// The engine tile test, verbatim — expresses the clip semantics the
+    /// oracle is compared against (engine = ray_meet ∧ inside).
+    fn inside_tile(tile: &[Vec2], q: Vec2) -> bool {
+        (0..tile.len()).all(|i| {
+            let pa = tile[i];
+            let pb = tile[(i + 1) % tile.len()];
+            (pb - pa).cross(q - pa) >= -TOL
+        })
+    }
+
+    #[derive(Debug, Default)]
+    struct Counts {
+        hits: usize,
+        misses: usize,
+        clipped: usize,
+        divergences: usize,
+    }
+
+    fn oracle_sweep(tile: &[Vec2], rays: &[(Vec2, Vec2)], counts: &mut Counts) {
+        let geom = Euclid::new();
+        for i in 0..rays.len() {
+            for j in (i + 1)..rays.len() {
+                let r1 = Ray {
+                    contact: i,
+                    start: rays[i].0,
+                    dir: rays[i].1,
+                };
+                let r2 = Ray {
+                    contact: j,
+                    start: rays[j].0,
+                    dir: rays[j].1,
+                };
+                let g1 = GeoRay {
+                    origin: rays[i].0,
+                    dir: rays[i].1,
+                };
+                let g2 = GeoRay {
+                    origin: rays[j].0,
+                    dir: rays[j].1,
+                };
+                let engine = ray_pair_intersection(&r1, &r2, tile);
+                let euclid = geom.ray_meet(&g1, &g2);
+                let oracle = euclid.filter(|(q, _, _)| inside_tile(tile, *q));
+                let agree = match (engine, oracle) {
+                    (None, None) => true,
+                    (Some(a), Some(b)) => {
+                        a.0.x.to_bits() == b.0.x.to_bits()
+                            && a.0.y.to_bits() == b.0.y.to_bits()
+                            && a.1.to_bits() == b.1.to_bits()
+                            && a.2.to_bits() == b.2.to_bits()
+                    }
+                    _ => false,
+                };
+                assert!(
+                    agree,
+                    "oracle divergence (i {i}, j {j}): engine {engine:?} vs Euclid {euclid:?}"
+                );
+                match (euclid.is_some(), engine.is_some()) {
+                    (true, true) => counts.hits += 1,
+                    (false, false) => counts.misses += 1,
+                    (true, false) => counts.clipped += 1,
+                    (false, true) => counts.divergences += 1,
+                }
+            }
+        }
+    }
+
+    /// Deterministic ray grid: origins in [-1e3, 1e3]^2, unit directions
+    /// at LCG-swept angles (LCG: Knuth MMIX).
+    fn lcg_rays(seed: u64, n: usize) -> Vec<(Vec2, Vec2)> {
+        let mut s = seed;
+        let mut out = Vec::with_capacity(n);
+        let f = |k: u64| k as f64 / ((1u64 << 53) as f64);
+        for _ in 0..n {
+            let mut u = [0u64; 3];
+            for x in u.iter_mut() {
+                s = s
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                *x = s >> 11;
+            }
+            let a = std::f64::consts::TAU * f(u[0]);
+            out.push((
+                Vec2::new((f(u[1]) - 0.5) * 2e3, (f(u[2]) - 0.5) * 2e3),
+                Vec2::new(a.cos(), a.sin()),
+            ));
+        }
+        out
+    }
+
+    #[test]
+    fn euclid_ray_meet_is_the_engine_arithmetic() {
+        let tile = square(BIG);
+        let mut rays = lcg_rays(0x5EED_1AFE_55, 64);
+        // Explicit adversarial states: exact parallel, sub-guard near
+        // parallel (both refuse), above-guard near parallel (both meet,
+        // far), and a det-exactly-TOL pair (the guard is `<`, so both
+        // proceed to a 1e10-unit meet).
+        let p0 = Vec2::new(3.0, -7.5);
+        rays.push((p0, Vec2::new(1.0, 0.0)));
+        rays.push((Vec2::new(-21.25, 4.0), Vec2::new(1.0, 0.0)));
+        rays.push((p0, Vec2::new(1.0, 5e-10)));
+        rays.push((p0, Vec2::new(1.0, 2e-9)));
+        rays.push((Vec2::new(11.0, -17.5), Vec2::new(1.0, 1e-9)));
+        let mut c = Counts::default();
+        oracle_sweep(&tile, &rays, &mut c);
+        assert_eq!(c.divergences, 0, "{c:?}");
+        assert!(c.hits > 0 && c.misses > 0, "{c:?}");
+        // Origins sit in [-1e3, 1e3]^2 and the det guard caps |t| near
+        // 1e12: every Euclid meet is inside the BIG clip, so the tile
+        // filter is provably inert here.
+        assert_eq!(c.clipped, 0, "{c:?}");
+    }
+
+    #[test]
+    fn euclid_ray_meet_matches_engine_on_engine_rays() {
+        let tiles = [
+            square(7.0),
+            ngon(5, 3.0, 0.4),
+            ngon(6, 2.5, 1.1),
+            ngon(8, 4.0, 0.25),
+        ];
+        let big = square(1e3);
+        let mut inside_big = Counts::default();
+        let mut on_own = Counts::default();
+        for tile in &tiles {
+            for (theta, delta) in [(72.0, 0.07), (36.0, 0.62), (100.0, 0.3)] {
+                let rays: Vec<(Vec2, Vec2)> = rays_for_tile(tile, theta, delta)
+                    .into_iter()
+                    .map(|r| (r.start, r.dir))
+                    .collect();
+                oracle_sweep(&big, &rays, &mut inside_big);
+                oracle_sweep(tile, &rays, &mut on_own);
+            }
+        }
+        assert_eq!(inside_big.divergences, 0, "{inside_big:?}");
+        assert_eq!(on_own.divergences, 0, "{on_own:?}");
+        assert!(inside_big.hits > 0 && inside_big.misses > 0, "{inside_big:?}");
+        assert_eq!(inside_big.clipped, 0, "{inside_big:?}");
+        // Clipping is exercised: engine rays meet outside their own tile.
+        assert!(on_own.clipped > 0, "{on_own:?}");
+    }
+}

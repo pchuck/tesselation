@@ -20,6 +20,7 @@ cargo run -p tess-tui -- export --tiling truncated-hexagonal \
 | flag | default | meaning |
 |---|---|---|
 | `--tiling ID` | — (required) | tiling id, see `list` |
+| `--abs CARD_ID` | — | absolute-geometry card render route (alternative to `--tiling`): renders a card from the separate absolute-card registry via `render_svg_abs` — at L1 the only card is `sphere-33`: 24 arc-bounded chamber tiles (72 true face arcs, zero polyline walls) plus the 36-arc true-arc wire, rendered at the card's exact analytic wire bbox with the fixed deterministic default palette (two-tone chamber coloring, `ABS_DEFAULT_PAINT` — no paint flag ships at L1). The route carries only `--out`: combining `--abs` with any tiling-export flag (including `--tiling`) is a named parse refusal, and an unknown card id is a named render-time error listing the registry. The decoration join (miter arms, offset arcs) is computed and battery-verified in the render plan but its render path is L4, so the L1 SVG emits faces + wire only |
 | `--width` / `--height` | 1200 / 800 | SVG canvas size in px |
 | `--scale` | the tiling's declared scale | uniform scale; explicit `--scale` wins (1.0 → ~20 world units tall) |
 | `--rotation` | 0 | rotation in degrees |

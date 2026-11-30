@@ -13,7 +13,9 @@
 //! * [`svg`] — SVG export
 //! * [`browse`] — the shared tab/card browser model for both UIs
 //! * [`raster`] — shared per-pixel rasterizer (TUI cells, GUI previews)
+//! * [`abs`] — absolute-geometry substrate (sphere / hyperbolic / Euclid)
 
+pub mod abs;
 pub mod app;
 pub mod browse;
 pub mod category;
