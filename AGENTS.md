@@ -1,3 +1,15 @@
+# Program mandate (user charter 2026-11-30 — three pillars)
+
+All tiling work serves three pillars, in this order of standing priority:
+
+1. **Comprehensive pattern library.** Keep building out the tiling groups with new implementations, *including* ones that use published/known formulae and algorithms (survey residuals, traditional constructions, Kaplan/Bonner/Castéra machinery). Published provenance is fine here.
+2. **Tools and algorithms.** Keep building machinery that can be leveraged or extended (Hankin contact, Kaplan PIC, θ-search, isohedral/IH engine, absolute geometry, dual-overlay).
+3. **New original tilings.** Creative compositions, derivations, and extrapolations built on pillars 1–2. **Originality test (user ruling):** a work created USING existing tools/machinery qualifies — "a composition (such as the combination of rosettes using existing formulae, interspersed with straps or some creative interstitial pattern) qualifies as original." Three-way pane taxonomy: (a) plain single-knob re-parameterization of a published tiling → NOT pane material (the registry's own flags offer it); (b) creative composition/derivation using machinery in combination → pane; (c) novel construction → pane, strongest.
+
+**The two experimental surfaces (distinct, do not conflate):** the **experimental PANE** (GUI-first, full-res evaluation; TUI parity) = curated postings of pillar-3 works, each entry carrying an honest `origin` line (creative contribution vs inherited machinery) + provenance + unproven status; the user is the visual evaluator. The **Experimental REGISTRY category** (12th TilingCategory, M254) = registry home for unproven/unconventional CARDS pending evaluation or re-classification. Plain re-parameterizations belong in neither.
+
+Working details, chains, and queue state: `.scratch/TRAJECTORY.md` (orchestrator-maintained). Pane evidence/classifications: `.scratch/gui-pane/` (ORIGINALS-INVENTORY.md, ENTRY-RECLASS.md).
+
 ## Delegation rules
 - Prefer `fast-worker` for discrete small tasks with clear tests or well-defined output.
 - Prefer `worker` for most development iterations.
