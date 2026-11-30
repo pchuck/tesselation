@@ -18,6 +18,8 @@
 //! * the three bowties — `None`: they keep their plain outline as a
 //!   single face (the `Motif::None` path of the assignment API).
 //!
+//! **{9,12} strange-star pair (designation).** This plate on its substrate (`najm-63-2e-0-3e-ac`) is the {9,12} strange-star instance (diss. §3.11.4): dodecagon (m_A = 2 → n_A = 12) carries the 12-pointed rosette (12 petals + 48-gon core — Kaplan §3.5.3: a rosette is a star with hexagons in the concavities); each enneagon (m_C = 3 → n_C = 9) carries the 9-pointed star (9 quads + 18-gon core). Bare substrate alone is Fig. 3.21's template, NOT a {9,12} instance — the stars arise here. SET is Kaplan's; identification is this project's own (no novel construction).
+//!
 //! 36 cells per ⟨(√3, 0), (√3/2, 3/2)⟩ cell, Σ areas = |det| exact.
 //! Wallpaper group p6m: verified on the torus segment multiset of a
 //! ±2-cell window — rot60 and rot120 about the dodecagon centre and

@@ -4,6 +4,10 @@
 
 Najm-template substrate (Kaplan diss. §3.6.1 Fig. 3.21) from the najm generator: regular dodecagons + enneagons sharing equal chords, case-3 inflation x = 2/(cot 15° + cot 20°), + concave equilateral bowties (70°/220°) at the 2-fold points; 1 doz + 2 enne + 3 bowties per cell, |det| = 3√3/2
 
+## {9,12} designation (pair-scoped)
+
+Substrate + plate (`najm-63-motifs`) = the **{9,12} strange-star pair** (Kaplan diss. §3.11.4). Dodecagon (m_A = 2 → n_A = 12) carries `Motif::Rosette{n:12}` (12 petals + 48-gon core); each enneagon (m_C = 3 → n_C = 9) carries `Motif::Star{n:9}` (9 quads + 18-gon core). Figures: 150+140+70 = 360° (12 S), 140+220 = 360° (6 Q). The bare substrate alone is Fig. 3.21's regular-polygon template — NOT a {9,12} instance. {9,12} SET is Kaplan's; identification is this project's own (no novel construction).
+
 ## Algorithm
 
 **Najm** (`families/islamic/najm.rs`, part of the `islamic` family

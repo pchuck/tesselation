@@ -31,6 +31,8 @@
 //!   verification: agreement below 1e-55).
 //! * **Edge extents** in cases 1/2: an edge midpoint at extent means the
 //!   apothem, `l = r cos(π/n)`.
+//!
+//! **{9,12} strange-star pair (designation).** Substrate `najm-63-2e-0-3e-ac` + plate `najm-63-motifs` = the {9,12} strange-star instance (diss. §3.11.4): dodecagon (m_A = 2 → n_A = 12) carries the 12-pointed rosette; each enneagon (m_C = 3 → n_C = 9) carries the 9-pointed star. Bare substrate alone is Fig. 3.21's template — NOT a {9,12} instance. Kaplan-framed set; our identification.
 
 use tess_core::TilingCategory;
 use tess_core::geometry::{Polygon, Vec2};
@@ -433,6 +435,8 @@ fn bowtie(a0: Vec2, a1: Vec2, r_a: f64, r_c: f64) -> Polygon {
 /// angles {70°, 70°, 70°, 70°, 220°, 220°}.
 ///
 /// Pattern seeds by polygon class: dodecagons 0, enneagons 1, bowties 2.
+///
+/// **{9,12} designation (pair-scoped):** substrate + plate (`najm-63-motifs`) = the {9,12} strange-star pair — rosette {n:12} on the dodecagon (m_A = 2 → n_A = 12) + star {n:9} on each enneagon (m_C = 3 → n_C = 9). NOT the bare substrate (Fig. 3.21 template, zero stars). Figures: 150+140+70 = 360° (12 S), 140+220 = 360° (6 Q). SET is Kaplan's (diss. §3.11.4); identification is ours (no novel construction).
 pub fn najm_63_2e_0_3e_ac() -> LatticeTiling {
     let spec = NajmSpec {
         p: 6,
