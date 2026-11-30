@@ -78,7 +78,7 @@ pub struct ExpEntry {
     pub status: &'static str,
 }
 
-/// The curated surface (4 entries, all class-(b) compositions per the
+/// The curated surface (7 entries, all class-(b) compositions per the
 /// ruling of 2026-11-30), grouped by source experiment. Measurement
 /// values quoted in the notes are the cited reports' numbers at their
 /// capture size; the gallery renders
@@ -158,6 +158,76 @@ pub const ENTRIES: &[ExpEntry] = &[
                unproven.",
         status: EXPERIMENTAL_STATUS,
     },
+    // --- exp-pairs: the flagship r12 composed render — the ONE clean
+    // composed render in the tab-entry roster (.scratch/exp-pairs/REPORT.md).
+    ExpEntry {
+        id: "exp-penrose-motif22e-orbits",
+        title: "Penrose motif-22e × vertex-orbits (δ=60)",
+        tiling: "penrose",
+        flags: "--strapwork 60 --motif 22e --vertex-orbits",
+        provenance: "exp-pairs — .scratch/exp-pairs/REPORT.md",
+        origin: "Composed motif-22e × vertex-orbits on the published \
+                 Penrose carrier — two orthogonal machinery layers \
+                 (strapwork motif 22e + vertex-orbits overlay), \
+                 rulebook BOTH-VISIBLE; inherited: the published \
+                 P3/penrose substrate, Kaplan rosette/motif \
+                 machinery, and the vertex-orbits orbit overlay.",
+        note: "1200×800: 17,884,294 B / FNV 3b1052495e307cea \
+               (4255992122931444970). 3/3 determinism \
+               byte-identical; gate collapse CLEAN (δ=55 −3.64%, \
+               δ=65 −2.78%). The ONE clean composed render in the \
+               tab-entry roster (108-row plan: 1 OK / 77 REFUSED). \
+               Not (c) — both machineries exist.",
+        status: EXPERIMENTAL_STATUS,
+    },
+    // --- exp-triples: the strongest three-machinery composition in the
+    // roster (.scratch/exp-triples/REPORT.md).
+    ExpEntry {
+        id: "exp-armchair-mw-insets-orbits",
+        title: "Armchair medallion-weave × prototile-insets × vertex-orbits triple",
+        tiling: "armchair",
+        flags: "--strapwork 60 --medallion-weave --prototile-insets \
+                --vertex-orbits",
+        provenance: "exp-triples — .scratch/exp-triples/REPORT.md",
+        origin: "Composed a three-machinery triple (medallion-weave \
+                 × prototile-insets × vertex-orbits) on the published \
+                 armchair substrate — six of six TRIPLE-NEW census; \
+                 inherited: medallion-weave machinery, prototile-insets \
+                 machinery, vertex-orbits orbit overlay, and the \
+                 published armchair substrate.",
+        note: "1200×800: 689,993 B / FNV 91851cfbf6acfef2 \
+               (10485819175902969586). 3-flag triple; 6/6 TRIPLE-NEW \
+               census; pair1/pair2 BOTH-VISIBLE (third pair fresh, \
+               not measured on armchair). 1/1 determinism; gate \
+               PASS. The strongest three-machinery composition in \
+               the roster (weakly: third pair unmeasured on armchair).",
+        status: EXPERIMENTAL_STATUS,
+    },
+    // --- exp-construction-overlays: the construction-family flagship
+    // (.scratch/exp-construction-overlays/REPORT.md).
+    ExpEntry {
+        id: "exp-hc-constr-triple",
+        title: "Honeycomb construction-lines × vertex-orbits × symmetry-overlay triple",
+        tiling: "dodecagon-hexagram-honeycomb",
+        flags: "--strapwork 60 --construction-lines --vertex-orbits \
+                --symmetry-overlay",
+        provenance: "exp-construction-overlays — .scratch/exp-construction-overlays/REPORT.md",
+        origin: "Composed a three-machinery triple (construction-lines \
+                 × vertex-orbits × symmetry-overlay) additively \
+                 layered on the dodecagon-hexagram-honeycomb carrier \
+                 — the construction-family flagship; inherited: the \
+                 construction-lines machinery, vertex-orbits orbit \
+                 overlay, symmetry-overlay machinery, and the \
+                 dodecagon-hexagram-honeycomb substrate.",
+        note: "1200×800: 2,022,483 B / FNV 39df0b4d6f339b54 \
+               (4170064207174409044). TRIPLE-NEW, byte- and \
+               element-distinct from every single and every pair; \
+               additive layering verified in-memory. Gate PASS \
+               (fresh on tip 0ac7a7c M251); 1/1 fresh determinism; \
+               δ-invariant (δ=75 ≡ δ=60); byte-identical across \
+               45c0bce/0ac7a7c. No --decoration (working shape).",
+        status: EXPERIMENTAL_STATUS,
+    },
 ];
 
 /// The curated table.
@@ -217,13 +287,13 @@ mod tests {
         status: EXPERIMENTAL_STATUS,
     };
 
-    /// This surface's OWN count assert: the pane lists exactly 4
+    /// This surface's OWN count assert: the pane lists exactly 7
     /// curated entries with these stable ids, in this order. Separate
     /// from — and never merged into — the built-ins census. Updated
     /// at every posting/drop micro-landing.
     #[test]
     fn entry_count_and_ids() {
-        assert_eq!(entries().len(), 4);
+        assert_eq!(entries().len(), 7);
         let ids: Vec<&str> = entries().iter().map(|e| e.id).collect();
         assert_eq!(
             ids,
@@ -232,6 +302,9 @@ mod tests {
                 "exp-hc-weave-plain26",
                 "exp-hc-ang75-star26",
                 "exp-hc-ang75-plain26",
+                "exp-penrose-motif22e-orbits",
+                "exp-armchair-mw-insets-orbits",
+                "exp-hc-constr-triple",
             ]
         );
     }
