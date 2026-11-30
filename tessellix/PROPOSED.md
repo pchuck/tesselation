@@ -2126,7 +2126,14 @@ quasiperiodic hosts later).
     Contact refinement is a deterministic NEGATIVE result: every
     refined δ (both substrates, 22-evaluation width-terminated sweeps,
     cap not hit) is refused by the fill precondition — no off-grid δ
-    escapes the closure constraint.
+    escapes the closure constraint. Residual (audit F1, LOW —
+    recorded here for PROPOSED.md readers; M255 audit 8/8,
+    .scratch/m255-audit/REPORT.md): NO CLI subcommand emits
+    `theta-search-leaderboard/v2` — the schema is library-side
+    (`leaderboard_json_v2`/`_with`), and the banked v2 document
+    (137591 bytes, sha256 dedebfc60452b6…) is reproducible via the
+    test-side probe only; repair queued as θ-CLI part 2 (the `theta`
+    subcommand), dispatched after M255.
 - **24g. Bonner polygonal systems** — the *subdivision* path to
   multi-level patterns: nested polygonal systems (4-fold, 5-fold, …)
   subdividing into child polygons with prescribed motifs, producing
