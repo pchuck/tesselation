@@ -78,7 +78,7 @@ pub struct ExpEntry {
     pub status: &'static str,
 }
 
-/// The curated surface (7 entries, all class-(b) compositions per the
+/// The curated surface (17 entries, all class-(b) compositions per the
 /// ruling of 2026-11-30), grouped by source experiment. Measurement
 /// values quoted in the notes are the cited reports' numbers at their
 /// capture size; the gallery renders
@@ -228,6 +228,221 @@ pub const ENTRIES: &[ExpEntry] = &[
                45c0bce/0ac7a7c. No --decoration (working shape).",
         status: EXPERIMENTAL_STATUS,
     },
+    // --- exp-triples: the iwp/iws weave-over-triple pair and the hat /
+    // ih1 triples (.scratch/exp-triples/REPORT.md).
+    ExpEntry {
+        id: "exp-hc-iwp-triple",
+        title: "Honeycomb medallion-weave × interstitial-weave plain:26 × symmetry-overlay × vertex-orbits triple",
+        tiling: "dodecagon-hexagram-honeycomb",
+        flags: "--strapwork 60 --medallion-weave --interstitial-weave plain:26 \
+                --symmetry-overlay --vertex-orbits",
+        provenance: "exp-triples — .scratch/exp-triples/REPORT.md",
+        origin: "Composed a three-machinery triple (interstitial-weave plain:26 \
+                 × symmetry-overlay × vertex-orbits) additively layered \
+                 over the medallion-weave base at δ=60 — pair1 and pair2 \
+                 BOTH-VISIBLE (interstitial-weave plain:26 × symmetry-overlay; \
+                 interstitial-weave plain:26 × vertex-orbits), third pair \
+                 (symmetry-overlay × vertex-orbits) fresh; inherited: \
+                 medallion-weave machinery, interstitial-weave machinery, \
+                 symmetry-overlay machinery, vertex-orbits orbit overlay, \
+                 and the published dodecagon-hexagram-honeycomb substrate.",
+        note: "1200×800: 12,853,996 B / FNV 324dc3722bbbf189 \
+               (3624768170230542729). Gate PASS (collapse CLEAN: δ=55 \
+               21→204,398 B dev 0.0%; δ=65 31→267,582 B dev −23.6%); \
+               1/1 fresh determinism byte-identical (r1/r2 re-verified at \
+               the worktree binary, M260); 6/6 TRIPLE-NEW census. The plain:26 \
+               sibling — the star-vs-plain motif selection is itself the \
+               creative act.",
+        status: EXPERIMENTAL_STATUS,
+    },
+    ExpEntry {
+        id: "exp-hc-iws-triple",
+        title: "Honeycomb medallion-weave × interstitial-weave star:26 × symmetry-overlay × vertex-orbits triple",
+        tiling: "dodecagon-hexagram-honeycomb",
+        flags: "--strapwork 60 --medallion-weave --interstitial-weave star:26 \
+                --symmetry-overlay --vertex-orbits",
+        provenance: "exp-triples — .scratch/exp-triples/REPORT.md",
+        origin: "Composed a three-machinery triple (interstitial-weave star:26 \
+                 × symmetry-overlay × vertex-orbits) additively layered \
+                 over the medallion-weave base at δ=60 — pair1 and pair2 \
+                 BOTH-VISIBLE (interstitial-weave star:26 × symmetry-overlay; \
+                 interstitial-weave star:26 × vertex-orbits), third pair \
+                 (symmetry-overlay × vertex-orbits) fresh; inherited: \
+                 medallion-weave machinery, interstitial-weave machinery, \
+                 symmetry-overlay machinery, vertex-orbits orbit overlay, \
+                 and the published dodecagon-hexagram-honeycomb substrate.",
+        note: "1200×800: 9,547,120 B / FNV 3ae4c6a0488c1c05 \
+               (4243735140604058629). Gate PASS (collapse CLEAN: δ=55 \
+               dev 0.0%; δ=65 dev +8.5%); 1/1 fresh determinism byte-identical \
+               (r1/r2 re-verified at the worktree binary, M260); 6/6 TRIPLE-NEW. \
+               The star:26 sibling of the plain:26 triple.",
+        status: EXPERIMENTAL_STATUS,
+    },
+    ExpEntry {
+        id: "exp-hat-hl-outline-orbits",
+        title: "Hat highlight-reflected × large-tile-outline × vertex-orbits triple",
+        tiling: "hat",
+        flags: "--highlight-reflected --large-tile-outline --vertex-orbits",
+        provenance: "exp-triples — .scratch/exp-triples/REPORT.md",
+        origin: "Composed a three-machinery triple (highlight-reflected × \
+                 large-tile-outline × vertex-orbits) on the published hat \
+                 substrate — the ONLY triple whose third pair (large-tile-outline \
+                 × vertex-orbits) is already measured on card (BOTH-VISIBLE); \
+                 inherited: highlight-reflected machinery, large-tile-outline \
+                 machinery, vertex-orbits orbit overlay, and the published hat \
+                 substrate.",
+        note: "1200×800: 51,549 B / FNV baebcb1c1eb2b6f5 \
+               (13469082432216151797). Gate SKIP (no angle-family axis); \
+               degeneracy + acceptance PASS; 6/6 TRIPLE-NEW census. Determinism \
+               NOT recorded at source — the r1/r2 fresh byte-identical pair at \
+               the worktree binary is the determinism evidence. Small render \
+               (189 paths, 5 markers, 12 fills).",
+        status: EXPERIMENTAL_STATUS,
+    },
+    ExpEntry {
+        id: "exp-ih1-so-marks-orbits",
+        title: "IH1-p1 hexagon symmetry-overlay × tile-marks × vertex-orbits triple",
+        tiling: "ih1-p1-hexagon",
+        flags: "--symmetry-overlay --tile-marks --vertex-orbits",
+        provenance: "exp-triples — .scratch/exp-triples/REPORT.md",
+        origin: "Composed a three-machinery triple (symmetry-overlay × \
+                 tile-marks × vertex-orbits) on the published ih1-p1-hexagon \
+                 substrate — pair1 (symmetry-overlay × tile-marks) and pair2 \
+                 (tile-marks × vertex-orbits) BOTH-VISIBLE, third pair \
+                 (symmetry-overlay × vertex-orbits) fresh; inherited: \
+                 symmetry-overlay machinery, tile-marks machinery, vertex-orbits \
+                 orbit overlay, and the published ih1-p1-hexagon substrate.",
+        note: "1200×800: 1,300,471 B / FNV e39ee985e91ed35e \
+               (16401803654280958814). Gate SKIP (no angle-family axis); \
+               degeneracy + acceptance PASS; 6/6 TRIPLE-NEW census. Determinism \
+               NOT recorded at source — the r1/r2 fresh byte-identical pair at \
+               the worktree binary is the determinism evidence.",
+        status: EXPERIMENTAL_STATUS,
+    },
+    // --- exp-construction-ssets: the size-6 anchor and the two non-default
+    // S-set families (.scratch/exp-construction-ssets/REPORT.md).
+    ExpEntry {
+        id: "exp-hc-ssets-max6",
+        title: "Honeycomb construction-lines × maximal size-6 S-set {0,45,75,105,120,165}",
+        tiling: "dodecagon-hexagram-honeycomb",
+        flags: "--strapwork 60 --construction-lines --construction-classes \
+                0,45,75,105,120,165 --decoration outline",
+        provenance: "exp-construction-ssets — .scratch/exp-construction-ssets/REPORT.md",
+        origin: "Maximal size-6 S-set (27 enumerated, all maximal; class set \
+                 {0,3,5,7,8,11}) for the δ-free construction-lines render \
+                 — a new non-default arrangement over the same carrier, \
+                 geometry (not cardinality) as the driver; inherited: \
+                 construction-lines machinery and the published \
+                 dodecagon-hexagram-honeycomb substrate.",
+        note: "1200×800: 706,017 B / FNV c0e4bc31da2c4d5f \
+               (13899441272271949151). Gate PASS (δ-free family; collapse \
+               no-op; 0.0% neighbor deviation); 1/1 fresh determinism byte-identical \
+               (r1/r2 re-verified at the worktree binary, M260). Golden-adjacent; \
+               byte-distinct from the default and {15,75,135}. Heaviest row (~210 s).",
+        status: EXPERIMENTAL_STATUS,
+    },
+    ExpEntry {
+        id: "exp-hc-ssets-15-75-135",
+        title: "Honeycomb construction-lines × dense 15° family {15,75,135}",
+        tiling: "dodecagon-hexagram-honeycomb",
+        flags: "--strapwork 60 --construction-lines --construction-classes \
+                15,75,135 --decoration outline",
+        provenance: "exp-construction-ssets — .scratch/exp-construction-ssets/REPORT.md",
+        origin: "Dense 15-degree family (classes {1,5,9}, ~526 lines each; \
+                 3,136 paths vs the default's 160) for the δ-free construction-lines \
+                 render — a new non-default arrangement, geometry-dominant; \
+                 inherited: construction-lines machinery and the published \
+                 dodecagon-hexagram-honeycomb substrate.",
+        note: "1200×800: 516,871 B / FNV 3c8075555c954ba1 \
+               (4359613448780598177). Gate PASS (collapse no-op, δ-free family); \
+               in-arrangement classes only (1,5,9). Determinism NOT recorded at \
+               source — the r1/r2 fresh byte-identical pair at the worktree \
+               binary is the determinism evidence. Byte-distinct from default and \
+               max6.",
+        status: EXPERIMENTAL_STATUS,
+    },
+    ExpEntry {
+        id: "exp-hc-ssets-0-15-60-75-120",
+        title: "Honeycomb construction-lines × size-5 in-arrangement S-set {0,15,60,75,120}",
+        tiling: "dodecagon-hexagram-honeycomb",
+        flags: "--strapwork 60 --construction-lines --construction-classes \
+                0,15,60,75,120 --decoration outline",
+        provenance: "exp-construction-ssets — .scratch/exp-construction-ssets/REPORT.md",
+        origin: "Size-5 in-arrangement S-set (classes {0,1,4,5,8}, no empty \
+                 classes) for the δ-free construction-lines render — a new \
+                 non-default arrangement; inherited: construction-lines machinery \
+                 and the published dodecagon-hexagram-honeycomb substrate.",
+        note: "1200×800: 367,977 B / FNV 9accd271921f9dd5 \
+               (11154521762314558933). Gate PASS (collapse no-op, δ-free family); \
+               size-5, 2,208 paths. Determinism NOT recorded at source — the r1/r2 \
+               fresh byte-identical pair at the worktree binary is the determinism \
+               evidence. Byte-identical to {0,15,30,60,75,120} (collision fully \
+               explained — off-arrangement class 2 carries zero geometry; consumed \
+               as a group, never two tabs).",
+        status: EXPERIMENTAL_STATUS,
+    },
+    // --- exp-construction-overlays: the two construction-family pair rows
+    // (.scratch/exp-construction-overlays/REPORT.md).
+    ExpEntry {
+        id: "exp-hc-construction-orbits",
+        title: "Honeycomb construction-lines × vertex-orbits pair",
+        tiling: "dodecagon-hexagram-honeycomb",
+        flags: "--strapwork 60 --construction-lines --vertex-orbits",
+        provenance: "exp-construction-overlays — .scratch/exp-construction-overlays/REPORT.md",
+        origin: "Composed a two-machinery pair (construction-lines × \
+                 vertex-orbits) additively layered on the dodecagon-hexagram-honeycomb \
+                 carrier — BOTH-VISIBLE (walls block byte-identical to construction-alone; \
+                 orbits block byte-identical to vertex-orbits-alone); inherited: \
+                 construction-lines machinery, vertex-orbits orbit overlay, and the \
+                 published dodecagon-hexagram-honeycomb substrate.",
+        note: "1200×800: 1,576,127 B / FNV 245ad66738061f84 \
+               (2619641872079265668). Gate PASS (acceptance=PASS, collapse=CLEAN 0.0%, \
+               degeneracy=PASS, neighbors δ=55/65 byte-identical); 1/1 fresh determinism \
+               (C1-det-K2); δ-invariant (δ=75 ≡ δ=60, C3-delta75); byte-identical at \
+               the worktree binary (r1/r2). No --decoration (working shape).",
+        status: EXPERIMENTAL_STATUS,
+    },
+    ExpEntry {
+        id: "exp-hc-construction-sym-overlay",
+        title: "Honeycomb construction-lines × symmetry-overlay pair",
+        tiling: "dodecagon-hexagram-honeycomb",
+        flags: "--strapwork 60 --construction-lines --symmetry-overlay",
+        provenance: "exp-construction-overlays — .scratch/exp-construction-overlays/REPORT.md",
+        origin: "Composed a two-machinery pair (construction-lines × \
+                 symmetry-overlay) additively layered on the dodecagon-hexagram-honeycomb \
+                 carrier — BOTH-VISIBLE (walls block byte-identical to construction-alone; \
+                 symmetry-overlay block byte-identical to symmetry-overlay-alone); \
+                 inherited: construction-lines machinery, symmetry-overlay machinery, \
+                 and the published dodecagon-hexagram-honeycomb substrate.",
+        note: "1200×800: 1,820,952 B / FNV b375b7e11520df21 \
+               (12931444082414247713). Gate PASS (acceptance=PASS, collapse=CLEAN 0.0%, \
+               degeneracy=PASS, neighbors δ=55/65 byte-identical); 1/1 fresh determinism \
+               (C1-det-K4). NOT δ-invariance-proven (no δ=75 re-run recorded — only \
+               K2 carries C3-delta75; carry this caveat). No --decoration (working shape).",
+        status: EXPERIMENTAL_STATUS,
+    },
+    // --- exp-construction-alpha: the bands-composition anchor
+    // (.scratch/exp-construction-alpha/REPORT.md).
+    ExpEntry {
+        id: "exp-hc-bands-default",
+        title: "Honeycomb construction-lines × strapwork-bands",
+        tiling: "dodecagon-hexagram-honeycomb",
+        flags: "--strapwork 60 --construction-lines --strapwork-bands",
+        provenance: "exp-construction-alpha — .scratch/exp-construction-alpha/REPORT.md",
+        origin: "Composed a fill-style composition (construction-lines × \
+                 strapwork-bands) — the ONLY bands render class on the honeycomb \
+                 carrier (bands alone refuses by name: Eulerian precondition; \
+                 7396 odd-degree vertices); distinct 3-tone face paint (~25× paths \
+                 vs construction alone); inherited: construction-lines machinery, \
+                 strapwork-bands machinery, and the published dodecagon-hexagram-honeycomb \
+                 substrate.",
+        note: "1200×1200: 452,232 B / FNV 30cfcb0ce716b1b6 \
+               (3517253090276716982). Gate NOT RUN (pre-existing census record — no \
+               gate in this census); 1/1 determinism at source (C-det-bands-default), \
+               r1/r2 byte-identical fresh at the worktree binary; δ-free law extends \
+               (δ=75 byte-identical). Canvas is 1200×1200, not the 1200×800 convention.",
+        status: EXPERIMENTAL_STATUS,
+    },
 ];
 
 /// The curated table.
@@ -287,13 +502,13 @@ mod tests {
         status: EXPERIMENTAL_STATUS,
     };
 
-    /// This surface's OWN count assert: the pane lists exactly 7
+    /// This surface's OWN count assert: the pane lists exactly 17
     /// curated entries with these stable ids, in this order. Separate
     /// from — and never merged into — the built-ins census. Updated
     /// at every posting/drop micro-landing.
     #[test]
     fn entry_count_and_ids() {
-        assert_eq!(entries().len(), 7);
+        assert_eq!(entries().len(), 17);
         let ids: Vec<&str> = entries().iter().map(|e| e.id).collect();
         assert_eq!(
             ids,
@@ -305,6 +520,16 @@ mod tests {
                 "exp-penrose-motif22e-orbits",
                 "exp-armchair-mw-insets-orbits",
                 "exp-hc-constr-triple",
+                "exp-hc-iwp-triple",
+                "exp-hc-iws-triple",
+                "exp-hat-hl-outline-orbits",
+                "exp-ih1-so-marks-orbits",
+                "exp-hc-ssets-max6",
+                "exp-hc-ssets-15-75-135",
+                "exp-hc-ssets-0-15-60-75-120",
+                "exp-hc-construction-orbits",
+                "exp-hc-construction-sym-overlay",
+                "exp-hc-bands-default",
             ]
         );
     }

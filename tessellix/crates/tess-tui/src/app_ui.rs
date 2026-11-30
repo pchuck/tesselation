@@ -3547,8 +3547,8 @@ mod tests {
 
     #[test]
     fn experimental_tab_listing_pins_the_curated_surface() {
-        // The pane's own listing pin: 7 curated composition entries
-        // (the ruled post-batch-1 state). Deliberately separate from the
+        // The pane's own listing pin: 17 curated composition entries
+        // (the ruled post-batch-2 state). Deliberately separate from the
         // built-ins census: the registry keeps its 12 tabs and 342
         // memberships (see registry_tabs_classify_every_tiling_once —
         // untouched).
@@ -3556,9 +3556,9 @@ mod tests {
             .iter()
             .map(|e| e.id)
             .collect();
-        assert_eq!(ids.len(), 7, "seven curated entries");
+        assert_eq!(ids.len(), 17, "seventeen curated entries");
         assert_eq!(ids[0], "exp-hc-weave-star26");
-        assert_eq!(*ids.last().unwrap(), "exp-hc-constr-triple");
+        assert_eq!(*ids.last().unwrap(), "exp-hc-bands-default");
         let tui = fresh_tui();
         assert_eq!(tui.tabs.len(), 12, "the pane is not a registry tab");
         assert!(!tui.exp_tab, "the pane starts closed");
@@ -3574,7 +3574,7 @@ mod tests {
         let text = buffer_text(&term);
         let row0 = text.lines().next().unwrap();
         assert!(
-            row0.contains("EXPERIMENTAL (7)"),
+            row0.contains("EXPERIMENTAL (17)"),
             "tab bar must show the marked EXPERIMENTAL tab: {row0}"
         );
         // The twelve registry labels keep their place ahead of it; the
@@ -3587,7 +3587,7 @@ mod tests {
             "the staging registry tab must sit before the pane: {row0}"
         );
         let exp_tab_at = row0.find("Experimental (1)").unwrap();
-        let pane_at = row0.find("EXPERIMENTAL (7)").unwrap();
+        let pane_at = row0.find("EXPERIMENTAL (17)").unwrap();
         assert!(
             exp_tab_at < pane_at,
             "Experimental (registry) precedes EXPERIMENTAL (pane): {row0}"
