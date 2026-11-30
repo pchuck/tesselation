@@ -1,13 +1,14 @@
-//! The hexadecagon monster: the **(16,3)** catalog rung on the regular
-//! unit-edged 16-gon in K₁₆ = Q(b), b = 2cos(π/8) ([`K16`]), plus the
-//! exact AB-substrate battery that grounds the rung.
+//! The hexadecagon monster: the **(16,3)** and **(16,5)** catalog
+//! rungs on the regular unit-edged 16-gon in K₁₆ = Q(b), b = 2cos(π/8)
+//! ([`K16`]), plus the exact AB-substrate battery that grounds (16,3).
 //!
 //! See the [module docs](super) for the catalog, the pinning rule and
-//! the window certification. The record figure is `{16/8}`: eight
-//! diameters joining opposite edge midpoints, contact angle `90°`
+//! the window certification. The (16,3) record figure is `{16/8}`:
+//! eight diameters joining opposite edge midpoints, contact angle `90°`
 //! (`cos² = 0`) — the `{12/6}` precedent, so the two exit rays at each
 //! contact **coincide** (`i + 8 ≡ i − 8`) and the battery records this
-//! explicitly.
+//! explicitly. The (16,5) record figure is `{16/4}`: the step-4 star,
+//! crossing-pair angle `45°` (`cos² = 1/2`).
 //!
 //! # The pin and its window (exact, scratch `pin16.py`)
 //!
@@ -20,6 +21,43 @@
 //! transversal crossings `(A₆, B₂)`, `(A₁₀, B₁₄)` at `t = 1/2` with
 //! the pin identity `P = M₆ − M₂`. `d = 2 (6 − 2) ≡ 8 (mod 16)` is the
 //! forced figure step (perpendicular crossings, `cos² = 0` exactly).
+//!
+//! # The (16,5) pin and its window (exact, scratch `verify_k16.py`)
+//!
+//! The displacement pins midpoints `P = M₅ − M₃` along the same
+//! mid-edge axis `D = M₈ − M₀`, i.e. `ρ = d/2 = (b³ − 3b)/2 =
+//! sin(π/8)` — the existing [`s22`] element. The exact vertex-on-edge-
+//! line event census gives the certified window `(tan(π/16), b² − b −
+//! 1)` = `(b³ − b² − 2b + 1, b² − b − 1)`, and the pin is its exact
+//! **midpoint**: `2ρ = (b³ − b² − 2b + 1) + (b² − b − 1)` identically
+//! (a second member of the midpoint-symmetry class (16,3) holds). The
+//! upper end `b² − b − 1` is the (16,3) window's lower end — the two
+//! windows are adjacent, sharing that boundary. Inside:
+//! `eAB = [6, 7, 8, 9, 10]`, `eBA = {i + 8}` = `[0, 1, 2, 14, 15]`,
+//! two transversal crossings `(A₅, B₃)`, `(A₁₁, B₁₃)` at `t = 1/2`
+//! with the pin identity `P = M₅ − M₃`. `d = 2 (5 − 3) ≡ 4 (mod 16)`
+//! forces the `{16/4}` step-4 star; the crossing-pair angle is `45°`
+//! (`cos² = 1/2`), **not** the same-family adjacent-chord constant
+//! `cos²(22.5°) = b²/4`.
+//!
+//! # The remaining rungs — norm obstruction (provably outside K₁₆)
+//!
+//! The axis-pin census realizes the whole n = 16 band, c in [2, 6],
+//! but only (16,3) and (16,5) are **mid-edge** rungs with `ρ ∈ K₁₆`.
+//! The vertex-axis rungs (16,2), (16,4), (16,6) have
+//! `ρ = sin(5π/16)`, `sin(3π/16)`, `sin(π/16)`, with `ρ²` bases
+//! `2 + d`, `2 − d`, `2 − b` (over 4). For `ρ ∈ K₁₆` the element
+//! `ρ²` must be a K₁₆-square, hence its norm to `Q(√2)` a Q(√2)-
+//! square. But `N_{K₁₆/Q(√2)}(2 ± d) = 2 + √2` and `N(2 − b) =
+//! 2 − √2`; writing the candidate `p + q√2`, a Q(√2)-square requires
+//! `p² − 2q²` to be a nonnegative Q-square, and all three norms give
+//! `p = 2`, `q = ±1` so `p² − 2q² = 2` — **not** a Q-square. So `2 ±
+//! d` and `2 − b` are not K₁₆-squares, `ρ ∉ K₁₆` for (16,2), (16,4),
+//! (16,6), and no rung between them lands in the field. (16,6) is the
+//! sharpest case: `sin(π/16)` lives in `Q(2cos(π/16))` of degree 8
+//! over Q, strictly above `[K₁₆ : Q] = 4` — it needs the unshipped
+//! degree-8 extension. The (16,c) band is therefore **fully resolved**:
+//! (16,3) and (16,5) landed in K₁₆, the rest provably outside.
 //!
 //! # The AB substrate (monster 000 of the §22e Stage-1 recon)
 //!
@@ -439,6 +477,127 @@ pub fn pair163() -> PairData<Kq16> {
 }
 
 // =====================================================================
+// The (16,5) rung: the step-4 star {16/4}
+// =====================================================================
+
+/// `ρ = d/2 = (b³ − 3b)/2 = sin(π/8)` for (16,5) (mid-edge axis,
+/// window `(tan(π/16), b² − b − 1)`, pin = window midpoint exactly) —
+/// the same element [`s22`] uses to build the hull edge vectors.
+pub(super) fn rho165() -> Kq16 {
+    s22()
+}
+
+/// `cos²(45°) = 1/2` — the (16,5) crossing-pair angle (the crossing
+/// edges `E₅` and `E₃` are `45°` apart). **Not** the figure-internal
+/// same-family adjacent-chord constant `cos²(22.5°) = b²/4` (the
+/// spike's float "cos² = 0.8535"); the battery pins the exact `1/2`
+/// so the two never conflate.
+pub(super) fn cos2165() -> Kq16 {
+    Kq16::new([1, 0, 0, 0], 2)
+}
+
+/// Window lower end `tan(π/16) = (2 − b)/d = b³ − b² − 2b + 1` (exact
+/// event value from the axis census).
+#[cfg(test)]
+fn win_lo165() -> Kq16 {
+    Kq16::new([1, -2, -1, 1], 1)
+}
+
+/// Window upper end `b² − b − 1` — the (16,3) window's lower end
+/// (adjacent windows sharing the boundary).
+#[cfg(test)]
+fn win_hi165() -> Kq16 {
+    Kq16::lift(K16([-1, -1, 1, 0]))
+}
+
+/// The `{16/4}` record: the step-4 star, crossing-pair angle `45°`
+/// (`cos² = 1/2`).
+pub struct Monster164;
+
+impl Medallion for Monster164 {
+    const ID: &'static str = "hexadecagon {16/4} monster star (24c)";
+    const FIELD: Field = Field::K16;
+    const SYM: usize = 16;
+    const PATH: Absorption = Absorption::LandingIdentity;
+
+    fn hull_f64() -> Vec<[f64; 2]> {
+        hull().iter().map(|p| [p.0.fl(), p.1.fl()]).collect()
+    }
+    fn exit_rays_f64() -> Vec<(usize, [f64; 2])> {
+        exit_rays164()
+            .into_iter()
+            .map(|(i, d)| (i, [d.0.fl(), d.1.fl()]))
+            .collect()
+    }
+    fn contact_cos2() -> Option<(i64, i64, i64, i64)> {
+        Some((1, 0, 2, 2)) // cos² 45° = 1/2
+    }
+}
+
+/// The `{16/4}` figure as contact-index pairs (the step-4 star, each
+/// chord listed from both ends).
+pub fn figure164() -> Vec<(usize, usize)> {
+    star_figure(16, 4)
+}
+
+/// The 32 directed exit-ray rows of the `{16/4}` record.
+pub fn exit_rays164() -> Vec<(usize, Gp<Kq16>)> {
+    star_exits(&gmidpoints(&hull()), 4)
+}
+
+/// The certified (16,5) placement: `P = (d/2)·D` on the mid-edge axis,
+/// `eAB = [6, 7, 8, 9, 10]`, `eBA = [0, 1, 2, 14, 15]`, crossings
+/// `(A₅, B₃)` and `(A₁₁, B₁₃)`.
+pub fn pair165() -> PairData<Kq16> {
+    verify_pair(
+        &PairSpec {
+            name: "(16,5)",
+            hull_a: hull(),
+            rho: rho165(),
+            axis: Axis::MidEdgeAxis,
+            d: 4,
+            e_ab: vec![6, 7, 8, 9, 10],
+            cross: vec![(5, 3), (11, 13)],
+            cos2: cos2165(),
+        },
+        &[
+            // Inside the window, below the pin (ρ = 1/3 ≈ 0.333 <
+            // d/2 ≈ 0.383): the pin's c = 5 regime, 2 crossings.
+            WindowProbe {
+                rho: Kq16::new([1, 0, 0, 0], 3),
+                ca: 5,
+                cb: 5,
+                crossings: Some(2),
+            },
+            // Just above the shared boundary b² − b − 1 (+1/64): the
+            // count drops into (16,3)'s window (the (16,3) pin pair).
+            WindowProbe {
+                rho: Kq16::new([-63, -64, 64, 0], 64),
+                ca: 3,
+                cb: 3,
+                crossings: Some(2),
+            },
+            // Near-zero displacement: the polygons nearly coincide, the
+            // boundaries no longer cross transversally.
+            WindowProbe {
+                rho: Kq16::new([1, 0, 0, 0], 100),
+                ca: 5,
+                cb: 5,
+                crossings: Some(0),
+            },
+            // Beyond the disjointness event ρ = 1: nothing inside, no
+            // crossings.
+            WindowProbe {
+                rho: Kq16::new([37, 0, 0, 0], 32),
+                ca: 0,
+                cb: 0,
+                crossings: Some(0),
+            },
+        ],
+    )
+}
+
+// =====================================================================
 // The AB substrate pair (apothem ½, monster 000 of the §22e recon)
 // =====================================================================
 
@@ -796,6 +955,103 @@ mod tests {
         assert!((lo.fl() - 0.566454497).abs() < 1e-9);
         assert!((hi.fl() - 0.847759065).abs() < 1e-9);
         assert!((rho163().fl() - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-15);
+    }
+
+    #[test]
+    fn hexadecagon_164_record_passes_the_schema_battery() {
+        battery_record("{16/4}", &hull(), 4, cos2165());
+        assert_eq!(<Monster164 as Medallion>::contact_cos2(), Some((1, 0, 2, 2)));
+        assert_eq!(<Monster164 as Medallion>::SYM, 16);
+        // Figure {16/4}: each chord joins edge midpoints 4 apart, listed
+        // from both ends (a compound of four squares — gcd(16, 4) = 4,
+        // unlike the gcd-1 figures at the smaller n).
+        let f = figure164();
+        assert_eq!(f.len(), 16);
+        for (a, b) in &f {
+            assert_eq!((a + 4) % 16, *b);
+        }
+        // 32 directed exit rows; each contact carries the two chord
+        // continuations M_i − M_{i+4} and M_i − M_{i+12}. Unlike the
+        // {16/8} diameters (2d = n, the rows coincide), here 2d = 8 < n
+        // so the two rows are distinct.
+        let ex = exit_rays164();
+        assert_eq!(ex.len(), 32);
+        let m = gmidpoints(&hull());
+        for i in 0..16 {
+            let rows: Vec<&Gp<Kq16>> =
+                ex.iter().filter(|(c, _)| *c == i).map(|(_, v)| v).collect();
+            assert_eq!(rows.len(), 2);
+            assert!(
+                !(rows[0].0.eq_x(rows[1].0) && rows[0].1.eq_x(rows[1].1)),
+                "coincident exit rows at contact {i} would need 2d = n"
+            );
+            for s in [4usize, 12usize] {
+                let want = (
+                    m[i].0.sub(m[(i + s) % 16].0),
+                    m[i].1.sub(m[(i + s) % 16].1),
+                );
+                assert!(
+                    rows.iter().any(|v| v.0.eq_x(want.0) && v.1.eq_x(want.1)),
+                    "exit continuation {s} missing at contact {i}"
+                );
+            }
+        }
+        // The 22.5°-vs-45° cos² disambiguation pinned: the figure's
+        // same-family adjacent-chord constant is cos²(22.5°) = b²/4
+        // (float ~0.853553391), the catalog contact/crossing angle is
+        // cos² 45° = 1/2 — the value battery_record just pinned.
+        let b = Kq16::lift(K16::B);
+        let adj = b.mul(b).scaled_div(1, 4);
+        assert!((adj.fl() - 0.853553391).abs() < 1e-9, "b²/4 float");
+        assert!(!cos2165().eq_x(adj), "22.5° and 45° cos² conflated");
+        assert!((cos2165().fl() - 0.5).abs() < 1e-15);
+    }
+
+    #[test]
+    fn placement_165_is_the_certified_pin() {
+        let d = pair165();
+        assert_eq!(d.e_ab, vec![6, 7, 8, 9, 10]);
+        assert_eq!(d.e_ba, vec![0, 1, 2, 14, 15]);
+        assert_eq!(d.exposed_a.len(), 10);
+        assert_eq!(d.exposed_b.len(), 10);
+        assert_eq!(d.union_cycle.len(), 22);
+        assert_eq!(d.lens_cycle.len(), 14);
+        // P = M₅ − M₃ on the vertical mid-edge axis: P.x = 0 exactly
+        // (edges 3 and 5 are mirror images across the axis), |P| =
+        // (2 + b)/2 (float ~1.923879533).
+        let m = gmidpoints(&hull());
+        let pin = (m[5].0.sub(m[3].0), m[5].1.sub(m[3].1));
+        assert!(d.p.0.eq_x(pin.0) && d.p.1.eq_x(pin.1));
+        assert_eq!(d.p.0.sgn(), Ordering::Equal);
+        assert!(d.p.1.eq_x(Kq16::new([2, 1, 0, 0], 2)), "|P| != (2+b)/2");
+        assert!((d.p.1.fl() - 1.923879533).abs() < 1e-9);
+    }
+
+    #[test]
+    fn pin_165_is_the_exact_midpoint_of_the_certified_window() {
+        // Window (tan(π/16), b² − b − 1) from the exact axis event
+        // census (scratch verify_k16.py); 2ρ = lo + hi identically,
+        // and the upper end is the (16,3) window's lower end (adjacent
+        // windows sharing the boundary).
+        let (lo, hi) = (win_lo165(), win_hi165());
+        assert!(rho165().scale(2).eq_x(lo.add(hi)), "2rho != lo + hi");
+        assert_eq!(rho165().sub(lo).sgn(), Ordering::Greater);
+        assert_eq!(rho165().sub(hi).sgn(), Ordering::Less);
+        // rho165() is exactly the s22() hull-edge element; the (16,5)
+        // window's upper end is exactly the (16,3) window's lower end.
+        assert!(rho165().eq_x(s22()), "rho165 != s22");
+        assert!(win_hi165().eq_x(win_lo()), "16,5 upper != 16,3 lower");
+        // lo ≈ 0.198912367, hi ≈ 0.566454497, pin ≈ 0.382683432.
+        assert!((lo.fl() - 0.198912367).abs() < 1e-9);
+        assert!((hi.fl() - 0.566454497).abs() < 1e-9);
+        assert!((rho165().fl() - 0.382683432).abs() < 1e-9);
+        // tan(π/16) form cross-check: (2 − b)/d = b³ − b² − 2b + 1.
+        let b = Kq16::lift(K16::B);
+        let d = s22().scale(2);
+        assert!(
+            Kq16::int(2).sub(b).mul(d.inv()).eq_x(lo),
+            "tan(π/16) forms"
+        );
     }
 
     #[test]

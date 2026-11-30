@@ -217,7 +217,8 @@
 //! (2 + b)/4` of degree ⌈n/2⌉ − 1 pinned in the battery, `None` in
 //! the trait.
 //!
-//! # The (16,3) entry, the K₁₆ field and the {16/8} figure
+//! # The (16,3) and (16,5) entries, the K₁₆ field and the {16/8}/{16/4}
+//! figures
 //!
 //! The §22e Stage-2 rung is the parallel pair on the regular hexadecagon
 //! at `c = 3` — the combinatorics of the Stage-1 AB substrate (monster
@@ -233,27 +234,46 @@
 //! confused with. The pin is `P = M₆ − M₂` on the mid-edge axis with
 //! `ρ = √2/2`, and the exact vertex-on-edge-line census of that axis
 //! gives the window `(b² − b − 1, b − 1)`: the pin is its exact
-//! **midpoint** (`2ρ = lo + hi` identically — the only catalog pin with
-//! that symmetry). `d = 2(6 − 2) ≡ 8 (mod 16)` forces the `{16/8}`
-//! figure — eight diameters, `cos² = 0` — so both exit rays at each
-//! contact coincide: the `{12/6}` degeneracy above, `\u03b8 = 90°` on the
-//! same EXTENSION guard boundary, and the M163 cross-check covers it.
+//! **midpoint** (`2ρ = lo + hi` identically — the first catalog pin
+//! with that symmetry). `d = 2(6 − 2) ≡ 8 (mod 16)` forces the
+//! `{16/8}` figure — eight diameters, `cos² = 0` — so both exit rays
+//! at each contact coincide: the `{12/6}` degeneracy above, `θ = 90°`
+//! on the same EXTENSION guard boundary, and the M163 cross-check
+//! covers it.
 //!
-//! Scope: the same axis-pin census realizes the rest of the n = 16 band
-//! ((16,2) at the (6,1) pin through (16,6) at (4,3)), and an octagon
-//! pair closes the (8,2) band only through a **vertex tangency**
-//! (`c_strict = 0`, `c_closed = 2`) — outside the catalog's strict
-//! interior definition of `c`, recorded as a comment in [`n16`](n16),
-//! never as a record. Stage-2 catalogues the substrate rung only; the
-//! remaining (16,c) rungs are deferred with the field shipped.
+//! The second rung (16,5) at `c = 5` shares the field, the axis and
+//! the AB-substrate combinatorics. Its pin is `P = M₅ − M₃` with
+//! `ρ = (b³ − 3b)/2 = sin(π/8)`, the exact **midpoint** of the window
+//! `(tan(π/16), b² − b − 1) = (b³ − b² − 2b + 1, b² − b − 1)` —
+//! adjacent to (16,3)'s window across the shared boundary
+//! `b² − b − 1` (the second catalog pin with the midpoint symmetry).
+//! `d = 2(5 − 3) ≡ 4 (mod 16)` forces the `{16/4}` step-4 star,
+//! crossing-pair angle `45°` (`cos² = 1/2`; **not** the figure-
+//! internal same-family adjacent-chord constant `cos² 22.5° = b²/4`).
+//!
+//! Scope: the same axis-pin census realizes the rest of the n = 16
+//! band ((16,2) at the (6,1) pin through (16,6) at (4,3)), but the
+//! remaining three are **vertex-axis** rungs whose `ρ` are provably
+//! outside the field: (16,2) `sin(5π/16)`, (16,4) `sin(3π/16)` and
+//! (16,6) `sin(π/16)` have `ρ²` bases `2 + d`, `2 − d`, `2 − b`
+//! (over 4) whose norms to `Q(√2)` are `2 + √2`, `2 + √2`, `2 − √2` —
+//! in each case `p² − 2q² = 2`, not a Q-square, so no K₁₆ element
+//! squares to the base and `ρ ∉ K₁₆` (the degree-8 extension
+//! `K₁₆(√(2+b))` that would carry them is unshipped; proof and
+//! constants in the [`n16`](n16) module docs). The (16,c) band is
+//! therefore **fully resolved**: (16,3) and (16,5) landed in K₁₆,
+//! the rest provably outside. An octagon pair closes the (8,2) band
+//! only through a **vertex tangency** (`c_strict = 0`, `c_closed = 2`)
+//! — outside the catalog's strict interior definition of `c`, recorded
+//! as a comment in [`n16`](n16), never as a record.
 //!
 //! # M163 consistency
 //!
 //! [`Motif::Star`] on a regular n-gon emits, per edge midpoint, the
 //! two arms `rot(edge tangent, ±θ)` (both chiralities) — the same
 //! lines as the record's exit rays with `θ = d·180/n`. The battery
-//! matches segment lines to record exit lines for all sixteen records; a
-//! mismatch would be a STOP, the check passes (the odd-n checks
+//! matches segment lines to record exit lines for all seventeen records;
+//! a mismatch would be a STOP, the check passes (the odd-n checks
 //! exercise `Motif::Star` at interior θ and at the boundary `θ = π/n`
 //! for n = 9, 11, 13).
 //!
@@ -264,8 +284,9 @@
 //! [`dod12::pair122`], [`dod12::pair123`], [`dod12::pair124`],
 //! [`n9::pair92`], [`n9::pair93`], [`n11::pair112`], [`n11::pair113`],
 //! [`n11::pair114`], [`n13::pair132`], [`n13::pair133`],
-//! [`n13::pair134`], [`n13::pair135`]) —
-//! displacement, inside-edge tables, crossings, union/lens outlines —
+//! [`n13::pair134`], [`n13::pair135`], [`n16::pair163`],
+//! [`n16::pair165`]) — displacement, inside-edge tables, crossings,
+//! union/lens outlines —
 //! and the per-record exits. The Bonner/Castéra/menagerie
 //! *overlap-motif* content (Figure 3.40's cell drawings are not
 //! recoverable from the text source) is a 24b/24e target: this catalog
@@ -275,7 +296,7 @@
 //! deferred.
 //!
 //! This module is **data + tests only** — no [`Tiling`], no registry
-//! entry (built-ins stay 246, memberships 341). Every claim is exact:
+//! entry (built-ins stay 247, memberships 342). Every claim is exact:
 //! signs via [`FieldEl::sgn`], angles as cross-multiplied `cos²`
 //! identities, outlines as exact closed cycles. f64 appears only in
 //! the consumer views and the landed M163 cross-check. The n = 9
@@ -1170,9 +1191,10 @@ fn hom_reflect<F: FieldEl>(h: &Hom<F>, n: i64, sum: Gp<F>, dvec: Gp<F>, dd: F) -
 /// ceil(n / 2) - 2` is re-derived in the catalog test; odd n = 9, 11,
 /// 13 are the rotated `pi/n` family — parallel pairs cannot pin odd n,
 /// and the exact n² census found each band exactly realized). The n = 16
-/// rung is the exception: the band [2, 6] is realizable at axis pins,
-/// but §22e Stage-2 catalogues the substrate-derived (16,3) only (module
-/// docs).
+/// band [2, 6] is the exception: it is realizable at axis pins, but only
+/// the mid-edge rungs (16,3) and (16,5) have `rho` in K16 — the
+/// vertex-axis rungs (16,2)/(16,4)/(16,6) are provably outside the
+/// field (norm obstruction, module docs; [`n16`] docs).
 pub fn catalog_pairs() -> Vec<(&'static str, usize, usize, usize)> {
     vec![
         ("(8,2)", 8, 2, 2),
@@ -1191,6 +1213,7 @@ pub fn catalog_pairs() -> Vec<(&'static str, usize, usize, usize)> {
         ("(13,4)", 13, 4, 3),
         ("(13,5)", 13, 5, 1),
         ("(16,3)", 16, 3, 8),
+        ("(16,5)", 16, 5, 4),
     ]
 }
 
@@ -1211,7 +1234,7 @@ mod tests {
     use crate::medallion::monster::n9::{Monster91, Monster93};
     use crate::medallion::monster::n11::{Monster111, Monster113, Monster115};
     use crate::medallion::monster::n13::{Monster131, Monster133, Monster135, Monster136};
-    use crate::medallion::monster::n16::Monster168;
+    use crate::medallion::monster::n16::{Monster164, Monster168};
     use crate::medallion::Medallion;
     use tess_core::Vec2;
 
@@ -1225,10 +1248,12 @@ mod tests {
         // each — c in {2, 3} at n = 9, c in {2, 3, 4} at n = 11, c in
         // {2, 3, 4, 5} at n = 13. n = 16 is the documented exception to
         // band completeness: the axis-pin census realizes c in [2, 6],
-        // but only the substrate-derived (16,3) is catalogued (§22e
-        // Stage-2), so the completeness loop below runs over 8..=13.
+        // but only the mid-edge rungs (16,3) and (16,5) have rho in K16
+        // (the vertex-axis rungs are provably outside the field — norm
+        // obstruction, module docs), so the completeness loop below
+        // runs over 8..=13.
         let cat = catalog_pairs();
-        assert_eq!(cat.len(), 16);
+        assert_eq!(cat.len(), 17);
         let mut seen: Vec<(usize, usize)> = Vec::new();
         for (_, n, c, d) in &cat {
             assert!(
@@ -1249,11 +1274,11 @@ mod tests {
                 assert!(seen.contains(&(n, c)), "({n}, {c}) missing");
             }
         }
-        // n = 16 (exception above): exactly the substrate rung.
+        // n = 16 (exception above): exactly the two mid-edge K16 rungs.
         let mut n16: Vec<usize> =
             cat.iter().filter(|(_, n, _, _)| *n == 16).map(|(_, _, c, _)| *c).collect();
         n16.sort_unstable();
-        assert_eq!(n16, vec![3], "n = 16 must carry the (16,3) rung only");
+        assert_eq!(n16, vec![3, 5], "n = 16 must carry the (16,3) and (16,5) rungs only");
         // Forced d per (n, c), from the 2-D crossing-angle census (at
         // odd n: d = 2(Delta) - 1 for the (Delta, 0) crossing, folded
         // to min(d, n - d) — the (13,2) rung is the first record whose
@@ -1275,6 +1300,7 @@ mod tests {
             ((13, 4), 3),
             ((13, 5), 1),
             ((16, 3), 8),
+            ((16, 5), 4),
         ];
         for (nc, d) in want {
             let got = cat.iter().find(|(_, n, c, _)| (*n, *c) == nc).unwrap();
@@ -1283,7 +1309,7 @@ mod tests {
     }
 
     #[test]
-    fn all_sixteen_placements_verify_their_certified_tables() {
+    fn all_seventeen_placements_verify_their_certified_tables() {
         // Each constructor runs the full exact battery (asserts); the
         // per-entry data checks live in the entry modules.
         let e = oct8::pair82();
@@ -1318,6 +1344,8 @@ mod tests {
         assert_eq!(e.e_ab.len(), 5);
         let e = n16::pair163();
         assert_eq!(e.e_ab.len(), 3);
+        let e = n16::pair165();
+        assert_eq!(e.e_ab.len(), 5);
     }
 
     /// M163 cross-check: the landed standalone [`Motif::Star`] at
@@ -1370,7 +1398,7 @@ mod tests {
     }
 
     #[test]
-    fn m163_star_matches_all_sixteen_catalog_records() {
+    fn m163_star_matches_all_seventeen_catalog_records() {
         m163_star_matches::<KhatamM53>("(8,2) KhatamM53 {8/2}", 8, 2);
         m163_star_matches::<Monster104>("(10,2) {10/4}", 10, 4);
         m163_star_matches::<Monster102>("(10,3) {10/2}", 10, 2);
@@ -1400,10 +1428,13 @@ mod tests {
         // (13,5): theta = pi/13 is exactly on the EXTENSION guard
         // boundary (the {9/1} precedent).
         m163_star_matches::<Monster131>("(13,5) {13/1}", 13, 1);
-        // n = 16 rung (K₁₆): theta = 8*180/16 = 90 deg — the {12/6}
-        // precedent, on the EXTENSION guard boundary and legal for the
-        // standalone star (both arm chiralities are the same diameter).
+        // n = 16 rungs (K₁₆): (16,3) at theta = 8*180/16 = 90 deg —
+        // the {12/6} precedent, on the EXTENSION guard boundary and
+        // legal for the standalone star (both arm chiralities are the
+        // same diameter). (16,5) at theta = 4*180/16 = 45 deg is a
+        // plain interior angle, the {16/4} step-4 star.
         m163_star_matches::<Monster168>("(16,3) {16/8}", 16, 8);
+        m163_star_matches::<Monster164>("(16,5) {16/4}", 16, 4);
     }
 
     fn zq_ok(name: &str, z: Zq, disc: i64) {
@@ -1621,20 +1652,31 @@ mod tests {
         };
         kq16_ok("rho (16,3)", n16::rho163());
         kq16_ok("cos2 (16,3)", n16::cos2163());
+        kq16_ok("rho (16,5)", n16::rho165());
+        kq16_ok("cos2 (16,5)", n16::cos2165());
         let q16 = n16::pair163();
         for pt in [q16.p].iter().chain(q16.cross_pts.iter()) {
             kq16_ok("n16 P/X", pt.0);
             kq16_ok("n16 P/X", pt.1);
         }
+        let q165 = n16::pair165();
+        for pt in [q165.p].iter().chain(q165.cross_pts.iter()) {
+            kq16_ok("n16 (16,5) P/X", pt.0);
+            kq16_ok("n16 (16,5) P/X", pt.1);
+        }
         for p in n16::hull() {
             kq16_ok("n16 hull", p.0);
             kq16_ok("n16 hull", p.1);
         }
-        for p in Monster168::hull_f64() {
-            assert!(p[0].is_finite() && p[1].is_finite(), "n16 hull_f64 finite");
+        for p in [Monster168::hull_f64(), Monster164::hull_f64()] {
+            for q in &p {
+                assert!(q[0].is_finite() && q[1].is_finite(), "n16 hull_f64 finite");
+            }
         }
-        for (_, d) in Monster168::exit_rays_f64() {
-            assert!(d[0].is_finite() && d[1].is_finite(), "n16 exit_rays_f64 finite");
+        for ex in [Monster168::exit_rays_f64(), Monster164::exit_rays_f64()] {
+            for (_, d) in &ex {
+                assert!(d[0].is_finite() && d[1].is_finite(), "n16 exit_rays_f64 finite");
+            }
         }
     }
 }

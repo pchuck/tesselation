@@ -173,7 +173,7 @@ the "mixed floret/cairo/prismatic" patterns.
   midpoint ⇒ reflected pairs); wall-level identities do not survive
   varying f. Feeds the 24h explorer (`envelope_for` +
   `validity_stats` + snap).
-- **22e Quasiperiodic substrates + (n,c)-monster motifs** (partial — 22e Stage-2 items 1+2 landed M211 (K₁₆ field + (16,3) record); Stage-2 items 3+4 landed M228 (motif record layer + `--motif` CLI); residual: Kepler's Aa, 6-D case, Fig. 3.42b/d rosette-transform variants, motif menagerie n ≤ 12 (Bonner's (10,2)), (16,c) c ∈ [2,6] rungs, vertex-tangency octagon variant, interior motif figure-only STOP) —
+- **22e Quasiperiodic substrates + (n,c)-monster motifs** (partial — 22e Stage-2 items 1+2 landed M211 (K₁₆ field + (16,3) record); the (16,c) c ∈ [2,6] band is now **fully resolved** — (16,5) {16/4} record landed after (both mid-edge K₁₆ rungs in; (16,2)/(16,4)/(16,6) vertex-axis rungs provably outside the field by a norm-obstruction proof, n16 module docs); Stage-2 items 3+4 landed M228 (motif record layer + `--motif` CLI); residual: Kepler's Aa, 6-D case, Fig. 3.42b/d rosette-transform variants, motif menagerie n ≤ 12 (Bonner's (10,2)), vertex-tangency octagon variant, interior motif figure-only STOP) —
   regular 2n-gons on lattice-projection rhomb patches (5-D ⇒ Penrose
   P3), overlapping polygons fused into (n,c)-monsters
   (n > 6, 2 ≤ c ≤ ⌈n/2⌉−2) with a motif menagerie for n ≤ 12 at
