@@ -40,8 +40,8 @@ pub use classify::TilingClass;
 pub use geometry::{Affine, BBox, Point, Polygon, Vec2};
 pub use params::{ParamId, ParamKind, ParamSet, ParamSpec, ParamValue};
 pub use browse::{
-    attr_lines, browse_tabs, browse_tabs_with, card_meta, card_meta_with, section_key,
-    wallpaper_gap_note, CardMeta, Tab,
+    attr_lines, browse_tabs, browse_tabs_with, browse_tabs_with_parallel, card_meta,
+    card_meta_with, section_key, wallpaper_gap_note, CardMeta, Tab,
 };
 pub use registry::Registry;
 pub use symmetry::{LatticeKind, SymmetryMeta, WallpaperGroup};

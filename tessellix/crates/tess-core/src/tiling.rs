@@ -121,12 +121,20 @@ pub struct TilingResult {
 ///
 /// Implementors are stateless; all variation comes from [`ParamSet`].
 ///
+/// # Send + Sync supertraits
+///
+/// `Tiling` is `Send + Sync` so a registry of generators can be shared
+/// across worker threads (e.g. the parallel tab-index fan-out in the
+/// `browse` module). Implementors are plain stateless structs — no
+/// interior mutability is required — so this is a cheap contract, not
+/// an engine change.
+///
 /// # Adding a new tiling
 ///
 /// 1. Implement this trait (usually by wrapping a helper generator from
 ///    `tess-tilings::lattice` for periodic tilings).
 /// 2. Register it in the registry. Done — both UIs pick it up.
-pub trait Tiling {
+pub trait Tiling: Send + Sync {
     /// Short stable identifier, e.g. `"square"`.
     fn id(&self) -> &'static str;
     /// Human readable name, e.g. `"Square grid"`.

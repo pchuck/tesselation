@@ -13,6 +13,14 @@
 //! generation: the same ±10-world-unit probe [`App::preview_region`]
 //! uses, so no probe can trigger view-sized generation.
 //!
+//! Two entry points build the same [`Tab`] list: [`browse_tabs_with`]
+//! (serial) and [`browse_tabs_with_parallel`] (scoped-thread fan-out
+//! over the registry's index space). Both share the same private
+//! grouping/sort tail, so they produce byte-identical output. `N = 8`
+//! is the documented production default for the parallel entry point —
+//! it matches the GUI's `start_tab_load` fan-out and the measured
+//! speedup on a 24-core box (F9).
+//!
 //! One display note: when the schema adds nothing to a card's line 2
 //! (every declared fact is already echoed by the name), the summary
 //! falls back to the description fragment. The fragment is cut at the
@@ -603,19 +611,83 @@ pub fn browse_tabs(registry: &Registry) -> Vec<Tab> {
 /// registry order is preserved.
 pub fn browse_tabs_with(
     registry: &Registry,
-    classify: impl Fn(&str) -> TilingClass,
+    classify: impl Fn(&str) -> TilingClass + Send + Sync,
 ) -> Vec<Tab> {
+    let metas: Vec<CardMeta> = registry
+        .iter()
+        .map(|t| card_meta_with(t, classify(t.id())))
+        .collect();
+    assemble_tabs(registry, &metas)
+}
+
+/// [`browse_tabs_with`] with the per-card probe fanned out over
+/// `workers` scoped threads: the registry is partitioned into
+/// `workers` contiguous index slices, each scoped thread computes the
+/// [`CardMeta`] of the cards in its slice ([`card_meta_with`]), and the
+/// results are concatenated back in slice order — registry order is
+/// preserved, so the output is byte-identical to [`browse_tabs_with`].
+///
+/// The shared tail (grouping by category, per-tab sorting, tie-breaks)
+/// is [`assemble_tabs`], executed serially afterwards in both entry
+/// points, so the two paths cannot drift. `workers` is a pure fan-out
+/// hint: it never affects the output. `N = 8` is the documented
+/// production default for the GUI's `start_tab_load` (the ~36 CPU-s
+/// full-registry build across a 24-core box, F9).
+pub fn browse_tabs_with_parallel(
+    registry: &Registry,
+    classify: impl Fn(&str) -> TilingClass + Send + Sync,
+    workers: usize,
+) -> Vec<Tab> {
+    let n = registry.len();
+    if n == 0 {
+        return assemble_tabs(registry, &[]);
+    }
+    let workers = workers.max(1).min(n);
+    let chunk = n.div_ceil(workers);
+    let metas: Vec<CardMeta> = std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(workers);
+        let mut start = 0;
+        while start < n {
+            let end = (start + chunk).min(n);
+            let registry_ref = registry;
+            let classify_ref = &classify;
+            handles.push(scope.spawn(move || {
+                registry_ref
+                    .iter()
+                    .skip(start)
+                    .take(end - start)
+                    .map(|t| card_meta_with(t, classify_ref(t.id())))
+                    .collect::<Vec<CardMeta>>()
+            }));
+            start = end;
+        }
+        let mut out = Vec::with_capacity(n);
+        for handle in handles {
+            out.extend(handle.join().expect("parallel tab-index worker panicked"));
+        }
+        out
+    });
+    assemble_tabs(registry, &metas)
+}
+
+/// The shared per-category grouping + sorting tail, executed serially
+/// in both entry points: one [`Tab`] per canonical category, primary
+/// cards first (registry order) then secondaries (registry order), then
+/// the category-specific stable sort and its tie-breaks. `metas` must
+/// hold exactly one [`CardMeta`] per registry entry, in registry order.
+fn assemble_tabs(registry: &Registry, metas: &[CardMeta]) -> Vec<Tab> {
     let mut tabs = Vec::with_capacity(TilingCategory::ALL.len());
     for cat in TilingCategory::ALL {
-        let mut cards: Vec<CardMeta> = registry
-            .iter()
-            .filter(|t| t.category() == cat)
-            .map(|t| card_meta_with(t, classify(t.id())))
-            .collect();
-        for t in registry.iter().filter(|t| {
-            t.category() != cat && t.secondary_categories().contains(&cat)
-        }) {
-            cards.push(card_meta_with(t, classify(t.id())));
+        let mut cards: Vec<CardMeta> = Vec::new();
+        for (i, t) in registry.iter().enumerate() {
+            if t.category() == cat {
+                cards.push(metas[i]);
+            }
+        }
+        for (i, t) in registry.iter().enumerate() {
+            if t.category() != cat && t.secondary_categories().contains(&cat) {
+                cards.push(metas[i]);
+            }
         }
         match cat {
             TilingCategory::Wallpaper => {
