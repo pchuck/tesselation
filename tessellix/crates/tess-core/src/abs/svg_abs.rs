@@ -1,10 +1,10 @@
 //! The absolute-geometry SVG renderer (design S4,
 //! DESIGN-ABSOLUTE-GEOMETRY.md:239-268).
 //!
-//! TRUE arcs only: every emitted edge is a real SVG elliptical-arc `A`
-//! command on its frame circle — no polyline approximation anywhere (the
-//! S4 gate counts `A` commands and zero `L` commands in the face/wire
-//! layers). L1 emits the face fills and the 36-arc wire layer; the join
+//! TRUE arcs only: every emitted edge is a real geodesic — a frame-circle
+//! SVG `A` command, or (diameter geodesics, which have no finite circle)
+//! a single straight chord `L`, never a multi-segment approximation.
+//! L1 emits the face fills and the 36-arc wire layer; the join
 //! elements (miter arms, offset arcs) are plan data verified by the
 //! batteries but their render path is L4. The scaffolding matches
 //! [`crate::svg::svg_scaffold`] byte-for-byte in shape (viewBox with the
@@ -36,6 +36,9 @@ pub const ABS_JOIN_LW: f64 = 0.020;
 /// flipped-group user space (world coords, y up) the SVG positive sweep
 /// direction is counterclockwise, matching the frame stream convention.
 fn arc_cmd(arc: &ArcAbs) -> String {
+    if arc.line {
+        return format!("L {:.4} {:.4}", arc.b.x, arc.b.y);
+    }
     let laf = if arc.span() > std::f64::consts::PI { 1 } else { 0 };
     let sweep = if arc.ccw { 1 } else { 0 };
     format!(
@@ -80,7 +83,11 @@ fn face_path(f: &FaceAbs) -> String {
 /// battery-verified inside the plan, but their render path is L4 — they
 /// are deliberately NOT emitted here (BRIEF §0 render-content pin).
 pub fn render_svg_abs(bbox: &BBox, plan: &AbsPlan, paint: FacePaint) -> String {
-    assert_eq!(plan.card_id, CARD_ID, "render_svg_abs: unknown abs card");
+    assert!(
+        plan.card_id == CARD_ID || plan.card_id == super::card_hyp45::CARD_ID,
+        "render_svg_abs: unknown abs card {}",
+        plan.card_id
+    );
     let w = bbox.size().x;
     let h = bbox.size().y;
     let (pr, pg, pb) = rgb(BACKGROUND);

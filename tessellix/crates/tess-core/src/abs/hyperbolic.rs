@@ -1,8 +1,24 @@
 //! The hyperbolic implementation of [`AbsGeom`] — Poincaré disk frame
 //! (geodesics = circles orthogonal to the unit boundary, `r² = |c|² − 1`,
-//! i.e. [`Curve::discriminant`] `= −1`, D3). L1 scope: trait implementation
-//! + oracle battery only (design L1: "hyperbolic = trait impl + oracle test
-//! only").
+//! i.e. [`Curve::discriminant`] `= −1`, D3). L2 scope: the arm is
+//! render-real — the [hyp-45](super::card_hyp45) card replicates via
+//! [`super::replicate`] (Dunham BFS over [`Hyperbolic::reflect_point`]) and
+//! renders through [`super::svg_abs::render_svg_abs`].
+//!
+//! Breakage-list status (DESIGN-ABSOLUTE-GEOMETRY §1, the 8 Euclidean
+//! assumptions; PROVEN = battery-gated at this landing, OPEN = deferred):
+//! 1 contact rays — PROVEN (`ray_meet` + ultraparallel-None contract, L1
+//! oracle + C4 contrast); 2 replication — PROVEN at L2 (Dunham BFS,
+//! [`super::replicate`, no translation lattice); 3 wall currency —
+//! PROVEN (`Curve` arcs end-to-end, hyp_fill PAINT gate); 4 band offsets —
+//! PROVEN for the join plan (equidistant frame circles, shared ideal
+//! endpoints; the `plan_decoration_abs` planner itself is L4); 5 paint —
+//! PROVEN additively (`render_svg_abs`, existing fns byte-untouched);
+//! 6 exactness — DEFERRED-WITH-REASON (D6: f64 + invariance gates);
+//! 7 registry — PROVEN (parallel D7 registry, main census unmoved);
+//! 8 architecture — PROVEN (additive lower-geometry module).
+//! OPEN beyond this landing: exact fields (D6), TUI/GUI raster of abs
+//! cards (§7 honest stop), further {p,q} cards (L5).
 //!
 //! Embedding: hyperboloid `X² + Y² − Z² = −1`, `Z > 0`; the disk point `p`
 //! is the gnomonic projection `(X/Z, Y/Z)`. Minkowski inner product
@@ -44,9 +60,13 @@ impl Hyperbolic {
         [2.0 * k * p.x, 2.0 * k * p.y, k * (1.0 + r2)]
     }
 
-    /// Inverse lift: hyperboloid point → disk point (gnomonic).
+    /// Inverse lift: hyperboloid point → Poincaré disk point,
+    /// `x = v₀/(1 + v₂)` (the true inverse of [`Self::lift_h2`]; the L1
+    /// code divided by `v₂` — gnomonic projection into the KLEIN model —
+    /// so `drop∘lift` was not the identity and every flow-based
+    /// construction inherited the distortion; hyp-45 caught it).
     pub fn drop_h2(&self, v: &[f64; 3]) -> P {
-        let k = 1.0 / v[2];
+        let k = 1.0 / (1.0 + v[2]);
         P::new(k * v[0], k * v[1])
     }
 
@@ -60,63 +80,6 @@ impl Hyperbolic {
             (1.0 - r2) * tau.y + 2.0 * pt * p.y,
             2.0 * pt,
         ]
-    }
-
-    /// Unit space-like plane normal of a frame circle (the section plane of
-    /// the circle on the hyperboloid): from `(2 u₁₂)·p − u₃(1+ρ) ∝ ρ −
-    /// 2(c)x·p + 1` matching, `u ∝ (c, −(1 + |c|² − R²)/2)` normalized so
-    /// `⟨u,u⟩ = +1`, convention `u₃ < 0`.
-    fn plane_of(&self, c: &Curve) -> ([f64; 3], f64) {
-        match c {
-            Curve::Circle { c: cc, r } => {
-                let a = [cc.x, cc.y, -0.5 * (1.0 + cc.dot(*cc) - r * r)];
-                let l = mink(&a, &a).max(1e-300).sqrt();
-                let mut u = [a[0] / l, a[1] / l, a[2] / l];
-                if u[2] > 0.0 {
-                    u = [-u[0], -u[1], -u[2]];
-                }
-                // circle = {X : ⟨X,u⟩ = 0} up to sign of u (constant 0 for
-                // circles that are plane sections in this normalization);
-                // general circles need the affine constant: recompute so
-                // that u·lift(p) = b for p on the circle.
-                // The frame circle equation: ρ − 2 c·p + (|c|² − R²) = 0.
-                // With lift(p) ∝ (2p, 1+ρ): ⟨lift, u⟩ = (2 u₁₂·p − u₃(1+ρ))
-                // /(1−ρ). For the circle family with this u: choosing the
-                // constant b = u₃(1 − (|c|² − R²))/... The L1 card never
-                // offsets general circles; geodesics (the r² = |c|²−1 case)
-                // give b = 0 exactly. Return the affine form:
-                let d = cc.dot(*cc) - r * r; // = 1 for geodesics
-                let b = -u[2] * (1.0 - d); // matches the section on-lift
-                (u, b)
-            }
-            Curve::Line { n, d } => {
-                let a = [n.x, n.y, -*d];
-                let l = mink(&a, &a).max(1e-300).sqrt();
-                let mut u = [a[0] / l, a[1] / l, a[2] / l];
-                if u[2] > 0.0 {
-                    u = [-u[0], -u[1], -u[2]];
-                }
-                (u, 0.0)
-            }
-        }
-    }
-
-    /// Frame circle of a geodesic plane normal `u` (unit space-like,
-    /// `u₃ < 0`): center `u₁₂/u₃`, radius `1/|u₃|`; degenerate `Line`
-    /// through the origin when `u₃ = 0`.
-    fn circle_of(&self, u: &[f64; 3]) -> Curve {
-        if u[2].abs() < 1e-15 {
-            let l = (u[0] * u[0] + u[1] * u[1]).max(1e-300).sqrt();
-            return Curve::Line {
-                n: P::new(u[0] / l, u[1] / l),
-                d: 0.0,
-            };
-        }
-        let r = 1.0 / u[2].abs();
-        Curve::Circle {
-            c: P::new(u[0] / u[2], u[1] / u[2]),
-            r,
-        }
     }
 
     /// Unit-speed geodesic flow from disk point `p` along unit frame
@@ -137,6 +100,42 @@ impl Hyperbolic {
         ];
         self.drop_h2(&q)
     }
+
+    /// Reflection of a frame point across a GEODESIC curve (isometry of
+    /// H²; the curve must be a geodesic, `discriminant = −1` or a diameter
+    /// line — the Dunham BFS calls this only with [`AbsGeom::geodesic`]
+    /// outputs). Circle case: inversion `w = c + r²/conj(z − c)`; diameter
+    /// line with unit direction `u`: `w = u²·conj(z)` (complex form).
+    pub fn reflect_point(&self, z: P, geo: &Curve) -> P {
+        match geo {
+            Curve::Circle { c, r } => {
+                let v = z - *c;
+                let s = r * r / v.dot(v);
+                P::new(c.x + s * v.x, c.y + s * v.y)
+            }
+            Curve::Line { n, .. } => {
+                debug_assert!(n.dot(*n) - 1.0 < 1e-12 && n.dot(*n) - 1.0 > -1e-12);
+                let u = P::new(-n.y, n.x);
+                let (a, b) = (u.x * u.x - u.y * u.y, 2.0 * u.x * u.y);
+                P::new(a * z.x + b * z.y, b * z.x - a * z.y)
+            }
+        }
+    }
+
+    /// Hyperbolic midpoint of `p`, `q` (closed form: flow along the
+    /// geodesic by half the distance; the design fact "midpoint =
+    /// tanh(d/4) rule" in frame terms).
+    pub fn midpoint(&self, p: P, q: P) -> P {
+        // Exact hyperboloid chord midpoint: in the plane of the geodesic,
+        // lift(p) + lift(q) = 2·cosh(d/2)·lift(mid) — normalize and drop.
+        // (The flow-based construction round-tripped tangent + distance
+        // and cost ~5e-10 on far tiles; this is ~1e-15.)
+        let va = self.lift_h2(p);
+        let vb = self.lift_h2(q);
+        let m = [va[0] + vb[0], va[1] + vb[1], va[2] + vb[2]];
+        let lam = (-mink(&m, &m)).sqrt();
+        self.drop_h2(&[m[0] / lam, m[1] / lam, m[2] / lam])
+    }
 }
 
 impl AbsGeom for Hyperbolic {
@@ -146,36 +145,62 @@ impl AbsGeom for Hyperbolic {
         r.cosh()
     }
 
-    /// Stable: `d = 2·asinh(|p−q| / (2·√((1−|p|²)(1−|q|²))))`.
     fn dist(&self, p: P, q: P) -> f64 {
+        // Poincaré distance (Ratcliffe): sinh(d/2) = |p−q| / √((1−|p|²)(1−|q|²)).
+        // The L1 code carried an extra factor 2 in the denominator — the
+        // Klein-model form pasted into the disk model — so it returned
+        // ≈ d/2 (hyp-45 caught it pinning cosh(dist(0, vertex)) against
+        // the {4,5} circumradius law; L1 had no hyperbolic distance pin).
         let dp = (p - q).length();
         let a = 1.0 - p.dot(p);
         let b = 1.0 - q.dot(q);
-        2.0 * (dp / (2.0 * (a * b).sqrt())).asinh()
+        2.0 * (dp / (a * b).sqrt()).asinh()
     }
 
+    /// Geodesic through two frame points: center solved LINEARLY from the
+    /// orthogonality condition at each endpoint, `a·c = (|a|²+1)/2` and
+    /// `b·c = (|b|²+1)/2` (spike_seam doctrine). The hyperboloid
+    /// cross-product form of this constructor cancels catastrophically
+    /// near LIGHTLIKE planes: a {4,5} patch about a symmetric seed
+    /// carries true DIAMETER edges whose plane cross product is null, and
+    /// normalizing by `sqrt(mink(u,u)) → 0` yielded garbage circles of
+    /// radius ~1e15 (the L2 finding — untested at L1, where no battery
+    /// touched hyperbolic construction). `det = a×b ≈ 0` is exactly the
+    /// diameter/meridian case: return the frame line.
     fn geodesic(&self, a: P, b: P) -> Curve {
-        let va = self.lift_h2(a);
-        let vb = self.lift_h2(b);
-        let mut u = crossm(&va, &vb);
-        let l = mink(&u, &u).max(1e-300).sqrt();
-        u = [u[0] / l, u[1] / l, u[2] / l];
-        if u[2] > 0.0 {
-            u = [-u[0], -u[1], -u[2]];
+        let det = a.x * b.y - a.y * b.x;
+        if det.abs() < 1e-13 {
+            let base = if a.length() > 1e-12 { a } else { b };
+            let l = base.length().max(1e-300);
+            return Curve::Line {
+                n: P::new(-base.y / l, base.x / l),
+                d: 0.0,
+            };
         }
-        self.circle_of(&u)
+        let ba = (a.dot(a) + 1.0) / 2.0;
+        let bb = (b.dot(b) + 1.0) / 2.0;
+        let c = P::new((ba * b.y - a.y * bb) / det, (a.x * bb - ba * b.x) / det);
+        Curve::Circle { c, r: (a - c).length() }
     }
 
+    /// Geodesic from `p` with frame tangent `tau`: center solved from
+    /// `p·c = (|p|²+1)/2` and `tau·c = p·tau` (radius ⟂ tangent, the
+    /// spike_seam doctrine; same conditioning argument as
+    /// [`Self::geodesic`]). `p × tau ≈ 0` is the radial case — the
+    /// diameter through `p`.
     fn geodesic_from_tangent(&self, p: P, tau: Vec2) -> Curve {
-        let v = self.lift_h2(p);
-        let d = self.dlift(p, tau);
-        let mut u = crossm(&v, &d);
-        let l = mink(&u, &u).max(1e-300).sqrt();
-        u = [u[0] / l, u[1] / l, u[2] / l];
-        if u[2] > 0.0 {
-            u = [-u[0], -u[1], -u[2]];
+        let det = p.x * tau.y - p.y * tau.x;
+        if det.abs() < 1e-13 {
+            let l = p.length().max(1e-300);
+            return Curve::Line {
+                n: P::new(-p.y / l, p.x / l),
+                d: 0.0,
+            };
         }
-        self.circle_of(&u)
+        let b1 = (p.dot(p) + 1.0) / 2.0;
+        let b2 = p.x * tau.x + p.y * tau.y;
+        let c = P::new((b1 * tau.y - p.y * b2) / det, (p.x * b2 - b1 * tau.x) / det);
+        Curve::Circle { c, r: (p - c).length() }
     }
 
     /// Conformal frame: frame tangent of the circle at `p` toward `toward`.
@@ -251,41 +276,37 @@ impl AbsGeom for Hyperbolic {
     }
 
     /// Equidistant curve at signed distance `w` (positive = away from the
-    /// frame origin). Geodesics and diameter lines: exact closed forms
-    /// (`{⟨X,u⟩ = −sinh w}` → frame circle center `−u₁₂/(−sinh w − u₃)`,
-    /// radius `cosh w/|sinh w + u₃|`; line: center `−n̂/sinh 2w`, radius
-    /// `|coth 2w|`). General circles: 3-point equidistant construction
-    /// (exact up to double rounding, ~1e-13).
+    /// frame origin). GEODESIC circles (r² = |c|² − 1): the equidistant
+    /// curves share the geodesic's ideal endpoints and form the coaxal
+    /// family `center = c/(1 + s·r·sinh w)`, `radius = r·cosh w/|1 +
+    /// s·r·sinh w|` with `s = −sign(w)` (s = +1 displaces toward the
+    /// origin). Derived by solving `⟨lift(p), u⟩ = ±sinh w` for the geodesic's
+    /// plane normal — exact, axis-verified to 1.2e-15. `den < 0` (the side
+    /// past the chord limit `w = asinh(1/r)`) is the circle flipped
+    /// through the chord line; the closed form remains exact. Diameter
+    /// lines (u = (n, 0)): `{⟨X, u⟩ = −sinh w}` reduces to the frame circle
+    /// `center = −n/sinh w`, `radius = coth w` on the `+n` side (L1 had a
+    /// `sinh 2w` here — off by 2 in the argument; hyp-45's join battery
+    /// foot distances caught it; L1 had no hyperbolic offset test).
+    /// General circles: 3-point equidistant construction (exact up to
+    /// double rounding, ~1e-13).
     fn offset(&self, c: &Curve, w: f64) -> Curve {
         if w == 0.0 {
             return *c;
         }
         match c {
             Curve::Circle { c: cc, r } if (r * r - (cc.dot(*cc) - 1.0)).abs() < 1e-9 => {
-                // geodesic: plane normal from center: u ∝ (c, −(1+|c|²−R²)/2)
-                // with |c|²−R² = 1 → u ∝ (c, −(2−... )/2)... use plane_of.
-                let (u, _) = self.plane_of(c);
-                let sh = w.sinh();
-                let den = -sh - u[2];
-                if den.abs() < 1e-15 {
-                    let l = (u[0] * u[0] + u[1] * u[1]).max(1e-300).sqrt();
-                    return Curve::Line {
-                        n: P::new(u[0] / l, u[1] / l),
-                        d: 0.0,
-                    };
-                }
+                let den = 1.0 - r * w.sinh();
                 Curve::Circle {
-                    c: P::new(-u[0] / den, -u[1] / den),
-                    r: w.cosh() / den.abs(),
+                    c: P::new(cc.x / den, cc.y / den),
+                    r: r * w.cosh() / den.abs(),
                 }
             }
             Curve::Line { n, d } if d.abs() < 1e-15 => {
-                // diameter-line geodesic: hypercycle center −n̂/sinh 2w
-                let s = (2.0 * w).sinh();
-                let lam = -1.0 / s;
+                let s = w.sinh();
                 Curve::Circle {
-                    c: P::new(lam * n.x, lam * n.y),
-                    r: ((2.0 * w).cosh() / s).abs(),
+                    c: P::new(-n.x / s, -n.y / s),
+                    r: (w.cosh() / s).abs(),
                 }
             }
             _ => {

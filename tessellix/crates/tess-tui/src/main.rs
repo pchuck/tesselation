@@ -1151,7 +1151,12 @@ fn export(args: &[String]) -> Result<(), String> {
                 &tess_core::abs::plan(),
                 tess_core::abs::svg_abs::ABS_DEFAULT_PAINT,
             ),
-            other => return Err(format!("abs card '{other}' has no render route at L1")),
+            "hyp-45" => tess_core::abs::svg_abs::render_svg_abs(
+                &tess_core::abs::hyp45_wire_bbox(),
+                &tess_core::abs::hyp45_plan(),
+                tess_core::abs::svg_abs::ABS_DEFAULT_PAINT,
+            ),
+            other => return Err(format!("abs card '{other}' has no render route")),
         };
         std::fs::write(&a.out, svg).map_err(|e| format!("failed to write {}: {e}", a.out))?;
         println!("wrote {} (abs card {})", a.out, card.id);

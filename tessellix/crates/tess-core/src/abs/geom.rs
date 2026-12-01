@@ -103,6 +103,13 @@ pub struct ArcAbs {
     pub a: P,
     pub b: P,
     pub ccw: bool,
+    /// True for a straight CHORD: the geodesic `a → b` is a diameter of
+    /// the model (mirror-axis edges occur exactly in symmetric cards —
+    /// hyp-45's dihedral-4 seed carries them), which has no finite arc
+    /// encoding. `c`/`r` are meaningless and `ccw` irrelevant; the render
+    /// path emits `L`, the batteries assert collinearity instead of a
+    /// discriminant.
+    pub line: bool,
 }
 
 impl ArcAbs {
@@ -110,6 +117,9 @@ impl ArcAbs {
     /// cw arc `a → b` canonicalized to the ccw arc `b → a` (the span of a
     /// cw traversal equals the ccw span of the reverse traversal).
     pub fn span(&self) -> f64 {
+        if self.line {
+            return 0.0;
+        }
         let aa = (self.a.y - self.c.y).atan2(self.a.x - self.c.x);
         let ba = (self.b.y - self.c.y).atan2(self.b.x - self.c.x);
         let t = if self.ccw {
@@ -131,13 +141,60 @@ pub(crate) fn rem2pi(x: f64) -> f64 {
     }
 }
 
-/// One tile face: its three frame vertices and the three bounding wire arcs
-/// (`arcs[i]` runs `verts[i] → verts[(i+1)%3]`); `parity` is the motion
-/// determinant sign (the chamber two-coloring, D7 paint hook).
-#[derive(Clone, Copy, Debug)]
+/// Exact bbox of one encoded arc plus max |p| attained on it. Candidates:
+/// the endpoints, the four axis directions and the direction of the center
+/// itself and its opposite (max-|p| lies on the ray through c — not an
+/// axis direction in general, e.g. c = (2, ±√5)).
+/// (Seed `arc_bbox_and_reach`; shared by the cards' wire bbox.)
+pub(crate) fn arc_bbox_and_reach(arc: &ArcAbs) -> (f64, f64, f64, f64, f64) {
+    if arc.line {
+        // Chord: linear functions attain their extrema at the endpoints.
+        let (x0, x1) = (arc.a.x.min(arc.b.x), arc.a.x.max(arc.b.x));
+        let (y0, y1) = (arc.a.y.min(arc.b.y), arc.a.y.max(arc.b.y));
+        let dmax = arc.a.length().max(arc.b.length());
+        return (x0, x1, y0, y1, dmax);
+    }
+    let two_pi = std::f64::consts::TAU;
+    let aa = (arc.a.y - arc.c.y).atan2(arc.a.x - arc.c.x);
+    let ba = (arc.b.y - arc.c.y).atan2(arc.b.x - arc.c.x);
+    let (aa, span) = if arc.ccw {
+        (aa, ((ba - aa) % two_pi + two_pi) % two_pi)
+    } else {
+        (ba, ((aa - ba) % two_pi + two_pi) % two_pi)
+    };
+    let star = arc.c.y.atan2(arc.c.x);
+    let cands = [0.0, std::f64::consts::FRAC_PI_2, std::f64::consts::PI, 3.0 * std::f64::consts::FRAC_PI_2, star, star + std::f64::consts::PI];
+    let mut angs = vec![aa, aa + span];
+    for t in cands {
+        if ((t - aa) % two_pi + two_pi) % two_pi <= span {
+            angs.push(t);
+        }
+    }
+    let pts: Vec<P> = angs
+        .iter()
+        .map(|t| P::new(arc.c.x + arc.r * t.cos(), arc.c.y + arc.r * t.sin()))
+        .collect();
+    let xs: Vec<f64> = pts.iter().map(|p| p.x).collect();
+    let ys: Vec<f64> = pts.iter().map(|p| p.y).collect();
+    let dmax = pts.iter().map(|p| p.length()).fold(0.0f64, f64::max);
+    (
+        xs.iter().cloned().fold(f64::INFINITY, f64::min),
+        xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
+        ys.iter().cloned().fold(f64::INFINITY, f64::min),
+        ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
+        dmax,
+    )
+}
+
+/// One tile face: its frame vertices and the bounding wire arcs
+/// (`arcs[i]` runs `verts[i] → verts[(i+1)%n]`); `parity` selects the face
+/// paint class (sphere-33: the motion determinant sign, the chamber
+/// two-coloring, D7; hyp-45: BFS depth parity, the ring two-coloring).
+/// Arity is the card's: 3 for the [3,3] chambers, 4 for the {4,5} squares.
+#[derive(Clone, Debug)]
 pub struct FaceAbs {
-    pub verts: [P; 3],
-    pub arcs: [ArcAbs; 3],
+    pub verts: Vec<P>,
+    pub arcs: Vec<ArcAbs>,
     pub parity: bool,
 }
 

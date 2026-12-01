@@ -29,7 +29,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::OnceLock;
 
-use super::geom::{AbsPlan, ArcAbs, FaceAbs, MiterAbs, Model, OffsetAbs, P};
+use super::geom::{
+    arc_bbox_and_reach, AbsPlan, ArcAbs, FaceAbs, MiterAbs, Model, OffsetAbs, P,
+};
 use crate::geometry::BBox;
 
 /// The seed offset (SEED-L1 §1): h_seed = 0.05, strictly inside every cap
@@ -734,6 +736,7 @@ fn parse_arc(fields: &[&str], k: usize) -> (ArcAbs, usize) {
         a: P::new(tok_f(fields[k + 4]), tok_f(fields[k + 5])),
         b: P::new(tok_f(fields[k + 6]), tok_f(fields[k + 7])),
         ccw: fields[k + 8] == "1",
+        line: false,
     };
     (arc, k + 9)
 }
@@ -773,6 +776,7 @@ pub fn parse_plan(stream: &str) -> AbsPlan {
                     a: P::new(tok_f(&f[8]), tok_f(&f[9])),
                     b: P::new(tok_f(&f[10]), tok_f(&f[11])),
                     ccw: f[12] == "1",
+        line: false,
                 };
                 // Endpoint consistency: every element carries the SAME
                 // parsed bytes for a shared vertex (the arc-params check).
@@ -818,6 +822,7 @@ pub fn parse_plan(stream: &str) -> AbsPlan {
                     a: P::new(tok_f(&f[7]), tok_f(&f[8])),
                     b: P::new(tok_f(&f[9]), tok_f(&f[10])),
                     ccw: f[11] == "1",
+        line: false,
                 };
                 offsets.push(OffsetAbs { tile: tok_u(f[1]), wall: tok_u(f[2]), arc });
             }
@@ -830,17 +835,14 @@ pub fn parse_plan(stream: &str) -> AbsPlan {
     let mut faces: Vec<FaceAbs> = Vec::with_capacity(t_lines.len());
     for (ti, ia, ib, ic) in &t_lines {
         let t = [*ia, *ib, *ic];
-        let mut verts = [P::ZERO; 3];
-        for i in 0..3 {
-            verts[i] = vpoint[&t[i]];
-        }
-        let mut arcs = [const { ArcAbs { c: P::ZERO, r: 0.0, a: P::ZERO, b: P::ZERO, ccw: false } }; 3];
+        let verts: Vec<P> = t.iter().map(|i| vpoint[i]).collect();
+        let mut arcs: Vec<ArcAbs> = Vec::with_capacity(3);
         for i in 0..3 {
             let (u, w) = (t[i], t[(i + 1) % 3]);
             let mut arc = *wmap.get(&(u.min(w), u.max(w))).expect("wire arc for tile edge");
             // Orient a = verts[i], b = verts[i+1].
             if !(arc.a.x == verts[i].x && arc.a.y == verts[i].y) {
-                arc = ArcAbs { c: arc.c, r: arc.r, a: arc.b, b: arc.a, ccw: !arc.ccw };
+                arc = ArcAbs { c: arc.c, r: arc.r, a: arc.b, b: arc.a, ccw: !arc.ccw, line: arc.line };
             }
             assert_eq!(
                 (arc.b.x, arc.b.y),
@@ -850,7 +852,7 @@ pub fn parse_plan(stream: &str) -> AbsPlan {
             // The encoded arc follows the geodesic segment (seed
             // arc_pick); near the blow-up vertex its frame span exceeds
             // pi, and the renderer's large-arc flag carries that.
-            arcs[i] = arc;
+            arcs.push(arc);
         }
         let parity = card().dets[*ti] < 0;
         faces.push(FaceAbs { verts, arcs, parity });
@@ -877,45 +879,9 @@ pub fn plan_with_h(h: f64) -> Result<AbsPlan, CapRefusal> {
 }
 
 // ---------------------------------------------------------------------------
-// Exact analytic bbox of the wire layer (seed `arc_bbox_and_reach`).
+// Exact analytic bbox of the wire layer (seed `arc_bbox_and_reach`, landed
+// in super::geom for sharing with the hyp-45 card).
 // ---------------------------------------------------------------------------
-
-/// Exact bbox of one encoded arc plus max |p| attained on it. Candidates:
-/// the endpoints, the four axis directions and the direction of the center
-/// itself and its opposite (max-|p| lies on the ray through c — not an
-/// axis direction in general, e.g. c = (2, ±√5)).
-pub(crate) fn arc_bbox_and_reach(arc: &ArcAbs) -> (f64, f64, f64, f64, f64) {
-    let two_pi = std::f64::consts::TAU;
-    let aa = (arc.a.y - arc.c.y).atan2(arc.a.x - arc.c.x);
-    let ba = (arc.b.y - arc.c.y).atan2(arc.b.x - arc.c.x);
-    let (aa, span) = if arc.ccw {
-        (aa, ((ba - aa) % two_pi + two_pi) % two_pi)
-    } else {
-        (ba, ((aa - ba) % two_pi + two_pi) % two_pi)
-    };
-    let star = arc.c.y.atan2(arc.c.x);
-    let cands = [0.0, std::f64::consts::FRAC_PI_2, std::f64::consts::PI, 3.0 * std::f64::consts::FRAC_PI_2, star, star + std::f64::consts::PI];
-    let mut angs = vec![aa, aa + span];
-    for t in cands {
-        if ((t - aa) % two_pi + two_pi) % two_pi <= span {
-            angs.push(t);
-        }
-    }
-    let pts: Vec<P> = angs
-        .iter()
-        .map(|t| P::new(arc.c.x + arc.r * t.cos(), arc.c.y + arc.r * t.sin()))
-        .collect();
-    let xs: Vec<f64> = pts.iter().map(|p| p.x).collect();
-    let ys: Vec<f64> = pts.iter().map(|p| p.y).collect();
-    let dmax = pts.iter().map(|p| p.length()).fold(0.0f64, f64::max);
-    (
-        xs.iter().cloned().fold(f64::INFINITY, f64::min),
-        xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
-        ys.iter().cloned().fold(f64::INFINITY, f64::min),
-        ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
-        dmax,
-    )
-}
 
 /// The analytic bbox of the wire layer at the seed offset: x in
 /// [-(3+√10), 2+√10], y in ±(√5+√10); max frame radius exactly 3+√10
@@ -937,6 +903,7 @@ pub fn wire_bbox() -> BBox {
             a: P::new(tok_f(&f[8]), tok_f(&f[9])),
             b: P::new(tok_f(&f[10]), tok_f(&f[11])),
             ccw: f[12] == "1",
+        line: false,
         };
         let (x0, x1, y0, y1, _) = arc_bbox_and_reach(&arc);
         bbox = BBox {
@@ -2398,6 +2365,7 @@ mod oracle_battery {
                             a: P::new(tok_f(f[8]), tok_f(f[9])),
                             b: P::new(tok_f(f[10]), tok_f(f[11])),
                             ccw: f[12] == "1",
+        line: false,
                         },
                     });
                 }
@@ -2426,6 +2394,7 @@ mod oracle_battery {
                             a: P::new(tok_f(f[7]), tok_f(f[8])),
                             b: P::new(tok_f(f[9]), tok_f(f[10])),
                             ccw: f[11] == "1",
+        line: false,
                         },
                     });
                 }
