@@ -1,15 +1,17 @@
 # AGENTS.md
 
 Instructions for AI agents working in this repo. The project lives in
-`tessellix/` and is hosted on GitHub as `pchuck/tesselation`. The git
-root is `/workspace` (the repo was re-initialized as a single squashed
-commit when it moved to GitHub); the original per-tiling commit history
-is archived, gitignored, in `tessellix/.git.bak/`.
+`tessellix/` and is hosted on GitHub as `pchuck/tesselation`. The repo
+was re-initialized as a single squashed commit when it moved to GitHub;
+the original per-tiling commit-history archive (`tessellix/.git.bak/`)
+no longer exists on disk. Fleet-orchestration rules — the program
+charter, tier parallelism, worktree/landing protocol, harness and GUI
+discipline — live in the repo-root `AGENTS.md`.
 
 ## Commands
 
 ```sh
-cargo test --workspace        # full suite; must stay green
+cargo test --workspace        # full suite (~2.7k tests; tens of minutes on the shared dev box — run it in the background); must stay green
 cargo test -p tess-tilings <test_name>   # single test
 cargo check --workspace --all-targets  # convention: ZERO warnings, test targets included (enforced on every commit)
 
@@ -195,8 +197,7 @@ the commit-message body; the orchestrator writes the final
 
 - One commit per tiling, message `M<n>: <name> tiling (<vertex figure>)`
   with a body stating the lattice, cell contents, and the verification
-  performed (worked examples in the archived `tessellix/.git.bak/`
-  history; the tiling's family doc `docs/families/<family>.md` records
+  performed (the tiling's family doc `docs/families/<family>.md` records
   the same per-tiling details).
 - Keep `cargo check --workspace --all-targets` warning-free (the
   `--all-targets` matters: plain `cargo check` skips `#[cfg(test)]`
@@ -214,8 +215,9 @@ the commit-message body; the orchestrator writes the final
   Verification scripts (rth_check.py, tt12_*, th13_check.py, svg2png.py —
   a stdlib SVG→PNG rasterizer for inspecting exports) were kept there and
   are the templates to copy.
-- Python 3.11, **stdlib only** (no shapely/PIL/cairosvg). Cap experiments
-  at ~240 s.
+- Python 3.12, **stdlib first** (no shapely/cairosvg; PIL is installed on
+  the dev host and recent battery pixel-censuses use it — verify imports
+  before relying on them). Cap experiments at ~240 s.
 - Long shell/commit messages can be garbled by transcript rendering —
   always re-verify file/commit state on disk after big writes
   (`grep -c`, `wc -l`, `git log -1 --format=%B`).
