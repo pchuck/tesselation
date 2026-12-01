@@ -230,6 +230,34 @@ pub struct GuiApp {
     /// pass for visible cards only — generating all 63 up front would
     /// stall the first frame.
     card_textures: HashMap<String, egui::TextureHandle>,
+    /// The async tab-load channel (the production [`GuiApp::new_lazy`]
+    /// only): `Some(rx)` while the ≈36 s `browse_tabs_with` is still
+    /// running on its worker thread, `None` in the synchronous
+    /// [`GuiApp::new`] / test path and once the tab list has landed
+    /// (consumed by [`GuiApp::poll_async_work`]).
+    tabs_rx: Option<std::sync::mpsc::Receiver<Vec<tess_core::Tab>>>,
+    /// Preview jobs the worker pool is currently rasterizing, keyed
+    /// exactly like [`card_textures`]. A key enters on enqueue and
+    /// leaves on upload (or when a real preview-mode or card-size
+    /// change invalidates it: [`GuiApp::set_preview_mode`] /
+    /// [`GuiApp::set_card_target_w_impl`]). A result arriving for a
+    /// key NOT in this set is stale (invalidated after send) — it is
+    /// dropped, never uploaded, and re-enqueued under the new key on
+    /// the card's next visible pass, so nothing is double-generated
+    /// and nothing stale reaches the cache.
+    in_flight: std::collections::HashSet<String>,
+    /// The preview worker pool's per-worker job channels (F1): empty in
+    /// tests (card textures stay synchronous there — the headless grid
+    /// tests assert on the rasterized image) and until the first
+    /// production grid pass; non-empty once the pool is up. The UI
+    /// thread holds the N senders and round-robins enqueues across them
+    /// ([`GuiApp::preview_rr`]); dropping the app drops every sender,
+    /// which disconnects every worker's receiver and the threads exit.
+    /// The matching finished-job receiver is [`GuiApp::preview_rx`].
+    preview_txs: Vec<std::sync::mpsc::Sender<PreviewJob>>,
+    /// Round-robin index for fanning out new jobs across the pool.
+    preview_rr: usize,
+    preview_rx: Option<std::sync::mpsc::Receiver<(String, egui::ColorImage)>>,
     /// Current card target width for the browse grid (1.0× =
     /// [`CARD_TARGET_W`]). Ctrl+wheel / trackpad pinch (egui's
     /// `zoom_delta` — egui diverts ctrl-scroll away from scrolling, so
@@ -752,6 +780,127 @@ fn preview_params_str(specs: &[ParamSpec], params: &ParamSet) -> String {
         .join(",")
 }
 
+/// The preview worker pool's size (F1): card previews rasterize on
+/// these threads in parallel, so the first grid pass never blocks the
+/// first paint. 8 fills a visible band of ~11-16 cards in a few
+/// waves on a multi-core machine without starving the UI thread
+/// (each job is single-threaded tess-core work).
+const PREVIEW_WORKERS: usize = 8;
+
+/// One preview job in the worker pool's queue. The key is the exact
+/// [`card_key`] — `(id, params, effective preview mode, size)` — so it
+/// carries everything the pipeline needs, and the invalidation
+/// invariant rides on it: a job whose key is no longer in
+/// [`GuiApp::in_flight`] when it arrives (invalidated by a mode or
+/// size change after the send) is dropped, never uploaded, and the
+/// card re-enqueues under the fresh key on its next visible pass.
+struct PreviewJob {
+    key: String,
+    id: &'static str,
+    mode: ColorMode,
+    w: u32,
+    h: u32,
+}
+
+/// The preview pixel pipeline, shared by the synchronous path
+/// ([`GuiApp::preview_texture`]) and the worker pool: ±10-unit probe
+/// → preview window → shrink-retry → ramp → raster → `ColorImage`.
+/// Pure tess-core work — no egui `Context` — so it runs on any thread:
+/// the synchronous path loads the resulting image in-frame, the
+/// workers send it over the pool channel and [`GuiApp::poll_async_work`]
+/// uploads it in-frame. The `glb-binary-n7` depth pin rides in via
+/// [`preview_params`], exactly as in the synchronous path.
+fn preview_image(
+    registry: &tess_core::Registry,
+    id: &str,
+    mode: ColorMode,
+    w: u32,
+    h: u32,
+) -> egui::ColorImage {
+    let tiling = registry.get(id).expect("card id must be registered");
+    let params = ParamSet::default_for(tiling.params());
+    let preview_params = preview_params(&params, tiling.id());
+    let aspect = f64::from(w) / f64::from(h.max(1));
+    let probe = tiling.generate(&params, &tess_core::Query {
+        region: tess_core::BBox::new(
+            tess_core::Vec2::new(-10.0, -10.0),
+            tess_core::Vec2::new(10.0, 10.0),
+        ),
+    });
+    let mut window = tess_core::app::preview_window(
+        probe.periodic,
+        tess_core::app::mean_tile_side(&probe.tiles),
+        aspect,
+    );
+    let mut result = tiling.generate(&preview_params, &tess_core::Query { region: window });
+    let mut shrink = 0.4;
+    while result.message.is_some() && shrink > 0.05 {
+        let cx = (window.min.x + window.max.x) / 2.0;
+        let cy = (window.min.y + window.max.y) / 2.0;
+        let hx = (window.max.x - window.min.x) / 2.0 * shrink;
+        let hy = (window.max.y - window.min.y) / 2.0 * shrink;
+        window = tess_core::BBox::new(
+            tess_core::Vec2::new(cx - hx, cy - hy),
+            tess_core::Vec2::new(cx + hx, cy + hy),
+        );
+        result = tiling.generate(&preview_params, &tess_core::Query { region: window });
+        shrink *= 0.4;
+    }
+    // Ramp selection, once per mode (mirroring `paint::tile_rgb`'s
+    // match): the fixed 8-entry rainbow-only map was hazard 2 —
+    // every non-rainbow mode rendered rainbow. Each mode shades
+    // from its own categorical ramp; `Single`(→`Proto` fallback)/
+    // `Pattern`/`Proto`/`Shape` fall back to the shared rainbow
+    // `PALETTE`.
+    let ramp: &[u32] = match mode {
+        ColorMode::Gray => &paint::GRAY_PALETTE,
+        ColorMode::PatternGray => &paint::PATTERN_GRAY_PALETTE,
+        ColorMode::Role => &paint::ROLE_PALETTE,
+        ColorMode::Metatile => &paint::METATILE_PALETTE,
+        ColorMode::Orientation => &paint::ORIENTATION_PALETTE,
+        ColorMode::Level => &paint::LEVEL_PALETTE,
+        ColorMode::Orbit => &paint::ORBIT_PALETTE,
+        _ => &paint::PALETTE,
+    };
+    // Identity palette with one entry per slot of the selected
+    // ramp: raster outputs a slot index in `0..ramp.len()` and the
+    // pixel loop maps it through the ramp.
+    let identity: Vec<u8> = (0..ramp.len()).map(|i| i as u8).collect();
+    let raster = if result.tiles.is_empty() {
+        None
+    } else {
+        Some(tess_core::raster::raster(
+            &result.tiles,
+            &window,
+            w,
+            h,
+            mode,
+            &identity,
+        ))
+    };
+    let (br, bgr, bb) = paint::rgb(paint::BORDER);
+    let (ar, ag, ab) = paint::rgb(paint::BACKGROUND);
+    let mut pixels = vec![0u8; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let idx = raster
+                .as_ref()
+                .map_or(tess_core::raster::GAP, |r| r.at(x, y));
+            let (r, g, b) = match idx {
+                tess_core::raster::BORDER => (br, bgr, bb),
+                tess_core::raster::GAP => (ar, ag, ab),
+                i => paint::rgb(ramp[i as usize]),
+            };
+            let o = ((y * w + x) as usize) * 4;
+            pixels[o] = r;
+            pixels[o + 1] = g;
+            pixels[o + 2] = b;
+            pixels[o + 3] = 255;
+        }
+    }
+    egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &pixels)
+}
+
 /// Character-safe truncation with an ellipsis (descriptions contain
 /// non-ASCII characters, e.g. the en dash in "Ammann–Beenker", so byte
 /// slicing is not allowed).
@@ -878,23 +1027,49 @@ fn strip_citation(summary: &str, citation: Option<&str>) -> String {
 }
 
 impl GuiApp {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn new() -> Self {
+        // The synchronous constructor: builds the full 12-tab browse
+        // table inline (≈ 36 CPU-s). This is the test path — the
+        // headless grid tests need the complete registry in the very
+        // first pass, so the build runs here, before any frame. The
+        // production path defers the same work to a worker thread via
+        // [`GuiApp::new_lazy`] (F1: first paint in ≪ 2 s).
+        let mut this = Self::new_unloaded();
+        this.apply_tabs(
+            tess_core::browse_tabs_with(this.app.registry(), tess_tilings::classification),
+        );
+        this
+    }
+
+    /// The production constructor: NO tab work before the first frame
+    /// (F1 — the window + UI shell map in well under 2 s; the old
+    /// synchronous `new()` burned ≈ 40.5 CPU-s before first paint, of
+    /// which ≈ 36.4 was this very table). The worker thread lands the
+    /// tab list through [`GuiApp::poll_async_work`], and the Browse
+    /// surface draws a placeholder band until it does. `ctx` is a clone
+    /// of the eframe context (cheap `Arc`) so the tab-load worker can
+    /// `request_repaint` from its own thread when the list arrives —
+    /// the eframe loop is event-driven (idle after baseline ≈ 0 CPU),
+    /// so without that cross-thread wake-up a landed tab list would sit
+    /// unpolled behind the placeholder band.
+    pub fn new_lazy(ctx: &egui::Context) -> Self {
+        let mut this = Self::new_unloaded();
+        this.start_tab_load(ctx);
+        this
+    }
+
+    /// The shared construction: everything except the tab list. Both
+    /// constructors build the `App` (selected tiling, the zoom label's
+    /// 100% baseline) and the full field set; the tab list is filled by
+    /// [`GuiApp::apply_tabs`] — synchronously by [`GuiApp::new`], by
+    /// the worker thread on [`GuiApp::new_lazy`]'s poll.
+    fn new_unloaded() -> Self {
         let app = tess_core::App::new(tess_tilings::registry(), 60.0);
         // The zoom label's 100% baseline: the construction zoom (the
         // render bar has no other record of "default zoom").
         let zoom_default = app.viewport.zoom;
-        // The classification table drives the declared tab sort orders
-        // (pentagon types, 2-uniform configurations, Laves ranks,
-        // wallpaper crystal systems) and supplies each card's schema.
-        let tabs =
-            tess_core::browse_tabs_with(app.registry(), tess_tilings::classification);
         let selected = app.selected_id().to_string();
-        let active_tab = tabs
-            .iter()
-            .position(|t| t.cards.iter().any(|c| c.id == selected))
-            .unwrap_or(0);
-        let mut tab_selected = vec![None; tabs.len()];
-        tab_selected[active_tab] = Some(selected.clone());
         Self {
             app,
             mode: GuiMode::Browse,
@@ -902,14 +1077,14 @@ impl GuiApp {
             meta: None,
             render_cache: None,
             render_cache_misses: 0,
-            tabs,
-            active_tab,
-            tab_selected,
+            tabs: Vec::new(),
+            active_tab: 0,
+            tab_selected: Vec::new(),
             exp_tab: false,
             exp_cursor: 0,
             exp_render: None,
             search_at_jump: String::new(),
-            last_highlighted: (active_tab, selected),
+            last_highlighted: (0, selected),
             card_textures: HashMap::new(),
             card_target_w: CARD_TARGET_W,
             search: String::new(),
@@ -931,7 +1106,108 @@ impl GuiApp {
             preview_mode_rects: Vec::new(),
             center_input: String::new(),
             center_set_rect: None,
+            tabs_rx: None,
+            in_flight: std::collections::HashSet::new(),
+            preview_txs: Vec::new(),
+            preview_rr: 0,
+            preview_rx: None,
         }
+    }
+
+    /// Fold a fresh tab list into the app: the active tab is the one
+    /// holding the selected tiling (the classification table drives the
+    /// declared tab sort orders — pentagon types, 2-uniform
+    /// configurations, Laves ranks, wallpaper crystal systems — and
+    /// supplies each card's schema), the per-tab selection memory starts
+    /// with that card, and the scroll-to-visible guard is seeded so the
+    /// landing tab does not double-scroll on its first frame. Used by
+    /// both the synchronous `new()` and the worker's arrival.
+    fn apply_tabs(&mut self, tabs: Vec<tess_core::Tab>) {
+        let selected = self.app.selected_id().to_string();
+        let active_tab = tabs
+            .iter()
+            .position(|t| t.cards.iter().any(|c| c.id == selected))
+            .unwrap_or(0);
+        let mut tab_selected = vec![None; tabs.len()];
+        tab_selected[active_tab] = Some(selected.clone());
+        self.last_highlighted = (active_tab, selected);
+        self.active_tab = active_tab;
+        self.tab_selected = tab_selected;
+        self.tabs = tabs;
+    }
+
+    /// Start the production tab load (F1): a worker thread builds its
+    /// own registry (≈ 0.02 s, off the UI thread) and computes the
+    /// full 12-tab browse table — the ≈ 36.4 CPU-s that used to be the
+    /// whole pre-window stall. The result lands on `tabs_rx`;
+    /// [`GuiApp::poll_async_work`] consumes it on arrival. Tests never
+    /// call this (they build the tabs synchronously via `new()`).
+    fn start_tab_load(&mut self, wake: &egui::Context) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let wake = wake.clone();
+        std::thread::Builder::new()
+            .name("tess-tab-load".into())
+            .spawn(move || {
+                let registry = tess_tilings::registry();
+                let tabs =
+                    tess_core::browse_tabs_with(&registry, tess_tilings::classification);
+                if tx.send(tabs).is_ok() {
+                    // Cross-thread wake-up: the UI may be idle when the
+                    // ≈ 36 CPU-s build finishes; without this repaint
+                    // request the frame that polls `tabs_rx` never comes.
+                    wake.request_repaint();
+                }
+            })
+            .expect("tab-load worker spawn");
+        self.tabs_rx = Some(rx);
+    }
+
+    /// The async work poll, run at the top of every frame (F1):
+    ///
+    /// * **Tab list** — the tab-load worker's `Vec<Tab>` lands here the
+    ///   frame after its ≈ 36 CPU-s build; the Browse surface switches
+    ///   from the placeholder band to the real tab row + grid in that
+    ///   very frame.
+    /// * **Preview jobs** — the worker pool's finished rasters are
+    ///   uploaded in-frame (`egui::TextureHandle`s must be created on
+    ///   the UI thread) and keyed into `card_textures`. A result whose
+    ///   key is no longer in `in_flight` was invalidated after its job
+    ///   was sent (a preview-mode or card-size change) — it is dropped,
+    ///   never uploaded, so stale keys can't enter the cache and the
+    ///   card re-enqueues under the fresh key on its next visible pass.
+    ///   No double generation: a key re-enters `in_flight` only after
+    ///   its texture is gone from the cache.
+    fn poll_async_work(&mut self, ctx: &egui::Context) {
+        if let Some(rx) = self.tabs_rx.take() {
+            match rx.try_recv() {
+                Ok(tabs) => self.apply_tabs(tabs),
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.tabs_rx = Some(rx);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
+            }
+        }
+        if let Some(rx) = self.preview_rx.as_ref() {
+            while let Ok((key, img)) = rx.try_recv() {
+                if self.in_flight.remove(&key) {
+                    let handle = ctx.load_texture(
+                        key.as_str(),
+                        img,
+                        egui::TextureOptions::LINEAR,
+                    );
+                    self.card_textures.insert(key, handle);
+                }
+            }
+        }
+        // Wake policy (F1): the UI thread requests NO repaints of its
+        // own here. Every worker — the tab loader and each preview
+        // pool thread — calls `request_repaint` the moment it sends a
+        // result, and that cross-thread wake-up is what drives the
+        // frame that polls it. A poll-side "repaint while anything is
+        // in flight" would spin the event loop at full rate for as long
+        // as the slowest job runs (the pinned `glb-binary-n7` card is
+        // ≈ 30 CPU-s in debug) and would burn idle UI-thread layout
+        // with nothing on screen to show for it.
     }
 
     /// The shared params fingerprint: every current parameter value as
@@ -976,6 +1252,11 @@ impl GuiApp {
 
 impl eframe::App for GuiApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // The async work poll: tab-list arrival (the F1 deferral) and
+        // preview-job uploads (progressive card fill). Runs every frame
+        // before any surface draw; a no-op for the synchronous test
+        // path (both channels are `None`).
+        self.poll_async_work(ctx);
         egui::TopBottomPanel::top("titlebar").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("tessellix");
@@ -1374,6 +1655,24 @@ impl GuiApp {
             Self::release_tab_focus(ctx);
             return;
         }
+        // The async constructor (F1): the tab table is still building
+        // on its worker thread (≈ 36 CPU-s). Show a placeholder band
+        // instead of the grid — every tab-indexing helper below
+        // (`browse_keys`, `search_jump`, `draw_tab_row`,
+        // `draw_card_grid`) is unreachable while `self.tabs` is empty,
+        // so this single guard covers the whole pending state. The
+        // window + shell are already painted — that is the first-paint
+        // win; the grid fills the moment the list lands.
+        if self.tabs.is_empty() {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.add_space(24.0);
+                ui.label(
+                    egui::RichText::new("loading tiling index…").weak(),
+                );
+            });
+            Self::release_tab_focus(ctx);
+            return;
+        }
         // Card-size controls, consumed BEFORE the scroll area is
         // created. Ctrl+wheel and trackpad pinch arrive through egui's
         // `zoom_delta()` (egui 0.29 diverts ctrl/cmd-scroll away from
@@ -1452,6 +1751,12 @@ impl GuiApp {
             let suffix = format!("|{iw}x{ih}");
             self.card_textures
                 .retain(|k, _| k.ends_with(&suffix));
+            // Same prune for jobs already handed to the workers:
+            // old-size results are dropped on arrival (their key is
+            // no longer in `in_flight`), and the card re-enqueues
+            // under the fresh size on its next visible pass.
+            self.in_flight
+                .retain(|k| k.ends_with(&suffix));
         }
     }
 
@@ -1496,6 +1801,13 @@ impl GuiApp {
         if self.preview_mode != m {
             self.preview_mode = m;
             self.card_textures.clear();
+            // Discard in-flight preview jobs for the old mode too: their
+            // keys embed the old effective mode, so they are no longer in
+            // `in_flight` when they arrive — `poll_async_work` drops them
+            // (never uploaded), and the cards re-enqueue under the new
+            // mode on their next visible pass (once per (card, mode) per
+            // session; no double generation).
+            self.in_flight.clear();
         }
         self.app.color_mode = m.unwrap_or_else(|| self.app.tiling().default_color_mode());
     }
@@ -2271,6 +2583,14 @@ impl GuiApp {
         // Geometry diagnostics for the headless pass test: record the
         // rects of THIS pass only, so assertions read the last pass.
         self.card_rects.clear();
+        // F1: the preview pool starts with the first grid pass (the
+        // tabs have landed by then — `draw_browse` guards the pending
+        // state). Gated on `!cfg!(test)` so the headless grid tests
+        // keep their synchronous textures (`draw_card` falls back to
+        // the sync path while `preview_txs` is empty).
+        if !cfg!(test) && self.preview_txs.is_empty() {
+            self.start_preview_pool(ctx);
+        }
         let tab = &self.tabs[self.active_tab];
         // Owned snapshot of the filtered, in-order cards. The grid
         // closure below needs `&mut self` (texture cache, selection),
@@ -2414,8 +2734,12 @@ impl GuiApp {
         // Lazy texture generation: generate (or reuse) the texture only
         // when the card's rect is near the scroll area's clip rect, so
         // the first frame pays only for the cards actually in view.
+        // Production runs this through the async path (F1): a miss
+        // enqueues the preview on the worker pool and the card shows
+        // its dim placeholder until the texture is uploaded in-frame;
+        // without a pool (tests) it is exactly the synchronous path.
         let handle = if ui.clip_rect().expand(32.0).intersects(card_rect) {
-            Some(self.card_texture(ctx, card, img.0, img.1))
+            self.card_texture_async(ctx, card, img.0, img.1)
         } else {
             None
         };
@@ -2459,7 +2783,17 @@ impl GuiApp {
                 content.add(egui::Image::from_texture(h).fit_to_exact_size(img_size));
             }
             None => {
-                content.allocate_exact_size(img_size, egui::Sense::hover());
+                let (r, _) = content.allocate_exact_size(img_size, egui::Sense::hover());
+                // Async pending preview (production only): a dim fill
+                // in the same slot, so an in-flight card reads as
+                // "rendering" rather than an empty hole. Gated on the
+                // pool being live — the no-pool (test) path keeps the
+                // historical shape stream exactly.
+                if !self.preview_txs.is_empty() {
+                    content
+                        .painter()
+                        .rect_filled(r, 4.0, egui::Color32::from_rgb(36, 39, 47));
+                }
             }
         }
         content.add_space(CARD_ROW_SPX);
@@ -2587,6 +2921,109 @@ impl GuiApp {
         self.preview_texture(ctx, card.id, w, h)
     }
 
+    /// The production (F1) card texture: a cache hit returns the
+    /// handle immediately; a miss ENQUEUEs the preview job on the
+    /// worker pool and returns `None` — the card's placeholder arm
+    /// draws its body in the meantime, and
+    /// [`GuiApp::poll_async_work`] uploads the result in-frame when
+    /// it lands. No double generation: a key is enqueued only while
+    /// it is in neither `card_textures` nor `in_flight`, and once
+    /// uploaded it stays cached for the session (a tab switch
+    /// away/back hits the cache — the cache is global, keyed by
+    /// `(card, params, mode, size)`). The no-pool fallback (tests —
+    /// the pool start is `cfg!(test)`-gated — or before the first
+    /// grid pass) keeps the exact synchronous behavior.
+    fn card_texture_async(
+        &mut self,
+        ctx: &egui::Context,
+        card: &tess_core::CardMeta,
+        w: u32,
+        h: u32,
+    ) -> Option<egui::TextureHandle> {
+        let tiling = self
+            .app
+            .registry()
+            .get(card.id)
+            .expect("card id must be registered");
+        let params = ParamSet::default_for(tiling.params());
+        let preview_params = preview_params(&params, tiling.id());
+        let params_str = preview_params_str(tiling.params(), &preview_params);
+        let mode = self.card_preview_mode(tiling).preview_mode();
+        let key = card_key(card.id, &params_str, mode, w, h);
+        if let Some(t) = self.card_textures.get(&key) {
+            return Some(t.clone());
+        }
+        if !self.preview_txs.is_empty() {
+            if !self.in_flight.contains(&key) {
+                self.in_flight.insert(key.clone());
+                let n = self.preview_txs.len();
+                let idx = self.preview_rr % n;
+                self.preview_rr = idx.wrapping_add(1);
+                let _ = self.preview_txs[idx].send(PreviewJob {
+                    key: key.clone(),
+                    id: card.id,
+                    mode,
+                    w,
+                    h,
+                });
+            }
+            None
+        } else {
+            // No pool (tests): synchronous generation, byte-identical
+            // to the historical path.
+            Some(self.card_texture(ctx, card, w, h))
+        }
+    }
+
+    /// Start the preview worker pool (F1): `PREVIEW_WORKERS` std
+    /// threads, each with its own registry (≈ 0.02 s), rasterizing
+    /// previews off the UI thread and sending `(key, ColorImage)`
+    /// results over the channel; [`GuiApp::poll_async_work`] uploads
+    /// them in-frame. The UI thread holds the N per-worker job
+    /// `Sender`s in `preview_txs` — dropping the app drops all of
+    /// them, disconnecting every worker's `recv` and exiting the
+    /// threads. Started once, on the first production grid pass (by
+    /// which point the tab list has landed); tests never start it (the
+    /// start site is `cfg!(test)`-gated), so the headless grid tests
+    /// keep their synchronous textures. `ctx` is a clone of the eframe
+    /// context so each worker can `request_repaint` from its own thread
+    /// after sending a result — the loop is event-driven (no continuous
+    /// repaint), so a finished job must wake the UI thread or its
+    /// `ColorImage` would sit in the channel until the next user input.
+    fn start_preview_pool(&mut self, ctx: &egui::Context) {
+        // One job channel PER worker (fan-out). mpsc receivers are not
+        // cloneable, so the UI thread holds the N job `Sender`s and
+        // round-robins enqueues across them ([`GuiApp::card_texture_async`]).
+        // Each worker owns its own `Receiver` and pulls until its sender
+        // is dropped (app close → all `preview_txs` drop → every worker's
+        // `recv` disconnects → the threads exit). Results funnel to a
+        // single `res_rx` the UI thread polls in-frame.
+        let (res_tx, res_rx) = std::sync::mpsc::channel::<(String, egui::ColorImage)>();
+        for _ in 0..PREVIEW_WORKERS {
+            let (wtx, wrx) = std::sync::mpsc::channel::<PreviewJob>();
+            let res_tx = res_tx.clone();
+            let wake = ctx.clone();
+            std::thread::Builder::new()
+                .name("tess-preview".into())
+                .spawn(move || {
+                    let registry = tess_tilings::registry();
+                    while let Ok(job) = wrx.recv() {
+                        let img = preview_image(&registry, job.id, job.mode, job.w, job.h);
+                        if res_tx.send((job.key, img)).is_err() {
+                            break;
+                        }
+                        // Cross-thread wake-up: upload happens in the
+                        // very next frame, not on the next user input.
+                        wake.request_repaint();
+                    }
+                })
+                .expect("preview worker spawn");
+            self.preview_txs.push(wtx);
+        }
+        drop(res_tx);
+        self.preview_rx = Some(res_rx);
+    }
+
     /// The shared preview raster path of the card grid and the
     /// EXPERIMENTAL pane: generate tiling `id` at exactly `w`×`h`,
     /// cached per `(id, preview params, mode, size)`. The exact pixel
@@ -2613,89 +3050,8 @@ impl GuiApp {
         if let Some(t) = self.card_textures.get(&key) {
             return t.clone();
         }
-        let aspect = f64::from(w) / f64::from(h.max(1));
-        let probe = tiling.generate(&params, &tess_core::Query {
-            region: tess_core::BBox::new(
-                tess_core::Vec2::new(-10.0, -10.0),
-                tess_core::Vec2::new(10.0, 10.0),
-            ),
-        });
-        let mut window = tess_core::app::preview_window(
-            probe.periodic,
-            tess_core::app::mean_tile_side(&probe.tiles),
-            aspect,
-        );
-        let mut result = tiling.generate(&preview_params, &tess_core::Query { region: window });
-        let mut shrink = 0.4;
-        while result.message.is_some() && shrink > 0.05 {
-            let cx = (window.min.x + window.max.x) / 2.0;
-            let cy = (window.min.y + window.max.y) / 2.0;
-            let hx = (window.max.x - window.min.x) / 2.0 * shrink;
-            let hy = (window.max.y - window.min.y) / 2.0 * shrink;
-            window = tess_core::BBox::new(
-                tess_core::Vec2::new(cx - hx, cy - hy),
-                tess_core::Vec2::new(cx + hx, cy + hy),
-            );
-            result = tiling.generate(&preview_params, &tess_core::Query { region: window });
-            shrink *= 0.4;
-        }
-        // Ramp selection, once per mode (mirroring `paint::tile_rgb`'s
-        // match): the fixed 8-entry rainbow-only map was hazard 2 —
-        // every non-rainbow mode rendered rainbow. Each mode shades
-        // from its own categorical ramp; `Single`(→`Proto` fallback)/
-        // `Pattern`/`Proto`/`Shape` fall back to the shared rainbow
-        // `PALETTE`.
-        let ramp: &[u32] = match mode {
-            ColorMode::Gray => &paint::GRAY_PALETTE,
-            ColorMode::PatternGray => &paint::PATTERN_GRAY_PALETTE,
-            ColorMode::Role => &paint::ROLE_PALETTE,
-            ColorMode::Metatile => &paint::METATILE_PALETTE,
-            ColorMode::Orientation => &paint::ORIENTATION_PALETTE,
-            ColorMode::Level => &paint::LEVEL_PALETTE,
-            ColorMode::Orbit => &paint::ORBIT_PALETTE,
-            _ => &paint::PALETTE,
-        };
-        // Identity palette with one entry per slot of the selected
-        // ramp: raster outputs a slot index in `0..ramp.len()` and the
-        // pixel loop maps it through the ramp.
-        let identity: Vec<u8> = (0..ramp.len()).map(|i| i as u8).collect();
-        let raster = if result.tiles.is_empty() {
-            None
-        } else {
-            Some(tess_core::raster::raster(
-                &result.tiles,
-                &window,
-                w,
-                h,
-                mode,
-                &identity,
-            ))
-        };
-        let (br, bgr, bb) = paint::rgb(paint::BORDER);
-        let (ar, ag, ab) = paint::rgb(paint::BACKGROUND);
-        let mut pixels = vec![0u8; (w * h * 4) as usize];
-        for y in 0..h {
-            for x in 0..w {
-                let idx = raster
-                    .as_ref()
-                    .map_or(tess_core::raster::GAP, |r| r.at(x, y));
-                let (r, g, b) = match idx {
-                    tess_core::raster::BORDER => (br, bgr, bb),
-                    tess_core::raster::GAP => (ar, ag, ab),
-                    i => paint::rgb(ramp[i as usize]),
-                };
-                let o = ((y * w + x) as usize) * 4;
-                pixels[o] = r;
-                pixels[o + 1] = g;
-                pixels[o + 2] = b;
-                pixels[o + 3] = 255;
-            }
-        }
-        let handle = ctx.load_texture(
-            key.clone(),
-            egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &pixels),
-            egui::TextureOptions::LINEAR,
-        );
+        let img = preview_image(self.app.registry(), id, mode, w, h);
+        let handle = ctx.load_texture(key.clone(), img, egui::TextureOptions::LINEAR);
         self.card_textures.insert(key, handle.clone());
         handle
     }
@@ -3332,6 +3688,15 @@ mod tests {
             preview_mode_rects: Vec::new(),
             center_input: String::new(),
             center_set_rect: None,
+            // The async fields stay in their test defaults: no pending
+            // tab load (the fixture tabs above are already loaded) and
+            // no worker pool (card textures stay synchronous in the
+            // headless passes — the pool start is `cfg!(test)`-gated).
+            tabs_rx: None,
+            in_flight: std::collections::HashSet::new(),
+            preview_txs: Vec::new(),
+            preview_rr: 0,
+            preview_rx: None,
         }
     }
 

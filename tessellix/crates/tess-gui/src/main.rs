@@ -14,7 +14,15 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(|cc| {
             cc.egui_ctx.set_visuals(egui::Visuals::dark());
-            Ok(Box::new(ui::GuiApp::new()))
+            // F1 (async first paint): `new_lazy` does NOT build the
+            // 12-tab browse table before the first frame (the old
+            // synchronous `new()` burned ≈ 40.5 CPU-s — of which
+            // ≈ 36.4 was that table — before the window even mapped).
+            // The tab table lands on a worker thread and the Browse
+            // surface draws a placeholder band until it does; card
+            // previews fill progressively on the worker pool. The test
+            // path keeps `new()` (synchronous, full registry up front).
+            Ok(Box::new(ui::GuiApp::new_lazy(&cc.egui_ctx)))
         }),
     )
 }
