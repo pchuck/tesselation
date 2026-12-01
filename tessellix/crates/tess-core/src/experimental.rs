@@ -670,6 +670,297 @@ pub fn empty_state_line() -> &'static str {
      postings land here for full-resolution evaluation"
 }
 
+/// Which pane surface is asking for the caption split: the two UIs'
+/// canvases honor different flag subsets (the GUI paints the aperiodic
+/// toggles, the C4 marks/insets twins and the M245 bands twin; the TUI
+/// raster carries only the two aperiodic toggles — its `m`/`i` toggles
+/// deliberately draw nothing and its bands mode is export-only).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaneSurface {
+    /// tess-gui's egui canvas (the full-resolution evaluation surface).
+    Gui,
+    /// tess-tui's ratatui raster.
+    Tui,
+}
+
+/// The canvas-relevant parse of an entry's `flags` string — the SAME
+/// vocabulary [`export_args`] feeds the CLI's `parse_export`, parsed
+/// here so BOTH pane surfaces can apply and caption an entry without
+/// reaching into the binary crate. Vocabulary drift is caught by the
+/// per-entry parity test in tess-tui (`parse_export` vs this parser on
+/// every entry); an unknown token is a NAMED error, and the pane then
+/// captions the whole entry instead of silently rendering a subset.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PaneFlags {
+    /// `--strapwork DEG` — the wall-map contact angle. On the GUI this
+    /// parameterizes the bands twin when `strapwork_bands` is set;
+    /// otherwise it is export-only context, named by the captions.
+    pub strapwork: Option<f64>,
+    /// `--decoration STYLE` (the Kaplan §3.7 render styles; export-only
+    /// on both canvases — the canvas bands twin is the Fill-style face
+    /// paint, never the TwoTone decoration render).
+    pub decoration: Option<crate::strapwork::Decoration>,
+    /// `--medallion-weave`.
+    pub medallion_weave: bool,
+    /// `--interstitial-weave TOKEN` — the raw `plain:<deg>` |
+    /// `star:<deg>` value, display-only (the pane never builds the
+    /// fused weave layer).
+    pub interstitial_weave: Option<String>,
+    /// `--motif NAME`.
+    pub motif: Option<String>,
+    /// `--construction-lines`.
+    pub construction_lines: bool,
+    /// `--construction-classes SET` — `None` when the flag is absent
+    /// (the export then uses [`crate::construction::DEFAULT_CLASSES`]).
+    pub construction_classes: Option<Vec<u8>>,
+    /// `--symmetry-overlay`.
+    pub symmetry_overlay: bool,
+    /// `--vertex-orbits`.
+    pub vertex_orbits: bool,
+    /// `--dual-overlay` (class (c): no canvas twin on either surface —
+    /// the dedicated two-group render is a follow-up landing).
+    pub dual_overlay: bool,
+    /// `--highlight-reflected` (canvas-live on BOTH surfaces).
+    pub highlight_reflected: bool,
+    /// `--large-tile-outline` (canvas-live on BOTH surfaces).
+    pub large_tile_outline: bool,
+    /// `--tile-marks` (canvas-live on the GUI only; the TUI raster
+    /// draws nothing for it — status-line vocabulary there).
+    pub tile_marks: bool,
+    /// `--prototile-insets` (canvas-live on the GUI only).
+    pub prototile_insets: bool,
+    /// `--strapwork-bands` (canvas-live on the GUI only — the M245
+    /// bands twin).
+    pub strapwork_bands: bool,
+    /// `--palette MODE` (the bands face-paint taxonomy; meaningful only
+    /// with `strapwork_bands`, per the export's own carrier rule).
+    pub palette: crate::svg::Palette,
+}
+
+/// Parse an entry's `flags` string into [`PaneFlags`]. Unknown tokens
+/// and malformed values are named errors — the pane captions the whole
+/// entry rather than rendering a silent subset. This is a VOCABULARY
+/// parse only: the export's mutual-exclusion law (palette needs bands,
+/// marks refuse decoration, …) stays in `parse_export` — the pane has
+/// nothing to refuse (it applies what its canvas honors and captions
+/// the rest), and the parity test pins the two parsers' agreement per
+/// entry.
+pub fn parse_pane_flags(flags: &str) -> Result<PaneFlags, String> {
+    let mut pf = PaneFlags::default();
+    let mut toks = flags.split_whitespace();
+    while let Some(tok) = toks.next() {
+        match tok {
+            "--strapwork" => {
+                let v = toks.next().ok_or("--strapwork requires a DEG value")?;
+                let deg: f64 = v
+                    .parse()
+                    .map_err(|_| format!("bad --strapwork '{v}': not a number"))?;
+                if !deg.is_finite() {
+                    return Err(format!("bad --strapwork '{v}': not finite"));
+                }
+                pf.strapwork = Some(deg);
+            }
+            "--decoration" => {
+                let v = toks.next().ok_or("--decoration requires a STYLE value")?;
+                pf.decoration = Some(crate::strapwork::Decoration::parse(v).ok_or_else(
+                    || {
+                        format!(
+                            "bad --decoration '{v}': expected fill | outline | interlace | outline-interlace"
+                        )
+                    },
+                )?);
+            }
+            "--medallion-weave" => pf.medallion_weave = true,
+            "--interstitial-weave" => {
+                let v = toks
+                    .next()
+                    .ok_or("--interstitial-weave requires a plain:<deg>|star:<deg> value")?;
+                let (kind, deg_s) = v.split_once(':').ok_or_else(|| {
+                    format!("bad --interstitial-weave '{v}': expected plain:<deg> or star:<deg>")
+                })?;
+                if kind != "plain" && kind != "star" {
+                    return Err(format!(
+                        "bad --interstitial-weave '{v}': expected plain:<deg> or star:<deg>"
+                    ));
+                }
+                let deg: f64 = deg_s
+                    .parse()
+                    .map_err(|_| format!("bad --interstitial-weave '{v}': angle is not a number"))?;
+                if !deg.is_finite() || deg < 0.0 {
+                    return Err(format!(
+                        "bad --interstitial-weave '{v}': angle must be finite and >= 0"
+                    ));
+                }
+                pf.interstitial_weave = Some(v.to_string());
+            }
+            "--motif" => {
+                let v = toks.next().ok_or("--motif requires a NAME value")?;
+                if v != "22e" && v != "aa" {
+                    return Err(format!("bad --motif '{v}': expected 22e | aa"));
+                }
+                pf.motif = Some(v.to_string());
+            }
+            "--construction-lines" => pf.construction_lines = true,
+            "--construction-classes" => {
+                let v = toks
+                    .next()
+                    .ok_or("--construction-classes requires a SET value")?;
+                pf.construction_classes = Some(crate::construction::parse_classes(v)?);
+            }
+            "--symmetry-overlay" => pf.symmetry_overlay = true,
+            "--vertex-orbits" => pf.vertex_orbits = true,
+            "--dual-overlay" => pf.dual_overlay = true,
+            "--highlight-reflected" => pf.highlight_reflected = true,
+            "--large-tile-outline" => pf.large_tile_outline = true,
+            "--tile-marks" => pf.tile_marks = true,
+            "--prototile-insets" => pf.prototile_insets = true,
+            "--strapwork-bands" => pf.strapwork_bands = true,
+            "--palette" => {
+                let v = toks.next().ok_or("--palette requires a MODE value")?;
+                pf.palette = crate::svg::Palette::parse(v).ok_or_else(|| {
+                    format!("bad --palette '{v}': expected one of {:?}", crate::svg::PALETTE_MODES)
+                })?;
+            }
+            other => {
+                return Err(format!(
+                    "unrecognized pane flag '{other}': the pane parser tracks parse_export's \
+                     export vocabulary — extend both parsers together (the tess-tui parity \
+                     test pins them per entry)"
+                ));
+            }
+        }
+    }
+    Ok(pf)
+}
+
+/// The orientation classes back in degree form (the caption echoes the
+/// user-facing token, `parse_classes` stores grid indices).
+fn caption_classes(classes: &[u8]) -> String {
+    classes
+        .iter()
+        .map(|c| (*c as u32 * 15).to_string())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+impl PaneFlags {
+    /// The bands label the captions use: the flag plus the angle and
+    /// palette that parameterize the render (the export requires
+    /// `--strapwork DEG` with bands, so the 60° fallback is defensive).
+    fn bands_label(&self) -> String {
+        format!(
+            "strapwork-bands @ {}° (palette {})",
+            self.strapwork.unwrap_or(60.0),
+            self.palette.name(),
+        )
+    }
+
+    /// The flags `surface` paints on its canvas beyond the base
+    /// tiling, in the pane census order (the class-(a) toggles first,
+    /// then the decoration twins).
+    pub fn canvas_applied(&self, surface: PaneSurface) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.highlight_reflected {
+            out.push("highlight-reflected".to_string());
+        }
+        if self.large_tile_outline {
+            out.push("large-tile-outline".to_string());
+        }
+        if let PaneSurface::Gui = surface {
+            if self.tile_marks {
+                out.push("tile-marks".to_string());
+            }
+            if self.prototile_insets {
+                out.push("prototile-insets".to_string());
+            }
+            if self.strapwork_bands {
+                out.push(self.bands_label());
+            }
+        }
+        out
+    }
+
+    /// The complement of [`Self::canvas_applied`]: every flag present
+    /// in the entry that `surface`'s canvas does NOT render — the
+    /// honest per-entry omission list, in the same census order.
+    pub fn export_only(&self, surface: PaneSurface) -> Vec<String> {
+        let mut out = Vec::new();
+        // The wall-map angle: consumed by the bands label whenever the
+        // bands render is selected (that label carries "@ DEG°");
+        // otherwise the export-only walls' angle is named on its own.
+        if self.strapwork.is_some() && !self.strapwork_bands {
+            out.push(format!("strapwork {}°", self.strapwork.unwrap()));
+        }
+        if self.strapwork_bands && surface == PaneSurface::Tui {
+            out.push(self.bands_label());
+        }
+        if self.tile_marks && surface == PaneSurface::Tui {
+            out.push("tile-marks".to_string());
+        }
+        if self.prototile_insets && surface == PaneSurface::Tui {
+            out.push("prototile-insets".to_string());
+        }
+        if let Some(d) = self.decoration {
+            out.push(format!("decoration {}", d.name()));
+        }
+        if self.medallion_weave {
+            out.push("medallion-weave".to_string());
+        }
+        if let Some(w) = &self.interstitial_weave {
+            out.push(format!("interstitial-weave {w}"));
+        }
+        if let Some(m) = &self.motif {
+            out.push(format!("motif {m}"));
+        }
+        if self.vertex_orbits {
+            out.push("vertex-orbits".to_string());
+        }
+        if self.construction_lines {
+            out.push("construction-lines".to_string());
+        }
+        if let Some(c) = &self.construction_classes {
+            out.push(format!("construction-classes {}", caption_classes(c)));
+        }
+        if self.symmetry_overlay {
+            out.push("symmetry-overlay".to_string());
+        }
+        if self.dual_overlay {
+            out.push("dual-overlay".to_string());
+        }
+        out
+    }
+}
+
+/// The per-entry detail-card caption lines for `surface`: what the
+/// canvas carries beyond the base tiling, and the honest export-only
+/// remainder. IDENTICAL text in both UIs (one source, no drift); the
+/// second line is `None` when nothing is omitted. A parse failure is
+/// itself captioned — the whole entry reads as export-only, never a
+/// silent subset.
+pub fn pane_caption_lines(flags: &str, surface: PaneSurface) -> (String, Option<String>) {
+    match parse_pane_flags(flags) {
+        Err(err) => (
+            "canvas: base tiling only (flag parse failed — nothing applied)".to_string(),
+            Some(format!("export-only here: {err}")),
+        ),
+        Ok(pf) => {
+            let applied = pf.canvas_applied(surface);
+            let omitted = pf.export_only(surface);
+            let first = if applied.is_empty() {
+                "canvas: base tiling only".to_string()
+            } else {
+                format!("canvas: + {}", applied.join(", "))
+            };
+            let second = if omitted.is_empty() {
+                None
+            } else {
+                Some(format!("export-only here: {}", omitted.join(", ")))
+            };
+            (first, second)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -825,5 +1116,185 @@ mod tests {
             "empty state must point at full-resolution evaluation, \
              got {line:?}"
         );
+    }
+
+    /// The pane parser understands EVERY posted entry's flags: all 25
+    /// live entries parse Ok (the vocabulary parse covers the table;
+    /// the tess-tui parity test additionally pins field agreement with
+    /// the CLI's `parse_export` per entry).
+    #[test]
+    fn pane_flags_parse_every_entry() {
+        for e in entries() {
+            let pf = parse_pane_flags(e.flags)
+                .unwrap_or_else(|err| panic!("{} must parse: {err}", e.id));
+            // The export requires --strapwork with every wall-map mode
+            // the entries use, so every Some is finite and sane.
+            if let Some(deg) = pf.strapwork {
+                assert!(deg.is_finite() && deg > 0.0, "{}: bad δ {deg}", e.id);
+            }
+        }
+    }
+
+    /// Unknown tokens are NAMED errors — the pane captions the whole
+    /// entry rather than silently rendering a subset.
+    #[test]
+    fn pane_flags_refuse_unknown_tokens_by_name() {
+        let err = parse_pane_flags("--strapwork 60 --some-future-flag").unwrap_err();
+        assert!(err.contains("--some-future-flag"), "named token: {err}");
+        assert!(err.contains("parse_export"), "names the law: {err}");
+    }
+
+    /// Verify-pair (i) — palette: `exp-hc-bands-default` vs
+    /// `exp-hc-bands-palette-invert` share the base tiling, the bands
+    /// mode and the δ; ONLY the palette differs, and the parsed pane
+    /// state + captions must say so (param state, never pixels).
+    #[test]
+    fn pane_flags_palette_pair_distinct() {
+        let id = |s: &str| {
+            entries()
+                .iter()
+                .find(|e| e.id == s)
+                .unwrap_or_else(|| panic!("{s} posted"))
+        };
+        let base = parse_pane_flags(id("exp-hc-bands-default").flags).unwrap();
+        let invert = parse_pane_flags(id("exp-hc-bands-palette-invert").flags).unwrap();
+        assert_eq!(base.palette, crate::svg::Palette::Classic);
+        assert_eq!(invert.palette, crate::svg::Palette::Invert);
+        assert_eq!(base.strapwork, invert.strapwork, "same δ");
+        assert!(base.strapwork_bands && invert.strapwork_bands, "same bands mode");
+        let b_applied = base.canvas_applied(PaneSurface::Gui);
+        let i_applied = invert.canvas_applied(PaneSurface::Gui);
+        assert_ne!(b_applied, i_applied, "the applied caption must differ");
+        assert!(i_applied[0].contains("palette invert"), "{i_applied:?}");
+        assert!(b_applied[0].contains("palette classic"), "{b_applied:?}");
+    }
+
+    /// Verify-pair (ii) — δ: `exp-hc-weave-star26` vs
+    /// `exp-hc-ang75-star26` (and the plain26 twins) differ ONLY in
+    /// the contact angle; the parsed state records 60 vs 75 and the
+    /// captions name the export-only angle.
+    #[test]
+    fn pane_flags_delta_pair_distinct() {
+        let id = |s: &str| {
+            entries()
+                .iter()
+                .find(|e| e.id == s)
+                .unwrap_or_else(|| panic!("{s} posted"))
+        };
+        for (lo_s, hi_s) in [
+            ("exp-hc-weave-star26", "exp-hc-ang75-star26"),
+            ("exp-hc-weave-plain26", "exp-hc-ang75-plain26"),
+        ] {
+            let lo = parse_pane_flags(id(lo_s).flags).unwrap();
+            let hi = parse_pane_flags(id(hi_s).flags).unwrap();
+            assert_eq!(lo.strapwork, Some(60.0), "{lo_s}");
+            assert_eq!(hi.strapwork, Some(75.0), "{hi_s}");
+            // Same everything else: strip the angle and compare.
+            let mut lo2 = lo.clone();
+            let mut hi2 = hi.clone();
+            lo2.strapwork = None;
+            hi2.strapwork = None;
+            assert_eq!(lo2, hi2, "{lo_s} vs {hi_s}: only δ differs");
+            // The weave entries carry no bands mode: the angle is
+            // export-only context on BOTH surfaces.
+            for s in [PaneSurface::Gui, PaneSurface::Tui] {
+                assert!(
+                    lo.export_only(s)
+                        .iter()
+                        .any(|c| c == "strapwork 60°"),
+                    "{lo_s}: {s:?} must name the export-only angle: {:?}",
+                    lo.export_only(s)
+                );
+            }
+        }
+    }
+
+    /// Verify-pair (iii) — distinctness: the three same-base
+    /// construction entries (`exp-hc-constr-triple`,
+    /// `exp-hc-construction-orbits`, `exp-hc-construction-sym-overlay`)
+    /// carry three flag sets, so three caption pairs — the pane must
+    /// never present them identically (their M263-era export pins are
+    /// byte-distinct: 2,022,483 / 1,576,127 / 1,820,952 B).
+    #[test]
+    fn pane_flags_construction_trio_caption_distinct() {
+        let ids = [
+            "exp-hc-constr-triple",
+            "exp-hc-construction-orbits",
+            "exp-hc-construction-sym-overlay",
+        ];
+        let mut captions = Vec::new();
+        for s in ids {
+            let e = entries().iter().find(|e| e.id == s).unwrap();
+            let pf = parse_pane_flags(e.flags).unwrap();
+            captions.push((
+                pf.canvas_applied(PaneSurface::Gui),
+                pf.export_only(PaneSurface::Gui),
+            ));
+        }
+        assert_ne!(captions[0], captions[1]);
+        assert_ne!(captions[1], captions[2]);
+        assert_ne!(captions[0], captions[2]);
+        // The named layers land in the right slot: orbits is
+        // export-only on the GUI (the mesh layer draws no orbit dots),
+        // symmetry-overlay likewise.
+        assert!(captions[0].1.contains(&"vertex-orbits".to_string()));
+        assert!(captions[0].1.contains(&"symmetry-overlay".to_string()));
+        assert!(captions[1].1.contains(&"vertex-orbits".to_string()));
+        assert!(!captions[1].1.contains(&"symmetry-overlay".to_string()));
+        assert!(captions[2].1.contains(&"symmetry-overlay".to_string()));
+        assert!(!captions[2].1.contains(&"vertex-orbits".to_string()));
+    }
+
+    /// The surface split is the honesty contract: the GUI honors
+    /// marks/insets/bands; the TUI captions them. The aperiodic pair
+    /// is canvas-live on BOTH.
+    #[test]
+    fn pane_caption_surface_split_matches_canvas_reach() {
+        let hl = "--highlight-reflected --large-tile-outline --vertex-orbits";
+        let marks = "--symmetry-overlay --tile-marks --vertex-orbits";
+        let bands = "--strapwork 60 --construction-lines --strapwork-bands";
+        let (a, o) = pane_caption_lines(hl, PaneSurface::Gui);
+        assert_eq!(a, "canvas: + highlight-reflected, large-tile-outline");
+        assert_eq!(o.as_deref(), Some("export-only here: vertex-orbits"));
+        let (a, o) = pane_caption_lines(marks, PaneSurface::Gui);
+        assert_eq!(a, "canvas: + tile-marks");
+        assert_eq!(
+            o.as_deref(),
+            Some("export-only here: vertex-orbits, symmetry-overlay")
+        );
+        let (a, o) = pane_caption_lines(marks, PaneSurface::Tui);
+        assert_eq!(a, "canvas: base tiling only");
+        assert_eq!(
+            o.as_deref(),
+            Some("export-only here: tile-marks, vertex-orbits, symmetry-overlay")
+        );
+        let (a, o) = pane_caption_lines(bands, PaneSurface::Gui);
+        assert_eq!(
+            a,
+            "canvas: + strapwork-bands @ 60° (palette classic)"
+        );
+        assert_eq!(o.as_deref(), Some("export-only here: construction-lines"));
+        let (a, o) = pane_caption_lines(bands, PaneSurface::Tui);
+        assert_eq!(a, "canvas: base tiling only");
+        assert_eq!(
+            o.as_deref(),
+            Some(
+                "export-only here: strapwork-bands @ 60° (palette classic), \
+                 construction-lines"
+            )
+        );
+    }
+
+    /// A parse failure captions the WHOLE entry (never a silent
+    /// subset) on both surfaces.
+    #[test]
+    fn pane_caption_failure_is_honest() {
+        for s in [PaneSurface::Gui, PaneSurface::Tui] {
+            let (a, o) = pane_caption_lines("--not-a-flag", s);
+            assert!(a.contains("base tiling only"), "{a}");
+            assert!(a.contains("parse failed"), "{a}");
+            let o = o.expect("failure must be named");
+            assert!(o.contains("--not-a-flag"), "{o}");
+        }
     }
 }

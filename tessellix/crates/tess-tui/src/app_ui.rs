@@ -28,9 +28,10 @@
 //!   provenance), one `[EXP]`-marked row each with a detail card.
 //!   Not a [`TilingCategory`] and no registry card: the built-ins
 //!   census is untouched. `Enter` renders the entry's base tiling
-//!   (decorated flags are SVG-export-only; the pane quotes the exact
-//!   command); `←`/`→` then walk the entry list, `Esc` returns to
-//!   the pane.
+//!   with the entry's canvas-carried flags applied (the pane render
+//!   fix — the aperiodic pair on the raster; everything else is
+//!   captioned export-only per entry); `←`/`→` then walk the entry
+//!   list, `Esc` returns to the pane.
 //!
 //! Mouse: left-click a tab to switch, left-click a card to select +
 //! open Render, wheel scrolls the grid (Browse) or zooms (Render).
@@ -540,6 +541,9 @@ impl Tui {
         self.select_id_synced(id);
         self.cursors[self.cat_idx(cat)] = card_idx;
         self.exp_render = None;
+        // A registry-opened render is never pane-owned: any
+        // flag-derived pane state clears with it.
+        self.clear_exp_flags();
         self.mode = Mode::Render;
         self.params_open = false;
         self.dirty = true;
@@ -556,10 +560,42 @@ impl Tui {
             return;
         };
         self.select_id_synced(e.tiling);
+        // The pane render fix: the entry's flags override the bare
+        // `select_id_synced` defaults — the aperiodic pair (the only
+        // flags the raster canvas honors) applies from the parsed
+        // entry; everything else is named by the detail card's
+        // per-entry captions. A parse failure applies nothing.
+        self.apply_exp_flags(e);
         self.exp_render = Some(i);
         self.mode = Mode::Render;
         self.params_open = false;
         self.dirty = true;
+    }
+
+    /// Apply the entry's flags to the render state (the pane render
+    /// fix — pane-open overrides the bare `select_id_synced`
+    /// defaults). TUI honesty: the raster carries ONLY the two
+    /// aperiodic toggles (`--highlight-reflected` / `f`,
+    /// `--large-tile-outline` / `o`); marks/insets toggles draw nothing
+    /// here and the bands mode is export-only, so they are NOT set —
+    /// the detail card captions them per entry instead. A parse
+    /// failure applies nothing (both toggles reset off).
+    fn apply_exp_flags(&mut self, e: &crate::experimental::ExpEntry) {
+        match tess_core::experimental::parse_pane_flags(e.flags) {
+            Ok(pf) => {
+                self.highlight_reflected = pf.highlight_reflected;
+                self.large_tile_outline = pf.large_tile_outline;
+            }
+            Err(_) => self.clear_exp_flags(),
+        }
+    }
+
+    /// Reset the flag-derived render state to the off default — used on
+    /// pane exit and parse failure (the derived state never leaks into
+    /// a registry render).
+    fn clear_exp_flags(&mut self) {
+        self.highlight_reflected = false;
+        self.large_tile_outline = false;
     }
 
     /// Prev/next tiling in the selected tiling's own category tab
@@ -578,6 +614,9 @@ impl Tui {
             self.exp_cursor = next;
             self.exp_render = Some(next);
             self.select_id_synced(entries[next].tiling);
+            // The walk re-applies the NEXT entry's flags (same contract
+            // as `open_exp_entry`).
+            self.apply_exp_flags(&entries[next]);
             self.dirty = true;
             return;
         }
@@ -735,6 +774,9 @@ impl Tui {
                     self.mode = Mode::Browse;
                     self.params_open = false;
                     self.exp_render = None;
+                    // The entry's flag-derived toggles never leak into
+                    // a registry render.
+                    self.clear_exp_flags();
                     self.dirty = true;
                 }
                 KeyCode::Char('p') => {
@@ -1083,7 +1125,7 @@ fn render_tab_bar(frame: &mut Frame, tui: &mut Tui, rect: Rect) {
     // Tab/BackTab wrap and by click, not by a digit jump.
     {
         let n = crate::experimental::entries().len();
-        let text = format!(" EXPERIMENTAL ({n}) ");
+        let text = format!(" EXPERIMENTAL PANE ({n}) ");
         let w = text.chars().count() as u16;
         let style = if tui.exp_tab {
             Style::default()
@@ -1359,7 +1401,7 @@ fn render_status_browse(frame: &mut Frame, tui: &mut Tui, rect: Rect) {
         // status line (with its "tab i/n" denominator) belongs to
         // the card grid.
         _ if tui.exp_tab => format!(
-            " ⚗ EXPERIMENTAL · {} curated entries (unproven) │ arrows move · enter renders the base tiling (decorations are export-only) · tab switches panes · / searches the catalog · q quit",
+            " ⚗ EXPERIMENTAL PANE · {} curated entries (unproven) │ curated postings — not a registry category │ arrows move · enter renders (canvas flags applied; the rest export-only per entry) · tab switches panes · / searches the catalog · q quit",
             crate::experimental::entries().len()
         ),
         _ => {
@@ -1390,11 +1432,14 @@ fn render_status_browse(frame: &mut Frame, tui: &mut Tui, rect: Rect) {
 /// The curated entry pane: a single-column `[EXP] <id>` list (left)
 /// and the highlighted entry's detail card (right) — title, id and
 /// status, base tiling, the exact export command, provenance and
-/// note, under a base-tiling thumbnail from the shared thumb cache.
-/// The raster cannot draw the decorated flags (strapwork bands,
-/// weaves and interlace are SVG-export-only), so the canvas shows
-/// the plain base tiling while the pane quotes the exact command
-/// that renders the design; the gallery renders under
+/// note, the per-entry caption split (the pane render fix: what the
+/// raster carries — only the aperiodic pair — and the honest
+/// export-only remainder), under a base-tiling thumbnail from the
+/// shared thumb cache. The raster cannot draw the decorated flags
+/// (strapwork bands, weaves and interlace have no raster twin), so
+/// the canvas shows the plain base tiling plus the applied aperiodic
+/// toggles while the detail card names every omitted layer per
+/// entry — never a silent identity; the gallery renders under
 /// `.scratch/experimental-tab/gallery/` are the visual artifacts.
 /// Everything here is yellow-bordered and `[EXP]`-marked — nothing
 /// in the pane reads as shipped surface.
@@ -1421,7 +1466,7 @@ fn render_exp_pane(frame: &mut Frame, tui: &mut Tui, rect: Rect) {
                 Block::default()
                     .borders(Borders::ALL)
                     .border_style(Style::default().fg(Color::Yellow))
-                    .title(" EXPERIMENTAL · 0 curated entries "),
+                    .title(" EXPERIMENTAL PANE · 0 curated entries "),
             ),
             rect,
         );
@@ -1476,7 +1521,7 @@ fn render_exp_pane(frame: &mut Frame, tui: &mut Tui, rect: Rect) {
             Block::default()
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(Color::Yellow))
-                .title(format!(" EXPERIMENTAL · {} curated entries ", entries.len())),
+                .title(format!(" EXPERIMENTAL PANE · {} curated entries ", entries.len())),
         ),
         list,
     );
@@ -1546,10 +1591,11 @@ fn render_exp_pane(frame: &mut Frame, tui: &mut Tui, rect: Rect) {
     }
     let dim = Style::default().fg(Color::Gray);
     let dimmer = Style::default().fg(Color::DarkGray);
+    let yellow = Style::default().fg(Color::Yellow);
     let bold = Style::default()
         .fg(Color::Yellow)
         .add_modifier(Modifier::BOLD);
-    let text = Text::from(vec![
+    let mut lines = vec![
         Line::from(Span::styled(e.title, bold)),
         Line::from(Span::raw(format!("id: {} · status: {}", e.id, e.status))).style(dim),
         Line::from(Span::raw(format!("base tiling: {}", e.tiling))).style(dim),
@@ -1560,11 +1606,21 @@ fn render_exp_pane(frame: &mut Frame, tui: &mut Tui, rect: Rect) {
         Line::from(Span::raw(format!("provenance: {}", e.provenance))).style(dim),
         Line::from(Span::raw(format!("origin: {}", e.origin))).style(dim),
         Line::from(Span::raw(e.note)).style(dim),
-        Line::from(Span::raw(
-            "canvas = base tiling; the decorated render is SVG-export-only",
-        ))
-        .style(dimmer),
-    ]);
+    ];
+    // The pane render fix — the per-entry caption split (shared with
+    // the GUI, one source): the flags this raster carries on top of
+    // the base tiling, and the honest export-only remainder. Never the
+    // old blanket "SVG-export-only" line, which read identically for
+    // every entry.
+    let (applied, omitted) = crate::experimental::pane_caption_lines(
+        e.flags,
+        tess_core::experimental::PaneSurface::Tui,
+    );
+    lines.push(Line::from(Span::styled(applied, yellow)));
+    if let Some(omitted) = omitted {
+        lines.push(Line::from(Span::raw(omitted)).style(dimmer));
+    }
+    let text = Text::from(lines);
     frame.render_widget(
         Paragraph::new(text).wrap(Wrap { trim: false }),
         Rect::new(
@@ -1989,7 +2045,7 @@ mod tests {
     /// position `tabs.len()`), never in place of a registry tab.
     #[test]
     fn tab_bar_covers_the_twelve_registry_tabs_then_the_pane() {
-        let mut term = Terminal::new(TestBackend::new(240, 30)).unwrap();
+        let mut term = Terminal::new(TestBackend::new(246, 30)).unwrap();
         let mut tui = Tui::new();
         term.draw(|f| render(f, &mut tui)).unwrap();
         let text = buffer_text(&term);
@@ -2009,10 +2065,10 @@ mod tests {
             );
             after = at + pill.len();
         }
-        let pane = format!("EXPERIMENTAL ({})", crate::experimental::entries().len());
+        let pane = format!("EXPERIMENTAL PANE ({})", crate::experimental::entries().len());
         let pane_at = row0
             .find(pane.as_str())
-            .unwrap_or_else(|| panic!("the EXPERIMENTAL pane must trail the tabs: {row0}"));
+            .unwrap_or_else(|| panic!("the EXPERIMENTAL PANE pill must trail the tabs: {row0}"));
         assert!(
             pane_at > after,
             "the pane trails the twelfth registry tab: {row0}"
@@ -2079,11 +2135,11 @@ mod tests {
     fn tab_bar_shows_all_categories_with_counts() {
         // Width: every pill is " {label} ({count}) ", so the twelve
         // registry tabs run 219 columns and the trailing EXPERIMENTAL
-        // pane takes the row to 238. The old 200 columns already cut the
-        // pane (the eleven tabs ended at 201); the M254 staging pill
-        // spans columns 202-219, so it was invisible there — 240 keeps
-        // the whole row, pane included, on screen.
-        let mut term = Terminal::new(TestBackend::new(240, 30)).unwrap();
+        // PANE pill takes the row to 243. The old 200 columns already
+        // cut the pane (the eleven tabs ended at 201); the M254 staging
+        // pill spans columns 202-219, so it was invisible there — 246
+        // keeps the whole row, pane included, on screen.
+        let mut term = Terminal::new(TestBackend::new(246, 30)).unwrap();
         let mut tui = Tui::new();
         term.draw(|f| render(f, &mut tui)).unwrap();
         let text = buffer_text(&term);
@@ -2619,9 +2675,11 @@ mod tests {
     #[test]
     fn search_tab_bar_shows_match_counts() {
         // Width: the searched bar is the same twelve pills carrying
-        // per-tab match counts (219 columns, 238 with the EXPERIMENTAL
-        // pane), and a query only shrinks the digits — 240 keeps every
-        // tab visible, which 200 no longer did.
+        // per-tab match counts (219 columns, 243 with the EXPERIMENTAL
+        // PANE pill), and a query only shrinks the digits — 240 keeps
+        // every registry tab visible, which 200 no longer did (the pane
+        // pill needs 246 to fully fit; this test asserts only the
+        // registry pills).
         let mut term = Terminal::new(TestBackend::new(240, 30)).unwrap();
         let mut tui = fresh_tui();
         term.draw(|f| render(f, &mut tui)).unwrap();
@@ -3568,14 +3626,14 @@ mod tests {
     fn experimental_tab_bar_shows_the_marked_tab() {
         // Requirement: the EXPERIMENTAL marking is visible in the tab
         // title, next to the twelve registry tabs' counts.
-        let mut term = Terminal::new(TestBackend::new(240, 30)).unwrap();
+        let mut term = Terminal::new(TestBackend::new(246, 30)).unwrap();
         let mut tui = Tui::new();
         term.draw(|f| render(f, &mut tui)).unwrap();
         let text = buffer_text(&term);
         let row0 = text.lines().next().unwrap();
         assert!(
-            row0.contains("EXPERIMENTAL (25)"),
-            "tab bar must show the marked EXPERIMENTAL tab: {row0}"
+            row0.contains("EXPERIMENTAL PANE (25)"),
+            "tab bar must show the marked EXPERIMENTAL PANE tab: {row0}"
         );
         // The twelve registry labels keep their place ahead of it; the
         // M254 staging tab is a registry tab, so its title is the plain
@@ -3587,10 +3645,10 @@ mod tests {
             "the staging registry tab must sit before the pane: {row0}"
         );
         let exp_tab_at = row0.find("Experimental (1)").unwrap();
-        let pane_at = row0.find("EXPERIMENTAL (25)").unwrap();
+        let pane_at = row0.find("EXPERIMENTAL PANE (25)").unwrap();
         assert!(
             exp_tab_at < pane_at,
-            "Experimental (registry) precedes EXPERIMENTAL (pane): {row0}"
+            "Experimental (registry) precedes EXPERIMENTAL PANE (pane): {row0}"
         );
     }
 
@@ -3674,6 +3732,136 @@ mod tests {
         assert!(tui.exp_tab, "esc returns to the EXPERIMENTAL pane");
         assert_eq!(tui.exp_cursor, 1, "the pane cursor follows the walk");
         assert_eq!(tui.exp_render, None, "the walk state clears on exit");
+    }
+
+    /// The pane render fix — the pane parser and the CLI's
+    /// `parse_export` agree on EVERY entry, field for field: the pane
+    /// application consumes the same vocabulary the export runs, so a
+    /// future flag can never silently diverge (the pane parser refuses
+    /// unknown tokens; this test fails loudly instead).
+    #[test]
+    fn pane_flags_pane_parser_matches_parse_export_per_entry() {
+        for e in crate::experimental::entries() {
+            let toks = tess_core::experimental::export_args(e);
+            let a = crate::parse_export(&toks)
+                .unwrap_or_else(|err| panic!("{}: export parse must accept its own entry: {err}", e.id));
+            let pf = tess_core::experimental::parse_pane_flags(e.flags)
+                .unwrap_or_else(|err| panic!("{}: pane parse must accept its own entry: {err}", e.id));
+            assert_eq!(pf.strapwork, a.strapwork, "{}: strapwork", e.id);
+            assert_eq!(pf.decoration, a.decoration, "{}: decoration", e.id);
+            assert_eq!(pf.medallion_weave, a.medallion_weave, "{}: medallion-weave", e.id);
+            assert_eq!(pf.motif, a.motif, "{}: motif", e.id);
+            assert_eq!(
+                pf.interstitial_weave.is_some(),
+                a.interstitial_weave.is_some(),
+                "{}: interstitial-weave",
+                e.id
+            );
+            assert_eq!(pf.construction_lines, a.construction_lines, "{}: construction-lines", e.id);
+            match &pf.construction_classes {
+                None => assert_eq!(
+                    a.construction_classes,
+                    tess_core::construction::DEFAULT_CLASSES.to_vec(),
+                    "{}: absent --construction-classes resolves to the default set",
+                    e.id
+                ),
+                Some(c) => assert_eq!(c, &a.construction_classes, "{}: construction-classes", e.id),
+            }
+            for (name, l, r) in [
+                ("symmetry-overlay", pf.symmetry_overlay, a.symmetry_overlay),
+                ("vertex-orbits", pf.vertex_orbits, a.vertex_orbits),
+                ("dual-overlay", pf.dual_overlay, a.dual_overlay),
+                ("highlight-reflected", pf.highlight_reflected, a.highlight_reflected),
+                ("large-tile-outline", pf.large_tile_outline, a.large_tile_outline),
+                ("tile-marks", pf.tile_marks, a.tile_marks),
+                ("prototile-insets", pf.prototile_insets, a.prototile_insets),
+                ("strapwork-bands", pf.strapwork_bands, a.strapwork_bands),
+            ] {
+                assert_eq!(l, r, "{}: {}", e.id, name);
+            }
+            assert_eq!(pf.palette, a.palette, "{}: palette", e.id);
+            // The view-only export surface stays out of the entry
+            // table (no --mirror / --center / θ-freedom / deform /
+            // supertile flags posted yet — the pane parser would
+            // refuse them, and this pin names them if one ever lands).
+            assert!(!a.mirror, "{}: mirror", e.id);
+            assert!(!a.highlight_supertiles, "{}: highlight-supertiles", e.id);
+            assert!(a.deform.is_none(), "{}: deform", e.id);
+            assert!(a.center.is_none(), "{}: center", e.id);
+            assert!(a.two_point_theta.is_none() && a.two_point_delta.is_none(), "{}: θ-freedom", e.id);
+            assert!(a.motif_offset.is_none(), "{}: motif-offset", e.id);
+        }
+    }
+
+    /// The pane render fix — TUI flag application: opening a pane
+    /// entry sets the aperiodic pair (the ONLY flags the raster
+    /// honors), the status line shows them, walking re-applies the
+    /// next entry's flags, Escape clears (never leaking into a
+    /// registry render), and the detail card captions the split
+    /// per entry (marks/insets/bands stay UNSET here — the raster
+    /// draws nothing for them; they are captioned export-only).
+    #[test]
+    fn pane_open_applies_flags_and_clears_on_exit() {
+        let id_pos = |s: &str| {
+            crate::experimental::entries()
+                .iter()
+                .position(|e| e.id == s)
+                .unwrap_or_else(|| panic!("{s} posted"))
+        };
+        // (200×60: the detail card's text region is the pane height
+        // minus the thumbnail half — 30 rows clips the wrapped
+        // origin/note before the caption lines; 60 shows the whole
+        // card. Width 200 puts the render-status aperiodic segment
+        // inside the truncation window too.)
+        let mut term = Terminal::new(TestBackend::new(200, 60)).unwrap();
+        let mut tui = fresh_tui();
+        tui.exp_tab = true;
+        tui.exp_cursor = id_pos("exp-hat-hl-outline-orbits");
+        key(&mut tui, KeyCode::Enter);
+        assert_eq!(tui.mode, Mode::Render);
+        assert!(tui.highlight_reflected, "the entry's hl flag applies");
+        assert!(tui.large_tile_outline, "the entry's lto flag applies");
+        assert!(
+            !tui.tile_marks && !tui.prototile_insets,
+            "marks/insets stay UNSET: the raster draws nothing for them (captioned instead)"
+        );
+        // The render status reflects the pane-carried toggles.
+        term.draw(|f| render(f, &mut tui)).unwrap();
+        let text = buffer_text(&term);
+        assert!(
+            text.contains("f:reflect-hl") && text.contains("o:large-outline"),
+            "the status line shows the pane-applied aperiodic pair: {text}"
+        );
+        // Walk → the next entry (ih1-so-marks-orbits) re-applies ITS
+        // flags: the aperiodic pair drops off, marks stay UNSET.
+        key(&mut tui, KeyCode::Right);
+        assert_eq!(tui.exp_render, Some(id_pos("exp-ih1-so-marks-orbits")));
+        assert!(!tui.highlight_reflected && !tui.large_tile_outline);
+        assert!(!tui.tile_marks);
+        // Escape (the real exit path): the derived state clears.
+        key(&mut tui, KeyCode::Esc);
+        assert_eq!(tui.exp_render, None);
+        assert!(!tui.highlight_reflected && !tui.large_tile_outline);
+        // The pane detail card carries the per-entry caption split.
+        tui.exp_cursor = id_pos("exp-hc-bands-palette-invert");
+        term.draw(|f| render(f, &mut tui)).unwrap();
+        let text = buffer_text(&term);
+        assert!(
+            text.contains("canvas: base tiling only"),
+            "the TUI raster carries nothing for the bands entry: {text}"
+        );
+        assert!(
+            text.contains("export-only here: strapwork-bands @ 60° (palette invert)"),
+            "the omitted list names the bands mode with its angle and palette: {text}"
+        );
+        // The weave entry captions the export-only angle too.
+        tui.exp_cursor = id_pos("exp-hc-ang75-star26");
+        term.draw(|f| render(f, &mut tui)).unwrap();
+        let text = buffer_text(&term);
+        assert!(
+            text.contains("export-only here: strapwork 75°"),
+            "the weave entry's export-only angle is named: {text}"
+        );
     }
 
     #[test]

@@ -1309,6 +1309,32 @@ fn deco_d(ring: &[Vec2], closed: bool) -> Option<String> {
     Some(d)
 }
 
+/// The decorated renders' face-fill colour law: `(paint, face class) →
+/// (r, g, b)`. The BFS 2-coloring emits classes 0/1 only; classes
+/// outside that set take `background` (the defensive arm — the SVG
+/// render passes its paper tone, the GUI canvas twin its own charcoal,
+/// so the shared law stays honest about which tone each renderer
+/// uses). SHARED by [`render_svg_decorated`] and the GUI canvas bands
+/// twin (tess-gui) so the two never drift on a face colour.
+pub fn face_paint_rgb(paint: FacePaint, cls: u8, background: (u8, u8, u8)) -> (u8, u8, u8) {
+    let (wr, wg, wb) = rgb(DECOR_BAND);
+    let (a_r, a_g, a_b) = rgb(DECOR_FACE_A);
+    let (b_r, b_g, b_b) = rgb(DECOR_FACE_B);
+    match paint {
+        FacePaint::TwoTone if cls == 0 => (a_r, a_g, a_b),
+        FacePaint::TwoTone => (b_r, b_g, b_b),
+        FacePaint::ThreeTone if cls == 0 => (a_r, a_g, a_b),   // star (lapis = DECOR_FACE_A)
+        FacePaint::ThreeTone if cls == 1 => (wr, wg, wb),      // petal (ochre = DECOR_BAND)
+        FacePaint::ThreeTone => background,                    // defensive: background
+        FacePaint::ThreeToneInvert if cls == 0 => (wr, wg, wb),    // star slot ← ochre
+        FacePaint::ThreeToneInvert if cls == 1 => (a_r, a_g, a_b), // petal slot ← lapis
+        FacePaint::ThreeToneInvert => background,                  // defensive: background
+        FacePaint::ThreeToneMonoOchre if cls == 0 => (wr, wg, wb), // flat strap: ochre
+        FacePaint::ThreeToneMonoOchre if cls == 1 => (wr, wg, wb), // flat strap: ochre
+        FacePaint::ThreeToneMonoOchre => background,               // defensive: background
+    }
+}
+
 /// Render a [`DecorationPlan`] (see [`crate::strapwork::plan_decoration`])
 /// on a plain paper background.
 ///
@@ -1324,8 +1350,6 @@ pub fn render_svg_decorated(bbox: &BBox, plan: &DecorationPlan, paint: FacePaint
     let (pr, pg, pb) = rgb(BACKGROUND);
     let (br, bg_, bb) = rgb(BORDER);
     let (wr, wg, wb) = rgb(DECOR_BAND);
-    let (a_r, a_g, a_b) = rgb(DECOR_FACE_A);
-    let (b_r, b_g, b_b) = rgb(DECOR_FACE_B);
     let lw = plan.line_w;
 
     let mut s = String::with_capacity(1024);
@@ -1344,19 +1368,7 @@ pub fn render_svg_decorated(bbox: &BBox, plan: &DecorationPlan, paint: FacePaint
     // 2-coloring emits classes 0/1 only; the `_` arm below is defensive).
     for (ring, cls) in &plan.faces {
         if let Some(d) = deco_d(ring, true) {
-            let (r, g, b) = match paint {
-                FacePaint::TwoTone if *cls == 0 => (a_r, a_g, a_b),
-                FacePaint::TwoTone => (b_r, b_g, b_b),
-                FacePaint::ThreeTone if *cls == 0 => (a_r, a_g, a_b),   // star (lapis = DECOR_FACE_A)
-                FacePaint::ThreeTone if *cls == 1 => (wr, wg, wb),      // petal (ochre = DECOR_BAND)
-                FacePaint::ThreeTone => (pr, pg, pb),                   // defensive: background
-                FacePaint::ThreeToneInvert if *cls == 0 => (wr, wg, wb),    // star slot ← ochre
-                FacePaint::ThreeToneInvert if *cls == 1 => (a_r, a_g, a_b), // petal slot ← lapis
-                FacePaint::ThreeToneInvert => (pr, pg, pb),                  // defensive: background
-                FacePaint::ThreeToneMonoOchre if *cls == 0 => (wr, wg, wb), // flat strap: ochre
-                FacePaint::ThreeToneMonoOchre if *cls == 1 => (wr, wg, wb), // flat strap: ochre
-                FacePaint::ThreeToneMonoOchre => (pr, pg, pb),               // defensive: background
-            };
+            let (r, g, b) = face_paint_rgb(paint, *cls, (pr, pg, pb));
             s.push_str(&format!(
                 r#"<path data-deco="face{}" d="{}" fill="rgb({},{},{})"/>"#,
                 cls, d, r, g, b
@@ -3756,5 +3768,43 @@ mod tests {
         // (paper charcoal + one face tone; classic has paper + two tones).
         assert_eq!(distinct_fills(&renders(FacePaint::ThreeTone)), 3);
         assert_eq!(distinct_fills(&renders(FacePaint::ThreeToneMonoOchre)), 2);
+    }
+
+    /// The shared colour law itself (the GUI canvas twin consumes the
+    /// fn, not the SVG bytes): every arm pinned, including the
+    /// defensive background parameter the two renderers pass
+    /// differently (the SVG passes its paper tone, the canvas its
+    /// charcoal).
+    #[test]
+    fn face_paint_rgb_law_arms() {
+        let paper = (10u8, 20, 30);
+        let charcoal = rgb(DECOR_FACE_BG);
+        let lapis = rgb(DECOR_FACE_A);
+        let bone = rgb(DECOR_FACE_B);
+        let ochre = rgb(DECOR_BAND);
+        assert_eq!(face_paint_rgb(FacePaint::TwoTone, 0, paper), lapis);
+        assert_eq!(face_paint_rgb(FacePaint::TwoTone, 1, paper), bone);
+        assert_eq!(
+            face_paint_rgb(FacePaint::TwoTone, 2, paper),
+            bone,
+            "TwoTone has no defensive background arm"
+        );
+        assert_eq!(face_paint_rgb(FacePaint::ThreeTone, 0, paper), lapis);
+        assert_eq!(face_paint_rgb(FacePaint::ThreeTone, 1, paper), ochre);
+        assert_eq!(face_paint_rgb(FacePaint::ThreeTone, 2, paper), paper);
+        assert_eq!(face_paint_rgb(FacePaint::ThreeToneInvert, 0, charcoal), ochre);
+        assert_eq!(face_paint_rgb(FacePaint::ThreeToneInvert, 1, charcoal), lapis);
+        assert_eq!(
+            face_paint_rgb(FacePaint::ThreeToneInvert, 2, charcoal),
+            charcoal
+        );
+        assert_eq!(face_paint_rgb(FacePaint::ThreeToneMonoOchre, 0, paper), ochre);
+        assert_eq!(face_paint_rgb(FacePaint::ThreeToneMonoOchre, 1, paper), ochre);
+        assert_eq!(face_paint_rgb(FacePaint::ThreeToneMonoOchre, 2, paper), paper);
+        // Palette → FacePaint → law: the GUI's palette parameterization
+        // rides the same mapping the export's --palette uses.
+        assert_eq!(face_paint_rgb(Palette::Classic.face_paint(), 0, paper), lapis);
+        assert_eq!(face_paint_rgb(Palette::Invert.face_paint(), 0, paper), ochre);
+        assert_eq!(face_paint_rgb(Palette::MonoOchre.face_paint(), 1, paper), ochre);
     }
 }

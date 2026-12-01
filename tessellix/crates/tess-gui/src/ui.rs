@@ -143,12 +143,16 @@ const SYM_COLOR: egui::Color32 = egui::Color32::from_rgb(128, 134, 156);
 const DESC_COLOR: egui::Color32 = egui::Color32::from_rgb(110, 116, 138);
 
 /// The fixed canonical strapwork contact angle (degrees) the islamic
-/// strapwork-bands canvas toggle builds its wall map at. The GUI has no
+/// strapwork-bands canvas toggle builds its wall map at on the
+/// toggle-only path (registry renders, no entry flags). The GUI has no
 /// δ input (the canvas is a pure mesh with additive-overlay toggles), so
 /// the toggle pins the angle at the girih classic 60° — the ever-clean
 /// angle for the two key islamic cards (girih-star-cross, girih-w85) and
 /// the standard girih contact angle. This is the canvas twin of the TUI's
-/// `--strapwork-bands` mode (which takes δ from `--strapwork DEG`).
+/// `--strapwork-bands` mode (which takes δ from `--strapwork DEG`). A
+/// pane-opened entry overrides the pin with its own `--strapwork` value
+/// ([`GuiApp::strapwork_delta_deg`] — the pane render fix); this const
+/// remains the default and the clear-on-exit reset value.
 const STRAPWORK_BANDS_GUI_DELTA_DEG: f64 = 60.0;
 
 /// The two modes of the single-pane browser (mirrors the TUI):
@@ -316,11 +320,14 @@ pub struct GuiApp {
     prototile_insets: bool,
     /// Render-canvas toggle: the islamic-scoped strapwork mode's face
     /// paint (M245's `--strapwork-bands` in the canvas vocabulary) — the
-    /// wall map's face classes as closed polygons under the restrained
-    /// islamic 3-tone palette (class 0 = star lapis, class 1 = petal
-    /// ochre, else = background). The GUI has no δ input, so the wall map
-    /// is built at the fixed canonical contact angle
-    /// [`STRAPWORK_BANDS_GUI_DELTA_DEG`]. Scoped to islamic-family cards
+    /// wall map's face classes as closed polygons under the pane-set
+    /// palette ([`Self::strapwork_palette`]; classic = the restrained
+    /// islamic 3-tone: class 0 = star lapis, class 1 = petal ochre,
+    /// else = background). The wall map is built at the pane-set
+    /// contact angle [`Self::strapwork_delta_deg`] (toggle-only path:
+    /// the canonical [`STRAPWORK_BANDS_GUI_DELTA_DEG`]; a pane-opened
+    /// entry: the entry's own `--strapwork` value). Scoped to
+    /// islamic-family cards
     /// via `tess_tilings::families::classify_into`; on any other card the
     /// toggle refuses honestly through the canvas `result.message`
     /// channel instead of painting. `plan_decoration`'s own gates
@@ -328,6 +335,20 @@ pub struct GuiApp {
     /// canvas error on the 33 never-clean cards — never a silent
     /// 2-tone render. Off adds no shape at all (byte-identical canvas).
     strapwork_bands: bool,
+    /// The strapwork wall-map contact angle the canvas bands twin
+    /// builds at. The toggle-only path (registry renders, no entry
+    /// flags) pins the canonical [`STRAPWORK_BANDS_GUI_DELTA_DEG`] —
+    /// the pre-fix behavior, kept for back-compat. A pane-opened entry
+    /// overrides it with the entry's own `--strapwork` value (the pane
+    /// render fix: the entry's angle reaches the canvas bands twin).
+    /// Pane-set only — the canvas has no δ input of its own.
+    strapwork_delta_deg: f64,
+    /// The bands face-paint taxonomy: `classic` is the shipped M245
+    /// rule (the toggle-only path, kept for back-compat); a pane-opened
+    /// entry carries its own `--palette` mode here (the pane render
+    /// fix: `--palette invert` is no longer silently lost). Pane-set
+    /// only — the canvas has no palette input of its own.
+    strapwork_palette: tess_core::svg::Palette,
     /// Diagnostics for the headless selector test: each preview-band
     /// mode label's `(mode, rect)` recorded by the last
     /// `draw_preview_mode_row` pass (`None` = the `default` label).
@@ -374,6 +395,8 @@ struct RenderKey {
     w: u32,
     h: u32,
     strapwork_bands: bool,
+    /// The bands twin's contact angle (geometry — a δ change re-plans).
+    strapwork_delta_deg: f64,
 }
 
 /// The cached canvas result. Stored so the canvas repaints the same
@@ -903,6 +926,8 @@ impl GuiApp {
             tile_marks: false,
             prototile_insets: false,
             strapwork_bands: false,
+            strapwork_delta_deg: STRAPWORK_BANDS_GUI_DELTA_DEG,
+            strapwork_palette: tess_core::svg::Palette::Classic,
             preview_mode_rects: Vec::new(),
             center_input: String::new(),
             center_set_rect: None,
@@ -1100,20 +1125,63 @@ impl GuiApp {
         }
     }
 
-    /// Open the pane's cursor entry: select its BASE tiling (the canvas
-    /// shows the base pattern; the decorated configuration is
-    /// SVG-export-only), mark the render as pane-owned and enter Render
-    /// mode — the SAME full-resolution evaluation surface the registry
-    /// uses (no new zoom machinery). 0-safe exactly like the TUI's
-    /// `open_exp_entry`.
+    /// Open the pane's cursor entry: select its BASE tiling, apply the
+    /// entry's canvas-carried flags on top (the pane render fix —
+    /// `apply_exp_flags`), mark the render as pane-owned and enter
+    /// Render mode — the SAME full-resolution evaluation surface the
+    /// registry uses (no new zoom machinery). 0-safe exactly like the
+    /// TUI's `open_exp_entry`.
     fn open_exp_entry(&mut self) {
         let Some(e) = tess_core::experimental::entries().get(self.exp_cursor) else {
             return;
         };
         self.select_id_synced(e.tiling);
+        // The pane render fix: the entry's flags override the bare
+        // `select_id_synced` defaults — the canvas-carried flags set
+        // their toggles (and the bands twin's δ/palette); the rest is
+        // named by the detail card's per-entry captions.
+        self.apply_exp_flags(e);
         self.exp_render = Some(self.exp_cursor);
         self.mode = GuiMode::Render;
         self.params_open = true;
+    }
+
+    /// Apply the entry's flags to the live render state (the pane
+    /// render fix — pane-open overrides the bare `select_id_synced`
+    /// defaults, which reset params to `default_for`): the
+    /// canvas-carried flags set their toggles, and the bands twin's
+    /// contact angle + palette come from the entry's `--strapwork` /
+    /// `--palette`. A parse failure applies nothing (the toggles reset
+    /// to off — the base tiling renders) and the detail card captions
+    /// the whole entry — never a silent subset.
+    fn apply_exp_flags(&mut self, e: &tess_core::experimental::ExpEntry) {
+        match tess_core::experimental::parse_pane_flags(e.flags) {
+            Ok(pf) => {
+                self.highlight_reflected = pf.highlight_reflected;
+                self.large_tile_outline = pf.large_tile_outline;
+                self.tile_marks = pf.tile_marks;
+                self.prototile_insets = pf.prototile_insets;
+                self.strapwork_bands = pf.strapwork_bands;
+                self.strapwork_delta_deg = pf
+                    .strapwork
+                    .unwrap_or(STRAPWORK_BANDS_GUI_DELTA_DEG);
+                self.strapwork_palette = pf.palette;
+            }
+            Err(_) => self.clear_exp_flags(),
+        }
+    }
+
+    /// Reset every flag-derived render state to the off/default the
+    /// toggle-only path pins — used on pane exit (the derived state
+    /// never leaks into a registry render) and on parse failure.
+    fn clear_exp_flags(&mut self) {
+        self.highlight_reflected = false;
+        self.large_tile_outline = false;
+        self.tile_marks = false;
+        self.prototile_insets = false;
+        self.strapwork_bands = false;
+        self.strapwork_delta_deg = STRAPWORK_BANDS_GUI_DELTA_DEG;
+        self.strapwork_palette = tess_core::svg::Palette::Classic;
     }
 
     /// The pane's keyboard model, reached from
@@ -1271,13 +1339,22 @@ impl GuiApp {
                         ui.label(format!("provenance: {}", sel.provenance));
                         ui.label(egui::RichText::new(format!("origin: {}", sel.origin)).weak());
                         ui.label(sel.note);
-                        ui.label(
-                            egui::RichText::new(
-                                "canvas = base tiling; the decorated render is SVG-export-only",
-                            )
-                            .italics()
-                            .weak(),
+                        // The pane render fix — the per-entry caption
+                        // split (shared with the TUI, one source): the
+                        // flags this canvas carries on top of the base
+                        // tiling, and the honest export-only remainder.
+                        // Never the old blanket "SVG-export-only" line,
+                        // which read identically for every entry.
+                        let (applied, omitted) = tess_core::experimental::pane_caption_lines(
+                            sel.flags,
+                            tess_core::experimental::PaneSurface::Gui,
                         );
+                        ui.label(
+                            egui::RichText::new(applied).italics(),
+                        );
+                        if let Some(omitted) = omitted {
+                            ui.label(egui::RichText::new(omitted).italics().weak());
+                        }
                     });
             });
         });
@@ -1625,6 +1702,9 @@ impl GuiApp {
                 // is DELIBERATELY HELD — a pane-opened render returns to
                 // the pane, a registry-opened one was never in the pane.
                 self.exp_render = None;
+                // The entry's flag-derived toggles never leak into a
+                // registry render (the next pane open re-applies them).
+                self.clear_exp_flags();
             }
             if ctx.input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
                 self.walk_render(-1);
@@ -1640,6 +1720,7 @@ impl GuiApp {
                     self.mode = GuiMode::Browse;
                     // Same pane pairing as Escape.
                     self.exp_render = None;
+                    self.clear_exp_flags();
                 }
                 ui.separator();
                 if ui.button("◀").clicked() {
@@ -1688,9 +1769,9 @@ impl GuiApp {
                     ui.label(self.app.tiling().name());
                     // The honest no-status-line adjustment: a pane-opened
                     // render marks itself yellow beside the tiling name,
-                    // so the base-tiling canvas is never mistaken for the
-                    // curated decorated configuration (which is
-                    // SVG-export-only).
+                    // so the flag-carrying canvas is never mistaken for
+                    // a registry render (which one, and what is still
+                    // export-only, the detail card captions per entry).
                     if let Some(i) = self.exp_render {
                         if let Some(e) = tess_core::experimental::entries().get(i) {
                             ui.label(
@@ -1827,20 +1908,24 @@ impl GuiApp {
                     clicked = Some(i);
                 }
             }
-            // The trailing EXPERIMENTAL pane pill (mirrors the TUI's
+            // The trailing EXPERIMENTAL PANE pill (mirrors the TUI's
             // tab bar): yellow — apart from the shipped surface's
             // selection styling, so nothing in the pane can be mistaken
             // for a built-in — and trailing, never replacing a registry
             // pill. The count is ALWAYS the entry table's size: search
             // never scopes the pane (registry pills search-filter; this
-            // one does not).
+            // one does not). The name + tooltip cue (pane render fix):
+            // "PANE" separates the curated postings surface from the
+            // registry's own Experimental card tab, and the tooltip
+            // says so on hover.
             let exp_label =
-                format!("EXPERIMENTAL ({})", tess_core::experimental::entries().len());
+                format!("EXPERIMENTAL PANE ({})", tess_core::experimental::entries().len());
             if ui
                 .selectable_label(
                     self.exp_tab,
                     egui::RichText::new(&exp_label).color(egui::Color32::from_rgb(255, 200, 60)),
                 )
+                .on_hover_text("curated postings — not a registry category")
                 .clicked()
             {
                 exp_clicked = true;
@@ -1913,8 +1998,11 @@ impl GuiApp {
             };
             self.exp_cursor = next;
             self.exp_render = Some(next);
-            let tiling = tess_core::experimental::entries()[next].tiling;
-            self.select_id_synced(tiling);
+            let entry = &tess_core::experimental::entries()[next];
+            self.select_id_synced(entry.tiling);
+            // The walk re-applies the NEXT entry's flags (same contract
+            // as `open_exp_entry`).
+            self.apply_exp_flags(entry);
             return;
         }
         let ci = self
@@ -1960,8 +2048,9 @@ impl GuiApp {
         self.tab_selected[self.active_tab] = Some(id.to_string());
         // A registry-opened render is never pane-owned: Esc from here
         // lands on the grid, and Left/Right walk the tab, not the
-        // entry list.
+        // entry list. Any flag-derived pane state clears with it.
         self.exp_render = None;
+        self.clear_exp_flags();
         self.mode = GuiMode::Render;
         self.params_open = true;
     }
@@ -2691,24 +2780,28 @@ impl GuiApp {
             w,
             h,
             strapwork_bands: self.strapwork_bands,
+            strapwork_delta_deg: self.strapwork_delta_deg,
         }
     }
 
     /// The islamic strapwork-bands plan for the canvas (the
     /// `strapwork_bands` toggle): scoped to islamic-family cards through
     /// the same `tess_tilings::families::classify_into` the CLI's
-    /// `--strapwork-bands` uses; the wall map is built at the fixed
-    /// canonical contact angle [`STRAPWORK_BANDS_GUI_DELTA_DEG`] (the GUI
-    /// has no δ input) and planned through the shared
-    /// `plan_decoration` Fill pass — one decoration model, two renderers,
-    /// so the canvas and the SVG never drift on *which* faces exist.
-    /// Every refusal is honest: a non-islamic card, or a never-clean
-    /// card (odd-degree vertices at the canonical angle), fails with a
-    /// user-facing string — never a silent 2-tone paint.
+    /// `--strapwork-bands` uses; the wall map is built at the pane-set
+    /// contact angle `delta_deg` — the toggle-only path pins the
+    /// canonical [`STRAPWORK_BANDS_GUI_DELTA_DEG`] (pre-fix behavior,
+    /// kept for back-compat) and a pane-opened entry carries its own
+    /// `--strapwork` value (the pane render fix) — and planned through
+    /// the shared `plan_decoration` Fill pass — one decoration model,
+    /// two renderers, so the canvas and the SVG never drift on *which*
+    /// faces exist. Every refusal is honest: a non-islamic card, or a
+    /// never-clean card (odd-degree vertices at the requested angle),
+    /// fails with a user-facing string — never a silent 2-tone paint.
     fn compute_strapwork_plan(
         result: &tess_core::TilingResult,
         tiling_id: &str,
         region: &tess_core::BBox,
+        delta_deg: f64,
     ) -> std::result::Result<tess_core::strapwork::DecorationPlan, String> {
         let islamic = tess_tilings::families::classify_into(tiling_id)
             .map(|c| c.families.contains(&"Islamic"))
@@ -2719,8 +2812,7 @@ impl GuiApp {
                     .to_string(),
             );
         }
-        let walls =
-            tess_core::strapwork::walls(&result.tiles, STRAPWORK_BANDS_GUI_DELTA_DEG);
+        let walls = tess_core::strapwork::walls(&result.tiles, delta_deg);
         tess_core::strapwork::plan_decoration(
             &walls,
             0.1,
@@ -2815,7 +2907,12 @@ impl GuiApp {
             let tiling_id = self.app.selected_id().to_string();
             let region = self.app.viewport.world_bbox(w, h);
             let strapwork = self.strapwork_bands.then(|| {
-                Self::compute_strapwork_plan(&result, &tiling_id, &region)
+                Self::compute_strapwork_plan(
+                    &result,
+                    &tiling_id,
+                    &region,
+                    self.strapwork_delta_deg,
+                )
             });
             self.render_cache =
                 Some(RenderCache { key, result, strapwork });
@@ -2998,14 +3095,18 @@ impl GuiApp {
         }
         // M245 strapwork bands (the `strapwork_bands` toggle): the canvas
         // twin of the TUI's `--strapwork-bands` mode. The wall map's face
-        // classes are painted with the restrained islamic 3-tone palette
-        // (class 0 = star lapis, class 1 = petal ochre, else = background)
-        // — the same `DecorationPlan` the SVG export consumes, so the
-        // canvas and the SVG never drift on *which* faces exist. The
-        // faces are the dominant fused layer: they are painted last, on
-        // top of the base tiling (the mode "replaces the tiling render"
-        // exactly as the CLI dispatch does). A non-islamic card or a
-        // never-clean card surfaces an honest centered error in the
+        // classes are painted through the SHARED colour law
+        // `svg::face_paint_rgb` under the pane-set palette
+        // (`strapwork_palette`: classic = the shipped M245 rule — class
+        // 0 = star lapis, class 1 = petal ochre, else = background;
+        // a pane-opened entry carries its own `--palette` mode) — the
+        // same `DecorationPlan` and the same class→rgb mapping the SVG
+        // export consumes, so the canvas and the SVG never drift on
+        // *which* faces exist nor on their colors. The faces are the
+        // dominant fused layer: they are painted last, on top of the
+        // base tiling (the mode "replaces the tiling render" exactly as
+        // the CLI dispatch does). A non-islamic card or a never-clean
+        // card surfaces an honest centered error in the
         // `result.message` style instead of painting — never a silent
         // 2-tone. Off adds no shape at all (byte-identical canvas).
         if let Some(outcome) = &cache.strapwork {
@@ -3032,11 +3133,12 @@ impl GuiApp {
                         {
                             continue;
                         }
-                        let (r, g, b) = match cls {
-                            0 => paint::rgb(tess_core::svg::DECOR_FACE_STAR),
-                            1 => paint::rgb(tess_core::svg::DECOR_FACE_PETAL),
-                            _ => paint::rgb(tess_core::svg::DECOR_FACE_BG),
-                        };
+                        let bg = paint::rgb(tess_core::svg::DECOR_FACE_BG);
+                        let (r, g, b) = tess_core::svg::face_paint_rgb(
+                            self.strapwork_palette.face_paint(),
+                            *cls,
+                            bg,
+                        );
                         let color = egui::Color32::from_rgb(r, g, b);
                         let screen: Vec<egui::Pos2> =
                             ring.iter().map(|p| to_screen(*p)).collect();
@@ -3136,6 +3238,7 @@ mod tests {
     use std::sync::OnceLock;
 
     use super::layout_fingerprint;
+    use super::STRAPWORK_BANDS_GUI_DELTA_DEG;
 
     /// Shared, process-wide browse-tabs fixture: built once per test
     /// binary and reused by every test that needs the browser model.
@@ -3218,6 +3321,8 @@ mod tests {
             tile_marks: false,
             prototile_insets: false,
             strapwork_bands: false,
+            strapwork_delta_deg: STRAPWORK_BANDS_GUI_DELTA_DEG,
+            strapwork_palette: tess_core::svg::Palette::Classic,
             preview_mode_rects: Vec::new(),
             center_input: String::new(),
             center_set_rect: None,
@@ -5199,6 +5304,222 @@ mod tests {
         );
     }
 
+    /// The pane render fix — flag application: opening a pane entry
+    /// sets the canvas-carried toggles (and the bands twin's δ/palette)
+    /// from the entry's flags, walking re-applies the NEXT entry's
+    /// flags, Escape runs the REAL exit path and clears the derived
+    /// state (it never leaks into a registry render).
+    #[test]
+    fn pane_open_applies_entry_flags_and_clears_on_exit() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let id_pos = |s: &str| {
+            tess_core::experimental::entries()
+                .iter()
+                .position(|e| e.id == s)
+                .unwrap_or_else(|| panic!("{s} posted"))
+        };
+        let mut gui = fresh_gui();
+        gui.exp_tab = true;
+        // exp-hat-hl-outline-orbits: the aperiodic pair is canvas-live.
+        gui.exp_cursor = id_pos("exp-hat-hl-outline-orbits");
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Enter, egui::Modifiers::NONE)]);
+        assert_eq!(gui.mode, super::GuiMode::Render);
+        assert_eq!(gui.exp_render, Some(id_pos("exp-hat-hl-outline-orbits")));
+        assert!(gui.highlight_reflected, "the entry's hl flag applies");
+        assert!(gui.large_tile_outline, "the entry's lto flag applies");
+        assert!(!gui.tile_marks && !gui.prototile_insets && !gui.strapwork_bands);
+        assert_eq!(gui.strapwork_delta_deg, STRAPWORK_BANDS_GUI_DELTA_DEG);
+        assert_eq!(gui.strapwork_palette, tess_core::svg::Palette::Classic);
+        // Walk → the next entry (ih1-so-marks-orbits) re-applies ITS
+        // flags: the aperiodic pair drops back to off, and the marks
+        // toggle comes ON (the GUI canvas honors --tile-marks).
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
+        assert!(!gui.highlight_reflected && !gui.large_tile_outline);
+        assert!(gui.tile_marks, "the GUI canvas carries the marks flag");
+        assert!(!gui.prototile_insets && !gui.strapwork_bands);
+        // Walk back: the aperiodic pair returns.
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
+        assert!(gui.highlight_reflected && gui.large_tile_outline);
+        // Escape (the real exit path): the derived state clears — no
+        // leak into a registry render.
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Escape, egui::Modifiers::NONE)]);
+        assert_eq!(gui.exp_render, None);
+        assert!(!gui.highlight_reflected && !gui.large_tile_outline);
+        // exp-hc-bands-default: the bands twin switches on with the
+        // entry's own angle and the classic palette.
+        gui.exp_cursor = id_pos("exp-hc-bands-default");
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Enter, egui::Modifiers::NONE)]);
+        assert!(gui.strapwork_bands, "the bands flag applies on the GUI");
+        assert_eq!(gui.strapwork_delta_deg, 60.0);
+        assert_eq!(gui.strapwork_palette, tess_core::svg::Palette::Classic);
+        // Walk to the palette-invert twin (wrap-aware steps): same δ,
+        // inverted palette.
+        let entries = tess_core::experimental::entries();
+        let mut steps = (id_pos("exp-hc-bands-palette-invert") as i64
+            - gui.exp_cursor as i64)
+            .rem_euclid(entries.len() as i64) as usize;
+        while steps > 0 {
+            pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
+            steps -= 1;
+        }
+        assert_eq!(gui.exp_render, Some(id_pos("exp-hc-bands-palette-invert")));
+        assert!(gui.strapwork_bands);
+        assert_eq!(
+            gui.strapwork_palette,
+            tess_core::svg::Palette::Invert,
+            "--palette invert reaches the canvas state"
+        );
+        // The weave entry at δ=75: walk there (wrap-aware ArrowRight
+        // steps), the angle is RECORDED for the bands twin, but bands
+        // stays off — the entry's render is a weave export, and the
+        // canvas must not misrepresent it.
+        let mut steps = (id_pos("exp-hc-ang75-star26") as i64 - gui.exp_cursor as i64)
+            .rem_euclid(entries.len() as i64) as usize;
+        while steps > 0 {
+            pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
+            steps -= 1;
+        }
+        assert_eq!(gui.exp_render, Some(id_pos("exp-hc-ang75-star26")));
+        assert!(!gui.strapwork_bands, "a weave entry never lights the bands twin");
+        assert_eq!(
+            gui.strapwork_delta_deg, 75.0,
+            "the entry's --strapwork 75 is the pane's angle"
+        );
+        assert_eq!(gui.strapwork_palette, tess_core::svg::Palette::Classic);
+        // Escape, then a registry-opened render: pane ownership AND the
+        // derived flags clear (select_card's exit path).
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Escape, egui::Modifiers::NONE)]);
+        gui.select_card("square");
+        assert!(!gui.strapwork_bands);
+        assert_eq!(gui.strapwork_delta_deg, STRAPWORK_BANDS_GUI_DELTA_DEG);
+        assert_eq!(gui.strapwork_palette, tess_core::svg::Palette::Classic);
+        assert_eq!(gui.exp_render, None);
+    }
+
+    /// The bands twin's δ/palette parameterization (the pane render
+    /// fix, class (b)): the pane-carried angle RE-PLANS the wall map
+    /// (δ is geometry — it enters the RenderKey), and the palette
+    /// re-roles the face colours at paint time (no re-plan — same
+    /// cached DecorationPlan, swapped vertex colours).
+    #[test]
+    fn bands_twin_replans_at_pane_delta_and_repaints_at_pane_palette() {
+        fn walk(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
+            match shape {
+                egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
+                s => out.push(s.clone()),
+            }
+        }
+        let pass = |gui: &mut super::GuiApp| -> Vec<egui::Shape> {
+            let ctx = egui::Context::default();
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let out = ctx.run(input, |ctx| gui.draw_canvas(ctx));
+            let mut shapes = Vec::new();
+            for cs in &out.shapes {
+                walk(&cs.shape, &mut shapes);
+            }
+            shapes
+        };
+        let (sr, sg, sb) = super::paint::rgb(tess_core::svg::DECOR_FACE_STAR);
+        let (or_, og, ob) = super::paint::rgb(tess_core::svg::DECOR_BAND);
+        let star = egui::Color32::from_rgb(sr, sg, sb);
+        let ochre = egui::Color32::from_rgb(or_, og, ob);
+
+        // girih-star-cross is ever-clean at every δ (F2 TABLE).
+        let mut gui = super::GuiApp::new();
+        gui.app.select_id("girih-star-cross");
+        gui.app.reset_view();
+        gui.app.set_param_value(
+            tess_core::params::ParamId::new("scale"),
+            tess_core::params::ParamValue::Float(2.0),
+        );
+        gui.app.viewport.zoom = 120.0;
+        let off = pass(&mut gui);
+        let misses_off = gui.render_cache_misses;
+
+        // Bands on at the canonical δ: the appended tail is the face
+        // mesh layer (pure-append law, proven by the shape-list test).
+        gui.strapwork_bands = true;
+        let on60 = pass(&mut gui);
+        assert_eq!(gui.render_cache_misses, misses_off + 1, "δ60 re-plans");
+        let plan_60 = gui
+            .render_cache
+            .as_ref()
+            .unwrap()
+            .strapwork
+            .as_ref()
+            .expect("ever-clean at the canonical angle")
+            .as_ref()
+            .expect("plan ok")
+            .clone();
+        let count_color = |shapes: &[egui::Shape], color: egui::Color32| -> usize {
+            shapes[off.len()..]
+                .iter()
+                .filter_map(|s| match s {
+                    egui::Shape::Mesh(m) => Some(m.vertices.iter().map(|v| v.color)),
+                    _ => None,
+                })
+                .flatten()
+                .filter(|c| *c == color)
+                .count()
+        };
+        let n_star_classic = count_color(&on60, star);
+        let n_ochre_classic = count_color(&on60, ochre);
+        assert!(n_star_classic > 0, "classic: class-0 faces paint lapis");
+        assert!(n_ochre_classic > 0, "classic: class-1 faces paint ochre");
+
+        // Palette-only change (the pane-open state for --palette
+        // invert): paint-time role swap at the SAME cached plan — no
+        // re-plan, the arm pair swaps voices.
+        gui.strapwork_palette = tess_core::svg::Palette::Invert;
+        let painted = pass(&mut gui);
+        assert_eq!(
+            gui.render_cache_misses,
+            misses_off + 1,
+            "palette is a paint-time role swap: the cache holds"
+        );
+        let n_star_invert = count_color(&painted, star);
+        let n_ochre_invert = count_color(&painted, ochre);
+        assert_eq!(
+            n_star_invert, n_ochre_classic,
+            "invert: the petal arm re-roles to lapis (the arm swap, not a delete)"
+        );
+        assert_eq!(
+            n_ochre_invert, n_star_classic,
+            "invert: the star arm re-roles to ochre"
+        );
+
+        // δ = 75 (the pane-open state for a --strapwork 75 entry): the
+        // key changes → exactly one regeneration → a DIFFERENT plan
+        // (the δ pin is gone: the canvas twin honors the entry angle).
+        gui.strapwork_palette = tess_core::svg::Palette::Classic;
+        gui.strapwork_delta_deg = 75.0;
+        let _on75 = pass(&mut gui);
+        assert_eq!(
+            gui.render_cache_misses,
+            misses_off + 2,
+            "δ is geometry: it enters the RenderKey and re-plans"
+        );
+        let plan_75 = gui
+            .render_cache
+            .as_ref()
+            .unwrap()
+            .strapwork
+            .as_ref()
+            .expect("ever-clean at 75 too")
+            .as_ref()
+            .expect("plan ok")
+            .clone();
+        assert_ne!(
+            plan_60, plan_75,
+            "the wall maps at 60° and 75° are different plans"
+        );
+    }
+
     /// `cache_key` is exactly the geometry the generator reads —
     /// stable under identical reads, divergent on zoom/pan/size/param/
     /// selection, and deliberately blind to color mode (painting reads
@@ -6696,10 +7017,12 @@ mod tests {
     }
 
     /// The band carries BOTH names side by side (ODM-4): the trailing
-    /// yellow `EXPERIMENTAL (N)` pane pill with N = the entry table's
+    /// yellow `EXPERIMENTAL PANE (N)` pill with N = the entry table's
     /// size, and the registry's own `Experimental` card tab — and the
-    /// pill's count is never search-scoped. Clicking the pill opens the
-    /// pane and the next pass paints the entry list.
+    /// pill's count is never search-scoped. The pill's hover tooltip
+    /// names the surface ("curated postings — not a registry
+    /// category"). Clicking the pill opens the pane and the next pass
+    /// paints the entry list.
     #[test]
     fn experimental_band_pill_coexists_with_registry_tab_and_click_opens_pane() {
         let ectx = egui::Context::default();
@@ -6709,7 +7032,7 @@ mod tests {
         let out = pane_out(&mut gui, &ectx, screen, Vec::new());
         let texts = painted_text(&out.shapes);
         let entries = tess_core::experimental::entries();
-        let pane_needle = format!("EXPERIMENTAL ({})", entries.len());
+        let pane_needle = format!("EXPERIMENTAL PANE ({})", entries.len());
         let reg_tab = tess_core::TilingCategory::Experimental;
         let reg = gui
             .tabs
@@ -6719,7 +7042,7 @@ mod tests {
         let reg_needle = format!("{} ({})", reg_tab, reg.card_count());
         assert!(
             texts.iter().any(|t| t == &pane_needle),
-            "trailing EXPERIMENTAL pill missing from the band: {texts:?}"
+            "trailing EXPERIMENTAL PANE pill missing from the band: {texts:?}"
         );
         assert!(
             texts.iter().any(|t| t == &reg_needle),
@@ -6736,6 +7059,18 @@ mod tests {
             "the pane label is the table count, never a search-match count"
         );
         gui.search.clear();
+        // The pill's tooltip (pane render fix): hover over the pill and
+        // the cue text paints — the surface distinction is stated, not
+        // implied by color alone.
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        let pill_r = painted_rect_containing(&out, &pane_needle);
+        let hover = vec![egui::Event::PointerMoved(pill_r.center())];
+        let _ = pane_out(&mut gui, &ectx, screen, hover.clone());
+        let out = pane_out(&mut gui, &ectx, screen, hover);
+        assert!(
+            text_of(&out).contains("curated postings — not a registry category"),
+            "the pane pill must tooltip its surface distinction"
+        );
         // Click the pill → the pane opens; the next pass paints the
         // entry list, not the registry grid.
         let out = pane_out(&mut gui, &ectx, screen, Vec::new());
@@ -6794,8 +7129,10 @@ mod tests {
     /// arrow on the selected row) and the detail card carries the
     /// honest full surface: title, id, status, base tiling, the
     /// monospace export command, provenance, the ORIGIN line, the note
-    /// and the SVG-export-only caption. The lazy preview rasterizes at
-    /// the pane's OWN cache-key size. Digits are ignored in the pane.
+    /// and the per-entry caption split (the pane render fix: what the
+    /// canvas carries, what stays export-only). The lazy preview
+    /// rasterizes at the pane's OWN cache-key size. Digits are ignored
+    /// in the pane.
     #[test]
     fn experimental_pane_lists_and_details_entries() {
         let ectx = egui::Context::default();
@@ -6825,7 +7162,15 @@ mod tests {
             "tess-tui export",
             "--medallion-weave",
             "--interstitial-weave",
-            "SVG-export-only",
+            // The per-entry caption split (the pane render fix): the
+            // weave entry's canvas carries NOTHING beyond the base
+            // tiling, and the export-only list names every layer.
+            "canvas: base tiling only",
+            "export-only here:",
+            "medallion-weave",
+            "strapwork 60°",
+            "decoration outline",
+            "interstitial-weave star:26",
         ] {
             assert!(
                 text.contains(needle),
