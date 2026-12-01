@@ -195,6 +195,10 @@
 //!     [--out FILE] [--csv FILE] [--gallery DIR] [--top-k N]
 //!     (default: prints the JSON leaderboard to stdout; --top-k defaults
 //!     to 10)
+//!   tess-tui warm                render every tiling's canonical preview
+//!     into the disk store (previews/ — the L2 thumbnail tier) so TUI
+//!     browse/pane cards serve from cache instead of live generation.
+//!     [--force] [--only ID] [--json]
 //!
 
 mod app_ui;
@@ -213,11 +217,12 @@ fn main() {
     let result: Result<(), String> = match args.first().map(String::as_str) {
         None => app_ui::run().map_err(|e| e.to_string()),
         Some("list") => list(),
+        Some("warm") => warm(&args[1..]),
         Some("export") => export(&args[1..]),
         Some("explore") => explore(&args[1..]),
         Some("theta") => theta(&args[1..]),
         Some(other) => Err(format!(
-            "unknown command: {other}\nusage: tess-tui [list | export ... | explore ... | theta ...]"
+            "unknown command: {other}\nusage: tess-tui [list | warm ... | export ... | explore ... | theta ...]"
         )),
     };
     if let Err(e) = result {
@@ -233,6 +238,155 @@ fn list() -> Result<(), String> {
     for t in &tilings {
         println!("{:<idw$} {:<18} {}", t.id(), t.name(), t.description());
     }
+    Ok(())
+}
+
+/// `tess-tui warm`: render the canonical preview raster for every
+/// registry tiling's default card and check it into the disk store
+/// (the L2 tier — see `tess_core::previews`). This is the ONLY writer
+/// of the store in phase 1: interactive TUI/GUI paths only read it, so
+/// `previews/` stays exactly the warm output.
+///
+/// Flags:
+/// - `--force` — re-render and overwrite even when the store already
+///   validates the card's preview (default: skip).
+/// - `--only ID` — restrict to one tiling id (errors on unknown ids).
+/// - `--json` — machine-readable summary (same data as the TSV).
+///
+/// Per card: defaults → effective preview params → params key →
+/// default color mode's preview mode; a store hit (validating load)
+/// skips the render unless `--force`; a render exceeding
+/// [`thumb::WARM_CARD_CAP_SECS`] wall time is EXCLUDED (never stored —
+/// an over-cap card would stall every future L2 miss for all
+/// consumers) and listed in the summary.
+fn warm(args: &[String]) -> Result<(), String> {
+    let mut force = false;
+    let mut only: Option<String> = None;
+    let mut json = false;
+    let mut it = args.iter();
+    while let Some(flag) = it.next() {
+        match flag.as_str() {
+            "--force" => force = true,
+            "--only" => {
+                only = Some(it.next().ok_or("--only requires a tiling id")?.clone());
+            }
+            "--json" => json = true,
+            other => {
+                return Err(format!(
+                    "warm: unknown flag {other}\nusage: tess-tui warm [--force] [--only ID] [--json]"
+                ))
+            }
+        }
+    }
+    let store = tess_core::previews::PreviewStore::resolve()
+        .ok_or("warm: no preview store location resolves (set TESS_PREVIEWS_DIR)")?;
+    let registry = tess_tilings::registry();
+    #[derive(Default)]
+    struct Row {
+        id: String,
+        segment: String,
+        mode: String,
+        tiles: usize,
+        seconds: f64,
+        status: &'static str,
+        file: String,
+    }
+    let mut rows: Vec<Row> = Vec::new();
+    let t_all = std::time::Instant::now();
+    for t in registry.iter() {
+        if only.as_deref().is_some_and(|id| id != t.id()) {
+            continue;
+        }
+        let defaults = tess_core::params::ParamSet::default_for(t.params());
+        let effective = thumb::preview_params(&defaults, t.id());
+        let key = thumb::params_key(t.params(), &effective);
+        let mode = t.default_color_mode().preview_mode();
+        let file = store
+            .path_for(t.id(), &key, mode)
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let mut row = Row {
+            id: t.id().to_string(),
+            segment: tess_core::previews::params_segment(&key),
+            mode: mode.label().to_string(),
+            tiles: 0,
+            seconds: 0.0,
+            status: "skipped",
+            file,
+        };
+        if !force && store.load(t.id(), &key, mode).is_some() {
+            rows.push(row);
+            continue;
+        }
+        let t0 = std::time::Instant::now();
+        let render = tess_core::previews::render_canonical(t, &effective, &defaults, mode);
+        row.seconds = t0.elapsed().as_secs_f64();
+        row.tiles = render.tiles;
+        if row.seconds > thumb::WARM_CARD_CAP_SECS {
+            row.status = "excluded";
+            rows.push(row);
+            continue;
+        }
+        store
+            .store_render(t.id(), &key, mode, &render)
+            .map_err(|e| format!("warm {}: store failed: {e}", t.id()))?;
+        row.status = "rendered";
+        rows.push(row);
+    }
+    if let Some(id) = &only {
+        if rows.is_empty() {
+            return Err(format!("warm: unknown tiling {id}"));
+        }
+    }
+    let total_secs = t_all.elapsed().as_secs_f64();
+    let (mut rendered, mut skipped, mut excluded, mut failed) = (0usize, 0usize, 0usize, 0usize);
+    for r in &rows {
+        match r.status {
+            "rendered" => rendered += 1,
+            "skipped" => skipped += 1,
+            "excluded" => excluded += 1,
+            _ => failed += 1,
+        }
+    }
+    if json {
+        let cards: Vec<String> = rows
+            .iter()
+            .map(|r| {
+                format!(
+                    r#"{{"id":{:?},"params":{:?},"mode":{:?},"tiles":{},"seconds":{:.2},"status":{:?},"file":{:?}}}"#,
+                    r.id, r.segment, r.mode, r.tiles, r.seconds, r.status, r.file
+                )
+            })
+            .collect();
+        println!(
+            r#"{{"store":{:?},"rendered":{},"skipped":{},"excluded":{},"failed":{},"seconds":{:.2},"cards":[{}]}}"#,
+            store.dir().display().to_string(),
+            rendered,
+            skipped,
+            excluded,
+            failed,
+            total_secs,
+            cards.join(",")
+        );
+        return Ok(());
+    }
+    for r in &rows {
+        println!(
+            "{}\t{}\t{}\t{}\t{:.2}\t{}\t{}",
+            r.id, r.segment, r.mode, r.tiles, r.seconds, r.status, r.file
+        );
+    }
+    println!(
+        "# warm: {} rendered, {} skipped (valid store hit), {} excluded (>{}s), {} failed — {:.1}s total, store {}",
+        rendered,
+        skipped,
+        excluded,
+        thumb::WARM_CARD_CAP_SECS as u64,
+        failed,
+        total_secs,
+        store.dir().display()
+    );
     Ok(())
 }
 

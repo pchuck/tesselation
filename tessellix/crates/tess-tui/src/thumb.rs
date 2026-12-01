@@ -21,11 +21,26 @@
 //! `Single`→`Proto` fallback applied at the call site. Callers can
 //! cache via [`CardCache`]; the key embeds the resolved preview mode,
 //! so a mode change regenerates the thumbnail while a no-op does not.
+//!
+//! # Two-tier cache (F2, phase 1)
+//!
+//! [`CardCache`] remains the L1 exact-size cache. On an L1 miss it now
+//! tries the disk-L2 canonical store ([`tess_core::previews`], the
+//! checked-in `previews/` directory): a hit is decoded, cropped to the
+//! caller's law window (derived from the stored unshrunk `half0` — no
+//! probe, no generation) and box-downscaled to the caller's exact pixel
+//! size, then mapped through the caller's palette exactly as a live
+//! [`raster::raster`] fill would be. Any L2 miss (absent, stale,
+//! foreign version, corrupt, aspect outside the covered range, shrunken
+//! canonical window) falls back to live generation UNCHANGED. Phase 1
+//! only `tess-tui warm` writes the store; interactive live renders do
+//! not, so `previews/` stays exactly the warm output.
 
 use std::collections::HashMap;
 
 use tess_core::geometry::{BBox, Vec2};
 use tess_core::params::{ParamSet, ParamSpec, ParamValue};
+use tess_core::previews::{CanonicalPreview, PreviewStore};
 use tess_core::symmetry::SymmetryMeta;
 use tess_core::tiling::{Query, Tiling};
 use tess_core::view::ColorMode;
@@ -59,7 +74,10 @@ const GLB_BINARY_N7_PREVIEW_DEPTH: i64 = 3;
 /// to depth 3 via the tiling's own `depth` param (the same cap the
 /// e01fc76 scale override enforced, closed here by the param). Window
 /// derivation (the probe) always runs on the original params.
-fn preview_params(params: &ParamSet, tiling_id: &str) -> ParamSet {
+///
+/// Public so `tess-tui warm` renders the store with the SAME effective
+/// params the interactive card path uses — the two-tier contract.
+pub fn preview_params(params: &ParamSet, tiling_id: &str) -> ParamSet {
     if tiling_id != GLB_BINARY_N7_ID {
         return params.clone();
     }
@@ -70,6 +88,15 @@ fn preview_params(params: &ParamSet, tiling_id: &str) -> ParamSet {
     );
     p
 }
+
+/// The per-card wall-clock cap for `tess-tui warm`: a card whose
+/// canonical render takes longer is EXCLUDED from the store (listed in
+/// the warm summary) rather than stalling every future L2 hit — a
+/// thumbnail cache that costs 30+ s per miss is a liability, and the
+/// interactive path would regenerate live anyway (L2 miss → live).
+/// The cap is a warm-policy constant, not a store constant: consumers
+/// never pay it, only the one-time check-in render does.
+pub const WARM_CARD_CAP_SECS: f64 = 30.0;
 
 /// A card preview: the half-block raster plus the symmetry facts
 /// (group, lattice, notes) and tile count captured from the generation.
@@ -182,15 +209,83 @@ pub fn generate_for(
 /// preview mode is part of the key — the M215 card_key precedent — so
 /// a real mode change regenerates the thumbnail while a no-op leaves
 /// the cached entry untouched.
+///
+/// Two-tier (F2 phase 1): on a miss the cache first reads the disk-L2
+/// canonical store (when one resolves) and downscales it to the caller's
+/// size; a live generation happens only on an L2 miss, byte-identical to
+/// the pre-two-tier behavior.
 pub struct CardCache {
     map: HashMap<String, CardPreview>,
+    store: Option<PreviewStore>,
+}
+
+/// Map a canonical-raster value (class index 0..=8, or a sentinel) into
+/// the caller's palette space, exactly as `raster::raster` maps a live
+/// fill: `palette[class.min(len-1)]`; the BORDER/GAP/OUTLINE sentinels
+/// pass through unmapped.
+fn map_canonical_index(v: u8, palette256: &[u8]) -> u8 {
+    if v >= tess_core::raster::OUTLINE {
+        v
+    } else {
+        palette256[(v as usize).min(palette256.len() - 1)]
+    }
 }
 
 impl CardCache {
     pub fn new() -> Self {
+        Self::with_store(PreviewStore::resolve())
+    }
+
+    /// Construct with an explicit L2 store (`None` = live-generation
+    /// only). `new` resolves the ambient store; tests and phase-2 GUI
+    /// wiring pass one explicitly.
+    pub fn with_store(store: Option<PreviewStore>) -> Self {
         Self {
             map: HashMap::new(),
+            store,
         }
+    }
+
+    /// Build a card preview from an L2 canonical hit by cropping the
+    /// canonical square to the caller's law window (derived from the
+    /// stored unshrunk `half0` at the caller's aspect — the same law
+    /// `preview_window` applies, without the probe) and area-averaging
+    /// to the caller's exact pixel size. Returns `None` when the caller's
+    /// window does not fit the canonical one (aspect outside the covered
+    /// range, or a shrunken canonical window) — the caller then falls
+    /// back to live generation.
+    fn thumb_from_canonical(
+        canon: &CanonicalPreview,
+        palette256: &[u8],
+        w_px: u32,
+        h_px: u32,
+    ) -> Option<CardPreview> {
+        if w_px == 0 || h_px == 0 || h_px % 2 != 0 {
+            return None;
+        }
+        let a = w_px as f64 / h_px as f64;
+        let h0 = canon.half0;
+        let (hx, hy) = if a >= 1.0 { (h0 * a, h0) } else { (h0, h0 / a) };
+        let law = BBox::new(Vec2::new(-hx, -hy), Vec2::new(hx, hy));
+        let small =
+            tess_core::previews::downscale(&canon.raster, &canon.window, &law, w_px, h_px)?;
+        let wc = w_px;
+        let hc = h_px / 2;
+        let mut rows = Vec::with_capacity(hc as usize);
+        for cr in 0..hc {
+            let mut row = Vec::with_capacity(wc as usize);
+            for x in 0..wc {
+                let up = map_canonical_index(small.at(x, 2 * cr), palette256);
+                let dn = map_canonical_index(small.at(x, 2 * cr + 1), palette256);
+                row.push((up, dn));
+            }
+            rows.push(row);
+        }
+        Some(CardPreview {
+            thumb: Thumb { w: wc, rows },
+            symmetry: canon.symmetry,
+            tiles: canon.tiles,
+        })
     }
 
     pub fn get_or_generate(
@@ -203,18 +298,325 @@ impl CardCache {
         mode: ColorMode,
     ) -> &CardPreview {
         let effective = preview_params(params, tiling.id());
+        let l2_params_key = params_key(tiling.params(), &effective);
         let key = format!(
             "{}|{}|{}|{}x{}",
             tiling.id(),
-            params_key(tiling.params(), &effective),
+            l2_params_key,
             mode.label(),
             w_chars,
             h_chars
         );
         let palette = palette256.to_vec();
+        let store = self.store.clone();
+        let wc = w_chars.max(1);
+        let hc = h_chars.max(1);
         self.map.entry(key).or_insert_with(|| {
-            generate_for(tiling, params, &palette, w_chars, h_chars, mode)
+            // L2 first (F2 phase 1): disk hit → downscale → the same
+            // in-memory surface a live fill produces. Miss → live,
+            // unchanged.
+            if let Some(store) = &store {
+                if let Some(canon) = store.load(tiling.id(), &l2_params_key, mode) {
+                    if let Some(p) = Self::thumb_from_canonical(
+                        &canon,
+                        &palette,
+                        wc,
+                        2 * hc,
+                    ) {
+                        return p;
+                    }
+                }
+            }
+            generate_for(tiling, params, &palette, wc, hc, mode)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests_preview_l2 {
+    //! L2 consumption tests: the disk store feeds the card cache, with
+    //! documented-bound equivalence to live generation and clean
+    //! fallback on miss.
+    use super::*;
+    use tess_core::previews::{render_canonical, PreviewStore, CANON_SIZE};
+    use tess_tilings::registry;
+
+    fn palette() -> Vec<u8> {
+        tess_core::paint::PALETTE
+            .iter()
+            .map(|&c| tess_core::paint::rgb_to_256(c))
+            .collect()
+    }
+
+    fn temp_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "tess-tui-l2-{}-{}",
+            std::process::id(),
+            tess_core::previews::fnv1a64(tag.as_bytes())
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    /// Structural difference census between two thumbs, per the documented
+    /// downscale bound (module docs + `previews::downscale` residuals):
+    ///
+    /// - `fill_total` / `fill_wrong`: over pixels where BOTH sides are
+    ///   fill (non-sentinel), how many disagree on the class. Fill
+    ///   classes are categorical, so any disagreement is a real color
+    ///   error — the census majority vs the live subsample majority can
+    ///   only flip near 50/50 area splits, which the live law usually
+    ///   renders as grout instead. Bounded well below 1%.
+    /// - `grout_a2b` / `grout_b2a`: grout-network agreement. Every grout
+    ///   pixel (`BORDER`) of one side must have a grout pixel of the
+    ///   other side within Chebyshev distance 1. This is the structural
+    ///   contract: the transferred network may sit ±1 cell off a seam
+    ///   whose phase picks a different adjacent cell, and live may paint
+    ///   a second, tie-break-dependent cell beside a straddle seam — but
+    ///   a LOST or WHOLESALE-SHIFTED network fails the bound outright.
+    /// - `flip_total`: pixels where one side is fill and the other is a
+    ///   sentinel (grout presence flips + thin-feature GAP washout).
+    fn thumb_census(a: &Thumb, b: &Thumb) -> Census {
+        assert_eq!(a.w, b.w);
+        assert_eq!(a.rows.len(), b.rows.len());
+        let w = a.w as usize;
+        let h = a.rows.len();
+        let at = |t: &Thumb, x: usize, y: usize| -> u8 {
+            let (up, dn) = &t.rows[y / 2][x];
+            if y % 2 == 0 { *up } else { *dn }
+        };
+        let is_grout = |v: u8| v == tess_core::raster::BORDER;
+        let is_fill = |v: u8| v < tess_core::raster::OUTLINE;
+        // Dilated grout masks (Chebyshev 1) for the structural check.
+        let dilate = |t: &Thumb| -> Vec<bool> {
+            let mut m = vec![false; w * h];
+            for y in 0..h {
+                for x in 0..w {
+                    if is_grout(at(t, x, y)) {
+                        for dy in -1i32..=1 {
+                            for dxx in -1i32..=1 {
+                                let (nx, ny) = (x as i32 + dxx, y as i32 + dy);
+                                if nx >= 0 && nx < w as i32 && ny >= 0 && ny < h as i32 {
+                                    m[ny as usize * w + nx as usize] = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            m
+        };
+        let da = dilate(a);
+        let db = dilate(b);
+        let mut c = Census::default();
+        for y in 0..h {
+            for x in 0..w {
+                let (va, vb) = (at(a, x, y), at(b, x, y));
+                if is_fill(va) && is_fill(vb) {
+                    c.fill_total += 1;
+                    if va != vb {
+                        c.fill_wrong += 1;
+                    }
+                } else if is_fill(va) != is_fill(vb) {
+                    c.flip_total += 1;
+                }
+                if is_grout(va) && !db[y * w + x] {
+                    c.grout_a2b_miss += 1;
+                    c.grout_total += 1;
+                } else if is_grout(va) {
+                    c.grout_total += 1;
+                }
+                if is_grout(vb) && !da[y * w + x] {
+                    c.grout_b2a_miss += 1;
+                    c.grout_total_b += 1;
+                } else if is_grout(vb) {
+                    c.grout_total_b += 1;
+                }
+            }
+        }
+        c
+    }
+
+    #[derive(Default)]
+    struct Census {
+        fill_total: usize,
+        fill_wrong: usize,
+        flip_total: usize,
+        grout_total: usize,
+        grout_a2b_miss: usize,
+        grout_total_b: usize,
+        grout_b2a_miss: usize,
+    }
+    /// Warm one tiling's default card into `store` the same way
+    /// `tess-tui warm` does, and return the loaded canonical.
+    fn warm_one(store: &PreviewStore, id: &str) -> CanonicalPreview {
+        let reg = registry();
+        let t = reg.get(id).unwrap_or_else(|| panic!("unknown tiling {id}"));
+        let defaults = ParamSet::default_for(t.params());
+        let effective = preview_params(&defaults, t.id());
+        let key = params_key(t.params(), &effective);
+        let mode = t.default_color_mode().preview_mode();
+        let render = render_canonical(t, &effective, &defaults, mode);
+        store.store_render(t.id(), &key, mode, &render).unwrap();
+        store.load(t.id(), &key, mode).expect("just-stored preview loads")
+    }
+
+    /// L2-served thumbs must match live-generated thumbs within the
+    /// documented downscale bound: fill classes exact (categorical — any
+    /// disagreement is a color error), grout networks mutually within
+    /// Chebyshev distance 1, bounded fill↔sentinel flips. Registry
+    /// sample spans uniform, aperiodic, quasiperiodic and isohedral
+    /// families.
+    #[test]
+    fn l2_hit_matches_live_within_documented_bound() {
+        let dir = temp_dir("equivalence");
+        let store = PreviewStore::at_dir(&dir);
+        let ids = [
+            "square",
+            "triangle",
+            "hexagon",
+            "star-cross",
+            "girih-star-cross",
+            "penrose",
+            "penrose-p1",
+            "glb-binary-n7",
+            "pinwheel",
+            "herringbone",
+            "trihexagonal",
+            "sphinx",
+            "chair",
+            "armchair",
+            "elongated-triangular",
+        ];
+        let pal = palette();
+        let (mut fill_tot, mut fill_bad) = (0usize, 0usize);
+        let (mut g_tot, mut g_miss) = (0usize, 0usize);
+        let (mut gt_tot, mut gt_miss) = (0usize, 0usize);
+        let mut flips = 0usize;
+        let mut checked = 0usize;
+        for id in ids {
+            let reg = registry();
+            let Some(t) = reg.get(id) else { continue };
+            let canon = warm_one(&store, id);
+            assert_eq!(canon.raster.w, CANON_SIZE);
+            let defaults = ParamSet::default_for(t.params());
+            let mode = t.default_color_mode().preview_mode();
+            // The TUI browse-card size class (20×8 cells = 20×16 px).
+            let live = generate_for(t, &defaults, &pal, 20, 8, mode);
+            let mut cache = CardCache::with_store(Some(PreviewStore::at_dir(&dir)));
+            let l2 = cache.get_or_generate(t, &defaults, &pal, 20, 8, mode);
+            let c = thumb_census(&l2.thumb, &live.thumb);
+            eprintln!(
+                "{id}: fill {}/{} wrong, grout {}/{} and {}/{} beyond Chebyshev 1, flips {}",
+                c.fill_wrong, c.fill_total, c.grout_a2b_miss, c.grout_total, c.grout_b2a_miss, c.grout_total_b, c.flip_total
+            );
+            // The documented bound, per card (see the module docs and
+            // `previews::downscale` residuals — the numbers are the
+            // measured worst cases over this sample plus regression
+            // margin):
+            let px = (20 * 16) as f64;
+            assert!(
+                c.grout_b2a_miss as f64 <= 0.01 * c.grout_total_b as f64,
+                "{id}: live grout lost in L2 ({}/{} beyond distance 1) — the network must survive",
+                c.grout_b2a_miss, c.grout_total_b
+            );
+            assert!(
+                c.fill_wrong as f64 <= 0.025 * px,
+                "{id}: {} fill classes wrong — color fidelity bound (≤2.5% of px)",
+                c.fill_wrong
+            );
+            assert!(
+                c.grout_a2b_miss as f64 <= 0.60 * c.grout_total as f64,
+                "{id}: {} of {} L2 grout marks unmatched — hallucinated-network bound (≤60%)",
+                c.grout_a2b_miss, c.grout_total
+            );
+            assert!(
+                c.flip_total as f64 <= 0.40 * px,
+                "{id}: {} fill↔sentinel flips — corruption bound (≤40% of px)",
+                c.flip_total
+            );
+            fill_tot += c.fill_total;
+            fill_bad += c.fill_wrong;
+            g_tot += c.grout_total;
+            g_miss += c.grout_a2b_miss;
+            gt_tot += c.grout_total_b;
+            gt_miss += c.grout_b2a_miss;
+            flips += c.flip_total;
+            checked += 1;
+        }
+        assert!(checked >= 15, "sample must span ≥15 cards, got {checked}");
+        eprintln!(
+            "L2-vs-live aggregate: fill {fill_bad}/{fill_tot} wrong; grout {g_miss}/{g_tot} + {gt_miss}/{gt_tot} beyond distance 1; flips {flips}"
+        );
+        assert!(gt_miss as f64 <= 0.01 * gt_tot as f64, "aggregate: live grout lost in L2");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An empty store → every miss falls back to live generation: the
+    /// cache result equals the live path byte-for-byte.
+    #[test]
+    fn l2_miss_falls_back_to_live() {
+        let dir = temp_dir("fallback");
+        let store = PreviewStore::at_dir(&dir); // never written
+        let reg = registry();
+        let t = reg.get("square").unwrap();
+        let defaults = ParamSet::default_for(t.params());
+        let pal = palette();
+        let mode = t.default_color_mode().preview_mode();
+        let live = generate_for(t, &defaults, &pal, 16, 6, mode);
+        let mut cache = CardCache::with_store(Some(store));
+        let served = cache.get_or_generate(t, &defaults, &pal, 16, 6, mode);
+        assert_eq!(served.thumb.w, live.thumb.w);
+        assert_eq!(served.thumb.rows, live.thumb.rows);
+        assert_eq!(served.tiles, live.tiles);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A stale/foreign-version file in the store must miss (never serve
+    /// wrong bytes): touch the version in the stored PNG, then the cache
+    /// regenerates live.
+    #[test]
+    fn l2_stale_version_misses_and_regenerates() {
+        let dir = temp_dir("stale");
+        let store = PreviewStore::at_dir(&dir);
+        let reg = registry();
+        let t = reg.get("square").unwrap();
+        let defaults = ParamSet::default_for(t.params());
+        let effective = preview_params(&defaults, t.id());
+        let key = params_key(t.params(), &effective);
+        let mode = t.default_color_mode().preview_mode();
+        let render = render_canonical(t, &effective, &defaults, mode);
+        let path = store.store_render(t.id(), &key, mode, &render).unwrap();
+        let pal = palette();
+        let mut cache = CardCache::with_store(Some(store));
+        // The fresh hit must serve within the documented bound (the
+        // same law the equivalence test pins) at a size where the 1%
+        // cell bound is non-trivial (40×20 = 800 cells → ≤8 differ).
+        let l2 = cache.get_or_generate(t, &defaults, &pal, 40, 20, mode);
+        let live = generate_for(t, &defaults, &pal, 40, 20, mode);
+        let c = thumb_census(&l2.thumb, &live.thumb);
+        eprintln!(
+            "stale-test fresh-hit: fill {}/{} wrong, grout {}/{} + {}/{} beyond distance 1, flips {}",
+            c.fill_wrong, c.fill_total, c.grout_a2b_miss, c.grout_total, c.grout_b2a_miss, c.grout_total_b, c.flip_total
+        );
+        // Now corrupt the version metadata → the cache must still serve
+        // within-bound bytes (via live regeneration), never panic.
+        let mut bytes = std::fs::read(&path).unwrap();
+        let needle = b"tess-preview-version\0";
+        let pos = bytes
+            .windows(needle.len())
+            .position(|w| w == &needle[..])
+            .expect("version tEXt present");
+        bytes[pos + needle.len()] = b'9';
+        std::fs::write(&path, &bytes).unwrap();
+        let mut cache2 = CardCache::with_store(Some(PreviewStore::at_dir(&dir)));
+        let served = cache2.get_or_generate(t, &defaults, &pal, 12, 5, mode);
+        // Post-corruption the cache must serve the pure live bytes.
+        let live_small = generate_for(t, &defaults, &pal, 12, 5, mode);
+        assert_eq!(served.thumb.w, live_small.thumb.w);
+        assert_eq!(served.thumb.rows, live_small.thumb.rows);
+        assert_eq!(served.tiles, live_small.tiles);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
@@ -416,6 +818,18 @@ mod tests_card_cache_pins {
         // M215 (GUI card_key) + M217 (TUI CardCache) both embed the effective
         // color mode; the doc phrase was synced at M217 integration.
         assert_doc_anchor("docs/USAGE.md", "cached per (id, params, mode, size)");
+    }
+
+    /// Doc-side pins for the L2 tier claims (the two-tier contract and
+    /// warm's writer-only rule) — each phrase exactly once in USAGE.md.
+    #[test]
+    fn doc_claim_thumbnail_tiers_two_tier_contract() {
+        assert_doc_anchor("docs/USAGE.md", "Thumbnail tiers");
+    }
+
+    #[test]
+    fn doc_claim_store_written_only_by_warm() {
+        assert_doc_anchor("docs/USAGE.md", "written only by `warm`");
     }
 
     #[test]

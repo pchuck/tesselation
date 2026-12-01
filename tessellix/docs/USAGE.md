@@ -252,6 +252,23 @@ Like the TUI, it is a **single-pane, two-mode browser** over the shared
   case-insensitively; the tab row shows per-tab match counts and the
   active tab jumps to the first tab with a match. Clicking a card
   opens Render mode; per-tab selection is remembered.
+- **Thumbnail tiers** — a browse/pane card renders its preview from one
+  of two tiers. L1 is the in-process per-card cache (live generation,
+  cached per card identity). L2 is the disk store in `previews/`
+  (or `$TESS_PREVIEWS_DIR`): a `tess-tui warm`-produced canonical
+  raster per (id, params key, preview mode), from which any card size
+  is downscaled in-process. On a card miss the TUI tries L2 first and
+  falls back to live generation on any failure (absent, stale, or
+  corrupt store entry; non-default parameters or a user color-mode
+  override always miss L2 by design and generate live). `tess-tui warm
+  [--force] [--only ID] [--json]` renders/refreshes the store for every
+  registry tiling's default card (default parameters, default color
+  mode's preview mode), skipping cards the store already validates,
+  excluding any card whose render exceeds the 30 s cap (listed, never
+  stored), and printing a per-card table plus summary (or one JSON
+  document with `--json`). The store is written only by `warm`; the
+  GUI (a different binary) does not read it in this phase — that
+  wiring is future work.
 - **EXPERIMENTAL pane** — a yellow `EXPERIMENTAL (N)` pill trails the
   tab band (N = the posted-entry count; `Tab`/`Shift-Tab` walk the band
   through it, wrapping both ways — the TUI parity). It replaces the card

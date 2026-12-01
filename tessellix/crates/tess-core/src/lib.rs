@@ -25,6 +25,7 @@ pub mod experimental;
 pub mod geometry;
 pub mod paint;
 pub mod params;
+pub mod previews;
 pub mod raster;
 pub mod registry;
 pub mod strapwork;
