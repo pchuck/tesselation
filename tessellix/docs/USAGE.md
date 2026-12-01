@@ -266,7 +266,12 @@ Like the TUI, it is a **single-pane, two-mode browser** over the shared
   mode's preview mode), skipping cards the store already validates,
   excluding any card whose render exceeds the 30 s cap (listed, never
   stored), and printing a per-card table plus summary (or one JSON
-  document with `--json`). The store is written only by `warm`; the
+  document with `--json`). A full-registry pass also prunes stale-key
+  files left behind by a render-law change (the `hex8` filename
+  segment folds the paint/raster/store render law in, so an older-law
+  file is never found and never served); the `--only ID` path skips
+  the prune, since an incomplete expected set would delete other
+  cards' files. The store is written only by `warm`; the
   GUI (a different binary) does not read it in this phase — that
   wiring is future work.
 - **EXPERIMENTAL pane** — a yellow `EXPERIMENTAL (N)` pill trails the

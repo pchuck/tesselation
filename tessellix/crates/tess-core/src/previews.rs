@@ -58,21 +58,29 @@
 //! validates all of it; any mismatch (including a version written by
 //! older producing code) is a miss, and `tess-tui warm` re-renders
 //! and overwrites in place (no orphaned files). Bump
-//! [`PREVIEW_VERSION`] whenever any producing law changes: the
-//! rasterizer coverage model, the preview-window law, the preview
-//! params pin, the ramp definitions, or the downscale rule.
+//! [`PREVIEW_VERSION`] whenever the *file-format* of the store changes:
+//! the PNG encoder, the `tEXt` metadata layout, the canonical window
+//! derivation, or the downscale rule.
+//!
+//! The *render law* — the producing code that turns a tiling + params
+//! into the canonical raster — is covered by the file-name key, not
+//! by a version bump: [`RENDER_LAW_VERSION`] is a compile-time FNV-1a-64
+//! over the paint/raster/store sources, folded into the `hex8` segment
+//! of every file name (see [`params_segment`]). Any edit to
+//! `paint.rs`, `raster.rs` or `previews.rs` — including whitespace —
+//! changes the segment, so a file written under an older render law
+//! is no longer found by [`PreviewStore::load`] and `warm` re-renders
+//! it. `tess-tui warm` prunes the now-orphaned old-key files in the
+//! same run, so the store stays exactly the warm output.
 //!
 //! # Disk layout
 //!
 //! ```text
-//! previews/(id)_(mode).png          defaults-only card (empty params_key
-//!                                   or the tiling's default effective
-//!                                   params — what warm checks in)
-//! previews/(id)_p<hex8>_(mode).png  parametric card (hex8 = first 8 hex
-//!                                   digits of the FNV-1a-64 of the
-//!                                   params_key; reserved for optional
-//!                                   non-default check-ins)
+//! previews/(id)_p<hex8>_(mode).png
 //! ```
+//!
+//! where `hex8` is the first 8 hex digits of the FNV-1a-64 of the
+//! params key with the render law folded in (see [`params_segment`]).
 //!
 //! The file name is a *locator*; the `tEXt` metadata is the identity.
 //! `previews/` resolution order (first hit wins):
@@ -125,6 +133,34 @@ pub fn fnv1a64(bytes: &[u8]) -> u64 {
     }
     h
 }
+
+/// Const-compatible FNV-1a-64 (same constants as [`fnv1a64`]) — used
+/// only at compile time to derive [`RENDER_LAW_VERSION`].
+const fn fnv1a64_const(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        h ^= bytes[i] as u64;
+        h = h.wrapping_mul(0x100000001b3);
+        i += 1;
+    }
+    h
+}
+
+/// The render law itself, as a compile-time hash.
+///
+/// Folded into the file-name key ([`params_segment`]) so ANY change to
+/// the producing code auto-invalidates the store: a PNG written under
+/// an older law lands at a stale file name, [`PreviewStore::load`]
+/// cannot find it, and `tess-tui warm` re-renders it. Kept deliberately
+/// broad (the exact three files the store's produce path covers) so
+/// an accidental partial-law bump (e.g. one of the ramps going stale)
+/// cannot pass a stale-store check.
+pub const RENDER_LAW_VERSION: u64 = fnv1a64_const(concat!(
+    include_str!("paint.rs"),
+    include_str!("raster.rs"),
+    include_str!("previews.rs"),
+).as_bytes());
 
 // ── Mode → ramp (mirrors the GUI card path's match) ─────────────────
 
@@ -1039,18 +1075,22 @@ pub struct PreviewStore {
     dir: PathBuf,
 }
 
-/// The file-name segment for a params key: `d` for the defaults key
-/// (the empty key — a tiling with no declared params), else
-/// `p` + first 8 hex digits of the key's FNV-1a-64.
+/// The file-name segment for a params key: `p` + first 8 hex digits of
+/// the key's render-law-folded FNV-1a-64 (see [`RENDER_LAW_VERSION`]).
+///
+/// The render law is folded in as part of the hashed input, so a file
+/// written under an older render law lands at a stale file name and
+/// [`PreviewStore::load`] misses it — `tess-tui warm` re-renders. Any
+/// edit to the producing sources (`paint.rs`, `raster.rs`,
+/// `previews.rs`) changes this segment, including whitespace.
 ///
 /// Public so `tess-tui warm` can report the stored key segment in its
 /// per-card table without re-parsing file names.
 pub fn params_segment(params_key: &str) -> String {
-    if params_key.is_empty() {
-        "d".to_string()
-    } else {
-        format!("p{:08x}", (fnv1a64(params_key.as_bytes()) >> 32) as u32)
-    }
+    let mut bytes = Vec::with_capacity(params_key.len() + 8);
+    bytes.extend_from_slice(params_key.as_bytes());
+    bytes.extend_from_slice(&RENDER_LAW_VERSION.to_le_bytes());
+    format!("p{:08x}", (fnv1a64(&bytes) >> 32) as u32)
 }
 
 /// The preview file name for `(id, params_key, mode)`.
@@ -1159,6 +1199,32 @@ impl PreviewStore {
             tiles,
             symmetry: SymmetryMeta::new(group, lattice),
         })
+    }
+
+    /// Delete every `*.png` that belongs to no current key in the store
+    /// (e.g. files left behind by a render-law change — see
+    /// [`params_segment`]). An orphan is a file for which NO expected
+    /// path matches; everything else is preserved. Returns the number
+    /// deleted.  Never touches anything else in the store directory.
+    ///
+    /// `expected` is the full set of [`PreviewStore::path_for`] paths
+    /// for the registry's cards under the *current* key formula — the
+    /// caller (`tess-tui warm`) computes it from the registry, so a
+    /// failed render cannot delete valid files.
+    pub fn prune_orphans(&self, expected: &[PathBuf]) -> std::io::Result<usize> {
+        let expected: std::collections::HashSet<PathBuf> = expected.iter().cloned().collect();
+        let mut deleted = 0usize;
+        for entry in std::fs::read_dir(&self.dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png"))
+                && !expected.contains(&path)
+            {
+                std::fs::remove_file(&path)?;
+                deleted += 1;
+            }
+        }
+        Ok(deleted)
     }
 
     /// Store a canonical render. Writes atomically (temp file + rename)
@@ -1466,10 +1532,23 @@ mod tests {
 
     #[test]
     fn file_name_covers_params_dimension() {
-        assert_eq!(preview_file_name("square", "", ColorMode::Proto), "square_d_proto.png");
+        // Every key — including the empty defaults key — lands at a
+        // render-law-folded segment: a file written under an older law
+        // is never found again (the whole point of the fold).
+        let mut empty_bytes = Vec::new();
+        empty_bytes.extend_from_slice(&RENDER_LAW_VERSION.to_le_bytes());
+        assert_eq!(
+            preview_file_name("square", "", ColorMode::Proto),
+            format!("square_p{:08x}_proto.png", (fnv1a64(&empty_bytes) >> 32) as u32)
+        );
         let k = "scale=1,rotation=0";
+        let mut bytes = k.as_bytes().to_vec();
+        bytes.extend_from_slice(&RENDER_LAW_VERSION.to_le_bytes());
         let name = preview_file_name("star-cross", k, ColorMode::Pattern);
-        assert_eq!(name, format!("star-cross_p{:08x}_pattern.png", (fnv1a64(k.as_bytes()) >> 32) as u32));
+        assert_eq!(
+            name,
+            format!("star-cross_p{:08x}_pattern.png", (fnv1a64(&bytes) >> 32) as u32)
+        );
     }
 
     /// A local fixture tiling (tess-core cannot depend on
@@ -1605,6 +1684,62 @@ mod tests {
         );
         std::fs::write(&path, &bytes).unwrap();
         assert!(store.load(t.id(), "", t.default_color_mode()).is_some(), "restore → hit");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn render_law_is_folded_into_the_store_key() {
+        // The staleness law, re-pinned: the file-name segment must
+        // differ from the stale (pre-render-law-fold) formula — otherwise
+        // a file written under an older render law would keep validating
+        // under the current one and `warm` would report a false hit.
+        let key = "scale=1,rotation=0\u{00b0}";
+        let stale = format!("p{:08x}", (fnv1a64(key.as_bytes()) >> 32) as u32);
+        assert_ne!(
+            params_segment(key),
+            stale,
+            "a stale key must never validate under the current render law"
+        );
+        // The law must be derived from exactly the three producing
+        // files: any edit to paint.rs, raster.rs or previews.rs changes
+        // the hash (and via RENDER_LAW_VERSION, the segment).
+        assert_eq!(
+            RENDER_LAW_VERSION,
+            fnv1a64(
+                concat!(
+                    include_str!("paint.rs"),
+                    include_str!("raster.rs"),
+                    include_str!("previews.rs"),
+                )
+                .as_bytes()
+            ),
+            "the render law must be the FNV-1a of the three producing files"
+        );
+    }
+
+    #[test]
+    fn prune_orphans_deletes_only_unmatched_pngs() {
+        // A prune must delete stale-key files (orphans) but never touch
+        // expected or non-png files.
+        let dir = std::env::temp_dir().join(format!(
+            "tess-previews-prune-{}-{}",
+            std::process::id(),
+            fnv1a64(b"prune-orphans")
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = PreviewStore::at_dir(&dir);
+        let live = dir.join("a_pdeadbeef_pattern.png");
+        let orphan = dir.join("b_p00d00d00_pattern.png");
+        let sidecar = dir.join("NOTES.txt");
+        std::fs::write(&live, b"x").unwrap();
+        std::fs::write(&orphan, b"y").unwrap();
+        std::fs::write(&sidecar, b"keep me").unwrap();
+        let deleted = store.prune_orphans(&[live.clone()]).unwrap();
+        assert_eq!(deleted, 1, "one orphan must be deleted");
+        assert!(live.exists(), "expected file must survive");
+        assert!(!orphan.exists(), "orphan must be deleted");
+        assert!(sidecar.exists(), "non-png files must survive");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

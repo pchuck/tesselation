@@ -250,15 +250,23 @@ fn list() -> Result<(), String> {
 /// Flags:
 /// - `--force` — re-render and overwrite even when the store already
 ///   validates the card's preview (default: skip).
-/// - `--only ID` — restrict to one tiling id (errors on unknown ids).
+/// - `--only ID` — restrict to one tiling id (errors on unknown ids)
+///   and SKIP the old-key prune (an incomplete expected set would
+///   delete every other card's files).
 /// - `--json` — machine-readable summary (same data as the TSV).
 ///
 /// Per card: defaults → effective preview params → params key →
-/// default color mode's preview mode; a store hit (validating load)
+/// default color mode's preview mode; a store hit (validating load —
+/// keyed on the render law, so a stale-law file is always a miss)
 /// skips the render unless `--force`; a render exceeding
 /// [`thumb::WARM_CARD_CAP_SECS`] wall time is EXCLUDED (never stored —
 /// an over-cap card would stall every future L2 miss for all
 /// consumers) and listed in the summary.
+///
+/// After the full-registry pass, every PNG not named by the *current*
+/// key is pruned (stale-key orphans left behind by a render-law
+/// change — see `tess_core::previews::params_segment`), so the store
+/// stays exactly the warm output.
 fn warm(args: &[String]) -> Result<(), String> {
     let mut force = false;
     let mut only: Option<String> = None;
@@ -339,6 +347,26 @@ fn warm(args: &[String]) -> Result<(), String> {
             return Err(format!("warm: unknown tiling {id}"));
         }
     }
+    // Full-registry pass: prune stale-key orphans (files left behind by
+    // a render-law change — see tess_core::previews::params_segment).
+    // The --only path skips this: its expected set would be incomplete
+    // and would delete every other card's files.
+    let mut pruned = 0usize;
+    if only.is_none() {
+        let expected: Vec<std::path::PathBuf> = registry
+            .iter()
+            .map(|t| {
+                let defaults = tess_core::params::ParamSet::default_for(t.params());
+                let effective = thumb::preview_params(&defaults, t.id());
+                let key = thumb::params_key(t.params(), &effective);
+                let mode = t.default_color_mode().preview_mode();
+                store.path_for(t.id(), &key, mode)
+            })
+            .collect();
+        pruned = store.prune_orphans(&expected).map_err(|e| {
+            format!("warm: orphan prune failed: {e}")
+        })?;
+    }
     let total_secs = t_all.elapsed().as_secs_f64();
     let (mut rendered, mut skipped, mut excluded, mut failed) = (0usize, 0usize, 0usize, 0usize);
     for r in &rows {
@@ -360,13 +388,14 @@ fn warm(args: &[String]) -> Result<(), String> {
             })
             .collect();
         println!(
-            r#"{{"store":{:?},"rendered":{},"skipped":{},"excluded":{},"failed":{},"seconds":{:.2},"cards":[{}]}}"#,
+            r#"{{"store":{:?},"rendered":{},"skipped":{},"excluded":{},"failed":{},"seconds":{:.2},"pruned":{},"cards":[{}]}}"#,
             store.dir().display().to_string(),
             rendered,
             skipped,
             excluded,
             failed,
             total_secs,
+            pruned,
             cards.join(",")
         );
         return Ok(());
@@ -378,13 +407,14 @@ fn warm(args: &[String]) -> Result<(), String> {
         );
     }
     println!(
-        "# warm: {} rendered, {} skipped (valid store hit), {} excluded (>{}s), {} failed — {:.1}s total, store {}",
+        "# warm: {} rendered, {} skipped (valid store hit), {} excluded (>{}s), {} failed — {:.1}s total, {} stale-key file(s) pruned, store {}",
         rendered,
         skipped,
         excluded,
         thumb::WARM_CARD_CAP_SECS as u64,
         failed,
         total_secs,
+        pruned,
         store.dir().display()
     );
     Ok(())

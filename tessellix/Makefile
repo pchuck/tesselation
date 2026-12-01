@@ -44,7 +44,7 @@ fmt: ## format (advisory; compact data tables are hand-tuned)
 fmt-check: ## show what fmt would change (no edits)
 	$(CARGO) fmt --check
 
-test: ## full suite (~230 tests, ~17 s) — must stay green
+test: ## full suite (~2.7k tests, tens of minutes) — must stay green
 	$(CARGO) test --workspace
 
 test-one: ## run tests matching a name: make test-one T=square_covers_region
