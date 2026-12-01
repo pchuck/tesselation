@@ -335,7 +335,11 @@ fn cross_sign(d: Tw, v: Tw) -> Ordering {
 /// Convex ccw polygons with interior-disjoint interiors (boundary
 /// contact allowed): some directed edge of one has the whole other
 /// polygon on it or strictly to its right (certified scratch
-/// `interior_disjoint` convention).
+/// `interior_disjoint` convention). Test-side only: in the pipeline the
+/// certified engine is evaluated inline by tile_pair_disjoint, and
+/// the test side pins the two against each other across the whole
+/// candidate space so the exact semantics can never drift.
+#[cfg(test)]
 fn interior_disjoint(a: &[Tw; 4], b: &[Tw; 4]) -> bool {
     fn sep(p: &[Tw; 4], q: &[Tw; 4]) -> bool {
         (0..4).any(|i| {
@@ -345,6 +349,65 @@ fn interior_disjoint(a: &[Tw; 4], b: &[Tw; 4]) -> bool {
         })
     }
     sep(a, b) || sep(b, a)
+}
+
+/// Float separation margin (physical-cross units): the f64 cross
+/// `d.x * v.y - d.y * v.x` — evaluated from `Tw::vec2()` physical vertex
+/// floats (one subtraction, one vector difference, two multiplies and
+/// one subtraction, all |value| ≲ 4) — carries a worst-case absolute
+/// error ≪ 1e-12. `FLOAT_SEP_MARGIN` sits ~6 orders above the flop
+/// error and far below any real separation (unit rhombi: edge-aligned
+/// gaps are O(0.1–1)); the only signals inside the band are the
+/// exactly-zero boundary-contact crosses, which must reach the exact
+/// engine.
+const FLOAT_SEP_MARGIN: f64 = 1e-6;
+
+/// The hot-path tile-pair disjointness predicate. It is
+/// byte-identical to the exact certified interior_disjoint: for
+/// each directed edge (and each vertex of the other polygon) the
+/// classification of the float cross decides —
+///   * float cross ≤ −M ⇒ exact < 0 ⇒ `cross_sign(d, v - p[i]) != Greater`
+///     (skip the exact call; this is the "keep" case),
+///   * float cross ≥ +M ⇒ exact > 0 ⇒ `cross_sign(d, v - p[i]) == Greater`
+///     (the edge fails; stop the edge early),
+///   * otherwise ⇒ evaluate the exact K₇ sign (the ambiguous band around
+///     0, where boundary contact lives).
+/// Every classification agrees with the exact predicate, so the result is
+/// identical — the float pass only decides for itself the way the exact
+/// engine would, and the exact path is entered wherever the float is
+/// inconclusive. The exact interior_disjoint engine is evaluated inline
+/// (identical cross_sign decisions) and remains the authority.
+fn tile_pair_disjoint(a: &TileR, b: &TileR) -> bool {
+    fn sep(p: &[Vec2; 4], q: &[Vec2; 4], ap: &[Tw; 4], aq: &[Tw; 4]) -> bool {
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            let d_float = p[j] - p[i];
+            let mut d_tw: Option<Tw> = None;
+            let mut all_on_or_right = true;
+            for k in 0..4 {
+                let v_float = q[k] - p[i];
+                let cr = d_float.x * v_float.y - d_float.y * v_float.x;
+                if cr <= -FLOAT_SEP_MARGIN {
+                    continue; // provably != Greater
+                }
+                if cr >= FLOAT_SEP_MARGIN {
+                    all_on_or_right = false; // provably Greater → edge fails
+                    break;
+                }
+                let d_tw_ref = d_tw.get_or_insert_with(|| ap[j].sub(ap[i]));
+                let v_tw = aq[k].sub(ap[i]);
+                if cross_sign(*d_tw_ref, v_tw) == Ordering::Greater {
+                    all_on_or_right = false;
+                    break;
+                }
+            }
+            if all_on_or_right {
+                return true;
+            }
+        }
+        false
+    }
+    sep(&a.vf, &b.vf, &a.v, &b.v) || sep(&b.vf, &a.vf, &b.v, &a.v)
 }
 
 // ---------------------------------------------------------------------
@@ -536,15 +599,22 @@ struct TileR {
     shape: u8,
     cls: [i32; 4],
     v: [Tw; 4],
+    /// Float physical vertices, cached once at construction (the bbox is
+    /// a shorthand over these). The float pre-filter reads these; the
+    /// exact engine below is untouched and always authoritative.
+    vf: [Vec2; 4],
     bbox: (Vec2, Vec2),
 }
 
 impl TileR {
     fn new(shape: u8, cls: [i32; 4], v: [Tw; 4]) -> TileR {
-        let mut min = v[0].vec2();
+        let mut vf = [Vec2::new(0.0, 0.0); 4];
+        for i in 0..4 {
+            vf[i] = v[i].vec2();
+        }
+        let mut min = vf[0];
         let mut max = min;
-        for w in &v[1..] {
-            let p = w.vec2();
+        for p in &vf[1..] {
             min.x = min.x.min(p.x);
             min.y = min.y.min(p.y);
             max.x = max.x.max(p.x);
@@ -555,6 +625,7 @@ impl TileR {
             shape,
             cls,
             v,
+            vf,
             bbox: (
                 Vec2::new(min.x - slack, min.y - slack),
                 Vec2::new(max.x + slack, max.y + slack),
@@ -792,11 +863,13 @@ fn refine_level(parents: &[TileR]) -> Option<Vec<TileR>> {
                 continue;
             }
             let cj = &cands[j][assign[j].unwrap()];
-            // (a) tile-pair disjointness (bbox reject first)
+            // (a) tile-pair disjointness (bbox reject first, float
+            // pre-filter second, exact engine third — see
+            // tile_pair_disjoint for the equivalence argument)
             for ta in &cand.tiles {
                 for tb in &cj.tiles {
                     if bbox_intersect(&ta.bbox, &tb.bbox)
-                        && !interior_disjoint(&ta.v, &tb.v)
+                        && !tile_pair_disjoint(ta, tb)
                     {
                         return true;
                     }
@@ -1531,6 +1604,42 @@ mod tests {
             assert_eq!(disjoint, 9, "disjoint-only sigma2 census (pick {pick})");
             assert_eq!(meshed, 4, "disjoint+compat sigma2 census (pick {pick})");
         }
+    }
+
+    /// Regression pin for the float-hint accelerated predicate: it must
+    /// agree exactly with the certified exact engine — not merely at
+    /// the pipeline level — across every pair in the level-1 candidate
+    /// space and every bbox-overlapping pair of a level-2 assembly
+    /// (deterministic, exhaustive over the changed code path).
+    #[test]
+    fn tile_pair_disjoint_matches_exact_engine() {
+        let seed = seed_parent();
+        for c in candidates(&seed) {
+            for i in 0..c.tiles.len() {
+                for j in (i + 1)..c.tiles.len() {
+                    assert_eq!(
+                        tile_pair_disjoint(&c.tiles[i], &c.tiles[j]),
+                        interior_disjoint(&c.tiles[i].v, &c.tiles[j].v),
+                        "level-1 candidate tile pair ({i},{j}) disagrees"
+                    );
+                }
+            }
+        }
+        let tiles = assemble_shared(2);
+        let mut checked = 0usize;
+        for i in 0..tiles.len() {
+            for j in (i + 1)..tiles.len() {
+                if bbox_intersect(&tiles[i].bbox, &tiles[j].bbox) {
+                    assert_eq!(
+                        tile_pair_disjoint(&tiles[i], &tiles[j]),
+                        interior_disjoint(&tiles[i].v, &tiles[j].v),
+                        "level-2 bbox-overlapping pair ({i},{j}) disagrees"
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 0, "pin test must compare at least one pair");
     }
 
     /// Unculled depth growth 3/10/35/126/462 (the M^d row sums from the
