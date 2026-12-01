@@ -7,7 +7,9 @@
 //! tests the tiles whose bounding box covers its cell.
 //!
 //! `palette` is a color-index map: the output pixel value is
-//! `palette[color_index(mode, tile)]`, clamped through
+//! `palette[color_index_guarded(mode, tile)]` (the mode's own class from
+//! `color_index`, or a two-tone slot when the render collapses onto pattern
+//! slot 0 — see [`crate::paint::PatternGuard`]), clamped through
 //! [`palette_slot`]'s last slot — so each front end passes the palette
 //! of its choice (the TUI passes the 256-cube indices of the shared
 //! 8-color palette, the GUI passes the identity map
@@ -108,6 +110,26 @@ fn palette_slot(palette: &[u8], class: usize) -> u8 {
     palette[class.min(palette.len() - 1)]
 }
 
+/// [`color_index`] under a [`crate::paint::PatternGuard`]: an active guard
+/// sends `Pattern` tiles to the two-tone slots instead of their collapsed
+/// class 0. This is the same law [`crate::paint::tile_rgb`] applies through
+/// [`crate::paint::tile_rgb_guarded`], which is what keeps the raster canvases
+/// and the SVG fill pass in lockstep (the M192 sync discipline) on a collapsed
+/// render as well as on every other one. Inactive, every mode's index space is
+/// exactly the one documented on `color_index`.
+fn color_index_guarded(
+    mode: ColorMode,
+    tile: &Tile,
+    guard: crate::paint::PatternGuard,
+) -> usize {
+    if guard.active() && mode == ColorMode::Pattern {
+        return crate::paint::two_tone_slot(tile);
+    }
+    color_index(mode, tile)
+}
+
+/// The mode's own index space for a tile, before any collapse guard:
+/// Landing A family palette rule first, then the per-mode class.
 fn color_index(mode: ColorMode, tile: &Tile) -> usize {
     // Landing A family palette rule: the shared `paint::family_slot`
     // override (identity modes + tagged tiles only, slots < 8) keeps
@@ -240,6 +262,11 @@ pub fn raster_aperiodic(
     reflected_palette: Option<&[u8]>,
     outline: Option<&dyn Fn(&Tile) -> bool>,
 ) -> Raster {
+    // The pattern-mode gray-collapse guard, detected once on the tile set
+    // this raster is about to paint (see [`crate::paint::PatternGuard`]).
+    // Inactive for every view that shows more than one pattern class, and
+    // then every index written below is exactly what it always was.
+    let guard = crate::paint::PatternGuard::detect(mode, tiles);
     // Class → palette index for one tile, choosing the highlight twin for
     // reflected tiles when the caller supplied one.
     let slot = |tile: &Tile| -> u8 {
@@ -247,7 +274,7 @@ pub fn raster_aperiodic(
             Some(rp) if tile.reflected => rp,
             _ => palette,
         };
-        palette_slot(pal, color_index(mode, tile))
+        palette_slot(pal, color_index_guarded(mode, tile, guard))
     };
     let n = (w * h) as usize;
     let sx = bbox.size().x / w as f64;

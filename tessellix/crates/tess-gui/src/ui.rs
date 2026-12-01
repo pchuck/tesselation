@@ -2997,16 +2997,22 @@ impl GuiApp {
         // fills makes the border symmetric and order-independent.
         let mut outline_pts: Vec<Vec<egui::Pos2>> = Vec::with_capacity(result.tiles.len());
         let mut accent_pts: Vec<Vec<egui::Pos2>> = Vec::new();
+        // The pattern-mode gray-collapse guard, detected once on the tile set
+        // this canvas is about to fill (see [`tess_core::paint::PatternGuard`]).
+        // Inactive unless this is a `Pattern` view in which every tile lands on
+        // palette slot 0, so every other canvas frame colors exactly as before.
+        let collapse = tess_core::paint::PatternGuard::detect(self.app.color_mode, &result.tiles);
         for tile in &result.tiles {
             let pts = &tile.poly.pts;
             if pts.len() < 3 {
                 continue;
             }
             let screen: Vec<egui::Pos2> = pts.iter().map(|p| to_screen(*p)).collect();
-            let (r, g, b) = paint::rgb(paint::tile_rgb_reflected(
+            let (r, g, b) = paint::rgb(paint::tile_rgb_guarded(
                 self.app.color_mode,
                 tile,
                 self.highlight_reflected,
+                collapse,
             ));
             let color = egui::Color32::from_rgb(r, g, b);
             let tris = tri_cache

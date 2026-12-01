@@ -7926,8 +7926,15 @@ mod tests {
                     "--tiling", "ih1-p1-hexagon", "--dual-overlay",
                     "--width", "400", "--height", "400",
                 ],
-                4920093126393626606,
-                387105,
+                // Re-pinned at the F6 two-tone fallback: ih1's primal group
+                // is an all-slot-0 Pattern render, so its 367 fills now read
+                // the two-tone law (183 land on blue). Color-only — the
+                // bytes with every ` fill="rgb(…)"` attribute stripped are
+                // identical to the pre-fix render (old pin: 387105 B /
+                // 4920093126393626606). See tess-tilings/tests/
+                // pattern_collapse_fallback.rs.
+                16416037410266650217,
+                386922,
             ),
             (
                 "dual_ih27",

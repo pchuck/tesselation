@@ -678,6 +678,197 @@ pub fn family_slot(mode: ColorMode, tile: &Tile) -> Option<usize> {
     }
 }
 
+// ──────────────────────────────────────────────────────────────────────────
+// Pattern-mode gray collapse: the two-tone fallback (FINDINGS F6 / UI-2)
+// ──────────────────────────────────────────────────────────────────────────
+
+/// The palette index [`ColorMode::Pattern`] paints a tile with: the
+/// [`family_slot`] override where one applies, else the seed class
+/// `seed % 8`.
+///
+/// Single source of truth for the Pattern index space: [`tile_color`] and
+/// raster's `color_index` (the M192 sync discipline) both read it, so the
+/// SVG fill pass, the raster canvases and [`PatternGuard::detect`] can never
+/// disagree about which slot a tile lands on.
+pub fn pattern_class(tile: &Tile) -> usize {
+    family_slot(ColorMode::Pattern, tile).unwrap_or((tile.seed as usize) % PALETTE.len())
+}
+
+/// Grid step of the two-tone discriminator ([`two_tone_slot`]): 2⁻²⁰ of a
+/// tile-side ([`two_tone_slot`] divides the centroid by the tile's own length
+/// scale before quantizing, so the step is dimensionless).
+///
+/// Small enough that the only way two renders of the *same* tile could land
+/// in different cells is if the tile's quantized scaled centroid differed by
+/// a whole grid step between them; but the quantization is a fixed arithmetic
+/// sequence applied to identical inputs, so it is bit-for-bit reproducible
+/// (the `…_renders_are_deterministic` test pins this). The step's smallness
+/// only matters for balance across the many tiles of one render — with the
+/// splitmix64 avalanche on top, no lattice alignment can make bit 0 constant
+/// (see [`two_tone_slot`]).
+pub const TWO_TONE_GRID: f64 = 1.0 / 1_048_576.0;
+
+/// Number of slots [`two_tone_slot`] returns — [`PALETTE`] index 0 (light
+/// gray, the collapsed color) and index 1 (blue): the two tones of the
+/// fallback, i.e. the most neutral and the most emphatic entry the palette
+/// has, which is the alternation the gray-collapse fix is required to show.
+pub const TWO_TONE_SLOTS: usize = 2;
+
+/// Signed-area centroid of a polygon (affine-equivariant, so it commutes
+/// with the rigid+scale placement maps every engine applies), falling back
+/// to the vertex mean when the ring is degenerate and to the origin when it
+/// is empty. The same law as the other centroid helpers in the workspace
+/// (`symmetry::overlay`, `isohedral::marks`), kept private here so the
+/// two-tone hash has exactly one definition of "where a tile is".
+fn tile_centroid(poly: &crate::geometry::Polygon) -> crate::geometry::Vec2 {
+    let pts = &poly.pts;
+    let n = pts.len();
+    if n == 0 {
+        return crate::geometry::Vec2::ZERO;
+    }
+    let mut a2 = 0.0;
+    let mut sx = 0.0;
+    let mut sy = 0.0;
+    for i in 0..n {
+        let p = pts[i];
+        let q = pts[(i + 1) % n];
+        let cr = p.x * q.y - p.y * q.x;
+        a2 += cr;
+        sx += (p.x + q.x) * cr;
+        sy += (p.y + q.y) * cr;
+    }
+    if !a2.is_finite() || a2.abs() < 1e-12 {
+        let mut s = crate::geometry::Vec2::ZERO;
+        for p in pts {
+            s.x += p.x;
+            s.y += p.y;
+        }
+        return s / n as f64;
+    }
+    crate::geometry::Vec2::new(sx / (3.0 * a2), sy / (3.0 * a2))
+}
+
+/// The two-tone class of a tile: `0..[TWO_TONE_SLOTS]`.
+///
+/// A deterministic hash (splitmix64 finalizer) of the tile's centroid,
+/// normalized by the tile's own size ([`Polygon::area`] side) and quantized
+/// to the [`TWO_TONE_GRID`] lattice. Three properties make this the right
+/// discriminator for the gray-collapse fallback:
+///
+/// * **Tile-intrinsic, hence view-stable.** It reads nothing but the tile's
+///   own emitted polygon — no emission index, no tile ordering, no viewport,
+///   no render size. `Tiling::generate` is a pure function of
+///   `(params, region)` and a tile's geometry does not depend on which region
+///   asked for it, so panning or resizing the view re-emits the same tiles
+///   with the same coordinates and therefore the same class. The emission
+///   *set* does change with the viewport, which is exactly why the emission
+///   index is unusable here.
+/// * **Dimensionless grid.** Dividing the centroid by the tile's own length
+///   scale ([`Polygon::area`] side) before quantizing makes the hashed cell
+///   depend on the tile's position relative to its own size, not on how big
+///   the world unit happens to be. The scale *parameter* additionally
+///   rebuilds the lattice arithmetic at the new size, so cross-scale re-
+///   derivation is expected to agree but is not bit-pinned: rotation and
+///   rescaling both re-hash, and each resulting render is still a balanced
+///   two-tone of the same two slots (only the pan/viewport case — same
+///   region arithmetic, same tile geometry, hence the same class — is
+///   asserted in the fallback test).
+/// * **Never degenerate.** The avalanche makes bit 0 independent of the
+///   lattice: unlike a parity-of-coordinates rule (which collapses to one
+///   color whenever both primitive lattice steps are even in grid units, e.g.
+///   any unit-spacing square lattice), no translation, spacing or orientation
+///   of a periodic class can make the hash constant. Measured split over the
+///   18 collapsed registry cards at the standard export view: 47.1%–53.4%
+///   of the tiles carry the blue tone
+///   (`tess-tilings/tests/pattern_collapse_fallback.rs`).
+pub fn two_tone_slot(tile: &Tile) -> usize {
+    let c = tile_centroid(&tile.poly);
+    // The tile's own length scale: the side of a square of the same area.
+    // A degenerate (zero-area) ring gets scale 1 — the hash is then still a
+    // pure function of its centroid, and a zero-area polygon covers no pixel
+    // in either tone anyway.
+    let area = tile.poly.area();
+    let scale = if area.is_finite() && area > 0.0 { area.sqrt() } else { 1.0 };
+    // Divide out the tile's own scale, then the fixed 2⁻²⁰ grid step, then
+    // round: a deterministic sequence on deterministic inputs, so the same
+    // tile always hashes to the same cell. The saturating cast keeps a
+    // non-finite or astronomically placed centroid on a fixed cell instead
+    // of panicking or wrapping.
+    let ix = (c.x / (scale * TWO_TONE_GRID)).round() as i64;
+    let iy = (c.y / (scale * TWO_TONE_GRID)).round() as i64;
+    let mut h = (ix as u64)
+        .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ (iy as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
+    h ^= h >> 30;
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 27;
+    h = h.wrapping_mul(0x94D0_49BB_1331_11EB);
+    h ^= h >> 31;
+    (h & 1) as usize
+}
+
+/// Render-level flag: "this Pattern-mode render collapses onto [`PALETTE`]
+/// slot 0 — paint it two-tone instead" (FINDINGS F6 / UI-2).
+///
+/// # The defect
+///
+/// `PALETTE[0]` is light gray `0xD4D4D4` and doubles as pattern index 0.
+/// The export default color mode is `Pattern`, and the single-aspect IH
+/// classes emit `seed ≡ 0 (mod 8)` for every tile — so the card's whole
+/// render lands on one light-gray slab. Exactly 18 of the 249 registry
+/// cards collapse this way at the standard 240×120 pattern-mode view: the
+/// 17 NA = 1 (single-aspect) isohedral cards plus the monohedral
+/// `pentagon-1`; multi-class cards — every uniform/kuniform/aperiodic
+/// control — show two or more slots and are never touched.
+///
+/// # The fix
+///
+/// When a Pattern-mode render is *exactly* all-slot-0 (every tile's
+/// [`pattern_class`] is 0, not merely ≥99% of them), every tile is painted
+/// from [`two_tone_slot`] instead: [`PALETTE`] slot 0 ↔ slot 1, light gray ↔
+/// blue. `Inactive` (the normal case) is byte-identical to the plain
+/// [`tile_rgb`] path by construction, so the guard rides on every surface
+/// without disturbing a single non-collapsed byte.
+///
+/// # Where it is applied
+///
+/// One law, three front ends: `svg::svg_body_aperiodic` (SVG export fills),
+/// `raster::raster_aperiodic` (TUI canvas, GUI card/pane thumbnails) and the
+/// GUI vector canvas each detect on the tile slice they are about to paint
+/// and read [`tile_rgb_guarded`] / the guarded raster index. Because all
+/// three are handed the generated tile list of the view, they detect the
+/// same condition and agree pixel-for-pixel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PatternGuard(bool);
+
+impl PatternGuard {
+    /// Never active: every color decision is the mode's own.
+    pub const NONE: Self = Self(false);
+
+    /// Whether this render falls back to the two-tone alternation.
+    pub const fn active(self) -> bool {
+        self.0
+    }
+
+    /// Detect the collapse: active exactly when `mode` is
+    /// [`ColorMode::Pattern`], `tiles` holds at least two tiles, and every
+    /// one of them selects [`PALETTE`] slot 0 ([`pattern_class`] == 0).
+    ///
+    /// The trigger is *exact*, not a threshold: a render with a single
+    /// non-slot-0 tile already reads as a pattern and keeps its own colors
+    /// (the census's ≥90% rows are the affected-card estimate, the all-slot-0
+    /// test is the law). The two-tile minimum keeps a single-tile render —
+    /// which is not a slab, and which the per-tile slot pins in
+    /// [`crate::raster`] and `tess-tilings/tests/per_family_palette_census.rs`
+    /// assert exactly — on the mode's own decision.
+    pub fn detect(mode: ColorMode, tiles: &[Tile]) -> Self {
+        if mode != ColorMode::Pattern || tiles.len() < 2 {
+            return Self(false);
+        }
+        Self(tiles.iter().all(|t| pattern_class(t) == 0))
+    }
+}
+
 /// Fill color of a tile in `mode`. Exactly [`tile_rgb_reflected`] with
 /// the reflected highlight off (the M205 delegator precedent): every
 /// pre-Landing-B call site is byte-identical.
@@ -696,7 +887,25 @@ pub fn tile_rgb(mode: ColorMode, tile: &Tile) -> u32 {
 /// pass and the GUI canvas read it here, and the TUI raster reads the
 /// equivalent rule through [`reflected_palette_256`].
 pub fn tile_rgb_reflected(mode: ColorMode, tile: &Tile, highlight_reflected: bool) -> u32 {
-    let base = tile_color(mode, tile);
+    tile_rgb_guarded(mode, tile, highlight_reflected, PatternGuard::NONE)
+}
+
+/// [`tile_rgb_reflected`] under a [`PatternGuard`]: with the guard
+/// [`PatternGuard::NONE`] (every pre-F6 call site) the color is exactly
+/// [`tile_rgb_reflected`]'s; with an active guard a `Pattern`-mode tile reads
+/// [`PALETTE`] at [`two_tone_slot`] instead of its collapsed slot 0. The
+/// highlight rule composes on top unchanged — a reflected tile in a collapsed
+/// render gets the lightened accent of its own two-tone color.
+///
+/// Front ends that render a whole tile set read the guard here; a per-tile
+/// caller has no render to detect on and stays on [`tile_rgb`].
+pub fn tile_rgb_guarded(
+    mode: ColorMode,
+    tile: &Tile,
+    highlight_reflected: bool,
+    guard: PatternGuard,
+) -> u32 {
+    let base = tile_color_guarded(mode, tile, guard);
     if highlight_reflected && tile.reflected {
         reflected_accent(base)
     } else {
@@ -704,14 +913,27 @@ pub fn tile_rgb_reflected(mode: ColorMode, tile: &Tile, highlight_reflected: boo
     }
 }
 
+/// [`tile_color`] under a [`PatternGuard`]: an active guard short-circuits
+/// `Pattern` mode to [`PALETTE`]/[`two_tone_slot`]; everything else — every
+/// other mode, and every inactive render — is the mode's own lookup, untouched.
+fn tile_color_guarded(mode: ColorMode, tile: &Tile, guard: PatternGuard) -> u32 {
+    if guard.active() && mode == ColorMode::Pattern {
+        return PALETTE[two_tone_slot(tile)];
+    }
+    tile_color(mode, tile)
+}
+
 /// The mode's color for a tile, before any highlight: the palette lookup
-/// only (no `reflected` rule). Shared by [`tile_rgb_reflected`] and
-/// [`reflected_palette_256`].
+/// only (no `reflected` rule, no collapse guard). Shared by
+/// [`tile_rgb_guarded`] and [`reflected_palette_256`].
 fn tile_color(mode: ColorMode, tile: &Tile) -> u32 {
     let idx = match family_slot(mode, tile) {
         Some(s) => s,
         None => match mode {
             ColorMode::Single => 0,
+            // `pattern_class`' seed arm: `family_slot` above already returned
+            // `None`, so this is exactly [`pattern_class`] without re-running
+            // the family lookup in the per-tile paint loop.
             ColorMode::Pattern => (tile.seed as usize) % PALETTE.len(),
             ColorMode::PatternGray => (tile.seed as usize) % PALETTE.len(),
             ColorMode::Shape => shape_class(&tile.poly),

@@ -1,7 +1,7 @@
 //! SVG rendering of a tiling (shared by CLI export).
 
 use crate::geometry::{BBox, Polygon, Vec2};
-use crate::paint::{rgb, tile_rgb_reflected, BORDER, BACKGROUND};
+use crate::paint::{rgb, tile_rgb_guarded, PatternGuard, BORDER, BACKGROUND};
 use crate::strapwork::{DecorationPlan, Wall};
 use crate::symmetry::overlay::SymmetryOverlay;
 use crate::tiling::Tile;
@@ -392,10 +392,16 @@ fn svg_body_aperiodic(
     let (br, bg_, bb) = rgb(BORDER);
 
     let mut s = String::with_capacity(tiles.len() * 300 + 256);
+    // The pattern-mode gray-collapse guard, detected once on the tile set
+    // this render is about to fill (see [`crate::paint::PatternGuard`]).
+    // Inactive for every render that shows more than one pattern class —
+    // which is all of them except the 18 collapsed registry cards — and then
+    // pass 1 below is byte-for-byte what it always was.
+    let guard = PatternGuard::detect(mode, tiles);
     // Pass 1: all fills, no outlines.
     for tile in tiles {
         if let Some(d) = path_d(tile) {
-            let (r, g, b) = rgb(tile_rgb_reflected(mode, tile, toggles.highlight_reflected));
+            let (r, g, b) = rgb(tile_rgb_guarded(mode, tile, toggles.highlight_reflected, guard));
             s.push_str(&format!(r#"<path d="{}" fill="rgb({},{},{})"/>"#, d, r, g, b));
         }
     }
