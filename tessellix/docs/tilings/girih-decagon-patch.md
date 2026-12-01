@@ -87,6 +87,23 @@ contract-legal by the closed-cluster cover law.
   geometry authority is `girih_qc.rs`'s certified tables).
 - Darb-i Imam substitution: as implemented in `girih_qc.rs` (M18).
 
+## Relationship
+
+Distinct registered card that renders the same picture at default params as
+[`girih-quasiperiodic`](girih-quasiperiodic.md): 171 cells, identical per-cell fills
+(72 red / 64 blue / 35 gray, 0/171 fill-diff), identical 44,313-byte render
+(distinct sha256); 163/171 cells carry exact-identical vertex sequences, the other
+8/171 differ only by cyclic start-vertex rotation. The lineage is one-directional:
+this patch's module docstring (`girih_decagon_patch.rs`, lines 3-6) names the
+[quasiperiodic](girih-quasiperiodic.md) card's `girih_qc.rs` certified substitution
+tables as this patch's geometry authority (the patch's small-tile poses are the
+certified tables copied verbatim). Per the 2026-11-30 registry dedup ruling
+(KEEP + DOCUMENT), both cards remain registered: the quasiperiodic card is the
+infinite single-lineage tiling; this patch is the finite, 611-tile documentary
+figure (270 bobbins + 220 bow-ties + 121 decagons; 467 generation-2 tiles + 144
+boundary trios). Identity is verified at default params only, and the authority
+claim is a docstring citation, not a geometry proof.
+
 ## See also
 
 - The infinite relative: [`girih-quasiperiodic`](girih-quasiperiodic.md) — this patch's tables are its generation-1/2 lineage

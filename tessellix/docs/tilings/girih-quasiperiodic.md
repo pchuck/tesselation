@@ -17,6 +17,21 @@ quasiperiodic girih via the Darb-i Imam 3-prototile substitution (Lu & Steinhard
   generation (frozen core: tiles are depth-independent inside radius
   ~79).
 
+## Relationship
+
+Distinct registered card that renders the same picture at default params as
+[`girih-decagon-patch`](girih-decagon-patch.md): 171 cells, identical per-cell fills
+(72 red / 64 blue / 35 gray, 0/171 fill-diff), identical 44,313-byte render
+(distinct sha256); 163/171 cells carry exact-identical vertex sequences, the other
+8/171 differ only by cyclic start-vertex rotation. The lineage is one-directional:
+the patch's module docstring (`girih_decagon_patch.rs`, lines 3-6) names this card's
+`girih_qc.rs` certified substitution tables as the patch's geometry authority. Per
+the 2026-11-30 registry dedup ruling (KEEP + DOCUMENT), both cards remain registered:
+this card is the infinite single-lineage quasiperiodic tiling; the patch is the
+finite, 611-tile documentary figure (270 bobbins + 220 bow-ties + 121 decagons;
+467 generation-2 tiles + 144 boundary trios). Identity is verified at default params
+only, and the authority claim is a docstring citation, not a geometry proof.
+
 ## See also
 
 - Family doc (catalog table + build arcs): [docs/families/islamic.md](../families/islamic.md)
