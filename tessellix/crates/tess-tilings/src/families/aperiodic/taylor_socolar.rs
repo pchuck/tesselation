@@ -1907,7 +1907,14 @@ impl Tiling for TaylorSocolarTiling {
 
         // Per-site state via the pinned §5 closed form (O(1)); each site
         // emits its 8 convex pieces, kept only if it reaches the region.
-        let mut tiles = Vec::new();
+        // Emission is z-ordered: the proto-0 body pieces ("hexagons") go
+        // first, then the proto 1-3 strap pieces (chord band + axis
+        // half-bands, seeds 2 red / 1 blue), so every strap paints on top
+        // of every later hexagon instead of being buried by one. Per-tile
+        // geometry, proto, seed and the tiling are untouched — only the
+        // emit order changes.
+        let mut hex_tiles = Vec::new();
+        let mut strap_tiles = Vec::new();
         for &(u, v) in sites.iter() {
             let (a, rbt, sdt) = state_of(u, v);
             let kap = (a + 3 * sdt) % 6;
@@ -1920,14 +1927,21 @@ impl Tiling for TaylorSocolarTiling {
                     .collect();
                 let poly = Polygon::from_slice(&pts).transform(&map);
                 if poly.aabb().intersects(query.region) {
-                    tiles.push(Tile { family: tess_core::tiling::FamilyTag::None, reflected: false,
+                    let tile = Tile { family: tess_core::tiling::FamilyTag::None, reflected: false,
                         proto: piece.proto,
                         seed: seed_of(piece.proto), level: 0,
                         poly,
-                    });
+                    };
+                    if piece.proto == 0 {
+                        hex_tiles.push(tile);
+                    } else {
+                        strap_tiles.push(tile);
+                    }
                 }
             }
         }
+        let mut tiles = hex_tiles;
+        tiles.append(&mut strap_tiles);
 
         TilingResult {
             tiles,
