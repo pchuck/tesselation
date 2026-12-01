@@ -3854,14 +3854,26 @@ mod tests {
             text.contains("export-only here: strapwork-bands @ 60° (palette invert)"),
             "the omitted list names the bands mode with its angle and palette: {text}"
         );
-        // The weave entry captions the export-only angle too.
+        // The weave entry captions every export-only layer plus the
+        // angle (the TUI raster draws none of them).
         tui.exp_cursor = id_pos("exp-hc-ang75-star26");
         term.draw(|f| render(f, &mut tui)).unwrap();
         let text = buffer_text(&term);
-        assert!(
-            text.contains("export-only here: strapwork 75°"),
-            "the weave entry's export-only angle is named: {text}"
-        );
+        let line = text
+            .lines()
+            .find(|l| l.contains("export-only here:"))
+            .unwrap_or_else(|| panic!("the weave entry must caption an export-only line: {text}"));
+        for needle in [
+            "decoration outline",
+            "medallion-weave",
+            "interstitial-weave star:26",
+            "strapwork 75°",
+        ] {
+            assert!(
+                line.contains(needle),
+                "the weave entry's export-only line must name {needle:?}: {line}"
+            );
+        }
     }
 
     #[test]

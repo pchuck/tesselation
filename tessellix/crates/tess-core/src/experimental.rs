@@ -693,32 +693,38 @@ pub enum PaneSurface {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PaneFlags {
     /// `--strapwork DEG` — the wall-map contact angle. On the GUI this
-    /// parameterizes the bands twin when `strapwork_bands` is set;
-    /// otherwise it is export-only context, named by the captions.
+    /// parameterizes the bands twin (when `strapwork_bands` is set) or
+    /// a delta-driven wall map (medallion-weave / interstitial-weave /
+    /// motif); otherwise it is export-only context, named by the
+    /// captions. The plain delta-free construction render ignores it.
     pub strapwork: Option<f64>,
-    /// `--decoration STYLE` (the Kaplan §3.7 render styles; export-only
-    /// on both canvases — the canvas bands twin is the Fill-style face
-    /// paint, never the TwoTone decoration render).
+    /// `--decoration STYLE` (the Kaplan §3.7 render styles;
+    /// canvas-live on the GUI — the two-tone decoration render built
+    /// from the wall map, never the bands Fill twin).
     pub decoration: Option<crate::strapwork::Decoration>,
-    /// `--medallion-weave`.
+    /// `--medallion-weave` (canvas-live on the GUI — the fused weave
+    /// layer, interleaved with the band twin).
     pub medallion_weave: bool,
-    /// `--interstitial-weave TOKEN` — the raw `plain:<deg>` |
-    /// `star:<deg>` value, display-only (the pane never builds the
-    /// fused weave layer).
+    /// `--interstitial-weave TOKEN` (canvas-live on the GUI — the fused
+    /// interstitial layer; the raw `plain:<deg>` | `star:<deg>` value,
+    /// parsed at the canvas).
     pub interstitial_weave: Option<String>,
-    /// `--motif NAME`.
+    /// `--motif NAME` (canvas-live on the GUI — the §22e motif layer).
     pub motif: Option<String>,
-    /// `--construction-lines`.
+    /// `--construction-lines` (canvas-live on the GUI — the δ-free
+    /// construction render).
     pub construction_lines: bool,
-    /// `--construction-classes SET` — `None` when the flag is absent
-    /// (the export then uses [`crate::construction::DEFAULT_CLASSES`]).
+    /// `--construction-classes SET` (canvas-live on the GUI, capped to
+    /// the construction render; `None` when the flag is absent — the
+    /// export then uses [`crate::construction::DEFAULT_CLASSES`]).
     pub construction_classes: Option<Vec<u8>>,
-    /// `--symmetry-overlay`.
+    /// `--symmetry-overlay` (canvas-live on the GUI — the C5 overlay
+    /// derived from the rendered patch; periodic tilings only).
     pub symmetry_overlay: bool,
-    /// `--vertex-orbits`.
+    /// `--vertex-orbits` (canvas-live on the GUI — the C1 vertex dots).
     pub vertex_orbits: bool,
-    /// `--dual-overlay` (class (c): no canvas twin on either surface —
-    /// the dedicated two-group render is a follow-up landing).
+    /// `--dual-overlay` (canvas-live on the GUI — the centered dual
+    /// pair, primal + centroid dual).
     pub dual_overlay: bool,
     /// `--highlight-reflected` (canvas-live on BOTH surfaces).
     pub highlight_reflected: bool,
@@ -855,9 +861,21 @@ impl PaneFlags {
         )
     }
 
+    /// The wall-map flag set the GUI canvas paints for its wall map.
+    /// The contact angle is consumed by any wall-map arm that is NOT
+    /// the δ-free construction render: it stacks on top of (or beside)
+    /// the bands render — the latter carrying it inside its own label —
+    /// and the bare `strapwork {DEG}°` is applied by the canvas. The
+    /// construction render is δ-free (its geometry ignores the contact
+    /// angle), so there the angle is named export-only.
+    fn delta_driven_walls(&self) -> bool {
+        self.strapwork.is_some() && !self.strapwork_bands && !self.construction_lines
+    }
+
     /// The flags `surface` paints on its canvas beyond the base
     /// tiling, in the pane census order (the class-(a) toggles first,
-    /// then the decoration twins).
+    /// then the decoration twins, then the wall-map layers, then the
+    /// overlays, then dual).
     pub fn canvas_applied(&self, surface: PaneSurface) -> Vec<String> {
         let mut out = Vec::new();
         if self.highlight_reflected {
@@ -873,6 +891,36 @@ impl PaneFlags {
             if self.prototile_insets {
                 out.push("prototile-insets".to_string());
             }
+            if let Some(d) = self.decoration {
+                out.push(format!("decoration {}", d.name()));
+            }
+            if self.medallion_weave {
+                out.push("medallion-weave".to_string());
+            }
+            if let Some(w) = &self.interstitial_weave {
+                out.push(format!("interstitial-weave {w}"));
+            }
+            if let Some(m) = &self.motif {
+                out.push(format!("motif {m}"));
+            }
+            if self.construction_lines {
+                out.push("construction-lines".to_string());
+                if let Some(c) = &self.construction_classes {
+                    out.push(format!("construction-classes {}", caption_classes(c)));
+                }
+            }
+            if self.delta_driven_walls() {
+                out.push(format!("strapwork {}°", self.strapwork.unwrap()));
+            }
+            if self.symmetry_overlay {
+                out.push("symmetry-overlay".to_string());
+            }
+            if self.vertex_orbits {
+                out.push("vertex-orbits".to_string());
+            }
+            if self.dual_overlay {
+                out.push("dual-overlay".to_string());
+            }
             if self.strapwork_bands {
                 out.push(self.bands_label());
             }
@@ -886,9 +934,12 @@ impl PaneFlags {
     pub fn export_only(&self, surface: PaneSurface) -> Vec<String> {
         let mut out = Vec::new();
         // The wall-map angle: consumed by the bands label whenever the
-        // bands render is selected (that label carries "@ DEG°");
-        // otherwise the export-only walls' angle is named on its own.
-        if self.strapwork.is_some() && !self.strapwork_bands {
+        // bands render is selected (that label carries "@ DEG°"), by
+        // the delta-driven wall-map arms (named in canvas_applied), or
+        // silently for the δ-free construction render — in the last
+        // case the export-only angle is named on its own.
+        let angle_applied = surface == PaneSurface::Gui && self.delta_driven_walls();
+        if self.strapwork.is_some() && !self.strapwork_bands && !angle_applied {
             out.push(format!("strapwork {}°", self.strapwork.unwrap()));
         }
         if self.strapwork_bands && surface == PaneSurface::Tui {
@@ -900,31 +951,43 @@ impl PaneFlags {
         if self.prototile_insets && surface == PaneSurface::Tui {
             out.push("prototile-insets".to_string());
         }
-        if let Some(d) = self.decoration {
-            out.push(format!("decoration {}", d.name()));
+        if self.decoration.is_some() && surface == PaneSurface::Tui {
+            out.push(format!("decoration {}", self.decoration.unwrap().name()));
         }
-        if self.medallion_weave {
+        if self.medallion_weave && surface == PaneSurface::Tui {
             out.push("medallion-weave".to_string());
         }
         if let Some(w) = &self.interstitial_weave {
-            out.push(format!("interstitial-weave {w}"));
+            if surface == PaneSurface::Tui {
+                out.push(format!("interstitial-weave {w}"));
+            }
         }
         if let Some(m) = &self.motif {
-            out.push(format!("motif {m}"));
+            if surface == PaneSurface::Tui {
+                out.push(format!("motif {m}"));
+            }
         }
-        if self.vertex_orbits {
-            out.push("vertex-orbits".to_string());
-        }
-        if self.construction_lines {
+        if self.construction_lines && surface == PaneSurface::Tui {
             out.push("construction-lines".to_string());
+            if let Some(c) = &self.construction_classes {
+                out.push(format!("construction-classes {}", caption_classes(c)));
+            }
         }
-        if let Some(c) = &self.construction_classes {
-            out.push(format!("construction-classes {}", caption_classes(c)));
+        // A bare classes set without the construction arm is inert on
+        // both canvases — named export-only so it never reads as
+        // applied.
+        if !self.construction_lines {
+            if let Some(c) = &self.construction_classes {
+                out.push(format!("construction-classes {}", caption_classes(c)));
+            }
         }
-        if self.symmetry_overlay {
+        if self.symmetry_overlay && surface == PaneSurface::Tui {
             out.push("symmetry-overlay".to_string());
         }
-        if self.dual_overlay {
+        if self.vertex_orbits && surface == PaneSurface::Tui {
+            out.push("vertex-orbits".to_string());
+        }
+        if self.dual_overlay && surface == PaneSurface::Tui {
             out.push("dual-overlay".to_string());
         }
         out
@@ -1165,8 +1228,14 @@ mod tests {
         let b_applied = base.canvas_applied(PaneSurface::Gui);
         let i_applied = invert.canvas_applied(PaneSurface::Gui);
         assert_ne!(b_applied, i_applied, "the applied caption must differ");
-        assert!(i_applied[0].contains("palette invert"), "{i_applied:?}");
-        assert!(b_applied[0].contains("palette classic"), "{b_applied:?}");
+        assert!(
+            i_applied.iter().any(|c| c.contains("palette invert")),
+            "{i_applied:?}"
+        );
+        assert!(
+            b_applied.iter().any(|c| c.contains("palette classic")),
+            "{b_applied:?}"
+        );
     }
 
     /// Verify-pair (ii) — δ: `exp-hc-weave-star26` vs
@@ -1196,8 +1265,16 @@ mod tests {
             hi2.strapwork = None;
             assert_eq!(lo2, hi2, "{lo_s} vs {hi_s}: only δ differs");
             // The weave entries carry no bands mode: the angle is
-            // export-only context on BOTH surfaces.
-            for s in [PaneSurface::Gui, PaneSurface::Tui] {
+            // consumed by the delta-driven wall-map arms on the GUI
+            // canvas, and remains export-only context on the TUI.
+            assert!(
+                lo.canvas_applied(PaneSurface::Gui)
+                    .iter()
+                    .any(|c| c == "strapwork 60°"),
+                "{lo_s}: Gui must name the applied angle: {:?}",
+                lo.canvas_applied(PaneSurface::Gui)
+            );
+            for s in [PaneSurface::Tui] {
                 assert!(
                     lo.export_only(s)
                         .iter()
@@ -1234,15 +1311,19 @@ mod tests {
         assert_ne!(captions[0], captions[1]);
         assert_ne!(captions[1], captions[2]);
         assert_ne!(captions[0], captions[2]);
-        // The named layers land in the right slot: orbits is
-        // export-only on the GUI (the mesh layer draws no orbit dots),
-        // symmetry-overlay likewise.
-        assert!(captions[0].1.contains(&"vertex-orbits".to_string()));
-        assert!(captions[0].1.contains(&"symmetry-overlay".to_string()));
-        assert!(captions[1].1.contains(&"vertex-orbits".to_string()));
-        assert!(!captions[1].1.contains(&"symmetry-overlay".to_string()));
-        assert!(captions[2].1.contains(&"symmetry-overlay".to_string()));
-        assert!(!captions[2].1.contains(&"vertex-orbits".to_string()));
+        // The named layers land in the right slot: orbits and
+        // symmetry-overlay are canvas-applied on the GUI (the mesh
+        // layer draws both); the δ-free construction render leaves the
+        // contact angle export-only on the Gui canvas.
+        assert!(captions[0].0.contains(&"vertex-orbits".to_string()));
+        assert!(captions[0].0.contains(&"symmetry-overlay".to_string()));
+        assert!(captions[1].0.contains(&"vertex-orbits".to_string()));
+        assert!(!captions[1].0.contains(&"symmetry-overlay".to_string()));
+        assert!(captions[2].0.contains(&"symmetry-overlay".to_string()));
+        assert!(!captions[2].0.contains(&"vertex-orbits".to_string()));
+        for c in &captions {
+            assert!(c.1.contains(&"strapwork 60°".to_string()));
+        }
     }
 
     /// The surface split is the honesty contract: the GUI honors
@@ -1254,26 +1335,26 @@ mod tests {
         let marks = "--symmetry-overlay --tile-marks --vertex-orbits";
         let bands = "--strapwork 60 --construction-lines --strapwork-bands";
         let (a, o) = pane_caption_lines(hl, PaneSurface::Gui);
-        assert_eq!(a, "canvas: + highlight-reflected, large-tile-outline");
-        assert_eq!(o.as_deref(), Some("export-only here: vertex-orbits"));
-        let (a, o) = pane_caption_lines(marks, PaneSurface::Gui);
-        assert_eq!(a, "canvas: + tile-marks");
         assert_eq!(
-            o.as_deref(),
-            Some("export-only here: vertex-orbits, symmetry-overlay")
+            a,
+            "canvas: + highlight-reflected, large-tile-outline, vertex-orbits"
         );
+        assert_eq!(o.as_deref(), None);
+        let (a, o) = pane_caption_lines(marks, PaneSurface::Gui);
+        assert_eq!(a, "canvas: + tile-marks, symmetry-overlay, vertex-orbits");
+        assert_eq!(o.as_deref(), None);
         let (a, o) = pane_caption_lines(marks, PaneSurface::Tui);
         assert_eq!(a, "canvas: base tiling only");
         assert_eq!(
             o.as_deref(),
-            Some("export-only here: tile-marks, vertex-orbits, symmetry-overlay")
+            Some("export-only here: tile-marks, symmetry-overlay, vertex-orbits")
         );
         let (a, o) = pane_caption_lines(bands, PaneSurface::Gui);
         assert_eq!(
             a,
-            "canvas: + strapwork-bands @ 60° (palette classic)"
+            "canvas: + construction-lines, strapwork-bands @ 60° (palette classic)"
         );
-        assert_eq!(o.as_deref(), Some("export-only here: construction-lines"));
+        assert_eq!(o.as_deref(), None);
         let (a, o) = pane_caption_lines(bands, PaneSurface::Tui);
         assert_eq!(a, "canvas: base tiling only");
         assert_eq!(

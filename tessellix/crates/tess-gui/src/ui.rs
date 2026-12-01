@@ -45,6 +45,7 @@ use std::collections::HashMap;
 
 use tess_core::paint;
 use tess_core::params::{ParamKind, ParamSet, ParamSpec, ParamValue};
+use tess_core::tiling::Tiling;
 use tess_core::view::ColorMode;
 
 /// Card preview image size in pixels (the TUI thumbnail is 20×16
@@ -346,6 +347,55 @@ pub struct GuiApp {
     /// grout line. Off adds no shape at all; degenerate / non-shape cards
     /// emit an empty list.
     prototile_insets: bool,
+    /// Render-canvas toggle: the Kaplan §3.7 decoration styles
+    /// (`--decoration STYLE`) — the two-tone decoration render built
+    /// from the wall map (papers faces/bands/side-lines/breaks/patches/
+    /// over-lines via the same [`tess_core::strapwork::plan_decoration`]
+    /// — or `plan_decoration_medallion` when the fused weave layer rides —
+    /// the same [`tess_core::svg::face_paint_rgb`] TwoTone law the SVG
+    /// export consumes). Replaces the bands Fill twin (never stacked
+    /// with it — the two are mutually exclusive per the export's own
+    /// law). Off adds no shape at all.
+    decoration: Option<tess_core::strapwork::Decoration>,
+    /// Render-canvas toggle: the `--medallion-weave` fused third layer —
+    /// the suppressed medallion footprint + record chord segments fused
+    /// into the wall map (`tess_tilings::medallion::weave::fused_weave`).
+    medallion_weave: bool,
+    /// Render-canvas toggle: the declared interstitial secondary
+    /// (`--interstitial-weave plain:<deg>|star:<deg>`) — the raw token,
+    /// parsed at the canvas into the engine's InterstitialSel.
+    interstitial_weave: Option<String>,
+    /// Render-canvas toggle: the §22e motif layer (`--motif NAME`) —
+    /// raw `22e` | `aa`, the render-time carrier check happens in the
+    /// wall-map dispatch.
+    motif: Option<String>,
+    /// Render-canvas toggle: the δ-free construction render
+    /// (`--construction-lines`) — the medallion chord layer as full
+    /// supporting lines, class-filtered, δ-free by design.
+    construction_lines: bool,
+    /// The construction-lines orientation-class set
+    /// (`--construction-classes`) — `None` when the flag is absent (the
+    /// export uses [`tess_core::construction::DEFAULT_CLASSES`]).
+    construction_classes: Option<Vec<u8>>,
+    /// Render-canvas toggle: the C5 certified-symmetry overlay
+    /// (`--symmetry-overlay`) — derived from the rendered patch at the
+    /// fused wall map's share of the geometry (periodic tilings only;
+    /// an aperiodic tiling yields a silent no-op per the export's law).
+    symmetry_overlay: bool,
+    /// Render-canvas toggle: the C1 vertex-figure-class orbit dots
+    /// (`--vertex-orbits`) — one filled dot per vertex per orbit.
+    vertex_orbits: bool,
+    /// Render-canvas toggle: the centered dual pair (`--dual-overlay`) —
+    /// the primal tiles plus the centroid dual, painted as a second mesh
+    /// pass with the walls painted once on top.
+    dual_overlay: bool,
+    /// Render-canvas toggle: the fused wall map's contact angle as a
+    /// pane-carried `Option<f64>` (the export's `--strapwork` value).
+    /// Distinct from [`Self::strapwork_delta_deg`] — the latter is the
+    /// bands twin's *default-or-override* pin, always `Some`; this is
+    /// `None` in the toggle-only path (no pane flags). The wall-map
+    /// dispatch reads this to decide whether a wall map is built at all.
+    strapwork: Option<f64>,
     /// Render-canvas toggle: the islamic-scoped strapwork mode's face
     /// paint (M245's `--strapwork-bands` in the canvas vocabulary) — the
     /// wall map's face classes as closed polygons under the pane-set
@@ -404,15 +454,21 @@ pub struct GuiApp {
 /// What determines the canvas `TilingResult`: the tiling id, the
 /// parameter fingerprint (every current parameter value, `|id=value`),
 /// the viewport (center + zoom), the canvas size, and the strapwork-bands
-/// toggle. Two frames with equal keys draw identical geometry, so
-/// `draw_canvas` only regenerates on a real change. Color mode is
-/// deliberately excluded: painting reads it live every frame and it never
-/// affects the generated geometry. The strapwork-bands toggle IS included
-/// (unlike the other paint-time toggles) because the decoration plan it
-/// drives is expensive (wall map + `plan_decoration`) and is therefore
-/// computed once per cache regeneration and stored on the
-/// [`RenderCache`] — the toggle must be a distinct key so a flip
-/// recomputes the plan rather than reusing a stale one.
+/// toggle plus the experimental wall-map / overlay flags. Two frames with
+/// equal keys draw identical geometry, so `draw_canvas` only regenerates
+/// on a real change. Color mode is deliberately excluded: painting reads
+/// it live every frame and it never affects the generated geometry. The
+/// strapwork-bands toggle IS included (unlike the other paint-time
+/// toggles) because the decoration plan it drives is expensive (wall map
+/// + `plan_decoration`) and is therefore computed once per cache
+/// regeneration and stored on the [`RenderCache`] — the toggle must be a
+/// distinct key so a flip recomputes the plan rather than reusing a
+/// stale one. The same reasoning applies to the experimental flags: the
+/// fused wall map / decoration plan / dual generation they drive are
+/// computed once per regeneration and stored on the [`RenderCache`].
+/// (The class-(a) paint-time toggles — highlight_reflected,
+/// large_tile_outline, tile_marks, prototile_insets — stay out: they are
+/// cheap and read fresh every frame.)
 #[derive(Clone, Debug, PartialEq)]
 struct RenderKey {
     id: String,
@@ -425,6 +481,30 @@ struct RenderKey {
     strapwork_bands: bool,
     /// The bands twin's contact angle (geometry — a δ change re-plans).
     strapwork_delta_deg: f64,
+    /// The fused wall-map contact angle (`--strapwork`; geometry —
+    /// a δ change re-plans the wall map). Distinct from
+    /// `strapwork_delta_deg`, which is the bands twin's default-or-override
+    /// pin.
+    strapwork: Option<f64>,
+    /// The decoration style (`--decoration`; geometry via the walls + plan).
+    decoration: Option<tess_core::strapwork::Decoration>,
+    /// The `--medallion-weave` fused third layer toggle.
+    medallion_weave: bool,
+    /// The declared interstitial secondary token (`--interstitial-weave`).
+    interstitial_weave: Option<String>,
+    /// The §22e motif layer token (`--motif`).
+    motif: Option<String>,
+    /// The δ-free construction render toggle (`--construction-lines`).
+    construction_lines: bool,
+    /// The construction-lines orientation-class set
+    /// (`--construction-classes`).
+    construction_classes: Option<Vec<u8>>,
+    /// The C5 certified-symmetry overlay toggle (`--symmetry-overlay`).
+    symmetry_overlay: bool,
+    /// The C1 vertex-orbit dots toggle (`--vertex-orbits`).
+    vertex_orbits: bool,
+    /// The centered-dual-pair toggle (`--dual-overlay`).
+    dual_overlay: bool,
 }
 
 /// The cached canvas result. Stored so the canvas repaints the same
@@ -437,6 +517,40 @@ struct RenderCache {
     key: RenderKey,
     result: tess_core::TilingResult,
     strapwork: Option<std::result::Result<tess_core::strapwork::DecorationPlan, String>>,
+    /// The experimental wall-map / overlay / decoration / dual state,
+    /// computed once per regeneration (the walls + medallion context are
+    /// shared by the bands twin and the decoration pass — one wall map,
+    /// one decoration model, two renderers, like the CLI). `None` when
+    /// no experimental flag is on — the canvas is byte-identical to the
+    /// pre-experimental state.
+    exp: Option<ExpCache>,
+}
+
+/// The per-regeneration experimental render state: the fused wall map
+/// (or the named refusal), the two overlay derivations, the decoration
+/// plan (or the named refusal), and the dual tiles (or the named
+/// refusal). Mirrors the CLI export's dispatch (`crates/tess-tui/src/main.rs`)
+/// one-for-one.
+struct ExpCache {
+    /// The fused wall map (`Ok`) or the named refusal to surface on the
+    /// canvas (`Err`) — the canvas twin of the export's exit-1.
+    /// `med: None` = no medallion layer declared (the plain two-layer
+    /// map). Reconstructed as [`MedallionContext`] at paint time via
+    /// [`OwnedMed::ctx`] — no lifetime is stored.
+    walls: std::result::Result<tess_tilings::medallion::weave::FusedWeave, String>,
+    /// The C5 certified-symmetry overlay (`Some` only when the flag is
+    /// on; an aperiodic tiling yields `None` per the export's law).
+    overlay: Option<tess_core::symmetry::overlay::SymmetryOverlay>,
+    /// The C1 vertex-figure-class orbit dots (`Some` only when the flag
+    /// is on — possibly an empty vec on a degenerate tile set).
+    orbits: Option<Vec<tess_core::svg::VertexOrbit>>,
+    /// The decoration plan (`Some` only when `decoration` is set):
+    /// `Ok` = the plan to paint; `Err` = the named refusal string.
+    decoration: Option<std::result::Result<tess_core::strapwork::DecorationPlan, String>>,
+    /// The dual overlay's generated tiles (`Some` only when
+    /// `dual_overlay` is set): `Ok` = the dual's tiles; `Err` = the
+    /// named refusal string (card not dualizable / degenerate dual).
+    dual: Option<std::result::Result<Vec<tess_core::Tile>, String>>,
 }
 
 /// Region-independent metadata shown in the side panel.
@@ -498,6 +612,37 @@ fn layout_fingerprint(pts: &[tess_core::Vec2]) -> u64 {
         fold(&mut h, quant((by * ax - bx * ay) / den));
     }
     h
+}
+
+/// Endpoints of the segment of the infinite line (point `p`, unit
+/// direction `u`) that crosses the axis-aligned `bbox` — `None` when the
+/// intersection has zero length (the derivation already drops such
+/// lines; the guard is belt-and-braces). A private copy of the CLI's
+/// `line_bbox_endpoints` (`tess_core::svg`) — the same slab-clamp law,
+/// so the canvas's overlay mirrors and glides clip exactly like the
+/// export's.
+fn line_bbox_endpoints(p: tess_core::Vec2, u: tess_core::Vec2, bbox: &tess_core::BBox) -> Option<(tess_core::Vec2, tess_core::Vec2)> {
+    let mut tlo = f64::NEG_INFINITY;
+    let mut thi = f64::INFINITY;
+    for (lo, hi, cu, c0) in [
+        (bbox.min.x, bbox.max.x, u.x, p.x),
+        (bbox.min.y, bbox.max.y, u.y, p.y),
+    ] {
+        if cu.abs() < 1e-12 {
+            if !(lo - 1e-9 <= c0 && c0 <= hi + 1e-9) {
+                return None;
+            }
+        } else {
+            let a = (lo - c0) / cu;
+            let b = (hi - c0) / cu;
+            tlo = tlo.max(a.min(b));
+            thi = thi.min(a.max(b));
+        }
+    }
+    if thi - tlo < 1e-9 {
+        return None;
+    }
+    Some((p + u * tlo, p + u * thi))
 }
 
 // ---------------------------------------------------------------------------
@@ -1100,6 +1245,16 @@ impl GuiApp {
             large_tile_outline: false,
             tile_marks: false,
             prototile_insets: false,
+            decoration: None,
+            medallion_weave: false,
+            interstitial_weave: None,
+            motif: None,
+            construction_lines: false,
+            construction_classes: None,
+            symmetry_overlay: false,
+            vertex_orbits: false,
+            dual_overlay: false,
+            strapwork: None,
             strapwork_bands: false,
             strapwork_delta_deg: STRAPWORK_BANDS_GUI_DELTA_DEG,
             strapwork_palette: tess_core::svg::Palette::Classic,
@@ -1263,7 +1418,18 @@ impl eframe::App for GuiApp {
                 ui.separator();
                 ui.label(self.app.tiling().name());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("About").clicked() {
+                    // Non-focusable, deliberately: the title bar paints
+                    // BEFORE `draw_browse`'s keyboard guard, so a
+                    // focusable widget here would enter egui's focus
+                    // chain on every Tab frame and wedge the ODM-1 band
+                    // walk (the live-only Tab kill). Mouse-only button.
+                    if ui.add(egui::Button::new("About").sense(egui::Sense {
+                        click: true,
+                        drag: false,
+                        focusable: false,
+                    }))
+                    .clicked()
+                    {
                         self.about_open = !self.about_open;
                     }
                 });
@@ -1352,14 +1518,18 @@ impl GuiApp {
 
     /// ODM-1 companion: the Browse/pane keyboard model OWNS Tab
     /// (band walking), but egui's focus chain sees the same press in
-    /// `begin_pass` and claims focus for the first focusable widget
-    /// during the frame — and `wants_keyboard_input()` is true for ANY
-    /// focused widget, so the next Tab would cycle egui focus instead
-    /// of walking pills. Release focus on every Tab frame: Tab stays
-    /// band-navigation. A Tab inside a focused field leaves the field
-    /// WITHOUT walking (the keyboard guard skips the handler that
-    /// frame) — the right "leave the field, do not jump tabs" feel;
-    /// `/`'s `request_focus` path never involves Tab and is untouched.
+    /// `begin_pass` and claims focus for a focusable widget during the
+    /// frame (the first one drawn auto-focuses on a clean press; a
+    /// held focus native-cycles) — and `wants_keyboard_input()` is
+    /// true for ANY focused widget, so a Tab frame that starts
+    /// focused would cycle egui focus instead of walking pills.
+    /// Release focus on every Tab frame, called at the TOP of
+    /// [`GuiApp::draw_browse`] (before either branch's key handling)
+    /// so the walk's keyboard guard always passes on Tab frames. A
+    /// Tab inside the focused search field leaves the field AND
+    /// walks — the TUI's `switch_tab` parity (the TUI walks in its
+    /// Search mode too); `/`'s `request_focus` path never involves
+    /// Tab and is untouched.
     fn release_tab_focus(ctx: &egui::Context) {
         let tab_pressed = ctx.input(|i| {
             i.events.iter().any(|e| {
@@ -1443,10 +1613,40 @@ impl GuiApp {
                 self.tile_marks = pf.tile_marks;
                 self.prototile_insets = pf.prototile_insets;
                 self.strapwork_bands = pf.strapwork_bands;
+                // The bands twin's contact angle comes from --strapwork,
+                // defaulting to the pane constant when the flag is absent.
                 self.strapwork_delta_deg = pf
                     .strapwork
                     .unwrap_or(STRAPWORK_BANDS_GUI_DELTA_DEG);
                 self.strapwork_palette = pf.palette;
+                // The experimental flags: applied only when the canvas
+                // honors them (the `canvas_applied` law — for the GUI
+                // every flag is honor-able). The plain `--strapwork` angle
+                // is applied as canvas state too when a delta-driven wall
+                // map is in play — the fused weave / interstitial / motif
+                // arms need it. The bands twin keeps its own angle via
+                // `strapwork_delta_deg` above (the two are distinct
+                // fields; the CLI never reuses one slot for both).
+                self.decoration = pf.decoration;
+                self.medallion_weave = pf.medallion_weave;
+                self.interstitial_weave = pf.interstitial_weave;
+                self.motif = pf.motif;
+                self.construction_lines = pf.construction_lines;
+                self.construction_classes = pf.construction_classes;
+                self.symmetry_overlay = pf.symmetry_overlay;
+                self.vertex_orbits = pf.vertex_orbits;
+                self.dual_overlay = pf.dual_overlay;
+                // The wall-map contact angle: applied as canvas state
+                // whenever a wall map is painted (the delta-driven wall
+                // map arms and the plain walls feeding the decoration
+                // render). The bands twin has its own angle
+                // (`strapwork_delta_deg`); the construction render is
+                // δ-free by design (its geometry ignores the angle).
+                // This is the caption law in `experimental.rs`
+                // (`delta_driven_walls`), mirroring `apply_exp_flags`.
+                self.strapwork = pf
+                    .strapwork
+                    .filter(|_| !pf.strapwork_bands && !pf.construction_lines);
             }
             Err(_) => self.clear_exp_flags(),
         }
@@ -1463,6 +1663,16 @@ impl GuiApp {
         self.strapwork_bands = false;
         self.strapwork_delta_deg = STRAPWORK_BANDS_GUI_DELTA_DEG;
         self.strapwork_palette = tess_core::svg::Palette::Classic;
+        self.decoration = None;
+        self.medallion_weave = false;
+        self.interstitial_weave = None;
+        self.motif = None;
+        self.construction_lines = false;
+        self.construction_classes = None;
+        self.symmetry_overlay = false;
+        self.vertex_orbits = false;
+        self.dual_overlay = false;
+        self.strapwork = None;
     }
 
     /// The pane's keyboard model, reached from
@@ -1646,13 +1856,27 @@ impl GuiApp {
     /// Browse mode: the tab band (tabs + search, one wrapping row) over
     /// the card grid filling the window.
     fn draw_browse(&mut self, ctx: &egui::Context) {
+        // ODM-1 (live): Tab frames must start focus-free. egui's own
+        // focus chain claims a focusable widget on the SAME Tab press
+        // (`begin_pass` sets the focus direction; the first focusable
+        // widget drawn that frame then auto-focuses), and
+        // `wants_keyboard_input()` is true for ANY focused widget —
+        // which would block the `browse_keys` / `pane_keys` guards
+        // below and silently kill the band walk. The headless tests
+        // never caught it because they draw no title bar; the live
+        // app's focusable title-bar button wedged every Tab press.
+        // Releasing here — at the top, before EITHER branch's key
+        // handling — keeps Tab as band navigation. A Tab pressed in
+        // the focused search field leaves the field AND walks, the
+        // TUI's `switch_tab` parity (the TUI walks in its Search
+        // mode too).
+        Self::release_tab_focus(ctx);
         // The EXPERIMENTAL pane replaces the registry grid while it is
         // open (the tab band stays live inside — a registry pill click
         // leaves the pane). Every pane interaction, keys included,
         // lives in [`GuiApp::draw_experimental_pane`].
         if self.exp_tab {
             self.draw_experimental_pane(ctx);
-            Self::release_tab_focus(ctx);
             return;
         }
         // The async constructor (F1): the tab table is still building
@@ -1670,7 +1894,6 @@ impl GuiApp {
                     egui::RichText::new("loading tiling index…").weak(),
                 );
             });
-            Self::release_tab_focus(ctx);
             return;
         }
         // Card-size controls, consumed BEFORE the scroll area is
@@ -3137,7 +3360,374 @@ impl GuiApp {
             h,
             strapwork_bands: self.strapwork_bands,
             strapwork_delta_deg: self.strapwork_delta_deg,
+            strapwork: self.strapwork,
+            decoration: self.decoration,
+            medallion_weave: self.medallion_weave,
+            interstitial_weave: self.interstitial_weave.clone(),
+            motif: self.motif.clone(),
+            construction_lines: self.construction_lines,
+            construction_classes: self.construction_classes.clone(),
+            symmetry_overlay: self.symmetry_overlay,
+            vertex_orbits: self.vertex_orbits,
+            dual_overlay: self.dual_overlay,
         }
+    }
+
+    /// The experimental render state — the fused wall map (or the
+    /// named refusal), the symmetry overlay, the vertex orbits, the
+    /// decoration plan (or the named refusal), and the dual tiles (or
+    /// the named refusal) — computed once per regeneration, mirroring
+    /// the CLI export's dispatch in `crates/tess-tui/src/main.rs`
+    /// (the authoritative flag→API map) one-for-one. `None` when no
+    /// experimental flag is on — the canvas stays byte-identical.
+    fn compute_exp(
+        &self,
+        result: &tess_core::TilingResult,
+        tiling_id: &str,
+        region: &tess_core::BBox,
+    ) -> Option<ExpCache> {
+        // The full set of flags that drive the experimental passes.
+        let any = self.decoration.is_some()
+            || self.medallion_weave
+            || self.interstitial_weave.is_some()
+            || self.motif.is_some()
+            || self.construction_lines
+            || self.symmetry_overlay
+            || self.vertex_orbits
+            || self.dual_overlay
+            || self.strapwork.is_some();
+        if !any {
+            return None;
+        }
+        let tiling: &dyn tess_core::Tiling = self.app.tiling();
+        let tiles = &result.tiles;
+        // ── The fused wall map dispatch (main.rs 1290-1460, order:
+        // construction → interstitial → motif → medallion-weave →
+        // plain delta; δ-free construction first by design). ──
+        // The construction arm is keyed off the FLAG (not the angle):
+        // `--strapwork` is consumed by the caption law / decoration
+        // parse-law and is filtered to `None` while construction is on
+        // (the map is δ-free).
+        let walls: Result<tess_tilings::medallion::weave::FusedWeave, String> =
+            if self.construction_lines {
+                // The δ-free construction render (islamic expansion,
+                // phase 2): the medallion chord layer as full supporting
+                // lines, class-filtered. Non-carrier cards are a named
+                // refusal — never a silent no-op. The all-empty
+                // class-set refusal is the silent-no-op the census
+                // found: a class set entirely off the carrier's
+                // arrangement would render a blank page with exit 0.
+                let classes = self
+                    .construction_classes
+                    .as_deref()
+                    .unwrap_or(&tess_core::construction::DEFAULT_CLASSES);
+                let wv = match tess_tilings::medallion::weave::fused_construction_lines(
+                    tiling,
+                    tiles,
+                    region,
+                    classes,
+                ) {
+                    Some(w) => w,
+                    None => {
+                        return Some(ExpCache {
+                            walls: Err(format!(
+                                "--construction-lines is not carried by tiling '{tiling_id}' (carriers: {})",
+                                tess_tilings::medallion::weave::construction_carriers().join(", ")
+                            )),
+                            overlay: None,
+                            orbits: None,
+                            decoration: None,
+                            dual: None,
+                        });
+                    }
+                };
+                let extra: &[tess_core::strapwork::Wall] =
+                    wv.med.as_ref().map_or(&[], |m| m.extra.as_slice());
+                let empty =
+                    tess_core::construction::empty_classes(extra, classes);
+                if empty.len() == classes.len() && !empty.is_empty() {
+                    let deg = |c: u8| 15 * c as u32;
+                    let join_list = |v: &[u8]| -> String {
+                        let d: Vec<String> =
+                            v.iter().map(|c| format!("{}°", deg(*c))).collect();
+                        match d.len() {
+                            0 => String::new(),
+                            1 => d[0].clone(),
+                            2 => format!("{} and {}", d[0], d[1]),
+                            _ => format!(
+                                "{} and {}",
+                                d[..d.len() - 1].join(", "),
+                                d[d.len() - 1]
+                            ),
+                        }
+                    };
+                    return Some(ExpCache {
+                        walls: Err(format!(
+                            "--construction-lines resolves to zero canonical lines on tiling '{tiling_id}': the class set is entirely off the carrier's arrangement (empty classes: {}; the carrier's effective alphabet is {}; add a class the carrier actually draws)",
+                            join_list(&empty),
+                            join_list(&tess_core::construction::arrangement_alphabet(extra)),
+                        )),
+                        overlay: None,
+                        orbits: None,
+                        decoration: None,
+                        dual: None,
+                    });
+                }
+                Ok(wv)
+            } else if let Some(raw) = &self.interstitial_weave {
+                // Declared interstitial secondary (islamic expansion,
+                // phase 1): the card's chosen interstice figure fused into
+                // the same medallion layer as the primary record. The
+                // raw token is validated upstream by `parse_pane_flags`;
+                // a non-carrier card is a named refusal.
+                let delta = match self.strapwork {
+                    Some(d) => d,
+                    None => {
+                        return Some(ExpCache {
+                            walls: Err(format!(
+                                "--interstitial-weave requires --strapwork DEG"
+                            )),
+                            overlay: None,
+                            orbits: None,
+                            decoration: None,
+                            dual: None,
+                        });
+                    }
+                };
+                let sel = match raw.split_once(':') {
+                    Some(("plain", deg_s)) => match deg_s.parse::<f64>() {
+                        Ok(deg) => tess_tilings::medallion::weave::InterstitialSel::Plain { deg },
+                        Err(_) => {
+                            return Some(ExpCache {
+                                walls: Err(format!(
+                                    "bad --interstitial-weave '{raw}': angle is not a number"
+                                )),
+                                overlay: None,
+                                orbits: None,
+                                decoration: None,
+                                dual: None,
+                            });
+                        }
+                    },
+                    Some(("star", deg_s)) => match deg_s.parse::<f64>() {
+                        Ok(deg) => tess_tilings::medallion::weave::InterstitialSel::Star { deg },
+                        Err(_) => {
+                            return Some(ExpCache {
+                                walls: Err(format!(
+                                    "bad --interstitial-weave '{raw}': angle is not a number"
+                                )),
+                                overlay: None,
+                                orbits: None,
+                                decoration: None,
+                                dual: None,
+                            });
+                        }
+                    },
+                    Some((kind, _)) => {
+                        return Some(ExpCache {
+                            walls: Err(format!(
+                                "bad --interstitial-weave '{raw}': unknown kind '{kind}' (expected plain or star)"
+                            )),
+                            overlay: None,
+                            orbits: None,
+                            decoration: None,
+                            dual: None,
+                        });
+                    }
+                    None => {
+                        return Some(ExpCache {
+                            walls: Err(format!(
+                                "bad --interstitial-weave '{raw}': expected plain:<deg> or star:<deg>"
+                            )),
+                            overlay: None,
+                            orbits: None,
+                            decoration: None,
+                            dual: None,
+                        });
+                    }
+                };
+                match tess_tilings::medallion::weave::fused_weave_interstitial(
+                    tiling,
+                    tiles,
+                    region,
+                    delta,
+                    sel,
+                ) {
+                    Some(w) => Ok(w),
+                    None => Err(format!(
+                        "--interstitial-weave is not carried by tiling '{tiling_id}' (carriers: {})",
+                        tess_tilings::medallion::weave::interstitial_carriers().join(", ")
+                    )),
+                }
+            } else if let Some(motif) = &self.motif {
+                // The §22e motif layer: a tiling that carries no row for
+                // the motif is a named refusal (never a silent fall-back).
+                let delta = match self.strapwork {
+                    Some(d) => d,
+                    None => {
+                        return Some(ExpCache {
+                            walls: Err(format!("--motif {motif} requires --strapwork DEG")),
+                            overlay: None,
+                            orbits: None,
+                            decoration: None,
+                            dual: None,
+                        });
+                    }
+                };
+                match tess_tilings::medallion::weave::fused_weave_motif(
+                    tiling,
+                    tiles,
+                    region,
+                    delta,
+                    motif,
+                ) {
+                    Some(w) => Ok(w),
+                    None => Err(format!(
+                        "--motif {motif} is not carried by tiling '{tiling_id}' (carriers: {})",
+                        tess_tilings::medallion::weave::motif_carriers(motif).join(", ")
+                    )),
+                }
+            } else if self.medallion_weave {
+                let delta = match self.strapwork {
+                    Some(d) => d,
+                    None => {
+                        return Some(ExpCache {
+                            walls: Err("--medallion-weave requires --strapwork DEG".to_string()),
+                            overlay: None,
+                            orbits: None,
+                            decoration: None,
+                            dual: None,
+                        });
+                    }
+                };
+                Ok(tess_tilings::medallion::weave::fused_weave(
+                    tiling,
+                    tiles,
+                    region,
+                    delta,
+                ))
+            } else if let Some(delta) = self.strapwork {
+                Ok(tess_tilings::medallion::weave::FusedWeave {
+                    walls: tess_core::strapwork::walls(tiles, delta),
+                    med: None,
+                })
+            } else {
+                Ok(tess_tilings::medallion::weave::FusedWeave {
+                    walls: Vec::new(),
+                    med: None,
+                })
+            };
+        // The decoration gate: the plan is built on the SAME wall map
+        // the renderer paints, on the padded region (the hairline inset
+        // drops vertices that sit exactly on the region edge) — the same
+        // `plan_decoration` / `plan_decoration_medallion` the CLI
+        // decoration arm consumes, so the canvas and the SVG never drift.
+        let decoration: Option<Result<tess_core::strapwork::DecorationPlan, String>> =
+            self.decoration.map(|style| {
+                let padded = region.padding(-1e-9);
+                match &walls {
+                    Err(msg) => Err(msg.clone()),
+                    Ok(w) => {
+                        let plan = match &w.med {
+                            None => tess_core::strapwork::plan_decoration(
+                                &w.walls,
+                                0.1,
+                                style,
+                                &padded,
+                            ),
+                            Some(m) => tess_core::strapwork::plan_decoration_medallion(
+                                &w.walls,
+                                0.1,
+                                style,
+                                &padded,
+                                Some(&m.ctx()),
+                            ),
+                        };
+                        plan.map_err(|e| e.to_string())
+                    }
+                }
+            });
+        // The C5 certified-symmetry overlay: derived from the rendered
+        // patch when the flag is on and the tiling is periodic; a silent
+        // no-op (None) on aperiodic tilings, mirroring the export's law.
+        let overlay = if self.symmetry_overlay {
+            result.periodic.map(|p| {
+                tess_core::symmetry::overlay::derive_overlay(
+                    tiles,
+                    result.symmetry.group,
+                    p,
+                    *region,
+                )
+            })
+        } else {
+            None
+        };
+        // The C1 vertex-figure-class orbit dots: derived purely from the
+        // emitted tiles.
+        let orbits: Option<Vec<tess_core::svg::VertexOrbit>> = if self.vertex_orbits {
+            Some(tess_core::svg::vertex_orbits(tiles))
+        } else {
+            None
+        };
+        // The centered dual pair: the primal tiles + the centroid dual,
+        // painted as a second mesh pass with the walls once on top. Built
+        // only when decoration is NOT active — the CLI's decoration arm
+        // never touches the dual (decoration wins), so the canvas skips
+        // the (expensive) dual generation there too.
+        let dual: Option<Result<Vec<tess_core::Tile>, String>> = if self.dual_overlay
+            && self.decoration.is_none()
+        {
+            Some(self.compute_dual(tiling_id, region))
+        } else {
+            None
+        };
+        Some(ExpCache {
+            walls,
+            overlay,
+            orbits,
+            decoration,
+            dual,
+        })
+    }
+
+    /// The dual overlay's tile set: the third step of the export's
+    /// `render_dual_overlay` — `dual_primal_for` → `dual` → `generate`.
+    /// Returns the named refusal string (the canvas twin of the export's
+    /// exit-1), never a partial overlay.
+    fn compute_dual(
+        &self,
+        tiling_id: &str,
+        region: &tess_core::BBox,
+    ) -> Result<Vec<tess_core::Tile>, String> {
+        let card = tess_tilings::dual::dual_primal_for(tiling_id).ok_or_else(|| {
+            format!(
+                "card '{tiling_id}' is not dualizable: --dual-overlay renders a card + its centroid dual, available for the 31 LatticeTiling cards (the Laves, dual-and-regular set — see `tess-tui list`) and all 81 isohedral cards; non-lattice cards (aperiodic, girih, hankin, non-lattice wallpaper families) carry no centroid dual"
+            )
+        })?;
+        let dual_tiling = tess_tilings::dual::dual(&card, self.app.params()).ok_or_else(|| {
+            format!(
+                "card '{tiling_id}': centroid dual is degenerate (no dual cells); refusing to emit a partial overlay"
+            )
+        })?;
+        let dual_result = dual_tiling.generate(
+            self.app.params(),
+            &tess_core::Query {
+                region: *region,
+            },
+        );
+        if let Some(msg) = dual_result.message {
+            return Err(msg.to_string());
+        }
+        // Self-dual regular: square is self-dual — the dual (a half-cell
+        // shift of the same grid) paints on top of the primal, nearly
+        // identical geometry. Note, never a refusal (the canvas keeps the
+        // primal pass for the benefit of the eye).
+        if tiling_id == "square" {
+            eprintln!(
+                "note: 'square' is self-dual — the dual overlay double-paints nearly identical geometry (the dual is the same grid shifted by half a cell); the canvas is still written"
+            );
+        }
+        Ok(dual_result.tiles)
     }
 
     /// The islamic strapwork-bands plan for the canvas (the
@@ -3158,6 +3748,10 @@ impl GuiApp {
         tiling_id: &str,
         region: &tess_core::BBox,
         delta_deg: f64,
+        fused: Option<&std::result::Result<
+            tess_tilings::medallion::weave::FusedWeave,
+            String,
+        >>,
     ) -> std::result::Result<tess_core::strapwork::DecorationPlan, String> {
         let islamic = tess_tilings::families::classify_into(tiling_id)
             .map(|c| c.families.contains(&"Islamic"))
@@ -3168,12 +3762,26 @@ impl GuiApp {
                     .to_string(),
             );
         }
-        let walls = tess_core::strapwork::walls(&result.tiles, delta_deg);
+        // The wall map the bands fills are built from: the fused set
+        // (construction/interstitial/motif/medallion, or the plain δ
+        // map) whenever an experimental wall arm is active — the same
+        // walls the CLI's `--strapwork-bands` consumes — and the plain
+        // δ-walls otherwise (the toggle-only path, byte-identical to
+        // pre-fix). A wall-map refusal propagates as the bands error.
+        let walls: Vec<tess_core::strapwork::Wall> = match fused {
+            Some(Ok(w)) => w.walls.clone(),
+            Some(Err(msg)) => return Err(msg.clone()),
+            None => tess_core::strapwork::walls(&result.tiles, delta_deg),
+        };
+        // The same hairline inset the CLI's --strapwork-bands arm
+        // feeds (main.rs 1506-1517): drops vertices that sit exactly on
+        // the region edge — a zero-face plan can otherwise render a
+        // blank page where the CLI draws faces.
         tess_core::strapwork::plan_decoration(
             &walls,
             0.1,
             tess_core::strapwork::Decoration::Fill,
-            region,
+            &region.padding(-1e-9),
         )
         .map_err(|e| e.to_string())
     }
@@ -3255,23 +3863,38 @@ impl GuiApp {
         if self.should_regen(&key) {
             let result = self.app.result(w, h);
             self.render_cache_misses += 1;
-            // M245 strapwork-bands: the decoration plan is computed once
-            // per regeneration (the wall map + `plan_decoration` is
-            // expensive — never a per-frame recompute) and stored on the
-            // cache entry, keyed by the toggle. `None` when the toggle is
-            // off — the canvas stays byte-identical.
+            // The experimental passes: the fused wall map, the symmetry
+            // overlay, the vertex orbits, the decoration plan, and the
+            // dual tiles — computed once per regeneration (the wall map
+            // + `plan_decoration` is expensive — never a per-frame
+            // recompute) and stored on the cache entry. `None` when no
+            // experimental flag is on — the canvas stays byte-identical.
             let tiling_id = self.app.selected_id().to_string();
             let region = self.app.viewport.world_bbox(w, h);
-            let strapwork = self.strapwork_bands.then(|| {
-                Self::compute_strapwork_plan(
+            let exp = self.compute_exp(&result, &tiling_id, &region);
+            // M245 strapwork-bands: the decoration plan is computed once
+            // per regeneration and stored on the cache entry, keyed by
+            // the toggle. It reuses the fused wall map whenever a wall
+            // map is on (construction-lines / interstitial / motif /
+            // medallion / plain delta) — the CLI's bands arm consumes
+            // the same fused walls — and falls back to the plain δ-walls
+            // only for the toggle-only path (byte-identical to pre-fix).
+            // Decoration and bands are mutually exclusive (the CLI
+            // refuses the combo), so bands is not computed when the
+            // decoration arm is active.
+            let strapwork = if self.strapwork_bands && self.decoration.is_none() {
+                Some(Self::compute_strapwork_plan(
                     &result,
                     &tiling_id,
                     &region,
                     self.strapwork_delta_deg,
-                )
-            });
+                    exp.as_ref().map(|e| &e.walls),
+                ))
+            } else {
+                None
+            };
             self.render_cache =
-                Some(RenderCache { key, result, strapwork });
+                Some(RenderCache { key, result, strapwork, exp });
         }
         let cache = self.render_cache.as_ref().unwrap();
         let result = &cache.result;
@@ -3289,6 +3912,36 @@ impl GuiApp {
                 egui::Color32::from_rgb(224, 108, 117),
             );
             return;
+        }
+
+        // Experimental early-returns — the CLI's exit-1 twins. A wall-map
+        // refusal (unsupported card / empty class set / missing DEG) and a
+        // dual refusal surface as the same centered red text the
+        // result.message path uses, and return before a single tile is
+        // painted — the CLI emits no SVG in either case. Decoration is
+        // handled further down (it needs to_screen); it rides the same
+        // centered-refusal channel.
+        if let Some(exp) = &cache.exp {
+            if let Err(msg) = &exp.walls {
+                painter.text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    msg,
+                    egui::FontId::proportional(16.0),
+                    egui::Color32::from_rgb(224, 108, 117),
+                );
+                return;
+            }
+            if let Some(Err(msg)) = &exp.dual {
+                painter.text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    msg,
+                    egui::FontId::proportional(16.0),
+                    egui::Color32::from_rgb(224, 108, 117),
+                );
+                return;
+            }
         }
 
         let zoom = self.app.viewport.zoom as f32;
@@ -3313,6 +3966,175 @@ impl GuiApp {
                 egui::Color32::from_rgb(r, g, b)
             },
         );
+        // ── Decoration twin (Kaplan §3.7): the decorated style replaces
+        // the tiling render — paper (already painted) + faces → band
+        // fills → side lines → interlace break quads → over-strand patches
+        // → over-line segments, in the CLI's decoration arm order
+        // (`crates/tess-tui/src/main.rs`). Faces use the CLI's fixed
+        // two-tone law (`FacePaint::TwoTone` — the decoration arm never
+        // palette-selects); the band fills' hole is repainted in paper
+        // color to mimic the SVG's even-odd rule (epaint has no evenodd).
+        // The decoration arm paints no tiling, walls, or overlays, so
+        // both the base-mesh pass below and every experimental pass
+        // after it are skipped by returning here. Dual-overlay is never
+        // computed while decoration is on (decoration wins, documented).
+        // A plan-level refusal (degenerate walls, etc.) surfaces on the
+        // canvas as the same centered red text the result.message path
+        // uses — never a partial decoration.
+        if self.decoration.is_some() {
+            let Some(exp) = &cache.exp else {
+                // Invariant: decoration is on, so compute_exp returned
+                // Some(_). Defensive: if it ever doesn't, render nothing
+                // rather than a misleading tiling.
+                return;
+            };
+            let Some(plan) = exp.decoration.as_ref() else {
+                // Invariant: decoration is on, so exp.decoration is Some.
+                return;
+            };
+            let plan = match plan {
+                Ok(p) => p,
+                Err(msg) => {
+                    painter.text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        msg,
+                        egui::FontId::proportional(16.0),
+                        egui::Color32::from_rgb(224, 108, 117),
+                    );
+                    return;
+                }
+            };
+            let (pr, pg, pb) = paint::rgb(paint::BACKGROUND);
+            let (br2, bg2, bb2) = paint::rgb(paint::BORDER);
+            let (wr, wg, wb) = paint::rgb(tess_core::svg::DECOR_BAND);
+            let line_w_px = plan.line_w * zoom as f64;
+            // Faces: the wall-map face classes, painted two-tone.
+            for (ring, cls) in &plan.faces {
+                if ring.len() < 3
+                    || ring.iter().any(|p| !p.x.is_finite() || !p.y.is_finite())
+                {
+                    continue;
+                }
+                let (r, g, b) = tess_core::svg::face_paint_rgb(
+                    tess_core::svg::FacePaint::TwoTone,
+                    *cls,
+                    (pr, pg, pb),
+                );
+                let color = egui::Color32::from_rgb(r, g, b);
+                let screen: Vec<egui::Pos2> = ring.iter().map(|p| to_screen(*p)).collect();
+                let tris = tess_core::Polygon::new(ring.clone()).triangulate();
+                let mut mesh = egui::Mesh::with_texture(egui::TextureId::default());
+                for p in &screen {
+                    mesh.colored_vertex(*p, color);
+                }
+                for t in tris {
+                    mesh.add_triangle(t[0], t[1], t[2]);
+                }
+                painter.add(egui::Shape::Mesh(mesh));
+            }
+            // Band fills: the outer ring (strand), then the hole repainted
+            // in paper color — the even-odd rule's stand-in.
+            let paper_color = egui::Color32::from_rgb(pr, pg, pb);
+            for (outer, hole) in &plan.band_fills {
+                if outer.len() < 3
+                    || outer.iter().any(|p| !p.x.is_finite() || !p.y.is_finite())
+                {
+                    continue;
+                }
+                let color = egui::Color32::from_rgb(wr, wg, wb);
+                let screen: Vec<egui::Pos2> = outer.iter().map(|p| to_screen(*p)).collect();
+                let tris = tess_core::Polygon::new(outer.clone()).triangulate();
+                let mut mesh = egui::Mesh::with_texture(egui::TextureId::default());
+                for p in &screen {
+                    mesh.colored_vertex(*p, color);
+                }
+                for t in tris {
+                    mesh.add_triangle(t[0], t[1], t[2]);
+                }
+                painter.add(egui::Shape::Mesh(mesh));
+                if let Some(ho) = hole {
+                    if ho.len() >= 3
+                        && !ho.iter().any(|p| !p.x.is_finite() || !p.y.is_finite())
+                    {
+                        let screen_h: Vec<egui::Pos2> =
+                            ho.iter().map(|p| to_screen(*p)).collect();
+                        let tris_h = tess_core::Polygon::new(ho.clone()).triangulate();
+                        let mut mesh_h = egui::Mesh::with_texture(egui::TextureId::default());
+                        for p in &screen_h {
+                            mesh_h.colored_vertex(*p, paper_color);
+                        }
+                        for t in tris_h {
+                            mesh_h.add_triangle(t[0], t[1], t[2]);
+                        }
+                        painter.add(egui::Shape::Mesh(mesh_h));
+                    }
+                }
+            }
+            // Side lines of every band (round caps/joins are egui's
+            // default path stroke).
+            let side_stroke = egui::Stroke::new(line_w_px as f32, egui::Color32::from_rgb(br2, bg2, bb2));
+            for (ring, closed) in &plan.side_lines {
+                if ring.len() < 2
+                    || ring.iter().any(|p| !p.x.is_finite() || !p.y.is_finite())
+                {
+                    continue;
+                }
+                let screen: Vec<egui::Pos2> = ring.iter().map(|p| to_screen(*p)).collect();
+                if *closed {
+                    painter.add(egui::Shape::closed_line(screen, side_stroke));
+                } else {
+                    painter.add(egui::Shape::line(screen, side_stroke));
+                }
+            }
+            // Interlace: background-coloured break quads…
+            for quad in &plan.break_quads {
+                if quad.len() < 3
+                    || quad.iter().any(|p| !p.x.is_finite() || !p.y.is_finite())
+                {
+                    continue;
+                }
+                let screen: Vec<egui::Pos2> = quad.iter().map(|p| to_screen(*p)).collect();
+                let tris = tess_core::Polygon::new(quad.clone()).triangulate();
+                let mut mesh = egui::Mesh::with_texture(egui::TextureId::default());
+                for p in &screen {
+                    mesh.colored_vertex(*p, paper_color);
+                }
+                for t in tris {
+                    mesh.add_triangle(t[0], t[1], t[2]);
+                }
+                painter.add(egui::Shape::Mesh(mesh));
+            }
+            // …then the over-strand repainted across the break…
+            for patch in &plan.break_patch {
+                if patch.len() < 3
+                    || patch.iter().any(|p| !p.x.is_finite() || !p.y.is_finite())
+                {
+                    continue;
+                }
+                let color = egui::Color32::from_rgb(wr, wg, wb);
+                let screen: Vec<egui::Pos2> = patch.iter().map(|p| to_screen(*p)).collect();
+                let tris = tess_core::Polygon::new(patch.clone()).triangulate();
+                let mut mesh = egui::Mesh::with_texture(egui::TextureId::default());
+                for p in &screen {
+                    mesh.colored_vertex(*p, color);
+                }
+                for t in tris {
+                    mesh.add_triangle(t[0], t[1], t[2]);
+                }
+                painter.add(egui::Shape::Mesh(mesh));
+            }
+            // …and its side lines redrawn.
+            for segs in &plan.over_lines {
+                for (a, b) in segs {
+                    if !a.x.is_finite() || !a.y.is_finite() || !b.x.is_finite() || !b.y.is_finite() {
+                        continue;
+                    }
+                    painter.add(egui::Shape::line(vec![to_screen(*a), to_screen(*b)], side_stroke));
+                }
+            }
+            return;
+        }
         // One ear-clipped triangulation per (proto, vertex-count, layout)
         // triple: the index triples transfer between two copies of a
         // prototile only when their vertex lists are *directly similar
@@ -3395,6 +4217,88 @@ impl GuiApp {
         for screen in &accent_pts {
             painter.add(egui::Shape::closed_line(screen.clone(), accent));
         }
+        // Dual-overlay second mesh pass (the export's tandem render — primal,
+        // then the centroid dual, then the walls once on top). The dual
+        // tiles paint through the same law as the primal pass — fills,
+        // outlines, large-tile accents — with their own per-set pattern
+        // guard. Skipped on a refusal (the early-return above surfaces the
+        // named refusal instead). The decoration arm never paints this —
+        // it returned above.
+        let mut dual_outline_pts: Vec<Vec<egui::Pos2>> = Vec::new();
+        let mut dual_accent_pts: Vec<Vec<egui::Pos2>> = Vec::new();
+        if self.dual_overlay {
+            if let Some(exp) = &cache.exp {
+                if let Some(Ok(dual_tiles)) = &exp.dual {
+                    let dual_collapse = tess_core::paint::PatternGuard::detect(
+                        self.app.color_mode,
+                        dual_tiles,
+                    );
+                    for tile in dual_tiles {
+                        let pts = &tile.poly.pts;
+                        if pts.len() < 3 {
+                            continue;
+                        }
+                        let screen: Vec<egui::Pos2> = pts.iter().map(|p| to_screen(*p)).collect();
+                        let (r, g, b) = paint::rgb(paint::tile_rgb_guarded(
+                            self.app.color_mode,
+                            tile,
+                            self.highlight_reflected,
+                            dual_collapse,
+                        ));
+                        let color = egui::Color32::from_rgb(r, g, b);
+                        let tris = tri_cache
+                            .entry((tile.proto, pts.len(), layout_fingerprint(pts)))
+                            .or_insert_with(|| tile.poly.triangulate());
+                        let mut mesh = egui::Mesh::with_texture(egui::TextureId::default());
+                        for p in &screen {
+                            mesh.colored_vertex(*p, color);
+                        }
+                        for t in tris {
+                            mesh.add_triangle(t[0], t[1], t[2]);
+                        }
+                        painter.add(egui::Shape::Mesh(mesh));
+                        dual_outline_pts.push(screen.clone());
+                        if self.large_tile_outline && tess_core::svg::large_tile_outlined(tile) {
+                            dual_accent_pts.push(screen);
+                        }
+                    }
+                    for screen in &dual_outline_pts {
+                        painter.add(egui::Shape::closed_line(screen.clone(), border));
+                    }
+                    for screen in &dual_accent_pts {
+                        painter.add(egui::Shape::closed_line(screen.clone(), accent));
+                    }
+                }
+            }
+        }
+        // Wall pass (the fused wall map, painted once after every tile
+        // body — tiles, then the dual, then the marks): the same round-cap
+        // grout the CLI's `svg_walls` emits, at the shared
+        // `0.012 × min(w, h)` world-unit width. Both the decoration arm
+        // (returned above) and the dual arm (walls on top, same pass)
+        // flow through this. An empty set is byte-identical to no pass.
+        if let Some(exp) = &cache.exp {
+            if let Ok(wv) = &exp.walls {
+                if !wv.walls.is_empty() {
+                    let min_dim = rect.width().min(rect.height());
+                    let wall_stroke = egui::Stroke::new(
+                        (0.012 * min_dim as f64).max(0.003 * zoom as f64) as f32,
+                        egui::Color32::from_rgb(br, bg_, bb),
+                    );
+                    for wall in &wv.walls {
+                        if !wall.a.x.is_finite() || !wall.a.y.is_finite()
+                            || !wall.b.x.is_finite() || !wall.b.y.is_finite()
+                        {
+                            continue;
+                        }
+                        painter.add(egui::Shape::line(
+                            vec![to_screen(wall.a), to_screen(wall.b)],
+                            wall_stroke,
+                        ));
+                    }
+                }
+            }
+        }
         // C4 tile marks (the `tile_marks` toggle): built through the same
         // `Tiling::tile_marks` hook the SVG export consumes — one identity
         // model, two renderers, so the canvas and the SVG can never drift
@@ -3402,7 +4306,7 @@ impl GuiApp {
         // shaft + barb) at the shared `TILE_MARK_STROKE_FACTOR` × the base
         // grout width, each in its own mark color, trailing every grout.
         // Off adds no shape at all; non-isohedral cards emit an empty list.
-        if self.tile_marks {
+        if self.tile_marks && !self.dual_overlay {
             let marks = self.app.tiling().tile_marks(&result.tiles, self.app.params());
             for m in marks {
                 // Same law as the SVG's `deco_d`: any non-finite coordinate
@@ -3431,7 +4335,7 @@ impl GuiApp {
         // `PROTOTILE_INSET_STROKE_FACTOR` × the base grout width, in the
         // shared violet accent, trailing every grout line. Off adds no
         // shape at all; degenerate / non-shape cards emit an empty list.
-        if self.prototile_insets {
+        if self.prototile_insets && !self.dual_overlay {
             let insets =
                 self.app.tiling().prototile_insets(&result.tiles, self.app.params());
             for ins in insets {
@@ -3455,6 +4359,150 @@ impl GuiApp {
                 painter.add(egui::Shape::closed_line(screen, stroke));
             }
         }
+        // ── C5 certified-symmetry overlay (`symmetry_overlay`) and C1
+        // vertex-orbit dots (`vertex_orbits`): the same derived groups the
+        // SVG export consumes, fed through the same geometry helpers —
+        // cell → closed gold outline, spokes → rose circles (one per
+        // center, `fold` spokes at 2πk/fold), mirrors → solid green lines
+        // slab-clipped to the region (via the private `line_bbox_endpoints`,
+        // the same law as the SVG), glides → dashed cyan lines (3:2 dash
+        // at the shared stroke), orbits → one filled circle per vertex,
+        // ORBIT_A (figure class 0) / ORBIT_B (class 1) alternating. Both
+        // are skipped when the dual arm is active — the CLI's dual arm
+        // paints neither — and the decoration arm returned above.
+        if !self.dual_overlay {
+            if let Some(exp) = &cache.exp {
+                let min_dim = rect.width().min(rect.height());
+                let region = self.app.viewport.world_bbox(
+                    rect.width().max(1.0) as u32,
+                    rect.height().max(1.0) as u32,
+                );
+                if let Some(ov) = &exp.overlay {
+                    let stroke_px = (0.008 * min_dim as f64).max(0.002 * zoom as f64) as f32;
+                    let (cr, cg, cb) = paint::rgb(tess_core::svg::OVERLAY_CELL_GOLD);
+                    let (rr, rg, rb) = paint::rgb(tess_core::svg::OVERLAY_ROT_ROSE);
+                    let (mr, mg, mb) = paint::rgb(tess_core::svg::OVERLAY_MIRROR_GREEN);
+                    let (gr, gg, gb) = paint::rgb(tess_core::svg::OVERLAY_GLIDE_CYAN);
+                    // Unit cell: closed gold parallelogram.
+                    if ov.cell.iter().all(|p| p.x.is_finite() && p.y.is_finite()) {
+                        let screen: Vec<egui::Pos2> =
+                            ov.cell.iter().map(|p| to_screen(*p)).collect();
+                        painter.add(egui::Shape::closed_line(
+                            screen,
+                            egui::Stroke::new(stroke_px, egui::Color32::from_rgb(cr, cg, cb)),
+                        ));
+                    }
+                    let radius = 0.12 * ov.scale * zoom as f64;
+                    let spoke = 0.28 * ov.scale * zoom as f64;
+                    // Rotation centers: rose filled circle + `fold` spokes.
+                    let mut centers = ov.centers.clone();
+                    centers.sort_by(|a, b| {
+                        a.point
+                            .x
+                            .partial_cmp(&b.point.x)
+                            .unwrap()
+                            .then_with(|| a.point.y.partial_cmp(&b.point.y).unwrap())
+                            .then_with(|| a.fold.cmp(&b.fold))
+                    });
+                    let rose_color = egui::Color32::from_rgb(rr, rg, rb);
+                    for c in &centers {
+                        if !c.point.x.is_finite() || !c.point.y.is_finite() {
+                            continue;
+                        }
+                        painter.add(egui::Shape::Circle(egui::epaint::CircleShape::filled(
+                            to_screen(c.point),
+                            radius as f32,
+                            rose_color,
+                        )));
+                        let n = c.fold as i64;
+                        for k in 0..n {
+                            let ang = std::f64::consts::TAU * k as f64 / n as f64;
+                            let tip = tess_core::Vec2::new(
+                                c.point.x + spoke * ang.cos(),
+                                c.point.y + spoke * ang.sin(),
+                            );
+                            painter.add(egui::Shape::line(
+                                vec![to_screen(c.point), to_screen(tip)],
+                                egui::Stroke::new(stroke_px, rose_color),
+                            ));
+                        }
+                    }
+                    // Mirrors: solid green lines clipped to the region.
+                    let mut mirrors = ov.mirrors.clone();
+                    mirrors.sort_by(|a, b| {
+                        let sa = a.point.dot(tess_core::Vec2::new(-a.direction.y, a.direction.x));
+                        let sb = b.point.dot(tess_core::Vec2::new(-b.direction.y, b.direction.x));
+                        a.direction
+                            .x
+                            .partial_cmp(&b.direction.x)
+                            .unwrap()
+                            .then_with(|| a.direction.y.partial_cmp(&b.direction.y).unwrap())
+                            .then_with(|| sa.partial_cmp(&sb).unwrap())
+                    });
+                    for m in &mirrors {
+                        if let Some((a, b)) = line_bbox_endpoints(m.point, m.direction, &region) {
+                            painter.add(egui::Shape::line(
+                                vec![to_screen(a), to_screen(b)],
+                                egui::Stroke::new(
+                                    stroke_px,
+                                    egui::Color32::from_rgb(mr, mg, mb),
+                                ),
+                            ));
+                        }
+                    }
+                    // Glides: dashed cyan lines (dash 3× / gap 2× stroke).
+                    let mut glides = ov.glides.clone();
+                    glides.sort_by(|a, b| {
+                        let sa = a.point.dot(tess_core::Vec2::new(-a.direction.y, a.direction.x));
+                        let sb = b.point.dot(tess_core::Vec2::new(-b.direction.y, b.direction.x));
+                        a.direction
+                            .x
+                            .partial_cmp(&b.direction.x)
+                            .unwrap()
+                            .then_with(|| a.direction.y.partial_cmp(&b.direction.y).unwrap())
+                            .then_with(|| sa.partial_cmp(&sb).unwrap())
+                    });
+                    let dash_on = (3.0 * stroke_px as f64).max(0.001 * zoom as f64) as f32;
+                    let dash_off = (2.0 * stroke_px as f64).max(0.001 * zoom as f64) as f32;
+                    for g in &glides {
+                        if let Some((a, b)) = line_bbox_endpoints(g.point, g.direction, &region) {
+                            for shape in egui::Shape::dashed_line_with_offset(
+                                &[to_screen(a), to_screen(b)],
+                                egui::Stroke::new(stroke_px, egui::Color32::from_rgb(gr, gg, gb)),
+                                &[dash_on],
+                                &[dash_off],
+                                0.0,
+                            ) {
+                                painter.add(shape);
+                            }
+                        }
+                    }
+                }
+                // C1 vertex-figure-class orbit dots: one filled circle per
+                // vertex, alternating ORBIT_A / ORBIT_B by orbit index.
+                if let Some(orbits) = &exp.orbits {
+                    let radius_px = (0.008 * min_dim as f64).max(0.003 * zoom as f64) as f32;
+                    for (i, orbit) in orbits.iter().enumerate() {
+                        let (r, g, b) = paint::rgb(if i % 2 == 0 {
+                            tess_core::svg::ORBIT_A
+                        } else {
+                            tess_core::svg::ORBIT_B
+                        });
+                        let color = egui::Color32::from_rgb(r, g, b);
+                        for p in &orbit.points {
+                            if !p.x.is_finite() || !p.y.is_finite() {
+                                continue;
+                            }
+                            painter.add(egui::Shape::Circle(egui::epaint::CircleShape::filled(
+                                to_screen(*p),
+                                radius_px,
+                                color,
+                            )));
+                        }
+                    }
+                }
+            }
+        }
         // M245 strapwork bands (the `strapwork_bands` toggle): the canvas
         // twin of the TUI's `--strapwork-bands` mode. The wall map's face
         // classes are painted through the SHARED colour law
@@ -3471,7 +4519,8 @@ impl GuiApp {
         // card surfaces an honest centered error in the
         // `result.message` style instead of painting — never a silent
         // 2-tone. Off adds no shape at all (byte-identical canvas).
-        if let Some(outcome) = &cache.strapwork {
+        if !self.dual_overlay {
+          if let Some(outcome) = &cache.strapwork {
             match outcome {
                 Err(msg) => {
                     painter.text(
@@ -3520,6 +4569,7 @@ impl GuiApp {
                     }
                 }
             }
+          }
         }
     }
 
@@ -3682,6 +4732,16 @@ mod tests {
             large_tile_outline: false,
             tile_marks: false,
             prototile_insets: false,
+            decoration: None,
+            medallion_weave: false,
+            interstitial_weave: None,
+            motif: None,
+            construction_lines: false,
+            construction_classes: None,
+            symmetry_overlay: false,
+            vertex_orbits: false,
+            dual_overlay: false,
+            strapwork: None,
             strapwork_bands: false,
             strapwork_delta_deg: STRAPWORK_BANDS_GUI_DELTA_DEG,
             strapwork_palette: tess_core::svg::Palette::Classic,
@@ -5941,7 +7001,7 @@ mod tests {
         let key = gui.cache_key(800, 600);
         let result = gui.app.result(800, 600);
         gui.render_cache =
-            Some(super::RenderCache { key: key.clone(), result, strapwork: None });
+            Some(super::RenderCache { key: key.clone(), result, strapwork: None, exp: None });
         assert!(!gui.should_regen(&key), "same key: hit");
         gui.app.viewport.zoom = 120.0;
         assert!(gui.should_regen(&gui.cache_key(800, 600)), "new key: regen");
@@ -7534,14 +8594,11 @@ mod tests {
             "--medallion-weave",
             "--interstitial-weave",
             // The per-entry caption split (the pane render fix): the
-            // weave entry's canvas carries NOTHING beyond the base
-            // tiling, and the export-only list names every layer.
-            "canvas: base tiling only",
-            "export-only here:",
-            "medallion-weave",
-            "strapwork 60°",
-            "decoration outline",
-            "interstitial-weave star:26",
+            // weave entry's canvas carries the decoration / medallion
+            // / interstitial layers and the contact angle; nothing
+            // stays export-only on the GUI.
+            "canvas: + decoration outline, medallion-weave, \
+             interstitial-weave star:26, strapwork 60°",
         ] {
             assert!(
                 text.contains(needle),
@@ -7696,6 +8753,89 @@ mod tests {
         assert_eq!(gui.active_tab, gui.tabs.len() - 1);
     }
 
+    /// ODM-1 LIVE regression (F8 Phase A, 2026-12-01): the real
+    /// `eframe::App::update` paints the title bar BEFORE `draw_browse`,
+    /// and a focusable widget painted before the keyboard guard wedges
+    /// the band walk — on a Tab frame egui auto-focuses the first
+    /// focusable widget it draws (or native-cycles a held focus),
+    /// `wants_keyboard_input()` goes true, and `browse_keys` /
+    /// `pane_keys` (both behind the guard) never run, so Tab silently
+    /// does nothing. Every other Tab test passes headlessly because
+    /// `pane_out` draws no title bar; the live app's title-bar button
+    /// wedged every Tab press (recon 2026-12-01: 13 presses, zero
+    /// walk frames). This one paints the live ordering — a title bar
+    /// with a focusable button first, then the mode surface — and
+    /// asserts the walk still runs: from a clean state, on the second
+    /// press (the first frame may leave focus behind), and out of the
+    /// pane (whose `pane_keys` sits behind the same guard).
+    #[test]
+    fn tab_band_walk_survives_a_focusable_titlebar_widget() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+
+        // The live `update()` ordering: title bar first (with a
+        // focusable button — the wedge), then the mode surface.
+        fn pass_with_titlebar(
+            gui: &mut super::GuiApp,
+            ectx: &egui::Context,
+            screen: egui::Rect,
+            events: Vec<egui::Event>,
+        ) {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            let _ = ectx.run(input, |ectx| {
+                egui::TopBottomPanel::top("titlebar").show(ectx, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.heading("tessellix");
+                        let _ = ui.button("About"); // focusable by default — the wedge
+                    });
+                });
+                match gui.mode {
+                    super::GuiMode::Browse => gui.draw_browse(ectx),
+                    super::GuiMode::Render => gui.draw_render(ectx),
+                }
+            });
+        }
+
+        gui.active_tab = 0;
+        // Clean state: the first Tab must walk despite the focusable
+        // title-bar button (pre-fix: the button auto-focuses before the
+        // guard is evaluated and the walk is skipped for good).
+        pass_with_titlebar(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![key_ev(egui::Key::Tab, egui::Modifiers::NONE)],
+        );
+        assert_eq!(gui.active_tab, 1, "Tab walks the band from a clean state");
+        assert!(!gui.exp_tab);
+        // Second press: the first frame may have left focus behind; the
+        // next Tab frame has to release it and walk again.
+        pass_with_titlebar(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![key_ev(egui::Key::Tab, egui::Modifiers::NONE)],
+        );
+        assert_eq!(gui.active_tab, 2, "Tab walks on the next press too");
+
+        // Out of the pane: `pane_keys` sits behind the same guard, so
+        // the same wedge killed Tab there.
+        gui.exp_tab = true;
+        pass_with_titlebar(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![key_ev(egui::Key::Tab, egui::Modifiers::NONE)],
+        );
+        assert!(!gui.exp_tab, "Tab out of the pane reaches the registry");
+        assert_eq!(gui.active_tab, 0, "wrapping past the pane lands on tab 0");
+    }
+
     /// Coexistence in the walk path: rendering and walking curated
     /// entries touches NO registry tab-selection memory — the pane
     /// lives outside `tab_selected`'s indexing domain (the same rule
@@ -7740,4 +8880,5 @@ mod tests {
             );
         }
     }
+
 }
