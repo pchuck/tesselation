@@ -324,6 +324,7 @@
 
 pub mod dec10;
 pub mod dod12;
+pub mod k12;
 pub mod n9;
 pub mod n11;
 pub mod n13;
