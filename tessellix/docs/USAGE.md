@@ -252,28 +252,39 @@ Like the TUI, it is a **single-pane, two-mode browser** over the shared
   case-insensitively; the tab row shows per-tab match counts and the
   active tab jumps to the first tab with a match. Clicking a card
   opens Render mode; per-tab selection is remembered.
-- **Thumbnail tiers** — a browse/pane card renders its preview from one
-  of two tiers. L1 is the in-process per-card cache (live generation,
-  cached per card identity). L2 is the disk store in `previews/`
-  (or `$TESS_PREVIEWS_DIR`): a `tess-tui warm`-produced canonical
-  raster per (id, params key, preview mode), from which any card size
-  is downscaled in-process. On a card miss the TUI tries L2 first and
-  falls back to live generation on any failure (absent, stale, or
+- **Thumbnail tiers** — a browse/pane card renders its preview from
+  one of three tiers. L1 is the in-process per-card cache. L2 is the
+  disk store in `previews/` (or `$TESS_PREVIEWS_DIR`): a
+  `tess-tui warm`-produced canonical raster per (id, params key,
+  preview mode), from which any card size is downscaled in-process —
+  an L2 hit needs no tiling generation at all. L3 is live
+  generation. Both the TUI and the GUI try L2 on a card miss and
+  fall back to live generation on any failure (absent, stale, or
   corrupt store entry; non-default parameters or a user color-mode
-  override always miss L2 by design and generate live). `tess-tui warm
-  [--force] [--only ID] [--json]` renders/refreshes the store for every
-  registry tiling's default card (default parameters, default color
-  mode's preview mode), skipping cards the store already validates,
-  excluding any card whose render exceeds the 30 s cap (listed, never
-  stored), and printing a per-card table plus summary (or one JSON
-  document with `--json`). A full-registry pass also prunes stale-key
-  files left behind by a render-law change (the `hex8` filename
-  segment folds the paint/raster/store render law in, so an older-law
-  file is never found and never served); the `--only ID` path skips
-  the prune, since an incomplete expected set would delete other
-  cards' files. The store is written only by `warm`; the
-  GUI (a different binary) does not read it in this phase — that
-  wiring is future work.
+  override always miss L2 by design and generate live). The GUI
+  additionally self-heals the store: on a default-mode miss its
+  worker pool renders the canonical after serving the live fallback
+  and stores it — cap-gated by the same per-card wall-time cap as
+  `warm`, and default-mode rows only, so a `warm` run always sees
+  the healed rows as valid hits and prunes only true orphans. The
+  EXPERIMENTAL pane stays synchronous: it reads L2 but never
+  self-heals (its preview must not block on a tens-of-seconds
+  render). `tess-tui warm [--force] [--only ID] [--cap-secs S]
+  [--json]` renders/refreshes the store for every registry
+  tiling's default card (default parameters, default color mode's
+  preview mode), skipping cards the store already validates,
+  excluding any card whose render exceeds the per-card cap (default
+  30 s; `--cap-secs S` raises it on a quiet box to include the
+  known load-capped cards) — excluded cards are listed, never
+  stored — and printing a per-card table plus summary (or one JSON
+  document with `--json`). A full-registry `warm` pass also prunes
+  stale-key files left behind by a render-law change (the `hex8`
+  filename segment folds the paint/raster/store render law in, so an
+  older-law file is never found and never served); the `--only ID`
+  path skips the prune, since an incomplete expected set would
+  delete other cards' files.
+  The store is written by `warm` and the GUI's worker-pool self-heal
+  (the warm-only writer rule of phase 1 no longer holds).
 - **EXPERIMENTAL pane** — a yellow `EXPERIMENTAL (N)` pill trails the
   tab band (N = the posted-entry count; `Tab`/`Shift-Tab` walk the band
   through it, wrapping both ways — the TUI parity). It replaces the card

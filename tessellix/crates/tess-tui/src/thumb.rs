@@ -820,16 +820,17 @@ mod tests_card_cache_pins {
         assert_doc_anchor("docs/USAGE.md", "cached per (id, params, mode, size)");
     }
 
-    /// Doc-side pins for the L2 tier claims (the two-tier contract and
-    /// warm's writer-only rule) — each phrase exactly once in USAGE.md.
+    /// Doc-side pins for the L2 tier claims (the three-tier contract
+    /// and the writer rule — `warm` plus the GUI's worker-pool
+    /// self-heal) — each phrase exactly once in USAGE.md.
     #[test]
-    fn doc_claim_thumbnail_tiers_two_tier_contract() {
+    fn doc_claim_thumbnail_tiers_three_tier_contract() {
         assert_doc_anchor("docs/USAGE.md", "Thumbnail tiers");
     }
 
     #[test]
-    fn doc_claim_store_written_only_by_warm() {
-        assert_doc_anchor("docs/USAGE.md", "written only by `warm`");
+    fn doc_claim_store_written_by_warm_and_gui_self_heal() {
+        assert_doc_anchor("docs/USAGE.md", "written by `warm` and the GUI's worker-pool self-heal");
     }
 
     #[test]

@@ -243,9 +243,11 @@ fn list() -> Result<(), String> {
 
 /// `tess-tui warm`: render the canonical preview raster for every
 /// registry tiling's default card and check it into the disk store
-/// (the L2 tier — see `tess_core::previews`). This is the ONLY writer
-/// of the store in phase 1: interactive TUI/GUI paths only read it, so
-/// `previews/` stays exactly the warm output.
+/// (the L2 tier — see `tess_core::previews`). Writers: `warm` itself
+/// and the GUI's worker-pool self-heal (default-mode cards only —
+/// `warm`'s orphan prune keeps the store exactly the default-mode
+/// set), so `previews/` stays the warm output plus any self-healed
+/// rows, with orphans pruned after every full pass.
 ///
 /// Flags:
 /// - `--force` — re-render and overwrite even when the store already
@@ -254,14 +256,19 @@ fn list() -> Result<(), String> {
 ///   and SKIP the old-key prune (an incomplete expected set would
 ///   delete every other card's files).
 /// - `--json` — machine-readable summary (same data as the TSV).
+/// - `--cap-secs S` — override the per-card wall-time exclusion cap
+///   (default [`thumb::WARM_CARD_CAP_SECS`] = 30.0 s). A quiet-box
+///   warm (e.g. a machine idle overnight) can afford a higher cap to
+///   include the known load-capped cards; must be a positive finite
+///   number.
 ///
 /// Per card: defaults → effective preview params → params key →
 /// default color mode's preview mode; a store hit (validating load —
 /// keyed on the render law, so a stale-law file is always a miss)
-/// skips the render unless `--force`; a render exceeding
-/// [`thumb::WARM_CARD_CAP_SECS`] wall time is EXCLUDED (never stored —
-/// an over-cap card would stall every future L2 miss for all
-/// consumers) and listed in the summary.
+/// skips the render unless `--force`; a render exceeding the cap
+/// (the flag override or [`thumb::WARM_CARD_CAP_SECS`]) wall time is
+/// EXCLUDED (never stored — an over-cap card would stall every future
+/// L2 miss for all consumers) and listed in the summary.
 ///
 /// After the full-registry pass, every PNG not named by the *current*
 /// key is pruned (stale-key orphans left behind by a render-law
@@ -271,6 +278,7 @@ fn warm(args: &[String]) -> Result<(), String> {
     let mut force = false;
     let mut only: Option<String> = None;
     let mut json = false;
+    let mut cap_secs: Option<f64> = None;
     let mut it = args.iter();
     while let Some(flag) = it.next() {
         match flag.as_str() {
@@ -279,13 +287,28 @@ fn warm(args: &[String]) -> Result<(), String> {
                 only = Some(it.next().ok_or("--only requires a tiling id")?.clone());
             }
             "--json" => json = true,
+            "--cap-secs" => {
+                let raw = it.next().ok_or("--cap-secs requires a value")?;
+                let v: f64 = raw
+                    .parse()
+                    .map_err(|_| format!("warm: --cap-secs: {raw} is not a number"))?;
+                if !(v > 0.0 && v.is_finite()) {
+                    return Err(format!(
+                        "warm: --cap-secs must be a positive finite number (got {v})"
+                    ));
+                }
+                cap_secs = Some(v);
+            }
             other => {
                 return Err(format!(
-                    "warm: unknown flag {other}\nusage: tess-tui warm [--force] [--only ID] [--json]"
+                    "warm: unknown flag {other}\nusage: tess-tui warm [--force] [--only ID] [--cap-secs S] [--json]"
                 ))
             }
         }
     }
+    // Per-card exclusion cap: the flag override (validated above) or
+    // the library default.
+    let cap = cap_secs.unwrap_or(thumb::WARM_CARD_CAP_SECS);
     let store = tess_core::previews::PreviewStore::resolve()
         .ok_or("warm: no preview store location resolves (set TESS_PREVIEWS_DIR)")?;
     let registry = tess_tilings::registry();
@@ -331,7 +354,7 @@ fn warm(args: &[String]) -> Result<(), String> {
         let render = tess_core::previews::render_canonical(t, &effective, &defaults, mode);
         row.seconds = t0.elapsed().as_secs_f64();
         row.tiles = render.tiles;
-        if row.seconds > thumb::WARM_CARD_CAP_SECS {
+        if row.seconds > cap {
             row.status = "excluded";
             rows.push(row);
             continue;
@@ -411,7 +434,7 @@ fn warm(args: &[String]) -> Result<(), String> {
         rendered,
         skipped,
         excluded,
-        thumb::WARM_CARD_CAP_SECS as u64,
+        cap as u64,
         failed,
         total_secs,
         pruned,

@@ -259,6 +259,17 @@ pub struct GuiApp {
     /// Round-robin index for fanning out new jobs across the pool.
     preview_rr: usize,
     preview_rx: Option<std::sync::mpsc::Receiver<(String, egui::ColorImage)>>,
+    /// The L2 disk preview store (F2 phase 2): resolved at construction
+    /// (`TESS_PREVIEWS_DIR` → a `previews/` at or above the cwd → the
+    /// XDG cache fallback; `None` when nothing resolves). Card previews
+    /// consult it before live generation ([`GuiApp::preview_texture`]
+    /// and the pool workers via [`run_preview_job`]); a canonical hit
+    /// downscales to the card size in milliseconds. A default-mode pool
+    /// miss self-heals the store in the background. `None` in test
+    /// builds, so the headless grid tests keep asserting on the exact
+    /// synchronous live-raster bytes (the L2 downscale carries a
+    /// documented sub-pixel residual that would drift them).
+    preview_store: Option<tess_core::previews::PreviewStore>,
     /// Current card target width for the browse grid (1.0× =
     /// [`CARD_TARGET_W`]). Ctrl+wheel / trackpad pinch (egui's
     /// `zoom_delta` — egui diverts ctrl-scroll away from scrolling, so
@@ -945,6 +956,11 @@ struct PreviewJob {
     mode: ColorMode,
     w: u32,
     h: u32,
+    /// The effective params string (the L2 store's key component — the
+    /// same declaration-order format `tess-tui warm` stores under, via
+    /// the M279 `params_segment` law). Carried on the job so the worker
+    /// can try the L2 disk store before any live generation (F2 phase 2).
+    params_str: String,
 }
 
 /// The preview pixel pipeline, shared by the synchronous path
@@ -1044,6 +1060,135 @@ fn preview_image(
         }
     }
     egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &pixels)
+}
+
+/// The L2 disk-store read path for card previews (F2 phase 2): load the
+/// canonical 480×480 preview for `(id, params_str, mode)` from the
+/// store, derive the caller's law window from the stored *unshrunk*
+/// `half0` at the caller's aspect (the same law
+/// [`tess_core::app::preview_window`] applies — the probe is replaced
+/// by the stored law half, which is why a hit needs no generate at all),
+/// [`tess_core::previews::downscale`] it to exactly `w`×`h`, and map
+/// the class indices through the same per-mode ramp as
+/// [`preview_image`] (via `tess_core::previews::ramp_for_mode`, the
+/// documented mirror of that match).
+///
+/// Returns `None` at any step that cannot be served from the store —
+/// absent/stale/corrupt file, aspect outside the canonical coverage
+/// range, or a shrunken canonical window — so the caller falls back to
+/// live generation unchanged. The fill-index map clamps to the ramp's
+/// last slot exactly like `raster::palette_slot`: the canonical raster
+/// was rasterized with the 9-entry identity palette, so its fill values
+/// are `min(class, 8)` and a short ramp (8- or 4-entry modes) must
+/// clamp too — the live path is already clamped for the same reason.
+fn preview_image_from_store(
+    store: &tess_core::previews::PreviewStore,
+    id: &str,
+    params_str: &str,
+    mode: ColorMode,
+    w: u32,
+    h: u32,
+) -> Option<egui::ColorImage> {
+    let canon = store.load(id, params_str, mode)?;
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let a = f64::from(w) / f64::from(h);
+    let h0 = canon.half0;
+    let (hx, hy) = if a >= 1.0 {
+        (h0 * a, h0)
+    } else {
+        (h0, h0 / a)
+    };
+    let law = tess_core::BBox::new(
+        tess_core::Vec2::new(-hx, -hy),
+        tess_core::Vec2::new(hx, hy),
+    );
+    let small =
+        tess_core::previews::downscale(&canon.raster, &canon.window, &law, w, h)?;
+    let ramp = tess_core::previews::ramp_for_mode(mode);
+    let (br, bgr, bb) = paint::rgb(paint::BORDER);
+    let (ar, ag, ab) = paint::rgb(paint::BACKGROUND);
+    let mut pixels = vec![0u8; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let idx = small.at(x, y);
+            let (r, g, b) = match idx {
+                tess_core::raster::BORDER => (br, bgr, bb),
+                tess_core::raster::GAP => (ar, ag, ab),
+                i => paint::rgb(ramp[(i as usize).min(ramp.len() - 1)]),
+            };
+            let o = ((y * w + x) as usize) * 4;
+            pixels[o] = r;
+            pixels[o + 1] = g;
+            pixels[o + 2] = b;
+            pixels[o + 3] = 255;
+        }
+    }
+    Some(egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &pixels))
+}
+
+/// The worker pool's per-job body (F1 pool + F2 phase 2): L2 disk
+/// store first — a canonical hit downscales to the job's size in
+/// milliseconds — else the live pipeline ([`preview_image`],
+/// byte-identical to the F1 path). On a default-mode miss the worker
+/// *self-heals* the store in the background: it renders the canonical
+/// preview and stores it, so a cleared or partial store converges on
+/// use and later sessions serve from disk. The self-heal is
+/// cap-gated exactly like `tess-tui warm` (a render over
+/// [`tess_core::previews::WARM_CARD_CAP_SECS`] is never stored — the
+/// three known load-capped cards fall back to live generation by
+/// design) and writes default-mode rows only: `warm`'s orphan prune
+/// expects exactly the default-mode set, so a non-default-mode row
+/// written here would be pruned at the next warm run. A failed self-heal
+/// write is non-fatal — the card still shows its live image, the store
+/// stays missing, and the next miss re-attempts. Never blocks the UI:
+/// this runs on a pool thread, and the wake policy is unchanged
+/// (request the repaint after the result is sent, never before).
+fn run_preview_job(
+    store: Option<&tess_core::previews::PreviewStore>,
+    registry: &tess_core::Registry,
+    job: &PreviewJob,
+) -> egui::ColorImage {
+    let from_store = store.and_then(|s| {
+        preview_image_from_store(s, job.id, &job.params_str, job.mode, job.w, job.h)
+    });
+    let hit = from_store.is_some();
+    let img = if hit {
+        from_store.unwrap()
+    } else {
+        // Miss (or no store): the live pipeline, byte-identical to the
+        // F1 path (the displayed image never changes shape).
+        preview_image(registry, job.id, job.mode, job.w, job.h)
+    };
+    // Self-heal, on a MISS ONLY: converge the store on the default-mode
+    // cards the live fallback just rendered, so a cleared or partial
+    // store heals on use and later sessions serve from disk. A hit
+    // never re-renders (the canonical is already on disk). (Non-default
+    // modes miss L2 by construction — the store only holds default-mode
+    // rows — and the cap gate mirrors `tess-tui warm` so load-capped
+    // cards stay live.)
+    if !hit {
+        if let Some(store) = store {
+            if let Some(tiling) = registry.get(job.id) {
+                if job.mode == tiling.default_color_mode().preview_mode() {
+                    let defaults = ParamSet::default_for(tiling.params());
+                    let effective = preview_params(&defaults, job.id);
+                    let t0 = std::time::Instant::now();
+                    let render = tess_core::previews::render_canonical(
+                        tiling,
+                        &effective,
+                        &defaults,
+                        job.mode,
+                    );
+                    if t0.elapsed().as_secs_f64() <= tess_core::previews::WARM_CARD_CAP_SECS {
+                        let _ = store.store_render(job.id, &job.params_str, job.mode, &render);
+                    }
+                }
+            }
+        }
+    }
+    img
 }
 
 /// Character-safe truncation with an ellipsis (descriptions contain
@@ -1266,6 +1411,17 @@ impl GuiApp {
             preview_txs: Vec::new(),
             preview_rr: 0,
             preview_rx: None,
+            // F2 phase 2: the L2 disk store is resolved in production
+            // builds only — test builds pin `None` so the headless grid
+            // tests keep asserting on the exact synchronous live-raster
+            // bytes (the L2 downscale's documented sub-pixel residual
+            // would drift them). Tests that exercise the L2 path inject
+            // a store through the field directly.
+            preview_store: if cfg!(test) {
+                None
+            } else {
+                tess_core::previews::PreviewStore::resolve()
+            },
         }
     }
 
@@ -3191,6 +3347,7 @@ impl GuiApp {
                     mode,
                     w,
                     h,
+                    params_str: params_str.clone(),
                 });
             }
             None
@@ -3229,12 +3386,15 @@ impl GuiApp {
             let (wtx, wrx) = std::sync::mpsc::channel::<PreviewJob>();
             let res_tx = res_tx.clone();
             let wake = ctx.clone();
+            // F2 phase 2: each worker shares the L2 disk store (a cheap
+            // `Clone` — one `PathBuf` behind it). `None` in test builds.
+            let store = self.preview_store.clone();
             std::thread::Builder::new()
                 .name("tess-preview".into())
                 .spawn(move || {
                     let registry = tess_tilings::registry();
                     while let Ok(job) = wrx.recv() {
-                        let img = preview_image(&registry, job.id, job.mode, job.w, job.h);
+                        let img = run_preview_job(store.as_ref(), &registry, &job);
                         if res_tx.send((job.key, img)).is_err() {
                             break;
                         }
@@ -3256,6 +3416,14 @@ impl GuiApp {
     /// size is IN the key, so a pane preview never re-keys a card-grid
     /// texture (or vice versa). The pipeline is [`GuiApp::card_texture`]'s
     /// (±10-unit probe → preview window → shrink-retry → raster → ramp).
+    ///
+    /// F2 phase 2 — the tiers, in order: L1 memory cache → L2 disk
+    /// store ([`preview_image_from_store`]: a canonical hit downscales
+    /// in milliseconds and needs no generate at all) → live
+    /// generation. This path stays SYNCHRONOUS (it serves the
+    /// EXPERIMENTAL pane, which must not block on a 30-CPU-s
+    /// `render_canonical`): self-heal happens only in the pool's
+    /// [`run_preview_job`].
     fn preview_texture(
         &mut self,
         ctx: &egui::Context,
@@ -3276,7 +3444,11 @@ impl GuiApp {
         if let Some(t) = self.card_textures.get(&key) {
             return t.clone();
         }
-        let img = preview_image(self.app.registry(), id, mode, w, h);
+        let img = self
+            .preview_store
+            .as_ref()
+            .and_then(|store| preview_image_from_store(store, id, &params_str, mode, w, h))
+            .unwrap_or_else(|| preview_image(self.app.registry(), id, mode, w, h));
         let handle = ctx.load_texture(key.clone(), img, egui::TextureOptions::LINEAR);
         self.card_textures.insert(key, handle.clone());
         handle
@@ -4753,13 +4925,15 @@ mod tests {
             center_set_rect: None,
             // The async fields stay in their test defaults: no pending
             // tab load (the fixture tabs above are already loaded) and
-            // no worker pool (card textures stay synchronous in the
-            // headless passes — the pool start is `cfg!(test)`-gated).
+            // no worker pool (the pool start is `cfg!(test)`-gated), and
+            // no L2 store (F2 phase 2: the L2 read path is exercised by
+            // dedicated tests that inject one through the field).
             tabs_rx: None,
             in_flight: std::collections::HashSet::new(),
             preview_txs: Vec::new(),
             preview_rr: 0,
             preview_rx: None,
+            preview_store: None,
         }
     }
 
@@ -5506,6 +5680,247 @@ mod tests {
         );
         assert!(gui.card_textures.keys().any(|k| k.ends_with("|120x90")));
         assert!(gui.card_textures.keys().any(|k| k.ends_with("|180x135")));
+    }
+
+    // ---- F2 phase 2: L2 disk store (card previews) -------------------
+
+    /// A per-test temp dir for L2 store fixtures. Never inside the repo
+    /// (a stray `resolve()` walk-up must not see it), and per-test by
+    /// name so parallel tests in this binary don't share rows.
+    fn temp_store_dir(name: &str) -> std::path::PathBuf {
+        let mut dir = std::env::temp_dir();
+        dir.push(format!("tess-gui-l2-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp store dir");
+        dir
+    }
+
+    /// Store the canonical row for `star-cross`'s default card under
+    /// the production key law (the same defaults → preview params →
+    /// params_str → preview mode chain `tess-tui warm` uses) and return
+    /// the (store dir, params_str, mode) the tests assert on.
+    fn store_star_cross_row(dir: &std::path::Path) -> (String, tess_core::view::ColorMode) {
+        let registry = tess_tilings::registry();
+        let tiling = registry.get("star-cross").expect("star-cross registered");
+        let defaults = tess_core::params::ParamSet::default_for(tiling.params());
+        let effective = super::preview_params(&defaults, "star-cross");
+        let params_str = super::preview_params_str(tiling.params(), &effective);
+        let mode = tiling.default_color_mode().preview_mode();
+        let render = tess_core::previews::render_canonical(tiling, &effective, &defaults, mode);
+        let store = tess_core::previews::PreviewStore::at_dir(dir);
+        store
+            .store_render("star-cross", &params_str, mode, &render)
+            .expect("store_render");
+        (params_str, mode)
+    }
+
+    /// A canonical row stored under the exact `(id, params_str, mode)`
+    /// triple serves any card size by downscale — no generation — with
+    /// the same ramp mapping as the live pipeline, at the exact size.
+    #[test]
+    fn l2_store_hit_serves_downscaled_image() {
+        let dir = temp_store_dir("hit");
+        let (params_str, mode) = store_star_cross_row(&dir);
+        let store = tess_core::previews::PreviewStore::at_dir(&dir);
+        let img =
+            super::preview_image_from_store(&store, "star-cross", &params_str, mode, 120, 90)
+                .expect("L2 hit must serve the card");
+        assert_eq!(img.size, [120, 90]);
+        let mut distinct: std::collections::HashSet<[u8; 3]> = std::collections::HashSet::new();
+        for y in 0..90usize {
+            for x in 0..120usize {
+                let px = img.pixels[y * 120 + x];
+                distinct.insert([px.r(), px.g(), px.b()]);
+            }
+        }
+        assert!(
+            distinct.len() >= 3,
+            "the canonical content must downscale to a real pattern (got {} colors)",
+            distinct.len()
+        );
+        // The grout network (downscale transfers canonical BORDER
+        // pixels as BORDER, exactly as the live boundary pass paints
+        // it) must survive the downscale.
+        let (br, bgr, bb) = tess_core::paint::rgb(tess_core::paint::BORDER);
+        assert!(
+            distinct.contains(&[br, bgr, bb]),
+            "the grout color must survive the downscale"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An empty store is a clean miss (the live fallback runs).
+    #[test]
+    fn l2_store_absent_entry_is_miss() {
+        let dir = temp_store_dir("absent");
+        let store = tess_core::previews::PreviewStore::at_dir(&dir);
+        assert!(
+            super::preview_image_from_store(
+                &store,
+                "star-cross",
+                "scale=1,rotation=0°,star_radius=0.50",
+                tess_core::view::ColorMode::Proto,
+                120,
+                90
+            )
+            .is_none(),
+            "an empty store must miss"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The params key is part of the store lookup: a row stored under
+    /// one params string is invisible under another (a stale-params
+    /// file is a miss, never a wrong image).
+    #[test]
+    fn l2_store_wrong_params_key_is_miss() {
+        let dir = temp_store_dir("wrongparams");
+        let (params_str, mode) = store_star_cross_row(&dir);
+        let store = tess_core::previews::PreviewStore::at_dir(&dir);
+        assert_eq!(
+            params_str, "scale=1,rotation=0°,star_radius=0.50",
+            "the default row's key (pinned by preview_params_str_pinned)"
+        );
+        assert!(
+            super::preview_image_from_store(
+                &store,
+                "star-cross",
+                "scale=2,rotation=0°,star_radius=0.50",
+                mode,
+                120,
+                90
+            )
+            .is_none(),
+            "a different params string must miss"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Aspects outside the canonical coverage range [0.5, 2.0] can't
+    /// be served by the stored square: the downscale containment test
+    /// fails and the caller falls back to live generation.
+    #[test]
+    fn l2_store_aspect_out_of_range_is_miss() {
+        let dir = temp_store_dir("aspect");
+        let (params_str, mode) = store_star_cross_row(&dir);
+        let store = tess_core::previews::PreviewStore::at_dir(&dir);
+        // In-range (the card's 4:3): hit.
+        assert!(
+            super::preview_image_from_store(&store, "star-cross", &params_str, mode, 120, 90)
+                .is_some(),
+            "4:3 is inside the canonical coverage"
+        );
+        // Aspect 10 and 0.1: both outside [0.5, 2.0] → miss.
+        assert!(
+            super::preview_image_from_store(&store, "star-cross", &params_str, mode, 200, 20)
+                .is_none(),
+            "aspect 10 must miss"
+        );
+        assert!(
+            super::preview_image_from_store(&store, "star-cross", &params_str, mode, 20, 200)
+                .is_none(),
+            "aspect 0.1 must miss"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The pool's per-job body on a MISS: the displayed image comes
+    /// from the live pipeline (byte-identical to the F1 path), and the
+    /// store self-heals — the canonical row now validates on disk, so
+    /// the next job for the same card is a HIT served byte-identical
+    /// to the store downscale (no re-render, no live generation).
+    #[test]
+    fn run_preview_job_miss_self_heals_store() {
+        let registry = tess_tilings::registry();
+        let tiling = registry.get("star-cross").expect("star-cross registered");
+        let defaults = tess_core::params::ParamSet::default_for(tiling.params());
+        let effective = super::preview_params(&defaults, "star-cross");
+        let params_str = super::preview_params_str(tiling.params(), &effective);
+        let mode = tiling.default_color_mode().preview_mode();
+        let dir = temp_store_dir("selfheal");
+        let store = tess_core::previews::PreviewStore::at_dir(&dir);
+        let job = super::PreviewJob {
+            key: super::card_key("star-cross", &params_str, mode, 120, 90),
+            id: "star-cross",
+            mode,
+            w: 120,
+            h: 90,
+            params_str: params_str.clone(),
+        };
+        // The miss: live image out, canonical healed in.
+        let img = super::run_preview_job(Some(&store), &registry, &job);
+        assert_eq!(img.size, [120, 90]);
+        assert_eq!(
+            &img.pixels,
+            &super::preview_image(&registry, "star-cross", mode, 120, 90).pixels,
+            "the miss's displayed image is the F1 live pipeline"
+        );
+        assert!(
+            store.load("star-cross", &params_str, mode).is_some(),
+            "the self-heal must have stored a valid canonical row"
+        );
+        // The hit: served byte-identical to the store downscale (a
+        // live re-render would not be byte-identical to it).
+        let img2 = super::run_preview_job(Some(&store), &registry, &job);
+        let from_store =
+            super::preview_image_from_store(&store, "star-cross", &params_str, mode, 120, 90)
+                .expect("the healed row must validate");
+        assert_eq!(
+            &img2.pixels,
+            &from_store.pixels,
+            "a hit serves the store downscale, not a live re-render"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The pool's per-job body with NO store (test builds): the exact
+    /// F1 live pipeline, byte-identical.
+    #[test]
+    fn run_preview_job_without_store_is_f1_live_path() {
+        let registry = tess_tilings::registry();
+        let job = super::PreviewJob {
+            key: String::new(),
+            id: "star-cross",
+            mode: tess_core::view::ColorMode::Proto,
+            w: 120,
+            h: 90,
+            params_str: String::new(),
+        };
+        let got = super::run_preview_job(None, &registry, &job);
+        assert_eq!(
+            &got.pixels,
+            &super::preview_image(&registry, "star-cross", tess_core::view::ColorMode::Proto, 120, 90)
+                .pixels,
+            "no store → the byte-identical F1 live pipeline"
+        );
+    }
+
+    /// The SYNC path (card grid no-pool fallback + the EXPERIMENTAL
+    /// pane): with an injected store, a stored card and an unstored
+    /// card both get exactly one cache entry each (L2-first, live
+    /// fallback) and repeated calls are L1 cache hits.
+    #[test]
+    fn preview_texture_sync_path_reads_store_then_falls_back() {
+        let dir = temp_store_dir("synccall");
+        let _row = store_star_cross_row(&dir);
+        let ctx = egui::Context::default();
+        let mut gui = fresh_gui();
+        gui.preview_store = Some(tess_core::previews::PreviewStore::at_dir(&dir));
+        // The stored card: served (L2 or live fallback — either way a
+        // single cache entry) and cached.
+        let h1 = gui.preview_texture(&ctx, "star-cross", 120, 90);
+        assert_eq!(gui.card_textures.len(), 1);
+        let h2 = gui.preview_texture(&ctx, "star-cross", 120, 90);
+        assert!(h1 == h2, "the L1 hit reuses the handle");
+        assert_eq!(gui.card_textures.len(), 1, "L1 hit — no regeneration");
+        // An unstored card: the live fallback still renders.
+        let _h3 = gui.preview_texture(&ctx, "penrose", 120, 90);
+        assert_eq!(
+            gui.card_textures.len(),
+            2,
+            "the unstored card falls back to live generation"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Headless full-registry card sweep — the trilogy-closing
