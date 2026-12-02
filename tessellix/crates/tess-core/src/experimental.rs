@@ -79,14 +79,15 @@ pub struct ExpEntry {
     pub status: &'static str,
 }
 
-/// The curated surface (5 entries, post-2026-12-01 curation + the
-/// prototype-1 and prototype-2 postings): the duplicate postings were
-/// removed by their ruling, and the pane was rebuilt from this minimal
-/// residue — the three possibly-original entries named by the user
-/// (the penrose motif × vertex-orbits composition, the armchair
+/// The curated surface (6 entries, post-2026-12-01 curation + the
+/// prototype-1, prototype-2 and prototype-3 postings): the duplicate
+/// postings were removed by their ruling, and the pane was rebuilt from
+/// this minimal residue — the three possibly-original entries named by
+/// the user (the penrose motif × vertex-orbits composition, the armchair
 /// three-machinery triple, the hat highlight-reflected triple), plus
-/// the two from-scratch postings (`exp-girih-qp-interleave`,
-/// prototype-1, and `exp-theta-search-hex-two-point`, prototype-2).
+/// the three from-scratch postings (`exp-girih-qp-interleave`,
+/// prototype-1, `exp-theta-search-hex-two-point`, prototype-2, and
+/// `exp-pic-bands-d90`, prototype-3).
 /// Measurement values quoted in the notes are the cited reports' numbers at
 /// their capture size; the gallery renders
 /// (`.scratch/experimental-tab/gallery/`) are reference renders, not
@@ -237,6 +238,45 @@ pub const ENTRIES: &[ExpEntry] = &[
                 canvas shows the classic δ=45 wall map with outline \
                 decoration; the winning θ/δ point is export-only on \
                 both surfaces (no canvas re-renders θ-freedom points).",
+        status: EXPERIMENTAL_STATUS,
+    },
+    // --- p3-entry: the prototype-3 posting — the census-selected
+    // FILL-class bands render (the 3-tone face paint on the wall map,
+    // the visual counterpoint to P1/P2's outline weaves) on
+    // pic-3-6-3-6, the survey-verified Eulerian-passing substrate at
+    // δ = 90 with the perfect 1:1 face split
+    // (.scratch/pane-rebuild/p3-entry/REPORT.md).
+    ExpEntry {
+        id: "exp-pic-bands-d90",
+        title: "pic-3-6-3-6 strapwork-bands interleave, δ=90 classic",
+        tiling: "pic-3-6-3-6",
+        flags: "--strapwork 90 --strapwork-bands --palette classic",
+        provenance: "exp-pic-bands-d90 — .scratch/pane-rebuild/p3-entry/REPORT.md",
+        origin: "Composed fill-class render on pic-3-6-3-6 — the \
+                 survey-verified Eulerian-passing substrate (nearest \
+                 miss banked: girih-star-cross, 193 odd-degree \
+                 vertices); δ = 90° and the classic palette selected \
+                 by the banked census [.scratch/pane-rebuild/\
+                 p3-census/RESULTS.md], not copied from a published \
+                 figure; inherited: strapwork-bands machinery, \
+                 palette machinery (M249), and the published \
+                 pic-3-6-3-6 substrate.",
+        note: "Unproven — posted for the user's full-resolution \
+                evaluation. 480×480 census: 365,569 B / 2,546 paths / \
+                md5 05fb5cab40f31d53921cd7ecc1d8ceb3 (two-run \
+                byte-identical); face classes 1,273 lapis star + \
+                1,273 ochre petal + 1 paper rect; 0.0% d-shape overlap \
+                vs the bare substrate (the δ=60 and δ=90 d-shape \
+                populations are fully disjoint — the honeycomb δ-free \
+                law does NOT extend to 3.6.3.6). B′ = 1.0000 is a \
+                TEXT-ONLY PROXY (1 − CV over per-class path counts), \
+                NOT the true M177 face-width objective. Eulerian \
+                honesty: --strapwork-bands refuses on every other \
+                surveyed Islamic substrate (hexagram 22,240/11,200 \
+                odd at δ45/75; pic-3-6-3-6 itself 11,200/11,280 odd \
+                at δ45/75; girih-star-cross 193 odd) — only δ = 60 \
+                and δ = 90 render here; this card exists BECAUSE the \
+                substrate's wall map closes at those angles.",
         status: EXPERIMENTAL_STATUS,
     },
 ];
@@ -695,18 +735,19 @@ mod tests {
         status: EXPERIMENTAL_STATUS,
     };
 
-    /// This surface's OWN count assert: the pane lists exactly 5
+    /// This surface's OWN count assert: the pane lists exactly 6
     /// curated entries with these stable ids, in this order (the
     /// post-2026-12-01 curation residue — the duplicate postings were
     /// removed by their ruling, the pane was rebuilt from that minimal
-    /// set, and the two from-scratch postings — prototype-1
-    /// `exp-girih-qp-interleave` and prototype-2
-    /// `exp-theta-search-hex-two-point` — were appended in order).
+    /// set, and the three from-scratch postings — prototype-1
+    /// `exp-girih-qp-interleave`, prototype-2
+    /// `exp-theta-search-hex-two-point` and prototype-3
+    /// `exp-pic-bands-d90` — were appended in order).
     /// Separate from — and never merged into — the built-ins census.
     /// Updated at every posting/drop micro-landing.
     #[test]
     fn entry_count_and_ids() {
-        assert_eq!(entries().len(), 5);
+        assert_eq!(entries().len(), 6);
         let ids: Vec<&str> = entries().iter().map(|e| e.id).collect();
         assert_eq!(
             ids,
@@ -716,6 +757,7 @@ mod tests {
                 "exp-hat-hl-outline-orbits",
                 "exp-girih-qp-interleave",
                 "exp-theta-search-hex-two-point",
+                "exp-pic-bands-d90",
             ]
         );
     }
@@ -814,7 +856,7 @@ mod tests {
         );
     }
 
-    /// The pane parser understands EVERY posted entry's flags: all 5
+    /// The pane parser understands EVERY posted entry's flags: all 6
     /// live entries parse Ok (the vocabulary parse covers the table;
     /// the tess-tui parity test additionally pins field agreement with
     /// the CLI's `parse_export` per entry).

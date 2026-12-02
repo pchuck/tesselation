@@ -3605,12 +3605,13 @@ mod tests {
 
     #[test]
     fn experimental_tab_listing_pins_the_curated_surface() {
-        // The pane's own listing pin: 5 curated entries — the
+        // The pane's own listing pin: 6 curated entries — the
         // post-2026-12-01 curation residue (the duplicate postings
         // were removed by their ruling; the pane is rebuilt from this
-        // minimal set) plus the two from-scratch postings
-        // (prototype-1 `exp-girih-qp-interleave` and prototype-2
-        // `exp-theta-search-hex-two-point`). Deliberately separate
+        // minimal set) plus the three from-scratch postings
+        // (prototype-1 `exp-girih-qp-interleave`, prototype-2
+        // `exp-theta-search-hex-two-point` and prototype-3
+        // `exp-pic-bands-d90`). Deliberately separate
         // from the built-ins census: the registry keeps its 12 tabs
         // and 344 memberships (see
         // registry_tabs_classify_every_tiling_once — the pane pin and
@@ -3619,9 +3620,9 @@ mod tests {
             .iter()
             .map(|e| e.id)
             .collect();
-        assert_eq!(ids.len(), 5, "the post-curation pane + the two from-scratch postings");
+        assert_eq!(ids.len(), 6, "the post-curation pane + the three from-scratch postings");
         assert_eq!(ids[0], "exp-penrose-motif22e-orbits");
-        assert_eq!(*ids.last().unwrap(), "exp-theta-search-hex-two-point");
+        assert_eq!(*ids.last().unwrap(), "exp-pic-bands-d90");
         let tui = fresh_tui();
         assert_eq!(tui.tabs.len(), 12, "the pane is not a registry tab");
         assert!(!tui.exp_tab, "the pane starts closed");
@@ -3637,7 +3638,7 @@ mod tests {
         let text = buffer_text(&term);
         let row0 = text.lines().next().unwrap();
         assert!(
-            row0.contains("EXPERIMENTAL PANE (5)"),
+            row0.contains("EXPERIMENTAL PANE (6)"),
             "tab bar must show the marked EXPERIMENTAL PANE tab: {row0}"
         );
         // The twelve registry labels keep their place ahead of it; the
@@ -3650,7 +3651,7 @@ mod tests {
             "the staging registry tab must sit before the pane: {row0}"
         );
         let exp_tab_at = row0.find("Experimental (1)").unwrap();
-        let pane_at = row0.find("EXPERIMENTAL PANE (5)").unwrap();
+        let pane_at = row0.find("EXPERIMENTAL PANE (6)").unwrap();
         assert!(
             exp_tab_at < pane_at,
             "Experimental (registry) precedes EXPERIMENTAL PANE (pane): {row0}"
@@ -3843,7 +3844,7 @@ mod tests {
             "the status line shows the pane-applied aperiodic pair: {text}"
         );
         // Walk → the next entry is prototype-1
-        // (exp-girih-qp-interleave, fourth of the five curated):
+        // (exp-girih-qp-interleave, fourth of the six curated):
         // the aperiodic pair drops off with it, and the fused-weave
         // pair stays export-only on the TUI canvas (captioned, never
         // drawn), so no new flag state applies either.
@@ -3858,10 +3859,10 @@ mod tests {
             "the fused-weave pair is export-only on the TUI canvas"
         );
         // Walk → the next entry is prototype-2's posting
-        // (exp-theta-search-hex-two-point, the last of the five
-        // curated): the θ-freedom pair is export-only on the TUI
-        // canvas (captioned, never drawn), so no new flag state
-        // applies — the raster carries the plain carrier tiling.
+        // (exp-theta-search-hex-two-point, fifth of the six curated):
+        // the θ-freedom pair is export-only on the TUI canvas
+        // (captioned, never drawn), so no new flag state applies — the
+        // raster carries the plain carrier tiling.
         key(&mut tui, KeyCode::Right);
         assert_eq!(tui.exp_render, Some(id_pos("exp-theta-search-hex-two-point")));
         assert_eq!(
@@ -3877,7 +3878,27 @@ mod tests {
             !tui.tile_marks && !tui.prototile_insets,
             "marks/insets stay UNSET at the θ-search entry"
         );
-        // A third Right wraps to the FIRST entry
+        // Walk → the next entry is prototype-3's posting
+        // (exp-pic-bands-d90, the last of the six curated): the
+        // strapwork-bands twin is export-only on the TUI canvas
+        // (captioned, never drawn), so no flag state applies at all —
+        // the raster carries the plain carrier tiling.
+        key(&mut tui, KeyCode::Right);
+        assert_eq!(tui.exp_render, Some(id_pos("exp-pic-bands-d90")));
+        assert_eq!(
+            tui.app.tiling().id(),
+            "pic-3-6-3-6",
+            "the entry's carrier tiling renders"
+        );
+        assert!(
+            !tui.highlight_reflected && !tui.large_tile_outline,
+            "the bands twin applies nothing to the TUI raster"
+        );
+        assert!(
+            !tui.tile_marks && !tui.prototile_insets,
+            "marks/insets stay UNSET at the bands entry"
+        );
+        // A fourth Right wraps to the FIRST entry
         // (exp-penrose-motif22e-orbits): the aperiodic pair drops off,
         // marks stay UNSET (the TUI raster carries only the pair;
         // everything else is captioned, never drawn).
@@ -3974,6 +3995,26 @@ mod tests {
             assert!(
                 line.contains(needle),
                 "the θ-search entry's export-only line must name {needle:?}: {line}"
+            );
+        }
+        // Prototype-3's detail card: the strapwork-bands twin (angle +
+        // palette inside the one label) is captioned export-only — the
+        // TUI raster draws the plain carrier, nothing else.
+        tui.exp_cursor = id_pos("exp-pic-bands-d90");
+        term.draw(|f| render(f, &mut tui)).unwrap();
+        let text = buffer_text(&term);
+        assert!(
+            text.contains("canvas: base tiling only"),
+            "the TUI raster carries nothing for the bands entry: {text}"
+        );
+        let line = text
+            .lines()
+            .find(|l| l.contains("export-only here:"))
+            .unwrap_or_else(|| panic!("the bands entry must caption an export-only line: {text}"));
+        for needle in ["strapwork-bands @ 90° (palette classic)"] {
+            assert!(
+                line.contains(needle),
+                "the bands entry's export-only line must name {needle:?}: {line}"
             );
         }
     }
