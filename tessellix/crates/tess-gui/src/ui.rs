@@ -1304,8 +1304,11 @@ impl GuiApp {
             .name("tess-tab-load".into())
             .spawn(move || {
                 let registry = tess_tilings::registry();
-                let tabs =
-                    tess_core::browse_tabs_with(&registry, tess_tilings::classification);
+                let tabs = tess_core::browse_tabs_with_parallel(
+                    &registry,
+                    tess_tilings::classification,
+                    8,
+                );
                 if tx.send(tabs).is_ok() {
                     // Cross-thread wake-up: the UI may be idle when the
                     // ≈ 36 CPU-s build finishes; without this repaint
