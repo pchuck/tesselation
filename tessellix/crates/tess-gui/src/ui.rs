@@ -7198,11 +7198,31 @@ mod tests {
         assert_eq!(gui.strapwork, Some(54.0), "the delta-driven wall-map angle");
         assert_eq!(gui.strapwork_delta_deg, 54.0);
         assert!(!gui.tile_marks && !gui.prototile_insets && !gui.strapwork_bands);
+        // Walk → the LAST entry (exp-theta-search-hex-two-point,
+        // prototype-2): the fused-weave pair drops back to off, and
+        // the delta-driven wall map applies at the entry's angle
+        // (--strapwork 45 drives the canvas wall map and records the
+        // twin's angle); --decoration outline is canvas-live. The
+        // two-point θ/δ pair is export-only on the GUI too (neither
+        // canvas re-renders the θ-freedom point) — no state applies.
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
+        assert_eq!(gui.exp_render, Some(id_pos("exp-theta-search-hex-two-point")));
+        assert!(!gui.highlight_reflected && !gui.large_tile_outline);
+        assert_eq!(
+            gui.decoration,
+            Some(tess_core::strapwork::Decoration::Outline),
+            "the decoration arm applies"
+        );
+        assert_eq!(gui.strapwork, Some(45.0), "the delta-driven wall-map angle");
+        assert_eq!(gui.strapwork_delta_deg, 45.0);
+        assert!(!gui.medallion_weave && gui.interstitial_weave.is_none());
+        assert!(!gui.motif.is_some() && !gui.vertex_orbits && !gui.dual_overlay);
+        assert!(!gui.tile_marks && !gui.prototile_insets && !gui.strapwork_bands);
         // Walk → the last entry wraps to the FIRST entry
-        // (exp-penrose-motif22e-orbits): the fused-weave pair drops
-        // back to off, and the delta-driven motif arm applies
-        // (motif 22e + vertex-orbits; --strapwork 60 drives the wall
-        // map and records the twin's angle).
+        // (exp-penrose-motif22e-orbits): the wall map, the decoration
+        // and the angle drop off, and the delta-driven motif arm
+        // applies (motif 22e + vertex-orbits; --strapwork 60 drives
+        // the wall map and records the twin's angle).
         pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
         assert_eq!(gui.exp_render, Some(id_pos("exp-penrose-motif22e-orbits")));
         assert!(!gui.highlight_reflected && !gui.large_tile_outline);
@@ -7212,11 +7232,25 @@ mod tests {
         assert_eq!(gui.strapwork_delta_deg, 60.0);
         assert!(!gui.medallion_weave && gui.interstitial_weave.is_none());
         assert!(!gui.tile_marks && !gui.prototile_insets && !gui.strapwork_bands);
-        // Walk back ×2: penrose → girih (the fused-weave pair re-
-        // applies), then → hat: the aperiodic pair returns, and the
-        // walk re-applies the entry's flags — the motif arm's state
-        // drops (hat carries no motif), while vertex-orbits STAYS:
-        // the hat entry's own flags include --vertex-orbits.
+        // Walk back ×3: penrose wraps to the LAST entry
+        // (exp-theta-search-hex-two-point — the motif arm's state
+        // drops, the wall map + decoration re-apply at 45°), then →
+        // girih (the fused-weave pair re-applies), then → hat: the
+        // aperiodic pair returns, and the walk re-applies the entry's
+        // flags — the motif arm's state stays dropped (hat carries no
+        // motif), while vertex-orbits STAYS: the hat entry's own flags
+        // include --vertex-orbits.
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
+        assert_eq!(gui.exp_render, Some(id_pos("exp-theta-search-hex-two-point")));
+        assert!(!gui.highlight_reflected && !gui.large_tile_outline);
+        assert_eq!(
+            gui.decoration,
+            Some(tess_core::strapwork::Decoration::Outline),
+            "the decoration re-applies on the walk"
+        );
+        assert_eq!(gui.strapwork, Some(45.0), "the wall-map angle re-applies");
+        assert!(!gui.medallion_weave && gui.interstitial_weave.is_none());
+        assert!(!gui.motif.is_some() && !gui.vertex_orbits, "the motif arm's state drops");
         pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
         assert_eq!(gui.exp_render, Some(id_pos("exp-girih-qp-interleave")));
         assert!(gui.medallion_weave, "the weave pair re-applies on the walk");
@@ -7226,6 +7260,7 @@ mod tests {
             "the weave pair re-applies on the walk"
         );
         assert_eq!(gui.strapwork, Some(54.0));
+        assert!(gui.decoration.is_none(), "the decoration arm's state drops");
         assert!(!gui.vertex_orbits, "the girih entry carries no --vertex-orbits");
         pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
         assert!(gui.highlight_reflected && gui.large_tile_outline);

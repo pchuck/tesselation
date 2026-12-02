@@ -3605,22 +3605,23 @@ mod tests {
 
     #[test]
     fn experimental_tab_listing_pins_the_curated_surface() {
-        // The pane's own listing pin: 4 curated entries — the
+        // The pane's own listing pin: 5 curated entries — the
         // post-2026-12-01 curation residue (the duplicate postings
         // were removed by their ruling; the pane is rebuilt from this
-        // minimal set) plus the prototype-1 from-scratch posting
-        // (`exp-girih-qp-interleave`). Deliberately separate from the
-        // built-ins census: the registry keeps its 12 tabs and 344
-        // memberships (see registry_tabs_classify_every_tiling_once —
-        // the pane pin and the membership census are distinct
-        // surfaces).
+        // minimal set) plus the two from-scratch postings
+        // (prototype-1 `exp-girih-qp-interleave` and prototype-2
+        // `exp-theta-search-hex-two-point`). Deliberately separate
+        // from the built-ins census: the registry keeps its 12 tabs
+        // and 344 memberships (see
+        // registry_tabs_classify_every_tiling_once — the pane pin and
+        // the membership census are distinct surfaces).
         let ids: Vec<&str> = crate::experimental::entries()
             .iter()
             .map(|e| e.id)
             .collect();
-        assert_eq!(ids.len(), 4, "the post-curation pane + prototype-1");
+        assert_eq!(ids.len(), 5, "the post-curation pane + the two from-scratch postings");
         assert_eq!(ids[0], "exp-penrose-motif22e-orbits");
-        assert_eq!(*ids.last().unwrap(), "exp-girih-qp-interleave");
+        assert_eq!(*ids.last().unwrap(), "exp-theta-search-hex-two-point");
         let tui = fresh_tui();
         assert_eq!(tui.tabs.len(), 12, "the pane is not a registry tab");
         assert!(!tui.exp_tab, "the pane starts closed");
@@ -3636,7 +3637,7 @@ mod tests {
         let text = buffer_text(&term);
         let row0 = text.lines().next().unwrap();
         assert!(
-            row0.contains("EXPERIMENTAL PANE (4)"),
+            row0.contains("EXPERIMENTAL PANE (5)"),
             "tab bar must show the marked EXPERIMENTAL PANE tab: {row0}"
         );
         // The twelve registry labels keep their place ahead of it; the
@@ -3649,7 +3650,7 @@ mod tests {
             "the staging registry tab must sit before the pane: {row0}"
         );
         let exp_tab_at = row0.find("Experimental (1)").unwrap();
-        let pane_at = row0.find("EXPERIMENTAL PANE (4)").unwrap();
+        let pane_at = row0.find("EXPERIMENTAL PANE (5)").unwrap();
         assert!(
             exp_tab_at < pane_at,
             "Experimental (registry) precedes EXPERIMENTAL PANE (pane): {row0}"
@@ -3784,15 +3785,20 @@ mod tests {
                 assert_eq!(l, r, "{}: {}", e.id, name);
             }
             assert_eq!(pf.palette, a.palette, "{}: palette", e.id);
+            // The θ-freedom pair is pinned field-for-field: absent on
+            // every entry except the θ-search posting, where it must
+            // match the CLI parse exactly (the entry's flags ARE the
+            // engine's winning coordinates).
+            assert_eq!(pf.two_point_theta, a.two_point_theta, "{}: two-point-theta", e.id);
+            assert_eq!(pf.two_point_delta, a.two_point_delta, "{}: two-point-delta", e.id);
             // The view-only export surface stays out of the entry
-            // table (no --mirror / --center / θ-freedom / deform /
-            // supertile flags posted yet — the pane parser would
-            // refuse them, and this pin names them if one ever lands).
+            // table (no --mirror / --center / deform / supertile /
+            // motif-offset flags posted — the pane parser would refuse
+            // them, and this pin names them if one ever lands).
             assert!(!a.mirror, "{}: mirror", e.id);
             assert!(!a.highlight_supertiles, "{}: highlight-supertiles", e.id);
             assert!(a.deform.is_none(), "{}: deform", e.id);
             assert!(a.center.is_none(), "{}: center", e.id);
-            assert!(a.two_point_theta.is_none() && a.two_point_delta.is_none(), "{}: θ-freedom", e.id);
             assert!(a.motif_offset.is_none(), "{}: motif-offset", e.id);
         }
     }
@@ -3837,7 +3843,7 @@ mod tests {
             "the status line shows the pane-applied aperiodic pair: {text}"
         );
         // Walk → the next entry is prototype-1
-        // (exp-girih-qp-interleave, the last of the four curated):
+        // (exp-girih-qp-interleave, fourth of the five curated):
         // the aperiodic pair drops off with it, and the fused-weave
         // pair stays export-only on the TUI canvas (captioned, never
         // drawn), so no new flag state applies either.
@@ -3851,7 +3857,27 @@ mod tests {
             !tui.tile_marks && !tui.prototile_insets,
             "the fused-weave pair is export-only on the TUI canvas"
         );
-        // A second Right wraps to the FIRST entry
+        // Walk → the next entry is prototype-2's posting
+        // (exp-theta-search-hex-two-point, the last of the five
+        // curated): the θ-freedom pair is export-only on the TUI
+        // canvas (captioned, never drawn), so no new flag state
+        // applies — the raster carries the plain carrier tiling.
+        key(&mut tui, KeyCode::Right);
+        assert_eq!(tui.exp_render, Some(id_pos("exp-theta-search-hex-two-point")));
+        assert_eq!(
+            tui.app.tiling().id(),
+            "hankin-hex-two-point",
+            "the entry's carrier tiling renders"
+        );
+        assert!(
+            !tui.highlight_reflected && !tui.large_tile_outline,
+            "the θ-freedom pair applies nothing to the TUI raster"
+        );
+        assert!(
+            !tui.tile_marks && !tui.prototile_insets,
+            "marks/insets stay UNSET at the θ-search entry"
+        );
+        // A third Right wraps to the FIRST entry
         // (exp-penrose-motif22e-orbits): the aperiodic pair drops off,
         // marks stay UNSET (the TUI raster carries only the pair;
         // everything else is captioned, never drawn).
@@ -3923,6 +3949,31 @@ mod tests {
             assert!(
                 line.contains(needle),
                 "the girih entry's export-only line must name {needle:?}: {line}"
+            );
+        }
+        // Prototype-2's detail card: the θ-freedom point is captioned
+        // export-only on BOTH surfaces (the TUI raster draws the plain
+        // carrier), plus the wall-map angle and the decoration.
+        tui.exp_cursor = id_pos("exp-theta-search-hex-two-point");
+        term.draw(|f| render(f, &mut tui)).unwrap();
+        let text = buffer_text(&term);
+        assert!(
+            text.contains("canvas: base tiling only"),
+            "the TUI raster carries nothing for the θ-search entry: {text}"
+        );
+        let line = text
+            .lines()
+            .find(|l| l.contains("export-only here:"))
+            .unwrap_or_else(|| panic!("the θ-search entry must caption an export-only line: {text}"));
+        for needle in [
+            "strapwork 45°",
+            "two-point θ 25.000252506123434°",
+            "two-point δ 0.5997627517420715",
+            "decoration outline",
+        ] {
+            assert!(
+                line.contains(needle),
+                "the θ-search entry's export-only line must name {needle:?}: {line}"
             );
         }
     }

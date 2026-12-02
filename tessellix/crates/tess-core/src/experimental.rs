@@ -79,13 +79,14 @@ pub struct ExpEntry {
     pub status: &'static str,
 }
 
-/// The curated surface (4 entries, post-2026-12-01 curation + the
-/// prototype-1 posting): the duplicate postings were removed by their
-/// ruling, and the pane was rebuilt from this minimal residue — the
-/// three possibly-original entries named by the user (the penrose
-/// motif × vertex-orbits composition, the armchair three-machinery
-/// triple, the hat highlight-reflected triple), plus the first
-/// from-scratch posting (`exp-girih-qp-interleave`, prototype-1).
+/// The curated surface (5 entries, post-2026-12-01 curation + the
+/// prototype-1 and prototype-2 postings): the duplicate postings were
+/// removed by their ruling, and the pane was rebuilt from this minimal
+/// residue — the three possibly-original entries named by the user
+/// (the penrose motif × vertex-orbits composition, the armchair
+/// three-machinery triple, the hat highlight-reflected triple), plus
+/// the two from-scratch postings (`exp-girih-qp-interleave`,
+/// prototype-1, and `exp-theta-search-hex-two-point`, prototype-2).
 /// Measurement values quoted in the notes are the cited reports' numbers at
 /// their capture size; the gallery renders
 /// (`.scratch/experimental-tab/gallery/`) are reference renders, not
@@ -203,6 +204,41 @@ pub const ENTRIES: &[ExpEntry] = &[
                baseline (226/2434), 0% vs the bare card.",
         status: EXPERIMENTAL_STATUS,
     },
+    // --- p2-entry: the prototype-2 posting — the θ-search v2 census
+    // winner on the two-point freedom axis: leaderboard row
+    // tp-hex-ref0 (hankin-hex-two-point, parent 30°/0.5, refined rank 0)
+    // re-validated at 480×480 (.scratch/pane-rebuild/p2-entry/REPORT.md).
+    ExpEntry {
+        id: "exp-theta-search-hex-two-point",
+        title: "θ-search-selected two-point weave — leaderboard tp-hex-ref0",
+        tiling: "hankin-hex-two-point",
+        flags: "--strapwork 45 --two-point-theta 25.000252506123434 \
+                --two-point-delta 0.5997627517420715 --decoration outline",
+        provenance: "exp-theta-search-hex-two-point — .scratch/pane-rebuild/p2-entry/REPORT.md",
+        origin: "Selected by the landed θ-search v2 objective (band \
+                 balance B + crossing density D; M177/M255/M263 \
+                 machinery) over the documented two-point freedom set — \
+                 leaderboard row tp-hex-ref0 (parent 30°/0.5) at the \
+                 sha256-pinned artifact; the winning point's pattern is \
+                 not a published render; inherited: the two-point \
+                 θ-freedom engine (M99 lineage) and the published \
+                 hankin-hex-two-point substrate (Kaplan, dissertation \
+                 Fig. 3.6).",
+        note: "Unproven — posted for the user's full-resolution \
+                evaluation. Winner card: B=0.836901200983532, D=0.0, \
+                score_v2=17.309879901646795; 480×480 census: 2,929,434 B \
+                / 17,532 paths / 106 distinct d-shapes; two-run \
+                byte-identical (md5 9132b29f4b4f4dbca11b64db05a57a92); \
+                vs the carrier's classic-outline render: 18.5% multiset \
+                / 3.3% set d-shape overlap, 100 novelty shapes. \
+                Honest-refusal context: the square-variant rows \
+                tp-sq-ref0/tp-sq-ref1 refuse at CLI parse (δ_frac \
+                −7.33e-05 outside [0,1]) — recorded, not clamped. The \
+                canvas shows the classic δ=45 wall map with outline \
+                decoration; the winning θ/δ point is export-only on \
+                both surfaces (no canvas re-renders θ-freedom points).",
+        status: EXPERIMENTAL_STATUS,
+    },
 ];
 
 /// The curated table.
@@ -267,6 +303,16 @@ pub struct PaneFlags {
     /// motif); otherwise it is export-only context, named by the
     /// captions. The plain delta-free construction render ignores it.
     pub strapwork: Option<f64>,
+    /// `--two-point-theta DEG` — the θ-freedom engine angle. Export-only
+    /// on BOTH surfaces: neither canvas re-renders the θ-freedom point
+    /// (the canvas paints the carrier's classic wall map), so both
+    /// captions name it as the export-only remainder, with the full
+    /// float-precision value.
+    pub two_point_theta: Option<f64>,
+    /// `--two-point-delta FRAC` — the two-point truncation fraction in
+    /// [0.0, 1.0] (the engine range). Export-only on BOTH surfaces, as
+    /// [`Self::two_point_theta`].
+    pub two_point_delta: Option<f64>,
     /// `--decoration STYLE` (the Kaplan §3.7 render styles;
     /// canvas-live on the GUI — the two-tone decoration render built
     /// from the wall map, never the bands Fill twin).
@@ -334,6 +380,28 @@ pub fn parse_pane_flags(flags: &str) -> Result<PaneFlags, String> {
                     return Err(format!("bad --strapwork '{v}': not finite"));
                 }
                 pf.strapwork = Some(deg);
+            }
+            "--two-point-theta" => {
+                let v = toks.next().ok_or("--two-point-theta requires a DEG value")?;
+                let deg: f64 = v
+                    .parse()
+                    .map_err(|_| format!("bad --two-point-theta '{v}': not a number"))?;
+                if !deg.is_finite() {
+                    return Err(format!("bad --two-point-theta '{v}': not finite"));
+                }
+                pf.two_point_theta = Some(deg);
+            }
+            "--two-point-delta" => {
+                let v = toks.next().ok_or("--two-point-delta requires a FRAC value")?;
+                let frac: f64 = v
+                    .parse()
+                    .map_err(|_| format!("bad --two-point-delta '{v}': not a number"))?;
+                if !frac.is_finite() || !(0.0..=1.0).contains(&frac) {
+                    return Err(format!(
+                        "bad --two-point-delta '{v}': expected a finite fraction in [0.0, 1.0]"
+                    ));
+                }
+                pf.two_point_delta = Some(frac);
             }
             "--decoration" => {
                 let v = toks.next().ok_or("--decoration requires a STYLE value")?;
@@ -511,6 +579,17 @@ impl PaneFlags {
         if self.strapwork.is_some() && !self.strapwork_bands && !angle_applied {
             out.push(format!("strapwork {}°", self.strapwork.unwrap()));
         }
+        // The θ-freedom coordinates: export-only on BOTH canvases
+        // (neither canvas re-renders the θ-freedom point), so the
+        // surface split never applies — both surfaces caption them,
+        // at full float precision (the `{}` Display is the shortest
+        // round-trip of the exact engine value).
+        if let Some(t) = self.two_point_theta {
+            out.push(format!("two-point θ {t}°"));
+        }
+        if let Some(d) = self.two_point_delta {
+            out.push(format!("two-point δ {d}"));
+        }
         if self.strapwork_bands && surface == PaneSurface::Tui {
             out.push(self.bands_label());
         }
@@ -616,16 +695,18 @@ mod tests {
         status: EXPERIMENTAL_STATUS,
     };
 
-    /// This surface's OWN count assert: the pane lists exactly 4
+    /// This surface's OWN count assert: the pane lists exactly 5
     /// curated entries with these stable ids, in this order (the
     /// post-2026-12-01 curation residue — the duplicate postings were
     /// removed by their ruling, the pane was rebuilt from that minimal
-    /// set, and the prototype-1 posting `exp-girih-qp-interleave` was
-    /// appended). Separate from — and never merged into — the built-ins
-    /// census. Updated at every posting/drop micro-landing.
+    /// set, and the two from-scratch postings — prototype-1
+    /// `exp-girih-qp-interleave` and prototype-2
+    /// `exp-theta-search-hex-two-point` — were appended in order).
+    /// Separate from — and never merged into — the built-ins census.
+    /// Updated at every posting/drop micro-landing.
     #[test]
     fn entry_count_and_ids() {
-        assert_eq!(entries().len(), 4);
+        assert_eq!(entries().len(), 5);
         let ids: Vec<&str> = entries().iter().map(|e| e.id).collect();
         assert_eq!(
             ids,
@@ -634,6 +715,7 @@ mod tests {
                 "exp-armchair-mw-insets-orbits",
                 "exp-hat-hl-outline-orbits",
                 "exp-girih-qp-interleave",
+                "exp-theta-search-hex-two-point",
             ]
         );
     }
@@ -732,7 +814,7 @@ mod tests {
         );
     }
 
-    /// The pane parser understands EVERY posted entry's flags: all 4
+    /// The pane parser understands EVERY posted entry's flags: all 5
     /// live entries parse Ok (the vocabulary parse covers the table;
     /// the tess-tui parity test additionally pins field agreement with
     /// the CLI's `parse_export` per entry).
@@ -923,6 +1005,71 @@ mod tests {
                  construction-lines"
             )
         );
+    }
+
+    /// The θ-freedom tokens (prototype-2's posting vocabulary): both
+    /// parse with the CLI's own value laws (theta finite; delta finite
+    /// in [0.0, 1.0] — the engine range, never clamped), refuse
+    /// malformed values by NAME, and caption export-only on BOTH
+    /// surfaces at full float precision (neither canvas re-renders the
+    /// θ-freedom point). The entry's exact flags are the test vector —
+    /// the caption text they produce is the pane's honest remainder.
+    #[test]
+    fn pane_flags_two_point_tokens() {
+        const FLAGS: &str = "--strapwork 45 --two-point-theta 25.000252506123434 \
+                             --two-point-delta 0.5997627517420715 --decoration outline";
+        let pf = parse_pane_flags(FLAGS).unwrap();
+        assert_eq!(pf.two_point_theta, Some(25.000252506123434));
+        assert_eq!(pf.two_point_delta, Some(0.5997627517420715));
+        // Neither token is canvas-applied anywhere: the captions carry
+        // them as the export-only remainder on BOTH surfaces, at full
+        // float precision.
+        for s in [PaneSurface::Gui, PaneSurface::Tui] {
+            let (applied, omitted) = pane_caption_lines(FLAGS, s);
+            assert!(!applied.contains("two-point"), "{s:?}: {applied}");
+            let o = omitted.expect("the two-point tokens must caption export-only");
+            assert!(
+                o.contains("two-point θ 25.000252506123434°"),
+                "{s:?}: full-precision θ caption: {o}"
+            );
+            assert!(
+                o.contains("two-point δ 0.5997627517420715"),
+                "{s:?}: full-precision δ caption: {o}"
+            );
+        }
+        // The GUI canvas DOES apply the δ=45 wall map + the outline
+        // decoration on top of the classic cells; the TUI raster
+        // carries nothing, so its export-only line also names the
+        // angle and the decoration.
+        let (a, o) = pane_caption_lines(FLAGS, PaneSurface::Gui);
+        assert_eq!(a, "canvas: + decoration outline, strapwork 45°");
+        assert_eq!(
+            o.as_deref(),
+            Some(
+                "export-only here: two-point θ 25.000252506123434°, \
+                 two-point δ 0.5997627517420715"
+            )
+        );
+        let (a, o) = pane_caption_lines(FLAGS, PaneSurface::Tui);
+        assert_eq!(a, "canvas: base tiling only");
+        assert_eq!(
+            o.as_deref(),
+            Some(
+                "export-only here: strapwork 45°, two-point θ 25.000252506123434°, \
+                 two-point δ 0.5997627517420715, decoration outline"
+            )
+        );
+        // Refusals, named (the CLI's own laws: theta finite, delta a
+        // finite fraction in [0.0, 1.0] — the engine range; the
+        // square-variant census rows were recorded, not clamped).
+        let err = parse_pane_flags("--two-point-theta nan").unwrap_err();
+        assert!(err.contains("not finite"), "{err}");
+        let err = parse_pane_flags("--two-point-delta 1.5").unwrap_err();
+        assert!(err.contains("in [0.0, 1.0]"), "{err}");
+        let err = parse_pane_flags("--two-point-delta -0.0000733").unwrap_err();
+        assert!(err.contains("in [0.0, 1.0]"), "{err}");
+        let err = parse_pane_flags("--two-point-theta").unwrap_err();
+        assert!(err.contains("requires a DEG value"), "{err}");
     }
 
     /// A parse failure captions the WHOLE entry (never a silent
