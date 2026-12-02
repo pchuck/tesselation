@@ -7180,65 +7180,83 @@ mod tests {
         assert!(!gui.tile_marks && !gui.prototile_insets && !gui.strapwork_bands);
         assert_eq!(gui.strapwork_delta_deg, STRAPWORK_BANDS_GUI_DELTA_DEG);
         assert_eq!(gui.strapwork_palette, tess_core::svg::Palette::Classic);
-        // Walk → the next entry (ih1-so-marks-orbits) re-applies ITS
-        // flags: the aperiodic pair drops back to off, and the marks
-        // toggle comes ON (the GUI canvas honors --tile-marks).
+        // Walk → the next entry wraps to the FIRST entry
+        // (exp-penrose-motif22e-orbits): the aperiodic pair drops
+        // back to off, and the delta-driven motif arm applies
+        // (motif 22e + vertex-orbits; --strapwork 60 drives the wall
+        // map and records the twin's angle).
         pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
+        assert_eq!(gui.exp_render, Some(id_pos("exp-penrose-motif22e-orbits")));
         assert!(!gui.highlight_reflected && !gui.large_tile_outline);
-        assert!(gui.tile_marks, "the GUI canvas carries the marks flag");
-        assert!(!gui.prototile_insets && !gui.strapwork_bands);
-        // Walk back: the aperiodic pair returns.
+        assert_eq!(gui.motif.as_deref(), Some("22e"), "the motif arm applies");
+        assert!(gui.vertex_orbits, "the vertex-orbits overlay applies");
+        assert_eq!(gui.strapwork, Some(60.0), "the delta-driven wall-map angle");
+        assert_eq!(gui.strapwork_delta_deg, 60.0);
+        assert!(!gui.medallion_weave && gui.interstitial_weave.is_none());
+        assert!(!gui.tile_marks && !gui.prototile_insets && !gui.strapwork_bands);
+        // Walk back: the aperiodic pair returns, and the walk
+        // re-applies the entry's flags — the motif arm's state drops
+        // (hat carries no motif), while vertex-orbits STAYS: the hat
+        // entry's own flags include --vertex-orbits.
         pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
         assert!(gui.highlight_reflected && gui.large_tile_outline);
+        assert!(gui.motif.is_none(), "the motif arm's state drops");
+        assert!(gui.vertex_orbits, "hat carries --vertex-orbits");
+        assert_eq!(gui.strapwork, None);
         // Escape (the real exit path): the derived state clears — no
         // leak into a registry render.
         pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Escape, egui::Modifiers::NONE)]);
         assert_eq!(gui.exp_render, None);
         assert!(!gui.highlight_reflected && !gui.large_tile_outline);
-        // exp-hc-bands-default: the bands twin switches on with the
-        // entry's own angle and the classic palette.
-        gui.exp_cursor = id_pos("exp-hc-bands-default");
-        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Enter, egui::Modifiers::NONE)]);
+        // The bands twin and the weave angle recording, driven
+        // PROGRAMMATICALLY through the same `apply_exp_flags` mapping
+        // the pane-open path uses (the bands/weave postings were
+        // removed by the 2026-12-01 curation ruling — no pane entry
+        // stands in for them; the fixtures below are test-only, never
+        // posted): a bands entry's flags light the twin with its own
+        // angle and the classic palette.
+        let bands_fix = tess_core::experimental::ExpEntry {
+            id: "exp-test-bands-fixture",
+            title: "test fixture",
+            tiling: "dodecagon-hexagram-honeycomb",
+            flags: "--strapwork 60 --construction-lines --strapwork-bands --palette invert",
+            provenance: "test fixture",
+            origin: "test fixture",
+            note: "test fixture",
+            status: tess_core::experimental::EXPERIMENTAL_STATUS,
+        };
+        gui.apply_exp_flags(&bands_fix);
         assert!(gui.strapwork_bands, "the bands flag applies on the GUI");
         assert_eq!(gui.strapwork_delta_deg, 60.0);
-        assert_eq!(gui.strapwork_palette, tess_core::svg::Palette::Classic);
-        // Walk to the palette-invert twin (wrap-aware steps): same δ,
-        // inverted palette.
-        let entries = tess_core::experimental::entries();
-        let mut steps = (id_pos("exp-hc-bands-palette-invert") as i64
-            - gui.exp_cursor as i64)
-            .rem_euclid(entries.len() as i64) as usize;
-        while steps > 0 {
-            pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
-            steps -= 1;
-        }
-        assert_eq!(gui.exp_render, Some(id_pos("exp-hc-bands-palette-invert")));
-        assert!(gui.strapwork_bands);
         assert_eq!(
             gui.strapwork_palette,
             tess_core::svg::Palette::Invert,
             "--palette invert reaches the canvas state"
         );
-        // The weave entry at δ=75: walk there (wrap-aware ArrowRight
-        // steps), the angle is RECORDED for the bands twin, but bands
-        // stays off — the entry's render is a weave export, and the
-        // canvas must not misrepresent it.
-        let mut steps = (id_pos("exp-hc-ang75-star26") as i64 - gui.exp_cursor as i64)
-            .rem_euclid(entries.len() as i64) as usize;
-        while steps > 0 {
-            pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
-            steps -= 1;
-        }
-        assert_eq!(gui.exp_render, Some(id_pos("exp-hc-ang75-star26")));
-        assert!(!gui.strapwork_bands, "a weave entry never lights the bands twin");
+        assert!(gui.construction_lines, "the construction render applies");
+        // The weave set at δ=75: the angle is RECORDED for the bands
+        // twin, but bands stays off — the set's render is a weave
+        // export, and the canvas must not misrepresent it.
+        let weave_fix = tess_core::experimental::ExpEntry {
+            id: "exp-test-weave-fixture",
+            title: "test fixture",
+            tiling: "dodecagon-hexagram-honeycomb",
+            flags: "--medallion-weave --strapwork 75 --decoration outline \
+                    --interstitial-weave star:26",
+            provenance: "test fixture",
+            origin: "test fixture",
+            note: "test fixture",
+            status: tess_core::experimental::EXPERIMENTAL_STATUS,
+        };
+        gui.apply_exp_flags(&weave_fix);
+        assert!(!gui.strapwork_bands, "a weave set never lights the bands twin");
         assert_eq!(
             gui.strapwork_delta_deg, 75.0,
-            "the entry's --strapwork 75 is the pane's angle"
+            "the set's --strapwork 75 is the pane's angle"
         );
         assert_eq!(gui.strapwork_palette, tess_core::svg::Palette::Classic);
-        // Escape, then a registry-opened render: pane ownership AND the
-        // derived flags clear (select_card's exit path).
-        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Escape, egui::Modifiers::NONE)]);
+        // A registry-opened render: the derived flags clear
+        // (select_card's exit path).
         gui.select_card("square");
         assert!(!gui.strapwork_bands);
         assert_eq!(gui.strapwork_delta_deg, STRAPWORK_BANDS_GUI_DELTA_DEG);
@@ -9009,14 +9027,12 @@ mod tests {
             "origin:",
             "Kaplan",
             "tess-tui export",
-            "--medallion-weave",
-            "--interstitial-weave",
+            "--motif 22e",
             // The per-entry caption split (the pane render fix): the
-            // weave entry's canvas carries the decoration / medallion
-            // / interstitial layers and the contact angle; nothing
-            // stays export-only on the GUI.
-            "canvas: + decoration outline, medallion-weave, \
-             interstitial-weave star:26, strapwork 60°",
+            // motif-22e entry's canvas carries the motif layer, the
+            // delta-driven contact angle and the vertex-orbits
+            // overlay; nothing stays export-only on the GUI.
+            "canvas: + motif 22e, strapwork 60°, vertex-orbits",
         ] {
             assert!(
                 text.contains(needle),
@@ -9270,11 +9286,14 @@ mod tests {
         pane_out(&mut gui, &ectx, screen, Vec::new());
         pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Enter, egui::Modifiers::NONE)]);
         assert_eq!(gui.mode, super::GuiMode::Render);
-        for _ in 0..3 {
+        // A full lap (one step per entry) wraps back to the first
+        // entry — walk semantics at any table size.
+        let n = tess_core::experimental::entries().len();
+        for _ in 0..n {
             pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
         }
-        assert_eq!(gui.exp_render, Some(3), "the walk stepped through the entry list");
-        assert_eq!(gui.exp_cursor, 3, "the pane cursor follows the walk");
+        assert_eq!(gui.exp_render, Some(0), "the walk stepped through the entry list");
+        assert_eq!(gui.exp_cursor, 0, "the pane cursor follows the walk");
         assert_eq!(gui.active_tab, at, "the registry tab is untouched");
         assert_eq!(gui.tab_selected, before, "per-tab memory is untouched");
     }

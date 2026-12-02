@@ -3605,18 +3605,20 @@ mod tests {
 
     #[test]
     fn experimental_tab_listing_pins_the_curated_surface() {
-        // The pane's own listing pin: 25 curated composition entries
-        // (the ruled post-batch-4 state). Deliberately separate from the
-        // built-ins census: the registry keeps its 12 tabs and 344
-        // memberships (see registry_tabs_classify_every_tiling_once —
-        // re-pinned 343→344 by this landing; the pane pin stays 25).
+        // The pane's own listing pin: 3 curated entries (the
+        // post-2026-12-01 curation residue — the duplicate postings
+        // were removed by their ruling; the pane is rebuilt from this
+        // minimal set). Deliberately separate from the built-ins
+        // census: the registry keeps its 12 tabs and 344 memberships
+        // (see registry_tabs_classify_every_tiling_once — the pane pin
+        // and the membership census are distinct surfaces).
         let ids: Vec<&str> = crate::experimental::entries()
             .iter()
             .map(|e| e.id)
             .collect();
-        assert_eq!(ids.len(), 25, "twenty-five curated entries");
-        assert_eq!(ids[0], "exp-hc-weave-star26");
-        assert_eq!(*ids.last().unwrap(), "exp-ih45-dual-overlay");
+        assert_eq!(ids.len(), 3, "the post-curation minimal pane");
+        assert_eq!(ids[0], "exp-penrose-motif22e-orbits");
+        assert_eq!(*ids.last().unwrap(), "exp-hat-hl-outline-orbits");
         let tui = fresh_tui();
         assert_eq!(tui.tabs.len(), 12, "the pane is not a registry tab");
         assert!(!tui.exp_tab, "the pane starts closed");
@@ -3632,7 +3634,7 @@ mod tests {
         let text = buffer_text(&term);
         let row0 = text.lines().next().unwrap();
         assert!(
-            row0.contains("EXPERIMENTAL PANE (25)"),
+            row0.contains("EXPERIMENTAL PANE (3)"),
             "tab bar must show the marked EXPERIMENTAL PANE tab: {row0}"
         );
         // The twelve registry labels keep their place ahead of it; the
@@ -3645,7 +3647,7 @@ mod tests {
             "the staging registry tab must sit before the pane: {row0}"
         );
         let exp_tab_at = row0.find("Experimental (1)").unwrap();
-        let pane_at = row0.find("EXPERIMENTAL PANE (25)").unwrap();
+        let pane_at = row0.find("EXPERIMENTAL PANE (3)").unwrap();
         assert!(
             exp_tab_at < pane_at,
             "Experimental (registry) precedes EXPERIMENTAL PANE (pane): {row0}"
@@ -3663,27 +3665,27 @@ mod tests {
         let text = buffer_text(&term);
         assert!(text.contains("EXPERIMENTAL"), "pane title missing: {text}");
         assert!(
-            text.contains("exp-hc-weave-star26"),
+            text.contains("exp-penrose-motif22e-orbits"),
             "first entry id missing: {text}"
         );
         assert!(text.contains("[EXP]"), "entry markers missing: {text}");
         // The detail card carries the config command, provenance and
         // the honest origin line (the creative contribution).
         assert!(
-            text.contains("dodecagon-hexagram-honeycomb"),
+            text.contains("base tiling: penrose"),
             "detail base tiling missing: {text}"
         );
         assert!(
-            text.contains("--medallion-weave"),
+            text.contains("--motif 22e"),
             "detail export flags missing: {text}"
         );
         assert!(
-            text.contains("exp-dip"),
+            text.contains("exp-pairs"),
             "detail provenance missing: {text}"
         );
         assert!(text.contains("origin:"), "detail origin line missing: {text}");
         assert!(
-            text.contains("Kaplan/Hankin"),
+            text.contains("Kaplan"),
             "detail origin must name the inherited machinery: {text}"
         );
         assert!(text.contains("experimental"), "detail status missing: {text}");
@@ -3693,7 +3695,7 @@ mod tests {
         term.draw(|f| render(f, &mut tui)).unwrap();
         let text = buffer_text(&term);
         assert!(
-            text.contains("exp-hc-weave-plain26"),
+            text.contains("exp-armchair-mw-insets-orbits"),
             "second entry must become the detail card: {text}"
         );
     }
@@ -3832,10 +3834,12 @@ mod tests {
             text.contains("f:reflect-hl") && text.contains("o:large-outline"),
             "the status line shows the pane-applied aperiodic pair: {text}"
         );
-        // Walk → the next entry (ih1-so-marks-orbits) re-applies ITS
-        // flags: the aperiodic pair drops off, marks stay UNSET.
+        // Walk → the next entry wraps to the FIRST entry
+        // (exp-penrose-motif22e-orbits): the aperiodic pair drops off,
+        // marks stay UNSET (the TUI raster carries only the pair;
+        // everything else is captioned, never drawn).
         key(&mut tui, KeyCode::Right);
-        assert_eq!(tui.exp_render, Some(id_pos("exp-ih1-so-marks-orbits")));
+        assert_eq!(tui.exp_render, Some(id_pos("exp-penrose-motif22e-orbits")));
         assert!(!tui.highlight_reflected && !tui.large_tile_outline);
         assert!(!tui.tile_marks);
         // Escape (the real exit path): the derived state clears.
@@ -3843,35 +3847,41 @@ mod tests {
         assert_eq!(tui.exp_render, None);
         assert!(!tui.highlight_reflected && !tui.large_tile_outline);
         // The pane detail card carries the per-entry caption split.
-        tui.exp_cursor = id_pos("exp-hc-bands-palette-invert");
+        tui.exp_cursor = id_pos("exp-penrose-motif22e-orbits");
         term.draw(|f| render(f, &mut tui)).unwrap();
         let text = buffer_text(&term);
         assert!(
             text.contains("canvas: base tiling only"),
-            "the TUI raster carries nothing for the bands entry: {text}"
+            "the TUI raster carries nothing for the motif entry: {text}"
         );
-        assert!(
-            text.contains("export-only here: strapwork-bands @ 60° (palette invert)"),
-            "the omitted list names the bands mode with its angle and palette: {text}"
-        );
-        // The weave entry captions every export-only layer plus the
-        // angle (the TUI raster draws none of them).
-        tui.exp_cursor = id_pos("exp-hc-ang75-star26");
+        let line = text
+            .lines()
+            .find(|l| l.contains("export-only here:"))
+            .unwrap_or_else(|| panic!("the motif entry must caption an export-only line: {text}"));
+        for needle in ["motif 22e", "vertex-orbits", "strapwork 60°"] {
+            assert!(
+                line.contains(needle),
+                "the motif entry's export-only line must name {needle:?}: {line}"
+            );
+        }
+        // The armchair triple captions every export-only layer plus
+        // the angle (the TUI raster draws none of them).
+        tui.exp_cursor = id_pos("exp-armchair-mw-insets-orbits");
         term.draw(|f| render(f, &mut tui)).unwrap();
         let text = buffer_text(&term);
         let line = text
             .lines()
             .find(|l| l.contains("export-only here:"))
-            .unwrap_or_else(|| panic!("the weave entry must caption an export-only line: {text}"));
+            .unwrap_or_else(|| panic!("the armchair entry must caption an export-only line: {text}"));
         for needle in [
-            "decoration outline",
             "medallion-weave",
-            "interstitial-weave star:26",
-            "strapwork 75°",
+            "prototile-insets",
+            "vertex-orbits",
+            "strapwork 60°",
         ] {
             assert!(
                 line.contains(needle),
-                "the weave entry's export-only line must name {needle:?}: {line}"
+                "the armchair entry's export-only line must name {needle:?}: {line}"
             );
         }
     }
