@@ -7180,8 +7180,26 @@ mod tests {
         assert!(!gui.tile_marks && !gui.prototile_insets && !gui.strapwork_bands);
         assert_eq!(gui.strapwork_delta_deg, STRAPWORK_BANDS_GUI_DELTA_DEG);
         assert_eq!(gui.strapwork_palette, tess_core::svg::Palette::Classic);
-        // Walk → the next entry wraps to the FIRST entry
-        // (exp-penrose-motif22e-orbits): the aperiodic pair drops
+        // Walk → the next entry (exp-girih-qp-interleave,
+        // prototype-1): the aperiodic pair drops back to off, and the
+        // fused-weave pair applies (medallion-weave + interstitial
+        // star:75; --strapwork 54 drives the wall map and records the
+        // twin's angle).
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
+        assert_eq!(gui.exp_render, Some(id_pos("exp-girih-qp-interleave")));
+        assert!(!gui.highlight_reflected && !gui.large_tile_outline);
+        assert!(gui.medallion_weave, "the medallion-weave arm applies");
+        assert_eq!(
+            gui.interstitial_weave.as_deref(),
+            Some("star:75"),
+            "the interstitial arm applies"
+        );
+        assert!(!gui.motif.is_some() && !gui.vertex_orbits);
+        assert_eq!(gui.strapwork, Some(54.0), "the delta-driven wall-map angle");
+        assert_eq!(gui.strapwork_delta_deg, 54.0);
+        assert!(!gui.tile_marks && !gui.prototile_insets && !gui.strapwork_bands);
+        // Walk → the last entry wraps to the FIRST entry
+        // (exp-penrose-motif22e-orbits): the fused-weave pair drops
         // back to off, and the delta-driven motif arm applies
         // (motif 22e + vertex-orbits; --strapwork 60 drives the wall
         // map and records the twin's angle).
@@ -7194,10 +7212,21 @@ mod tests {
         assert_eq!(gui.strapwork_delta_deg, 60.0);
         assert!(!gui.medallion_weave && gui.interstitial_weave.is_none());
         assert!(!gui.tile_marks && !gui.prototile_insets && !gui.strapwork_bands);
-        // Walk back: the aperiodic pair returns, and the walk
-        // re-applies the entry's flags — the motif arm's state drops
-        // (hat carries no motif), while vertex-orbits STAYS: the hat
-        // entry's own flags include --vertex-orbits.
+        // Walk back ×2: penrose → girih (the fused-weave pair re-
+        // applies), then → hat: the aperiodic pair returns, and the
+        // walk re-applies the entry's flags — the motif arm's state
+        // drops (hat carries no motif), while vertex-orbits STAYS:
+        // the hat entry's own flags include --vertex-orbits.
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
+        assert_eq!(gui.exp_render, Some(id_pos("exp-girih-qp-interleave")));
+        assert!(gui.medallion_weave, "the weave pair re-applies on the walk");
+        assert_eq!(
+            gui.interstitial_weave.as_deref(),
+            Some("star:75"),
+            "the weave pair re-applies on the walk"
+        );
+        assert_eq!(gui.strapwork, Some(54.0));
+        assert!(!gui.vertex_orbits, "the girih entry carries no --vertex-orbits");
         pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
         assert!(gui.highlight_reflected && gui.large_tile_outline);
         assert!(gui.motif.is_none(), "the motif arm's state drops");

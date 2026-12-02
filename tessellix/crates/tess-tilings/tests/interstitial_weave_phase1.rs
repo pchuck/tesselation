@@ -1,14 +1,16 @@
 //! Islamic expansion, phase 1 — the flag-gated **declared interstitial
-//! secondary** on the one registered composition card,
-//! `dodecagon-hexagram-honeycomb`.
+//! secondary** on the two registered composition cards,
+//! `dodecagon-hexagram-honeycomb` and `girih-quasiperiodic` (prototype
+//! 1, the Darb-i-Imam interleave).
 //!
 //! This file pins the WIRING/SELECTION surface across the crate
 //! boundary (the in-crate `interstitial_secondary_battery` in `lib.rs`
 //! carries the U5-regime pins and the rendered finiteness checks):
 //!
-//! * the interstitial carrier table is exactly the honeycomb card, and
-//!   every other registered tiling — including the motif-gated 22e
-//!   rows — is a named refusal (`fused_weave_interstitial` → `None`);
+//! * the interstitial carrier table is exactly the two composition
+//!   cards, and every other registered tiling — including the
+//!   motif-gated 22e rows — is a named refusal
+//!   (`fused_weave_interstitial` → `None`);
 //! * the off-state (`fused_weave`) wiring is unchanged by the layer
 //!   table extension: same suppressed seeds, same record chords, and
 //!   the fused map still differs from the plain map;
@@ -70,18 +72,29 @@ fn multiset(ws: &[Wall]) -> BTreeMap<((i64, i64), (i64, i64)), usize> {
     m
 }
 
-/// The interstitial carrier table is exactly the honeycomb card; the
-/// motif-gated 22e rows declare no interstitial secondary.
+/// The interstitial carrier table is exactly the two declared
+/// composition cards (the honeycomb card, and the girih quasiperiodic
+/// card — prototype 1, the Darb-i-Imam interleave); the motif-gated 22e
+/// rows declare no interstitial secondary.
 #[test]
-fn interstitial_carriers_are_exactly_the_honeycomb_card() {
+fn interstitial_carriers_are_exactly_the_declared_cards() {
     assert_eq!(
         weave::interstitial_carriers(),
-        vec!["dodecagon-hexagram-honeycomb"]
+        vec!["dodecagon-hexagram-honeycomb", "girih-quasiperiodic"]
     );
     let spec = weave::interstitial_layer_spec(CARD).expect("card declares a secondary");
     assert!(spec.interstitial.is_some(), "carrier row has an emitter");
     assert_eq!(spec.record, "M172 {12/4} dodecagon \u{2295} {6/2} hexagram");
     assert_eq!(spec.suppressed, [0, 1]);
+    // The P1 girih row: decagon rosette medallion over the Darb-i-Imam
+    // substrate, suppressing only the decagon hull (seed 0); the
+    // bobbins and bow-ties stay in the map and carry the interstice.
+    let gspec = weave::interstitial_layer_spec("girih-quasiperiodic")
+        .expect("girih card declares a secondary");
+    assert!(gspec.interstitial.is_some(), "girih carrier row has an emitter");
+    assert_eq!(gspec.record, "P1 {10/3} decagon rosette medallion (Darb-i-Imam interleave)");
+    assert_eq!(gspec.absorption, "LandingIdentity");
+    assert_eq!(gspec.suppressed, [0]);
     // Non-carriers, including the 22e motif rows: no declared secondary.
     assert!(weave::interstitial_layer_spec("square").is_none());
     assert!(weave::interstitial_layer_spec("hexagon").is_none());

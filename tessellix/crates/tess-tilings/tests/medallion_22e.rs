@@ -108,7 +108,7 @@ fn dedup(chords: &[Wall]) -> Vec<Wall> {
 #[test]
 fn table_shape_and_carriers() {
     let specs = weave::medallion_layer_specs();
-    assert_eq!(specs.len(), 4, "M172 + two 22e rows + the Kepler Aa row");
+    assert_eq!(specs.len(), 5, "M172 + two 22e rows + the Kepler Aa row + the P1 girih row");
     assert_eq!(weave::motif_carriers("22e"), vec!["ammann-beenker", "penrose"]);
     assert!(weave::motif_carriers("nope").is_empty());
     let ab = weave::motif_layer_spec("ammann-beenker", "22e").expect("AB row");

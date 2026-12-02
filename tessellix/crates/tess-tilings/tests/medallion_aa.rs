@@ -110,7 +110,7 @@ fn frame(tiles: &[Tile]) -> (Vec2, f64) {
 #[test]
 fn table_shape_and_aa_row() {
     let specs = weave::medallion_layer_specs();
-    assert_eq!(specs.len(), 4, "M172 + two 22e rows + the Aa row");
+    assert_eq!(specs.len(), 5, "M172 + two 22e rows + the Aa row + the P1 girih row");
     assert_eq!(weave::motif_carriers("aa"), vec!["penrose"]);
     assert!(weave::motif_carriers("nope").is_empty());
     let aa = weave::motif_layer_spec("penrose", "aa").expect("Aa row");

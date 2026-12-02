@@ -89,6 +89,17 @@ pub fn medallion_layer_specs() -> &'static [MedallionLayerSpec] {
             ),
         },
         MedallionLayerSpec {
+            tiling_id: "girih-quasiperiodic",
+            record: "P1 {10/3} decagon rosette medallion (Darb-i-Imam interleave)",
+            absorption: "LandingIdentity",
+            suppressed: &[0],
+            motif: None,
+            extra: crate::families::islamic::girih_qc_weave::medallion_extra_walls,
+            interstitial: Some(
+                crate::families::islamic::girih_qc_weave::interstitial_walls,
+            ),
+        },
+        MedallionLayerSpec {
             tiling_id: "ammann-beenker",
             record: "22e {16/8} hexadecagon monster (Ammann-Beenker)",
             absorption: "LandingIdentity",

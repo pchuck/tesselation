@@ -79,12 +79,13 @@ pub struct ExpEntry {
     pub status: &'static str,
 }
 
-/// The curated surface (3 entries, post-2026-12-01 curation): the
-/// duplicate postings were removed by their ruling, and the pane is
-/// rebuilt from this minimal residue — the three possibly-original
-/// entries named by the user (the penrose motif × vertex-orbits
-/// composition, the armchair three-machinery triple, the hat
-/// highlight-reflected triple), grouped by source experiment.
+/// The curated surface (4 entries, post-2026-12-01 curation + the
+/// prototype-1 posting): the duplicate postings were removed by their
+/// ruling, and the pane was rebuilt from this minimal residue — the
+/// three possibly-original entries named by the user (the penrose
+/// motif × vertex-orbits composition, the armchair three-machinery
+/// triple, the hat highlight-reflected triple), plus the first
+/// from-scratch posting (`exp-girih-qp-interleave`, prototype-1).
 /// Measurement values quoted in the notes are the cited reports' numbers at
 /// their capture size; the gallery renders
 /// (`.scratch/experimental-tab/gallery/`) are reference renders, not
@@ -158,6 +159,48 @@ pub const ENTRIES: &[ExpEntry] = &[
                NOT recorded at source — the r1/r2 fresh byte-identical pair at \
                the worktree binary is the determinism evidence. Small render \
                (189 paths, 5 markers, 12 fills).",
+        status: EXPERIMENTAL_STATUS,
+    },
+    // --- p1-build: the FIRST from-scratch posting (prototype-1) — a
+    // {10/3} Hankin rosette medallion layer fused over the quasiperiodic
+    // Darb-i-Imam substrate with a census-chosen interstitial star:75
+    // secondary, rendered as one weave
+    // (.scratch/pane-rebuild/p1-build/REPORT.md).
+    ExpEntry {
+        id: "exp-girih-qp-interleave",
+        title: "Darb-i-Imam aperiodic interleave ({10/3} rosettes × star:75 interstitial)",
+        tiling: "girih-quasiperiodic",
+        flags: "--strapwork 54 --medallion-weave --interstitial-weave star:75",
+        provenance: "exp-girih-qp-interleave — .scratch/pane-rebuild/p1-build/REPORT.md",
+        origin: "Novel derivation — the first aperiodic interleave in the \
+                 pane: a {10/3} Hankin rosette medallion layer inside every \
+                 decagon of the published Darb-i-Imam 3-prototile \
+                 substitution, fused with an interstitial star:75 secondary \
+                 over the suppressed bobbin/bow-tie interstices into one \
+                 wall map; the figure choices (rosette step k=3, interstice \
+                 regime, δ*=54) were selected by banked census/scan \
+                 [.scratch/pane-rebuild/p1-build/REPORT.md], not copied from \
+                 a published formula; inherited: Hankin contact machinery, \
+                 medallion layer table + fused weave engine (M172 lineage), \
+                 published Darb-i-Imam substrate (M18; Lu & Steinhardt \
+                 2007). Aperiodic by substrate — no translational unit \
+                 exists, so the ornament field itself is quasiperiodic.",
+        note: "δ*=54 = the {10/3} tangent-chord angle (absorption law L: \
+               clean LandingIdentity — the rosette chords are the 54° generic \
+               layer's own continuation: med-only baseline 316 open ends / \
+               202 strands vs 1854/1578 at δ60). 1200×800 δ scan of this \
+               entry (fused map): bytes {45: 987001, 54: 574200, \
+               55: 987601, 60: 987587, 65: 987545, 70: 1019689, \
+               75: 565407 — star:75 degenerates to the med-only map at \
+               δ=75, a silent no-op}; open ends 2120 at δ54 vs 3658 at δ60, \
+               wall maps 14958 vs 28494 — δ54 is the sparsest legible \
+               non-trivial fused map. Outline only: Fill/Interlace fail at \
+               every δ on this substrate (pinned regime, honeycomb M172 \
+               precedent; the interlace witness clause fires on the \
+               medallion chords). 1200×800 export: 574,200 B / 3,394 paths; \
+               480×480: 409,208 B / 2,434 paths — 7.8× the 52,339 B / 296 \
+               plain-medallion baseline, 9.3% d-shape overlap vs that \
+               baseline (226/2434), 0% vs the bare card.",
         status: EXPERIMENTAL_STATUS,
     },
 ];
@@ -573,15 +616,16 @@ mod tests {
         status: EXPERIMENTAL_STATUS,
     };
 
-    /// This surface's OWN count assert: the pane lists exactly 3
+    /// This surface's OWN count assert: the pane lists exactly 4
     /// curated entries with these stable ids, in this order (the
     /// post-2026-12-01 curation residue — the duplicate postings were
-    /// removed by their ruling, and the pane is rebuilt from this
-    /// minimal set). Separate from — and never merged into — the
-    /// built-ins census. Updated at every posting/drop micro-landing.
+    /// removed by their ruling, the pane was rebuilt from that minimal
+    /// set, and the prototype-1 posting `exp-girih-qp-interleave` was
+    /// appended). Separate from — and never merged into — the built-ins
+    /// census. Updated at every posting/drop micro-landing.
     #[test]
     fn entry_count_and_ids() {
-        assert_eq!(entries().len(), 3);
+        assert_eq!(entries().len(), 4);
         let ids: Vec<&str> = entries().iter().map(|e| e.id).collect();
         assert_eq!(
             ids,
@@ -589,6 +633,7 @@ mod tests {
                 "exp-penrose-motif22e-orbits",
                 "exp-armchair-mw-insets-orbits",
                 "exp-hat-hl-outline-orbits",
+                "exp-girih-qp-interleave",
             ]
         );
     }
@@ -687,7 +732,7 @@ mod tests {
         );
     }
 
-    /// The pane parser understands EVERY posted entry's flags: all 3
+    /// The pane parser understands EVERY posted entry's flags: all 4
     /// live entries parse Ok (the vocabulary parse covers the table;
     /// the tess-tui parity test additionally pins field agreement with
     /// the CLI's `parse_export` per entry).

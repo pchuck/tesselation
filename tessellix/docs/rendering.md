@@ -103,15 +103,18 @@ grid, split at every crossing and T-junction with the generic walls
 - When the weave fails with an open end lying on the layer, the error
   **names the record** (the honesty case):
   `… — the witness lies on the medallion layer 'M172 {12/4} dodecagon ⊕ {6/2} hexagram' (declared absorption LandingIdentity): the weave at this contact angle does not absorb the record (law (L) requires theta_record = delta)`
-- One composition currently carries a layer: `dodecagon-hexagram-honeycomb`
+- Two compositions currently carry a layer: `dodecagon-hexagram-honeycomb`
   (dodecagon `{12/4}` edge-midpoint chords + hexagram `{6/2}` tip
-  triangles; seeds 0 and 1 suppressed). It is also the one composition that
-  declares an **interstitial secondary** (islamic expansion, phase 1): the
-  optional `--interstitial-weave plain:<deg>|star:<deg>` chooses a figure on
-  the suppressed interstice tiles (the generic wall layer re-fired at `deg`,
-  or the 6-point Hankin star) and fuses it into the same layer as the primary
-  record — chosen by the operator, never inferred from the map; the
-  flag-absent render is byte-identical to `--medallion-weave` alone.
+  triangles; seeds 0 and 1 suppressed) and `girih-quasiperiodic`
+  (prototype 1: the `{10/3}` decagon rosette medallion; the decagon
+  hull suppressed, the bobbin / bow-tie interstices kept in the map).
+  Both declare an **interstitial secondary** (islamic expansion,
+  phase 1): the optional `--interstitial-weave plain:<deg>|star:<deg>`
+  chooses a figure on the card's interstice tiles (the generic wall
+  layer re-fired at `deg`, or the 6-point Hankin star) and fuses it
+  into the same layer as the primary record — chosen by the operator,
+  never inferred from the map; the flag-absent render is
+  byte-identical to `--medallion-weave` alone.
 - **Coincidence regime** (verified, anchor A2): where a record chord class
   coincides with the generic firing at the host's classic angle, the fused
   map equals the full generic map exactly (sorted segment-multiset

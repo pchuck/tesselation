@@ -20,6 +20,7 @@ pub mod girih_decagon;
 pub mod girih_pentagon;
 pub mod girih_rhombus;
 pub mod girih_qc;
+pub mod girih_qc_weave;
 pub mod girih_decagon_patch;
 pub mod andritz_bowtie_hexagon;
 pub mod andritz_bowtie_hexagon_10gon_1;
