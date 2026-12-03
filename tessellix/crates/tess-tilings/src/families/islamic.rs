@@ -46,6 +46,7 @@ pub mod hankin_3_3_4_3_4;
 pub mod hankin_4_8_8_motifs;
 pub mod hankin_hex_motifs;
 pub mod hankin_hex_field_ah5;
+pub mod hankin_hex_field_ah6;
 pub mod khatam_girih;
 pub mod dodecagon_hexagram_honeycomb;
 pub mod najm;
@@ -85,6 +86,7 @@ pub fn register(mut r: Registry) -> Registry {
         r = r.register(hankin_4_8_8_motifs::hankin_4_8_8_motifs());
         r = r.register(hankin_hex_motifs::hankin_hex_motifs());
         r = r.register(hankin_hex_field_ah5::hankin_hex_field_ah5());
+        r = r.register(hankin_hex_field_ah6::ah_col_35_60());
         r = r.register(najm::najm_63_2e_0_3e_ac());
         r = r.register(najm::najm_44_3e_0_0_a());
         r = r.register(najm::najm_44_2e_0_3e_ac());
@@ -283,6 +285,13 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             contact_angle: Some("θK 20° / 80° (θE 70° / 10°)"),
             ..TilingClass::EMPTY
         },
+        "ah-col-35-60" => TilingClass {
+            families: &["Islamic"],
+            method: Some("Hankin θ-field (two-angle column alternation)"),
+            base_tiling: Some("6.6.6"),
+            contact_angle: Some("θK 35°/60°, δ = 0"),
+            ..TilingClass::EMPTY
+        },
         "khatam-girih" => TilingClass {
             families: &["Islamic"],
             method: Some("girih decomposition"),
@@ -401,6 +410,7 @@ pub(crate) fn lattice_tilings() -> Vec<(&'static str, crate::lattice::LatticeTil
             ("hankin-4-8-8-motifs", hankin_4_8_8_motifs::hankin_4_8_8_motifs()),
             ("hankin-hex-motifs", hankin_hex_motifs::hankin_hex_motifs()),
             ("ah-col-20-80", hankin_hex_field_ah5::hankin_hex_field_ah5()),
+            ("ah-col-35-60", hankin_hex_field_ah6::ah_col_35_60()),
             ("najm-63-motifs", najm_63_motifs::najm_63_motifs()),
             ("najm-63-2e-0-3e-ac", najm::najm_63_2e_0_3e_ac()),
             ("najm-44-3e-0-0-a", najm::najm_44_3e_0_0_a()),
@@ -447,6 +457,7 @@ mod census {
         "hankin-4-8-8-motifs",
         "hankin-hex-motifs",
         "ah-col-20-80",
+        "ah-col-35-60",
         "khatam-girih",
         "dodecagon-hexagram-honeycomb",
         "najm-63-2e-0-3e-ac",
@@ -467,7 +478,7 @@ mod census {
         let r = register(Registry::new());
         assert_eq!(
             r.len(),
-            40,
+            41,
             "islamic family census — update when adding a tiling to this family"
         );
         let have: BTreeSet<&str> = r.iter().map(|t| t.id()).collect();

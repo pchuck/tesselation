@@ -1,6 +1,6 @@
 //! Timing harness for the F9 parallel browse-tabs fan-out.
 //!
-//! Builds the full 249-tiling registry once and times BOTH entry
+//! Builds the full 250-tiling registry once and times BOTH entry
 //! points against serial `browse_tabs_with`:
 //!
 //! * `serial`  — `browse_tabs_with` (the unchanged serial path)

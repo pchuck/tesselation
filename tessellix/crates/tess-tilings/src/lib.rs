@@ -553,11 +553,11 @@ mod tests {
         let sizes: Vec<usize> = tabs.iter().map(|t| t.cards.len()).collect();
         assert_eq!(
             sizes,
-vec![11, 20, 112, 17, 15, 81, 33, 8, 23, 6, 18, 1],
+vec![11, 20, 112, 17, 15, 81, 34, 8, 23, 6, 18, 1],
             "per-tab census (update when adding tilings)"
         );
-        assert_eq!(r.len(), 250, "built-in tiling count (update when adding tilings)");
-        assert_eq!(memberships, 345, "membership census (update when adding tilings)");
+        assert_eq!(r.len(), 251, "built-in tiling count (update when adding tilings)");
+        assert_eq!(memberships, 346, "membership census (update when adding tilings)");
 
         // The Wallpaper tab is the group catalog: exactly one card per
         // represented group, and the represented groups are precisely
@@ -979,10 +979,10 @@ vec![11, 20, 112, 17, 15, 81, 33, 8, 23, 6, 18, 1],
             "docs/INDEX.md (line {line_no}): eleven-families-with-doc-links word form"
         );
 
-        // "250 files" — the per-tiling-documents count.
+        // "251 files" — the per-tiling-documents count.
         let anchor_pos = unique_anchor(
             &index,
-            "250 files",
+            "251 files",
             "docs/INDEX.md: per-tiling-documents total pin",
         );
         let line_no = anchor_line(&index, anchor_pos);
@@ -1430,7 +1430,7 @@ vec![11, 20, 112, 17, 15, 81, 33, 8, 23, 6, 18, 1],
         let r = super::registry();
         assert_eq!(
             r.len(),
-            250,
+            251,
             "registry census (this tier covers all registered docs)"
         );
         let n_docs = std::fs::read_dir(&docs_dir)
@@ -2846,7 +2846,7 @@ mod lattice_culling_tests {
     /// This is the exact identity the doc-determinant pin
     /// (`doc_lattice_determinants_match_constructors`, end of `mod tests`)
     /// asserts against; this pin makes the per-cell-count × prototile-area half
-    /// permanent over the WHOLE data-table class (all 109 lattice tilings),
+    /// permanent over the WHOLE data-table class (all 111 lattice tilings),
     /// parameter-independently (the cell polygons and the basis live in cell
     /// space), instead of only at the two 42- and 27-doc doc-pin scopes.
     ///
@@ -2875,8 +2875,8 @@ mod lattice_culling_tests {
 
         assert_eq!(
             lattices.len(),
-            110,
-            "DESIGN.md claims \"All 110 lattice tilings\" — the lattice class enumerates {}",
+            111,
+            "DESIGN.md claims \"All 111 lattice tilings\" — the lattice class enumerates {}",
             lattices.len()
         );
         // Cross-check: the enumeration is a subset of the registry — every
@@ -3172,7 +3172,7 @@ mod decoration_finiteness_battery {
 /// pins exactly what the mode does:
 ///
 /// * scope: the mode's `classify_into` islamic gate selects exactly the
-///   40-card islamic census — no other registry card claims the family;
+///   41-card islamic census — no other registry card claims the family;
 /// * the 4 ever-clean cards (TABLE.md §2) render every clean classic-δ
 ///   cell in all four styles through [`FacePaint::ThreeTone`] with zero
 ///   non-finite coordinates, and the face layer is painted in the
@@ -3197,10 +3197,10 @@ mod strapwork_bands_on_state_census {
         BBox::new(Vec2::new(-r, -r), Vec2::new(r, r))
     }
 
-    /// The islamic family census — 40 ids, in registration order from
+    /// The islamic family census — 41 ids, in registration order from
     /// `families/islamic.rs` (drift-guarded against
-    /// the live registry by `scope_gate_covers_exactly_the_40_islamic_ids`).
-    const ISLAMIC_IDS: [&str; 40] = [
+    /// the live registry by `scope_gate_covers_exactly_the_41_islamic_ids`).
+    const ISLAMIC_IDS: [&str; 41] = [
         "star-cross",
         "star-cross-8-2",
         "girih-shesh-band",
@@ -3233,6 +3233,7 @@ mod strapwork_bands_on_state_census {
         "hankin-4-8-8-motifs",
         "hankin-hex-motifs",
         "ah-col-20-80",
+        "ah-col-35-60",
         "khatam-girih",
         "dodecagon-hexagram-honeycomb",
         "najm-63-2e-0-3e-ac",
@@ -3295,7 +3296,7 @@ mod strapwork_bands_on_state_census {
     /// (rosette-transform-penrose) is likewise odd-degree: its non-conformal
     /// rhombus<->triangle seams leave odd-degree vertices in the wall map at
     /// the canonical 60° (Fill refuses, named "odd-degree" error).
-    const NEVER_CLEAN_60: [(&str, &str); 36] = [
+    const NEVER_CLEAN_60: [(&str, &str); 37] = [
         ("star-cross", "odd"),
         ("star-cross-8-2", "odd"),
         ("girih-shesh-band", "odd"),
@@ -3332,6 +3333,7 @@ mod strapwork_bands_on_state_census {
         ("rosette-transform-penrose", "odd"),
         ("najm-44-2e-0-3e-ac", "odd"),
         ("najm-63-3v-0-3e-ac", "odd"),
+        ("ah-col-35-60", "odd"),
     ];
 
     const STYLES: [Decoration; 4] = [
@@ -3426,10 +3428,10 @@ mod strapwork_bands_on_state_census {
 
     /// The mode's islamic scope gate (the same `classify_into` check the
     /// CLI's named refusal (c) and the GUI's plan hook run) selects
-    /// exactly the 40-card census — no other registry card claims the
+    /// exactly the 41-card census — no other registry card claims the
     /// "Islamic" family (the string appears only in islamic.rs's arms).
     #[test]
-    fn scope_gate_covers_exactly_the_40_islamic_ids() {
+    fn scope_gate_covers_exactly_the_41_islamic_ids() {
         let registry = crate::registry();
         for id in ISLAMIC_IDS {
             assert!(
@@ -3437,7 +3439,7 @@ mod strapwork_bands_on_state_census {
                 "census id missing from the live registry: {id}"
             );
         }
-        assert_eq!(ISLAMIC_IDS.len(), 40);
+        assert_eq!(ISLAMIC_IDS.len(), 41);
         let live: std::collections::BTreeSet<String> = registry
             .iter()
             .filter(|t| {
@@ -3451,7 +3453,7 @@ mod strapwork_bands_on_state_census {
             ISLAMIC_IDS.iter().map(|s| s.to_string()).collect();
         assert_eq!(
             live, census,
-            "the islamic-scope gate drifted from the 40-card census"
+            "the islamic-scope gate drifted from the 41-card census"
         );
     }
 

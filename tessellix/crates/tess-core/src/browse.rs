@@ -222,8 +222,8 @@ pub fn nonperiodic_rank(c: &CardMeta) -> u8 {
 ///   five `docs/families/islamic.md` sections, §1 Classic compositions
 ///   (the residual bucket — the method-less hexagram sorts here), §2
 ///   Girih tiles, §3 Hankin constructions, §4 Najm templates, and the
-///   Andritz σ-frame walks. Only the 32 primary-Islamic cards are on
-///   the Islamic tab (classic 6 / girih 6 / hankin 15 / najm 5, in
+///   Andritz σ-frame walks. Only the 33 primary-Islamic cards are on
+///   the Islamic tab (classic 6 / girih 6 / hankin 16 / najm 5, in
 ///   register order); the 7 off-tab family members (the two
 ///   Darb-i-Imam realizations, primary Quasiperiodic/Nonperiodic, the
 ///   four Andritz walks, primary Quasiperiodic, and the rosette-
@@ -339,6 +339,7 @@ pub fn islamic_section_key(card: &CardMeta) -> &'static str {
         Some("Hankin polygons-in-contact")
         | Some("Hankin greedy inference")
         | Some("Kaplan two-point")
+        | Some("Hankin θ-field (two-angle column alternation)")
         | Some("rosette transform + Hankin inference")
         | Some("Kaplan §3.5 motif library")
         | Some("Hankin theta-field columns (stitch)") => HANKIN,
@@ -1225,7 +1226,7 @@ mod tests {
         s.push(("girih-rhombus", C::Islamic, islamic_class(isl, Some("girih prototile tiling"), None)));
         s.push(("girih-quasiperiodic", C::Quasiperiodic, islamic_class(isl_q, Some("Darb-i Imam"), None)));
         s.push(("girih-decagon-patch", C::Nonperiodic, islamic_class(isl_n, Some("Darb-i Imam substitution (finite patch)"), None)));
-        // §3 Hankin constructions (15, on-tab) — register block 3.
+        // §3 Hankin constructions (16, on-tab) — register block 3.
         s.push(("pic-4-8-8", C::Islamic, islamic_class(isl, Some("Hankin polygons-in-contact"), Some("4.8.8"))));
         s.push(("pic-3-6-3-6", C::Islamic, islamic_class(isl, Some("Hankin polygons-in-contact"), Some("3.6.3.6"))));
         s.push(("pic-3-12-12", C::Islamic, islamic_class(isl, Some("Hankin polygons-in-contact"), Some("3.12.12"))));
@@ -1242,6 +1243,7 @@ mod tests {
         s.push(("hankin-4-8-8-motifs", C::Islamic, islamic_class(isl, Some("Kaplan §3.5 motif library"), Some("4.8.8"))));
         s.push(("hankin-hex-motifs", C::Islamic, islamic_class(isl, Some("Kaplan §3.5 motif library"), Some("6.6.6"))));
         s.push(("ah-col-20-80", C::Islamic, islamic_class(isl, Some("Hankin theta-field columns (stitch)"), Some("6.6.6"))));
+        s.push(("ah-col-35-60", C::Islamic, islamic_class(isl, Some("Hankin θ-field (two-angle column alternation)"), Some("6.6.6"))));
         // §4 Najm templates (3, on-tab) — register block 4.
         s.push(("najm-63-2e-0-3e-ac", C::Islamic, islamic_class(isl, Some("Najm template"), Some("[6,3]; 2e, 0, 3e (AC)"))));
         s.push(("najm-44-3e-0-0-a", C::Islamic, islamic_class(isl, Some("Najm template"), Some("[4,4]; 3e, 0, 0 (A)"))));
@@ -1311,7 +1313,7 @@ mod tests {
         let (r, facts) = islamic_fixture();
         let tabs = islamic_tabs(&r, &facts);
         let cards = all_islamic_cards(&tabs);
-        assert_eq!(cards.len(), 37, "the islamic family is 37 cards");
+        assert_eq!(cards.len(), 38, "the islamic family is 38 cards");
         let key_of = |id: &str| -> Option<&'static str> {
             cards.iter().find(|c| c.id == id).map(|c| islamic_section_key(*c))
         };
@@ -1350,7 +1352,7 @@ mod tests {
     fn islamic_family_partition_counts() {
         // Full family (37): classic 6 / girih 8 / hankin 16 / najm 3 /
         // andritz 4. On the Islamic tab (31): the 6 off-tab family
-        // members drop out → classic 6 / girih 6 / hankin 16 / najm 3.
+        // members drop out → classic 6 / girih 6 / hankin 17 / najm 3.
         let (r, facts) = islamic_fixture();
         let tabs = islamic_tabs(&r, &facts);
 
@@ -1370,13 +1372,13 @@ mod tests {
         }
         assert_eq!(classic, 6, "classic compositions");
         assert_eq!(girih, 8, "girih tiles (6 on-tab + 2 off-tab Darb-i-Imam)");
-        assert_eq!(hankin, 16, "hankin constructions");
+        assert_eq!(hankin, 17, "hankin constructions");
         assert_eq!(najm, 3, "najm templates");
         assert_eq!(andritz, 4, "andritz σ-frame walks (off-tab only)");
 
         // On-tab partition over the Islamic tab alone.
         let isl = tabs.iter().find(|t| t.category == TilingCategory::Islamic).unwrap();
-        assert_eq!(isl.cards.len(), 31, "the Islamic tab holds the 31 primary-Islamic cards");
+        assert_eq!(isl.cards.len(), 32, "the Islamic tab holds the 32 primary-Islamic cards");
         let (mut o_classic, mut o_girih, mut o_hankin, mut o_najm) =
             (0usize, 0usize, 0usize, 0usize);
         for c in &isl.cards {
@@ -1390,7 +1392,7 @@ mod tests {
         }
         assert_eq!(o_classic, 6, "on-tab classic");
         assert_eq!(o_girih, 6, "on-tab girih (the 2 off-tab Darb-i-Imam drop out)");
-        assert_eq!(o_hankin, 16, "on-tab hankin");
+        assert_eq!(o_hankin, 17, "on-tab hankin");
         assert_eq!(o_najm, 3, "on-tab najm");
     }
 
@@ -1436,7 +1438,7 @@ mod tests {
             vec![
                 ("§1 — Classic compositions", 6),
                 ("§2 — Girih tiles", 6),
-                ("§3 — Hankin constructions", 16),
+                ("§3 — Hankin constructions", 17),
                 ("§4 — Najm templates", 3),
             ],
             "exactly four contiguous runs in first-appearance order"

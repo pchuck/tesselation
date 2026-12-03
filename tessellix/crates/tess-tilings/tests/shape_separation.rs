@@ -16,7 +16,7 @@
 //! * the one catalogued over-capacity tiling (`girih-star-cross`, 536
 //!   distinct similarity classes in its default window — per-instance
 //!   girih strap geometry) shares tones by construction;
-//! * the 45 tilings that collapsed under the old key are enumerated with
+//! * the 46 tilings that collapsed under the old key are enumerated with
 //!   their old vertex-count class count and their new geometric class
 //!   count, which the sweep must reproduce exactly.
 //!
@@ -159,13 +159,14 @@ fn shape_class_is_invariant_under_similarity_of_real_tiles() {
     }
 }
 
-/// The collapsed census: the 45 tilings whose distinct shapes the old
+/// The collapsed census: the 46 tilings whose distinct shapes the old
 /// vertex-count key merged, with the old key's class count and the new
 /// key's geometric class count in the default preview window (the
 /// derived pin list; re-derive with this file's sweep if the registry
 /// or engines change).
-const COLLAPSED: [(&str, usize, usize); 45] = [
+const COLLAPSED: [(&str, usize, usize); 46] = [
         ("ah-col-20-80", 2, 4),
+        ("ah-col-35-60", 2, 4),
         ("alcove-cut-grid", 1, 3),
         ("ammann-beenker", 2, 3),
         ("andritz-bowtie-hexagon", 1, 2),
