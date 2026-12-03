@@ -79,15 +79,15 @@ pub struct ExpEntry {
     pub status: &'static str,
 }
 
-/// The curated surface (6 entries, post-2026-12-01 curation + the
-/// prototype-1, prototype-2 and prototype-3 postings): the duplicate
-/// postings were removed by their ruling, and the pane was rebuilt from
-/// this minimal residue — the three possibly-original entries named by
-/// the user (the penrose motif × vertex-orbits composition, the armchair
-/// three-machinery triple, the hat highlight-reflected triple), plus
-/// the three from-scratch postings (`exp-girih-qp-interleave`,
-/// prototype-1, `exp-theta-search-hex-two-point`, prototype-2, and
-/// `exp-pic-bands-d90`, prototype-3).
+/// The curated surface (4 entries, post-2026-12-01 curation + the
+/// prototype-1 posting): the duplicate postings were removed by their
+/// ruling, and the pane was rebuilt from this minimal residue — the
+/// three possibly-original entries named by the user (the penrose
+/// motif × vertex-orbits composition, the armchair three-machinery
+/// triple, the hat highlight-reflected triple), plus the one
+/// from-scratch posting (`exp-girih-qp-interleave`, prototype-1). The
+/// prototype-2 and prototype-3 postings were removed by the 2026-12-02
+/// user evaluation ruling.
 /// Measurement values quoted in the notes are the cited reports' numbers at
 /// their capture size; the gallery renders
 /// (`.scratch/experimental-tab/gallery/`) are reference renders, not
@@ -203,80 +203,6 @@ pub const ENTRIES: &[ExpEntry] = &[
                480×480: 409,208 B / 2,434 paths — 7.8× the 52,339 B / 296 \
                plain-medallion baseline, 9.3% d-shape overlap vs that \
                baseline (226/2434), 0% vs the bare card.",
-        status: EXPERIMENTAL_STATUS,
-    },
-    // --- p2-entry: the prototype-2 posting — the θ-search v2 census
-    // winner on the two-point freedom axis: leaderboard row
-    // tp-hex-ref0 (hankin-hex-two-point, parent 30°/0.5, refined rank 0)
-    // re-validated at 480×480 (.scratch/pane-rebuild/p2-entry/REPORT.md).
-    ExpEntry {
-        id: "exp-theta-search-hex-two-point",
-        title: "θ-search-selected two-point weave — leaderboard tp-hex-ref0",
-        tiling: "hankin-hex-two-point",
-        flags: "--strapwork 45 --two-point-theta 25.000252506123434 \
-                --two-point-delta 0.5997627517420715 --decoration outline",
-        provenance: "exp-theta-search-hex-two-point — .scratch/pane-rebuild/p2-entry/REPORT.md",
-        origin: "Selected by the landed θ-search v2 objective (band \
-                 balance B + crossing density D; M177/M255/M263 \
-                 machinery) over the documented two-point freedom set — \
-                 leaderboard row tp-hex-ref0 (parent 30°/0.5) at the \
-                 sha256-pinned artifact; the winning point's pattern is \
-                 not a published render; inherited: the two-point \
-                 θ-freedom engine (M99 lineage) and the published \
-                 hankin-hex-two-point substrate (Kaplan, dissertation \
-                 Fig. 3.6).",
-        note: "Unproven — posted for the user's full-resolution \
-                evaluation. Winner card: B=0.836901200983532, D=0.0, \
-                score_v2=17.309879901646795; 480×480 census: 2,929,434 B \
-                / 17,532 paths / 106 distinct d-shapes; two-run \
-                byte-identical (md5 9132b29f4b4f4dbca11b64db05a57a92); \
-                vs the carrier's classic-outline render: 18.5% multiset \
-                / 3.3% set d-shape overlap, 100 novelty shapes. \
-                Honest-refusal context: the square-variant rows \
-                tp-sq-ref0/tp-sq-ref1 refuse at CLI parse (δ_frac \
-                −7.33e-05 outside [0,1]) — recorded, not clamped. The \
-                canvas shows the classic δ=45 wall map with outline \
-                decoration; the winning θ/δ point is export-only on \
-                both surfaces (no canvas re-renders θ-freedom points).",
-        status: EXPERIMENTAL_STATUS,
-    },
-    // --- p3-entry: the prototype-3 posting — the census-selected
-    // FILL-class bands render (the 3-tone face paint on the wall map,
-    // the visual counterpoint to P1/P2's outline weaves) on
-    // pic-3-6-3-6, the survey-verified Eulerian-passing substrate at
-    // δ = 90 with the perfect 1:1 face split
-    // (.scratch/pane-rebuild/p3-entry/REPORT.md).
-    ExpEntry {
-        id: "exp-pic-bands-d90",
-        title: "pic-3-6-3-6 strapwork-bands interleave, δ=90 classic",
-        tiling: "pic-3-6-3-6",
-        flags: "--strapwork 90 --strapwork-bands --palette classic",
-        provenance: "exp-pic-bands-d90 — .scratch/pane-rebuild/p3-entry/REPORT.md",
-        origin: "Composed fill-class render on pic-3-6-3-6 — the \
-                 survey-verified Eulerian-passing substrate (nearest \
-                 miss banked: girih-star-cross, 193 odd-degree \
-                 vertices); δ = 90° and the classic palette selected \
-                 by the banked census [.scratch/pane-rebuild/\
-                 p3-census/RESULTS.md], not copied from a published \
-                 figure; inherited: strapwork-bands machinery, \
-                 palette machinery (M249), and the published \
-                 pic-3-6-3-6 substrate.",
-        note: "Unproven — posted for the user's full-resolution \
-                evaluation. 480×480 census: 365,569 B / 2,546 paths / \
-                md5 05fb5cab40f31d53921cd7ecc1d8ceb3 (two-run \
-                byte-identical); face classes 1,273 lapis star + \
-                1,273 ochre petal + 1 paper rect; 0.0% d-shape overlap \
-                vs the bare substrate (the δ=60 and δ=90 d-shape \
-                populations are fully disjoint — the honeycomb δ-free \
-                law does NOT extend to 3.6.3.6). B′ = 1.0000 is a \
-                TEXT-ONLY PROXY (1 − CV over per-class path counts), \
-                NOT the true M177 face-width objective. Eulerian \
-                honesty: --strapwork-bands refuses on every other \
-                surveyed Islamic substrate (hexagram 22,240/11,200 \
-                odd at δ45/75; pic-3-6-3-6 itself 11,200/11,280 odd \
-                at δ45/75; girih-star-cross 193 odd) — only δ = 60 \
-                and δ = 90 render here; this card exists BECAUSE the \
-                substrate's wall map closes at those angles.",
         status: EXPERIMENTAL_STATUS,
     },
 ];
@@ -735,19 +661,19 @@ mod tests {
         status: EXPERIMENTAL_STATUS,
     };
 
-    /// This surface's OWN count assert: the pane lists exactly 6
+    /// This surface's OWN count assert: the pane lists exactly 4
     /// curated entries with these stable ids, in this order (the
     /// post-2026-12-01 curation residue — the duplicate postings were
     /// removed by their ruling, the pane was rebuilt from that minimal
-    /// set, and the three from-scratch postings — prototype-1
-    /// `exp-girih-qp-interleave`, prototype-2
-    /// `exp-theta-search-hex-two-point` and prototype-3
-    /// `exp-pic-bands-d90` — were appended in order).
+    /// set, and the prototype-1 posting `exp-girih-qp-interleave` was
+    /// appended; the prototype-2 θ-search and prototype-3 bands
+    /// postings were removed by the 2026-12-02 user evaluation
+    /// ruling).
     /// Separate from — and never merged into — the built-ins census.
     /// Updated at every posting/drop micro-landing.
     #[test]
     fn entry_count_and_ids() {
-        assert_eq!(entries().len(), 6);
+        assert_eq!(entries().len(), 4);
         let ids: Vec<&str> = entries().iter().map(|e| e.id).collect();
         assert_eq!(
             ids,
@@ -756,8 +682,6 @@ mod tests {
                 "exp-armchair-mw-insets-orbits",
                 "exp-hat-hl-outline-orbits",
                 "exp-girih-qp-interleave",
-                "exp-theta-search-hex-two-point",
-                "exp-pic-bands-d90",
             ]
         );
     }
@@ -856,7 +780,7 @@ mod tests {
         );
     }
 
-    /// The pane parser understands EVERY posted entry's flags: all 6
+    /// The pane parser understands EVERY posted entry's flags: all 4
     /// live entries parse Ok (the vocabulary parse covers the table;
     /// the tess-tui parity test additionally pins field agreement with
     /// the CLI's `parse_export` per entry).
@@ -1049,13 +973,15 @@ mod tests {
         );
     }
 
-    /// The θ-freedom tokens (prototype-2's posting vocabulary): both
+    /// The θ-freedom tokens (prototype-2's posting vocabulary; that
+    /// pane entry was removed by the 2026-12-02 user evaluation ruling —
+    /// the parse machinery stays and this test is its vector): both
     /// parse with the CLI's own value laws (theta finite; delta finite
     /// in [0.0, 1.0] — the engine range, never clamped), refuse
     /// malformed values by NAME, and caption export-only on BOTH
     /// surfaces at full float precision (neither canvas re-renders the
-    /// θ-freedom point). The entry's exact flags are the test vector —
-    /// the caption text they produce is the pane's honest remainder.
+    /// θ-freedom point). The literal flag string is the test vector —
+    /// the caption text it produces is the pane's honest remainder.
     #[test]
     fn pane_flags_two_point_tokens() {
         const FLAGS: &str = "--strapwork 45 --two-point-theta 25.000252506123434 \

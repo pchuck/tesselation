@@ -7198,54 +7198,10 @@ mod tests {
         assert_eq!(gui.strapwork, Some(54.0), "the delta-driven wall-map angle");
         assert_eq!(gui.strapwork_delta_deg, 54.0);
         assert!(!gui.tile_marks && !gui.prototile_insets && !gui.strapwork_bands);
-        // Walk → the next entry (exp-theta-search-hex-two-point,
-        // prototype-2, fifth of the six curated): the fused-weave
-        // pair drops back to off, and the delta-driven wall map
-        // applies at the entry's angle (--strapwork 45 drives the
-        // canvas wall map and records the twin's angle);
-        // --decoration outline is canvas-live. The two-point θ/δ pair
-        // is export-only on the GUI too (neither canvas re-renders
-        // the θ-freedom point) — no state applies.
-        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
-        assert_eq!(gui.exp_render, Some(id_pos("exp-theta-search-hex-two-point")));
-        assert!(!gui.highlight_reflected && !gui.large_tile_outline);
-        assert_eq!(
-            gui.decoration,
-            Some(tess_core::strapwork::Decoration::Outline),
-            "the decoration arm applies"
-        );
-        assert_eq!(gui.strapwork, Some(45.0), "the delta-driven wall-map angle");
-        assert_eq!(gui.strapwork_delta_deg, 45.0);
-        assert!(!gui.medallion_weave && gui.interstitial_weave.is_none());
-        assert!(!gui.motif.is_some() && !gui.vertex_orbits && !gui.dual_overlay);
-        assert!(!gui.tile_marks && !gui.prototile_insets && !gui.strapwork_bands);
-        // Walk → the LAST entry (exp-pic-bands-d90, prototype-3): the
-        // θ-freedom state drops, and the strapwork-bands twin applies
-        // on the canvas with its own angle + palette (canvas-live: the
-        // 3-tone face paint over the wall map; --strapwork 90 drives
-        // the twin, --palette classic is the classic table). No other
-        // arm applies, and the plain --strapwork stays None — the
-        // twin owns its contact angle in its own slot.
-        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
-        assert_eq!(gui.exp_render, Some(id_pos("exp-pic-bands-d90")));
-        assert!(!gui.highlight_reflected && !gui.large_tile_outline);
-        assert!(gui.strapwork_bands, "the bands twin applies on the canvas");
-        assert_eq!(gui.strapwork_delta_deg, 90.0, "the entry's δ drives the twin");
-        assert_eq!(
-            gui.strapwork_palette,
-            tess_core::svg::Palette::Classic,
-            "the entry's --palette classic reaches the canvas"
-        );
-        assert!(gui.decoration.is_none());
-        assert!(!gui.medallion_weave && gui.interstitial_weave.is_none());
-        assert!(!gui.motif.is_some() && !gui.construction_lines && !gui.symmetry_overlay);
-        assert!(!gui.vertex_orbits && !gui.dual_overlay);
-        assert!(!gui.tile_marks && !gui.prototile_insets);
-        assert_eq!(gui.strapwork, None, "the twin owns the wall-map angle slot");
         // A final Right wraps to the FIRST entry
-        // (exp-penrose-motif22e-orbits): the bands twin's state drops
-        // off, and the delta-driven motif arm applies (motif 22e +
-        // vertex-orbits; --strapwork 60 drives the wall map and
+        // (exp-penrose-motif22e-orbits): the fused-weave pair's state
+        // drops off, and the delta-driven motif arm applies (motif
+        // 22e + vertex-orbits; --strapwork 60 drives the wall map and
         // records the twin's angle).
         pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
         assert_eq!(gui.exp_render, Some(id_pos("exp-penrose-motif22e-orbits")));
@@ -7256,44 +7212,16 @@ mod tests {
         assert_eq!(gui.strapwork_delta_deg, 60.0);
         assert!(!gui.medallion_weave && gui.interstitial_weave.is_none());
         assert!(!gui.tile_marks && !gui.prototile_insets && !gui.strapwork_bands);
-        // Walk back ×4: penrose wraps to the LAST entry
-        // (exp-pic-bands-d90 — the motif arm's state drops, the bands
-        // twin re-applies at the entry's δ = 90° classic), then →
-        // theta (the wall map + decoration re-apply at 45°, the bands
-        // twin drops), then → girih (the fused-weave pair re-applies),
-        // then → hat: the aperiodic pair returns, and the walk
-        // re-applies the entry's flags — the motif arm's state stays
+        // Walk back ×2: penrose wraps to the LAST entry
+        // (exp-girih-qp-interleave — the motif arm's state drops, the
+        // fused-weave pair re-applies at the entry's δ = 54°), then →
+        // hat: the aperiodic pair returns, and the walk re-applies the
+        // entry's flags — the motif arm's state stays
         // dropped (hat carries no motif), while vertex-orbits STAYS:
         // the hat entry's own flags include --vertex-orbits.
         pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
-        assert_eq!(gui.exp_render, Some(id_pos("exp-pic-bands-d90")));
-        assert!(!gui.highlight_reflected && !gui.large_tile_outline);
-        assert!(gui.strapwork_bands, "the bands twin re-applies on the walk");
-        assert_eq!(gui.strapwork_delta_deg, 90.0, "the entry's δ re-applies");
-        assert_eq!(
-            gui.strapwork_palette,
-            tess_core::svg::Palette::Classic,
-            "the entry's palette re-applies"
-        );
-        assert!(gui.decoration.is_none());
-        assert!(!gui.medallion_weave && gui.interstitial_weave.is_none());
-        assert!(!gui.motif.is_some() && !gui.vertex_orbits, "the motif arm's state drops");
-        assert_eq!(gui.strapwork, None, "the twin owns the wall-map angle slot");
-        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
-        assert_eq!(gui.exp_render, Some(id_pos("exp-theta-search-hex-two-point")));
-        assert!(!gui.highlight_reflected && !gui.large_tile_outline);
-        assert_eq!(
-            gui.decoration,
-            Some(tess_core::strapwork::Decoration::Outline),
-            "the decoration re-applies on the walk"
-        );
-        assert_eq!(gui.strapwork, Some(45.0), "the wall-map angle re-applies");
-        assert_eq!(gui.strapwork_delta_deg, 45.0, "the twin's angle follows the entry");
-        assert!(!gui.medallion_weave && gui.interstitial_weave.is_none());
-        assert!(!gui.strapwork_bands, "the bands twin drops off at the θ entry");
-        assert!(!gui.motif.is_some() && !gui.vertex_orbits, "the motif arm's state drops");
-        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
         assert_eq!(gui.exp_render, Some(id_pos("exp-girih-qp-interleave")));
+        assert!(!gui.highlight_reflected && !gui.large_tile_outline);
         assert!(gui.medallion_weave, "the weave pair re-applies on the walk");
         assert_eq!(
             gui.interstitial_weave.as_deref(),
@@ -7302,7 +7230,9 @@ mod tests {
         );
         assert_eq!(gui.strapwork, Some(54.0));
         assert!(gui.decoration.is_none(), "the decoration arm's state drops");
+        assert!(gui.motif.is_none(), "the motif arm's state drops");
         assert!(!gui.vertex_orbits, "the girih entry carries no --vertex-orbits");
+        assert!(!gui.strapwork_bands, "the bands twin never re-applies");
         pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
         assert!(gui.highlight_reflected && gui.large_tile_outline);
         assert!(gui.motif.is_none(), "the motif arm's state drops");
@@ -7489,118 +7419,6 @@ mod tests {
         assert_ne!(
             plan_60, plan_75,
             "the wall maps at 60° and 75° are different plans"
-        );
-    }
-
-    /// The P3 canvas-side pin (the pane entry `exp-pic-bands-d90`, the
-    /// M277 shape): the pane-carried state — `pic-3-6-3-6` substrate,
-    /// the bands twin at the entry's δ = 90 (the survey-verified
-    /// Eulerian-clean angle for this substrate), the classic palette —
-    /// re-plans the wall map on the canvas (δ is geometry: it enters
-    /// the RenderKey) and paints the fused face layer through the
-    /// shared `face_paint_rgb` law. The census winner (480×480 export,
-    /// 1,273 lapis star faces / 1,273 ochre petal faces) shows up here
-    /// as the appended mesh tail: BOTH face classes are painted, and
-    /// the split stays close to the census's 1:1. The canvas window is
-    /// a different region than the export, so this is a ratio floor,
-    /// not a count pin — the byte pins live in
-    /// `tess-tilings/tests/pic_bands_p3.rs`. A non-Eulerian-clean
-    /// angle would surface a centered error and zero face meshes — the
-    /// `expect("…Eulerian-clean…")` would fail.
-    #[test]
-    fn bands_p3_entry_canvas_paints_both_face_classes() {
-        fn walk(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
-            match shape {
-                egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
-                s => out.push(s.clone()),
-            }
-        }
-        let pass = |gui: &mut super::GuiApp| -> Vec<egui::Shape> {
-            let ctx = egui::Context::default();
-            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
-            let input = egui::RawInput {
-                screen_rect: Some(screen),
-                ..Default::default()
-            };
-            let out = ctx.run(input, |ctx| gui.draw_canvas(ctx));
-            let mut shapes = Vec::new();
-            for cs in &out.shapes {
-                walk(&cs.shape, &mut shapes);
-            }
-            shapes
-        };
-        let (sr, sg, sb) = super::paint::rgb(tess_core::svg::DECOR_FACE_STAR);
-        let (or_, og, ob) = super::paint::rgb(tess_core::svg::DECOR_BAND);
-        let star = egui::Color32::from_rgb(sr, sg, sb);
-        let ochre = egui::Color32::from_rgb(or_, og, ob);
-
-        // The entry's substrate (the published pic-3-6-3-6 card —
-        // Hankin PIC sixfold khatam) at the pane's canonical view.
-        let mut gui = super::GuiApp::new();
-        gui.app.select_id("pic-3-6-3-6");
-        gui.app.reset_view();
-        gui.app.set_param_value(
-            tess_core::params::ParamId::new("scale"),
-            tess_core::params::ParamValue::Float(2.0),
-        );
-        gui.app.viewport.zoom = 120.0;
-        let off = pass(&mut gui);
-        let misses_off = gui.render_cache_misses;
-
-        // The pane-open state for the entry: bands on at the entry's
-        // δ = 90, classic palette (the entry's own flags).
-        gui.strapwork_bands = true;
-        gui.strapwork_delta_deg = 90.0;
-        gui.strapwork_palette = tess_core::svg::Palette::Classic;
-        let on = pass(&mut gui);
-        assert_eq!(
-            gui.render_cache_misses,
-            misses_off + 1,
-            "the pane-carried δ re-plans the wall map"
-        );
-        let plan = gui
-            .render_cache
-            .as_ref()
-            .unwrap()
-            .strapwork
-            .as_ref()
-            .expect("the wall map is computed on the canvas")
-            .as_ref()
-            .expect("pic-3-6-3-6 is Eulerian-clean at the entry's δ = 90")
-            .clone();
-        assert!(!plan.faces.is_empty(), "the plan carries faces to paint");
-
-        // The face mesh layer is a pure tail appended after the base
-        // tiling shapes (the append law).
-        let count_color = |shapes: &[egui::Shape], color: egui::Color32| -> usize {
-            shapes[off.len()..]
-                .iter()
-                .filter_map(|s| match s {
-                    egui::Shape::Mesh(m) => Some(m.vertices.iter().map(|v| v.color)),
-                    _ => None,
-                })
-                .flatten()
-                .filter(|c| *c == color)
-                .count()
-        };
-        let n_star = count_color(&on, star);
-        let n_ochre = count_color(&on, ochre);
-        assert!(
-            n_star > 0,
-            "classic: class-0 (star) faces paint lapis on the canvas"
-        );
-        assert!(
-            n_ochre > 0,
-            "classic: class-1 (petal) faces paint ochre on the canvas"
-        );
-        // The census's population split is exactly 1:1; the canvas
-        // region differs (boundary clipping), so the floor is a ratio:
-        // the larger class may out-number the smaller by at most 30%.
-        let (lo, hi) = (n_star.min(n_ochre), n_star.max(n_ochre));
-        assert!(
-            hi <= lo + lo / 3,
-            "the canvas face split drifted from the census's 1:1: \
-             star={n_star} ochre={n_ochre}"
         );
     }
 
