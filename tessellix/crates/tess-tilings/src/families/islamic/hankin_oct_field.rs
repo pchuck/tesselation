@@ -1,0 +1,234 @@
+//! AH-O — "Orthogonal octagon grid with extended rays": `ah-oct-45`,
+//! `ah-oct-60` and `ah-oct-30` (Hankin θ-field, extended rays).
+//!
+//! USER DIRECTIVE 2026-12-03: place regular octagons (side 1) in an
+//! orthogonal/rectangular grid — leaving a secondary pattern of smaller
+//! squares at the corner of each octagon — and "extend" the rays both
+//! inside the octagon (until they meet other rays) and outside it (at
+//! the edges at a multiple of 45°) until a ray meets a ray from an
+//! adjacent octagon.
+//!
+//! The octagons + corner squares ARE the classic truncated-square tiling
+//! 4.8.8 (already the `hankin-4-8-8-*` substrate family); the NEW part
+//! is the ray law: rays leave the substrate and interlace across it.
+//! That law is realized by the engine entry [`hankin::build_cells_ray_lines`]
+//! (this job's machinery): every edge midpoint of every octagon instance
+//! fires its two Hankin rays plus their colinear OUTWARD continuations,
+//! and a ray runs until it meets a ray anywhere on the plane (global
+//! greedy pairing, no tile-boundary clipping). The emitted cells are the
+//! faces of the global arrangement merged one per lattice orbit —
+//! plane-wide straps, no edge classification (see the engine doc for
+//! the full-line equivalence).
+//!
+//! ## Substrate geometry (fully derived — pinned in the kit)
+//!
+//! Regular octagon, side 1, centered at the cell center (L/2, L/2) with
+//! **L = 1+√2**; lattice basis [(L,0),(0,L)] (square, |det| = L² =
+//! 3+2√2). Vertices (±1/2, ±(1/2+1/√2)) and (±(1/2+1/√2), ±1/2),
+//! translated to the cell — byte-reused from the registered
+//! `hankin-4-8-8` substrate class-0 tile. The 4 axis-parallel edges are
+//! shared edge-to-edge with the N/S/E/W neighbor octagons; the 4
+//! diagonal edges (directions 45°/135°) bound the **gap squares** — side
+//! 1, rotated 45°, one at each corner where four octagons meet (the
+//! directive's "smaller squares"). Per lattice cell: 1 octagon (area
+//! 2(1+√2)) + 1 gap square (area 1); **Σ = 3+2√2 = L² = |det| EXACT**.
+//! Vertex config 4.8.8 (two octagons + one square per vertex:
+//! 135°+135°+90° = 360°).
+//!
+//! ## The θ register and the convention trap
+//!
+//! The engine's `theta_e_deg` is the ray angle measured from the edge
+//! NORMAL (θe = 0 side-bisects; the `hankin-4-8-8` cards pass
+//! θe = 22.5° for Kaplan's θK = 67.5°, i.e. θK = 90° − θe). **The card
+//! labels carry θe** — the brief's register: at θ = 60 the two ray lines
+//! through a shared axis midpoint meet at 2θ = 120°/60° (measured), the
+//! brief's "θ=60 X-crossing"; at θ = 30 they meet at 60°/120°, the
+//! brief's "θ=30 wide-X". The gap squares fire NO rays of their own
+//! (primary reading): they are crossed by octagon rays only.
+//!
+//! At a shared axis edge both owners fire at the same midpoint; the
+//! neighbor's inward ray is the exact colinear negation of our outward
+//! continuation (its CCW traversal reverses t, bit-exact sign-flipped
+//! products), so the engine's midpoint-slot dedup merges them into ONE
+//! ray: continuous straps with no kink and no special case. At a
+//! diagonal edge the outward continuation crosses the gap square and
+//! stops at its first meeting. Measured orbit inventories (kit pins):
+//!
+//! | θ  | centered (octagon) face | axis-midpoint faces | gap-square face |
+//! |----|-------------------------|---------------------|-----------------|
+//! | 45 | 16-gon, area 2+√2       | 4 × 5-gon, 1/8+√2/4 | 4-gon, area **exactly 1/2** — the axis-aligned square inscribed in the gap square (side 1/√2), the directive's secondary pattern reappearing in the ornament |
+//! | 60 | 16-gon                  | 4 × 6-gon (X at 120°/60°) | 8-gon, clipped by four X vertices inside the gap |
+//! | 30 | 16-gon                  | 4 × 6-gon (X at 60°/120°) | 8-gon, clipped |
+//!
+//! All three registers close: the global pairing is COMPLETE at every
+//! angle (every ray meets a ray), six orbit faces per lattice cell, and
+//! Σ orbit areas = |det| within 2 ulp at patch k = 3 (engine witness;
+//! the patch grows k = 3..=6 and an angle that never closes would panic
+//! loudly, never silently bypassed).
+//!
+//! ## Symmetry (p4m — argument, not a numerical probe)
+//!
+//! The construction preserves the square-lattice translations; the
+//! octagon center (L/2, L/2) carries 8-fold local dihedral symmetry
+//! inherited from the substrate with uniform θ; every substrate mirror
+//! and rotation maps edge midpoints to edge midpoints with the same θ,
+//! hence the global segment set to itself — the full p4m of the 4.8.8
+//! substrate survives. Consistent with the registered `hankin-4-8-8`
+//! declaration (p4m, Square).
+//!
+//! ## Origin (honest label)
+//!
+//! Pillar-3 creative composition on the user's directive: a NEW ray law
+//! (cross-boundary extended rays on the 4.8.8 substrate) realized by the
+//! NEW engine entry `build_cells_ray_lines` (this job's machinery). The
+//! substrate table, the greedy pairing cost law and the arrangement
+//! pipeline are inherited Hankin/Kaplan machinery. The full-line
+//! equivalence argument and the three θ registers are this card's own.
+//! Unproven: no published validation exists for these cards.
+
+use tess_core::TilingCategory;
+use tess_core::geometry::Vec2;
+use tess_core::symmetry::{LatticeKind, WallpaperGroup};
+use tess_core::view::ColorMode;
+
+use crate::hankin;
+use crate::hankin::HankinReport;
+use crate::lattice::{similarity_map, Cell, LatticeTiling, SeedPattern, SIMILARITY_PARAMS};
+
+use super::hankin_4_8_8::TILE_0 as TILE_OCT;
+
+/// L = 1+√2 (nearest double).
+pub const L: f64 = 2.414213562373095;
+
+/// Engine field angle of card `ah-oct-45`.
+pub const THETA_45: f64 = 45.0;
+/// Engine field angle of card `ah-oct-60`.
+pub const THETA_60: f64 = 60.0;
+/// Engine field angle of card `ah-oct-30`.
+pub const THETA_30: f64 = 30.0;
+
+/// Template tiles in canonical class order: the single octagon class at
+/// its in-cell position (the gap squares are crossed by octagon rays
+/// only and carry no rays of their own).
+pub(crate) fn tiles() -> Vec<&'static [Vec2]> {
+    vec![&TILE_OCT]
+}
+
+/// Supercell lattice basis [(L, 0), (0, L)] (square, |det| = 3+2√2).
+const LATTICE: [Vec2; 2] = [Vec2::new(L, 0.0), Vec2::new(0.0, L)];
+
+/// Build the supercell cells from one engine field angle (degrees,
+/// uniform over all octagon edges) via the EXTENDED-ray entry: every
+/// midpoint's rays continue across the substrate until they meet a ray
+/// from an adjacent octagon, and the emitted cells are the merged faces
+/// of the global arrangement, one per lattice orbit, seeded by
+/// congruence cluster. The returned [`HankinReport`] is the per-class
+/// scaffold report (the classic per-tile pairing on the in-cell
+/// octagon).
+pub fn cells_for_angle(theta_e_deg: f64) -> (Vec<Cell>, HankinReport) {
+    let tiles = tiles();
+    hankin::build_cells_ray_lines(&tiles, &[theta_e_deg], 0.0, LATTICE)
+}
+
+fn card(
+    theta_e: f64,
+    id: &'static str,
+    name: &'static str,
+    description: &'static str,
+) -> LatticeTiling {
+    let (cells, report) = cells_for_angle(theta_e);
+    debug_assert!(
+        report.complete,
+        "hankin_oct_field: pairing incomplete for {id}"
+    );
+    debug_assert!(
+        report
+            .per_tile
+            .iter()
+            .all(|t| (t.area_sum - t.tile_area).abs() < 1e-9),
+        "hankin_oct_field: face partition inexact for {id}"
+    );
+    LatticeTiling {
+        id,
+        name,
+        description,
+        lattice: LATTICE,
+        cells,
+        offset: Vec2::ZERO,
+        group: WallpaperGroup::P4m,
+        lattice_kind: LatticeKind::Square,
+        category: TilingCategory::Islamic,
+        secondary: &[],
+        seed_pattern: SeedPattern::Uniform,
+        params: &SIMILARITY_PARAMS,
+        make_map: similarity_map,
+        color_mode: ColorMode::Pattern,
+    }
+}
+
+/// The AH-O card `ah-oct-45`: octagons on the square lattice
+/// ⟨(L,0),(0,L)⟩, all edges at engine field angle θ = 45° (Kaplan
+/// θK = 45°, δ = 0), rays extended across the substrate — the gap
+/// squares carry an inscribed axis-aligned square of side 1/√2 (orbit
+/// areas 2+√2, 4 × (1/8+√2/4), 1/2).
+pub fn ah_oct_45() -> LatticeTiling {
+    card(
+        THETA_45,
+        "ah-oct-45",
+        "Extended-ray Hankin θ-field on the orthogonal octagon grid (45)",
+        "Orthogonal octagon grid (4.8.8 substrate, side-1 octagons, square lattice basis [(1+√2,0),(0,1+√2)]) with every edge midpoint's Hankin rays EXTENDED across the substrate: each ray runs until it meets a ray of an adjacent octagon (global greedy pairing, no tile clipping, δ = 0, uniform engine field angle θ = 45°). Shared axis-edge midpoints emit continuous straps (the neighbor's inward ray is the colinear continuation); the diagonal-edge crossings inscribe an axis-aligned square of side 1/√2 in every gap square. Six orbit faces per cell (16-gon 2+√2, four axis pentagons 1/8+√2/4, gap square 1/2); Σ orbit areas = |det| exactly.",
+    )
+}
+
+/// The AH-O card `ah-oct-60`: uniform θ = 60° — X-crossings at every
+/// shared axis midpoint (the ray lines meet at 2θ = 120°/60°) and facing
+/// midpoints' outward continuations meeting inside the gap squares
+/// (orbit areas: centered 16-gon, four axis hexagons, clipped gap
+/// 8-gon).
+pub fn ah_oct_60() -> LatticeTiling {
+    card(
+        THETA_60,
+        "ah-oct-60",
+        "Extended-ray Hankin θ-field on the orthogonal octagon grid (60)",
+        "Orthogonal octagon grid (4.8.8 substrate, side-1 octagons, square lattice basis [(1+√2,0),(0,1+√2)]) with every edge midpoint's Hankin rays EXTENDED across the substrate (global greedy pairing, no tile clipping, δ = 0, uniform engine field angle θ = 60°): X-crossings at every shared axis-edge midpoint (the ray lines meet at 120°/60°) and the gap square is clipped by its facing midpoints' outward continuations. Six orbit faces per cell; Σ orbit areas = |det| exactly.",
+    )
+}
+
+/// The AH-O card `ah-oct-30`: uniform θ = 30° — acute register, wide
+/// X crossings (2θ = 60°/120°) at the shared midpoints.
+pub fn ah_oct_30() -> LatticeTiling {
+    card(
+        THETA_30,
+        "ah-oct-30",
+        "Extended-ray Hankin θ-field on the orthogonal octagon grid (30)",
+        "Orthogonal octagon grid (4.8.8 substrate, side-1 octagons, square lattice basis [(1+√2,0),(0,1+√2)]) with every edge midpoint's Hankin rays EXTENDED across the substrate (global greedy pairing, no tile clipping, δ = 0, uniform engine field angle θ = 30°): the acute register with wide X crossings (the ray lines meet at 60°/120°) at the shared midpoints and gap-square crossings. Six orbit faces per cell; Σ orbit areas = |det| exactly.",
+    )
+}
+
+/// No-extension baseline (NOT a registered card): the SAME substrate and
+/// angle run through the classic tile-clipped ray-face entry
+/// ([`hankin::build_cells_ray_faces`], M290) — rays stop at the
+/// substrate boundary. The kit renders it to `ah-oct-uniform-*.svg` as
+/// the distinctness baseline: the extension across the substrate is the
+/// differentiator it must show.
+pub fn uniform_baseline(theta_e_deg: f64) -> LatticeTiling {
+    let tiles = tiles();
+    let (cells, _report) =
+        hankin::build_cells_ray_faces(&tiles, &[theta_e_deg], 0.0, LATTICE);
+    LatticeTiling {
+        id: "ah-oct-uniform-baseline",
+        name: "Uniform Hankin θ-field octagon grid (no extension)",
+        description: "Classic tile-clipped (no cross-boundary extension) Hankin θ-field on the same 4.8.8 octagon-grid substrate at the given engine field angle — the kit's distinctness baseline, not a registered card.",
+        lattice: LATTICE,
+        cells,
+        offset: Vec2::ZERO,
+        group: WallpaperGroup::P4m,
+        lattice_kind: LatticeKind::Square,
+        category: TilingCategory::Islamic,
+        secondary: &[],
+        seed_pattern: SeedPattern::Uniform,
+        params: &SIMILARITY_PARAMS,
+        make_map: similarity_map,
+        color_mode: ColorMode::Pattern,
+    }
+}

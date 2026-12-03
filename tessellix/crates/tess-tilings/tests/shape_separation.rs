@@ -237,16 +237,21 @@ const OVER_CAPACITY: [(&str, usize); 1] = [("girih-star-cross", 536)];
 /// (2026-12-02 orchestrator constraint), so these windows share tones
 /// instead. The AH-8 follow-up (AH-8 hsq pair, same ray-only presentation)
 /// adds `ah-hsq-60-60` and `ah-hsq-60-90` to this closed list, matching the
-/// collapsed census entry `ah-hsq-60-60` below. Closed list: any other card
+/// collapsed census entry `ah-hsq-60-60` below. The AHO follow-up (orthogonal
+/// octagon grid, extended rays — same ray-line presentation) adds `ah-oct-60`:
+/// its window's three merged orbit classes (6/8/16-gon faces) land two of them
+/// on one tone; `ah-oct-45` and `ah-oct-30` measured clean (3/3) and none of
+/// the three collapses (old = classes = 3). Closed list: any other card
 /// with a shared tone fails the sweep, and a drift of the shared count here
 /// fails too.
-const PALETTE_COLLISIONS: [(&str, usize); 6] = [
+const PALETTE_COLLISIONS: [(&str, usize); 7] = [
     ("ah-3col-30-45-60", 1),
     ("ah-col-35-60", 1),
     ("ah-col-45-60", 1),
     ("ah-check-45-60", 1),
     ("ah-hsq-60-60", 1),
     ("ah-hsq-60-90", 1),
+    ("ah-oct-60", 1),
 ];
 
 #[test]

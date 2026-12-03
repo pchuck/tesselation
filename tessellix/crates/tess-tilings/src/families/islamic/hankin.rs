@@ -717,6 +717,271 @@ pub fn build_cells_ray_faces(
     panic!("hankin: ray-face orbits never closed to |det| within k = 6");
 }
 
+/// Greedy pairing over a global ray list with NO tile-boundary filter:
+/// candidate meetings are plain forward ray-ray intersections (plus the
+/// colinear head-on branch), a ray pairs once, cost-quantized greedy
+/// order exactly as [`infer_segments`]. Returns the paired segments, the
+/// pair count and whether every ray was used. Private helper of
+/// [`build_cells_ray_lines`]; the registered per-tile path
+/// ([`infer_segments`]) is untouched.
+fn greedy_pair_lines(rays: &[Ray]) -> (Vec<(Vec2, Vec2)>, usize, bool) {
+    let n = rays.len();
+    struct Cand {
+        cost: f64,
+        i: usize,
+        j: usize,
+        q: Option<Vec2>,
+    }
+    let mut cands: Vec<Cand> = Vec::new();
+    for i in 0..n {
+        for j in (i + 1)..n {
+            if rays[i].contact == rays[j].contact {
+                continue; // same midpoint: never paired (shared crossing)
+            }
+            let (a, d1) = (rays[i].start, rays[i].dir);
+            let (b, d2) = (rays[j].start, rays[j].dir);
+            // colinear head-on: one straight segment a->b, cost |a-b|
+            if d1.cross(d2).abs() < TOL && d1.cross(b - a).abs() < TOL {
+                if d1.dot(b - a) > TOL && d2.dot(a - b) > TOL {
+                    cands.push(Cand {
+                        cost: (b - a).length(),
+                        i,
+                        j,
+                        q: None,
+                    });
+                }
+                continue;
+            }
+            let det = d1.cross(d2);
+            if det.abs() < TOL {
+                continue; // parallel: no meeting
+            }
+            let ab = b - a;
+            let t1 = ab.cross(d2) / det;
+            let t2 = ab.cross(d1) / det;
+            if t1 < -TOL || t2 < -TOL {
+                continue;
+            }
+            if t1 < TOL || t2 < TOL {
+                continue; // crossing at a ray start: zero-length edge
+            }
+            let q = a + d1 * t1;
+            let cost = (q - a).length() + (q - b).length();
+            cands.push(Cand {
+                cost,
+                i,
+                j,
+                q: Some(q),
+            });
+        }
+    }
+    // Deterministic greedy order: cost bucket, then candidate indices
+    // (the same rule as `infer_segments`; measured cost classes at the
+    // registered angles are separated far beyond the quantum, and the
+    // exact tie groups permute invarantly — kit gate).
+    cands.sort_by_key(|c| ((c.cost / COST_QUANTUM).round() as i64, c.i, c.j));
+    let mut used = vec![false; n];
+    let mut pairs: Vec<(usize, usize, Option<Vec2>)> = Vec::new();
+    for c in &cands {
+        if used[c.i] || used[c.j] {
+            continue;
+        }
+        used[c.i] = true;
+        used[c.j] = true;
+        pairs.push((c.i, c.j, c.q));
+    }
+    let npairs = pairs.len();
+    let mut segs = Vec::with_capacity(2 * pairs.len());
+    for (i, j, q) in pairs {
+        let a = rays[i].start;
+        let b = rays[j].start;
+        match q {
+            None => segs.push((a, b)),
+            Some(q) => {
+                for p in [a, b] {
+                    if (q - p).length() > TOL {
+                        segs.push((p, q));
+                    }
+                }
+            }
+        }
+    }
+    (segs, npairs, used.into_iter().all(|u| u))
+}
+
+/// Extended-ray (cross-boundary) presentation entry: rays are fired from
+/// every edge midpoint of every lattice instance as **complete straight
+/// lines** — each midpoint carries the two classic Hankin inward rays
+/// (per [`rays_for_tile`], with the same `delta` offset) plus their
+/// colinear OUTWARD continuations (same start, negated direction) — and
+/// a ray runs until it meets another ray, anywhere on the plane, under
+/// the same greedy min-cost pairing as [`infer_segments`] but with no
+/// tile-boundary filter. The renderable cells are the faces of the
+/// global segment arrangement over an empty tile (substrate boundaries
+/// dropped), merged to one representative per lattice orbit.
+///
+/// This realizes the user's rule ("extend the rays inside the octagon
+/// until they meet other rays, and outside the octagon until it meets a
+/// ray from an adjacent octagon") with NO edge-class special-casing:
+/// * A shared axis-parallel edge's midpoint belongs to two instances.
+///   Because the neighbor's CCW traversal reverses the edge direction
+///   (t' = −t exactly, sign-flipped f64 products) the neighbor's inward
+///   ray is the colinear negation of our outward continuation,
+///   bit-identical up to the ~1e-16 midpoint noise: the two rays merge
+///   into ONE slot ray (start within TOL, direction within TOL), so the
+///   strap is continuous with no kink and no special case.
+/// * A diagonal edge faces a gap cell that fires no rays; the outward
+///   continuation crosses the gap and stops at its first meeting with
+///   another instance's continuation (measured: X-crossings inside the
+///   gap squares; at θ = 45° the continuations inscribe an axis-aligned
+///   square of side 1/√2 in each gap square).
+/// Rays at the same midpoint never pair with each other (contact id is
+/// the merged midpoint slot, shared by both owners of a shared edge —
+/// the full-line coincidence above).
+///
+/// Completeness is arithmetic, not visual, exactly as in
+/// [`build_cells_ray_faces`]: one representative face per lattice orbit
+/// keyed by the minimal cyclic anchor of the face's vertex ring in
+/// 1e-6-quantized lattice coordinates (anchored on each vertex in turn,
+/// so translation noise between orbit instances cannot flip the key —
+/// the centroid would sit exactly on a lattice line for the centered
+/// orbits here), representatives' areas summing to |det lattice| to
+/// 1e-12 relative; the patch grows k = 3..=6 until the identity closes,
+/// and an angle whose orbits never close PANICS loudly (reported, never
+/// bypassed). Global pairing must also be complete at the closing k.
+///
+/// `tiles` are the per-class template tiles at their in-cell positions;
+/// `theta_e` the per-class field angle; `lattice` the supercell basis in
+/// cell space. Determinism: pure function of the inputs over sorted
+/// structures and the shared, order-stable engine pipeline.
+pub fn build_cells_ray_lines(
+    tiles: &[&[Vec2]],
+    theta_e: &[f64],
+    delta: f64,
+    lattice: [Vec2; 2],
+) -> (Vec<Cell>, HankinReport) {
+    assert_eq!(
+        tiles.len(),
+        theta_e.len(),
+        "hankin: one field angle per substrate tile class"
+    );
+    let [l1, l2] = lattice;
+    let det = l1.cross(l2);
+    assert!(det.abs() > 1e-12, "hankin: degenerate lattice basis");
+    let uof = |p: Vec2| Vec2::new(p.cross(l2) / det, l1.cross(p) / det);
+    let invu = |u: Vec2| l1 * u.x + l2 * u.y;
+
+    // The per-class engine reports are the unchanged per-tile pairing
+    // (the construction scaffold, exactly as in build_cells_ray_faces).
+    let mut per_tile = Vec::with_capacity(tiles.len());
+    for (tile, &t) in tiles.iter().zip(theta_e) {
+        let (_faces, rep) = tile_faces(tile, t, delta);
+        per_tile.push(rep);
+    }
+
+    for k in 3i64..=6 {
+        // 1. Fire the rays: for every class tile at every lattice
+        //    translate in the ±k box, the 2·n inward rays of
+        //    `rays_for_tile` plus each one's outward continuation.
+        //    Midpoint slots merge starts within TOL (both owners of a
+        //    shared edge agree on the slot), and rays repeat no more
+        //    than once per (slot, direction).
+        let mut slots: Vec<Vec2> = Vec::new();
+        let mut rays: Vec<Ray> = Vec::new();
+        for i in -k..=k {
+            for j in -k..=k {
+                let tr = invu(Vec2::new(i as f64, j as f64));
+                for (tile, &t) in tiles.iter().zip(theta_e) {
+                    let placed: Vec<Vec2> = tile.iter().map(|p| *p + tr).collect();
+                    for r in rays_for_tile(&placed, t, delta) {
+                        for dir in [r.dir, -r.dir] {
+                            let mut slot = None;
+                            for (si, s) in slots.iter().enumerate() {
+                                if (s.x - r.start.x).abs() < TOL
+                                    && (s.y - r.start.y).abs() < TOL
+                                {
+                                    slot = Some(si);
+                                    break;
+                                }
+                            }
+                            let slot = match slot {
+                                Some(s) => s,
+                                None => {
+                                    slots.push(r.start);
+                                    slots.len() - 1
+                                }
+                            };
+                            let dup = rays.iter().any(|q| {
+                                q.contact == slot
+                                    && (q.dir.x - dir.x).abs() < TOL
+                                    && (q.dir.y - dir.y).abs() < TOL
+                            });
+                            if !dup {
+                                rays.push(Ray {
+                                    contact: slot,
+                                    start: r.start,
+                                    dir,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // 2. Global greedy pairing (no tile clipping): every ray runs
+        //    until it meets a ray — inside its own tile, across a shared
+        //    edge, or inside a gap cell.
+        let (segs, _pairs, complete) = greedy_pair_lines(&rays);
+        // 3. Global arrangement of the segments alone (empty tile: no
+        //    boundary curves), then one representative per lattice orbit.
+        let faces = arrangement_faces(&[], &segs);
+        let mut reps: std::collections::BTreeMap<(usize, Vec<(i64, i64)>), (Vec<Vec2>, f64)> =
+            std::collections::BTreeMap::new();
+        for f in faces {
+            let lo = -(k - 1) as f64;
+            if !f.iter().all(|p| {
+                let u = uof(*p);
+                u.x >= lo && u.x < -lo && u.y >= lo && u.y < -lo
+            }) {
+                continue;
+            }
+            // Intrinsic anchor key: the minimal ring of 1e-6-quantized
+            // lattice coordinates taken relative to each vertex in turn.
+            // Anchoring on a vertex (not the centroid) keeps the key
+            // noise-stable for orbits whose centroid sits exactly on a
+            // lattice line (the centered rosette faces here).
+            let n = f.len();
+            let mut best: Option<Vec<(i64, i64)>> = None;
+            for a in 0..n {
+                let pa = uof(f[a]);
+                let seq: Vec<(i64, i64)> = (0..n)
+                    .map(|j| {
+                        let q = uof(f[(a + j) % n]) - pa;
+                        ((q.x * 1e6).round() as i64, (q.y * 1e6).round() as i64)
+                    })
+                    .collect();
+                if best.as_ref().is_none_or(|b| seq < *b) {
+                    best = Some(seq);
+                }
+            }
+            reps.entry((n, best.unwrap()))
+                .or_insert((f.clone(), shoelace(&f).abs()));
+        }
+        // 4. Exact plane-tilness witness + global pairing completeness.
+        let total: f64 = reps.values().map(|(_, a)| a).sum();
+        if (total - det.abs()).abs() <= 1e-12 * det.abs() {
+            assert!(
+                complete,
+                "hankin: extended-ray pairing incomplete at closing patch k = {k}"
+            );
+            let mut out: Vec<Vec<Vec2>> = reps.values().map(|(f, _)| f.clone()).collect();
+            out.sort_by(|a, b| face_cmp(a, b));
+            return assemble_cells(vec![out], per_tile);
+        }
+    }
+    panic!("hankin: ray-line orbits never closed to |det| within k = 6");
+}
+
 /// Faces of one tile under designer-supplied motif segments: the same
 /// arrangement, snapping and canonicalization as [`tile_faces`], minus
 /// the ray inference.
@@ -948,6 +1213,60 @@ mod abs_oracle {
         assert_eq!(inside_big.clipped, 0, "{inside_big:?}");
         // Clipping is exercised: engine rays meet outside their own tile.
         assert!(on_own.clipped > 0, "{on_own:?}");
+    }
+}
+
+#[cfg(test)]
+mod ray_lines {
+    //! The extended-ray entry ([`build_cells_ray_lines`]) on the
+    //! registered 4.8.8 substrate: orbits close at k = 3 with complete
+    //! pairing on all three card angles, the orbit count is the six
+    //! closed forms (centered rosette 16-gon, four axis-midpoint
+    //! pentagons/hexagons, gap-cell face), the Σ witness holds, and the
+    //! emission is deterministic. The card kit
+    //! (`tests/hankin_oct_field.rs`) carries the full gate battery.
+
+    use super::*;
+    use crate::families::islamic::hankin_4_8_8::TILE_0;
+
+    const LATTICE: [Vec2; 2] = [
+        Vec2::new(2.414213562373095, 0.0),
+        Vec2::new(0.0, 2.414213562373095),
+    ];
+
+    fn fingerprint(cells: &[Cell]) -> Vec<u64> {
+        let mut out = Vec::new();
+        for c in cells {
+            out.push(c.seed as u64);
+            out.push(c.poly.pts.len() as u64);
+            for p in &c.poly.pts {
+                out.push(p.x.to_bits());
+                out.push(p.y.to_bits());
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn extended_rays_close_on_all_three_card_angles() {
+        for &theta in &[45.0f64, 60.0, 30.0] {
+            let (cells, rep) = build_cells_ray_lines(&[&TILE_0[..]], &[theta], 0.0, LATTICE);
+            assert!(rep.complete, "theta {theta}: scaffold pairing incomplete");
+            assert_eq!(cells.len(), 6, "theta {theta}: orbit count");
+            let total: f64 = cells.iter().map(|c| c.poly.area()).sum();
+            let det = 2.414213562373095f64 * 2.414213562373095;
+            assert!(
+                (total - det).abs() <= 1e-12 * det,
+                "theta {theta}: Σ orbit areas {total} vs |det| {det}"
+            );
+            // Determinism: the same call twice is bit-identical.
+            let (again, _) = build_cells_ray_lines(&[&TILE_0[..]], &[theta], 0.0, LATTICE);
+            assert_eq!(
+                fingerprint(&cells),
+                fingerprint(&again),
+                "theta {theta}: emission drifted on re-run"
+            );
+        }
     }
 }
 
