@@ -8,7 +8,7 @@ Adding a tiling here touches only this family: `families/islamic.rs`
 `lattice_tilings` entries) plus the new module and its doc row below.
 Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 
-## Implemented (53 tilings)
+## Implemented (56 tilings)
 
 ### 1. Classic compositions
 
@@ -71,6 +71,9 @@ Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 | `ah-oct-45` | Extended-ray Hankin θ-field on the orthogonal octagon grid (45) | p4m | orthogonal octagon grid (side-1 regular octagons, square lattice ⟨(1+√2,0),(0,1+√2)⟩, |det| = 3+2√2) = the 4.8.8 truncated-square substrate (octagon class byte-reused from `hankin-4-8-8`), 45°-rotated gap squares at the four-octagon corners carrying NO rays of their own; every octagon edge midpoint fires its Hankin rays plus colinear OUTWARD continuations, each ray running (global greedy pairing, no tile clipping) until it meets a ray — engine entry `build_cells_ray_lines`; at a shared axis midpoint the neighbor's inward ray is the exact colinear negation of our outward continuation → midpoint-slot dedup merges it into ONE continuous strap; uniform engine field angle θ = 45° (Kaplan θK = 90° − θe = 45°, δ = 0); six orbit faces per lattice cell (centered 16-gon 2+√2 + four axis pentagons 1/8+√2/4 + gap face **exactly 1/2** — the axis-aligned square of side 1/√2 through the gap-square edge midpoints, the directive's secondary square pattern reappearing in the ornament), Σ = 3+2√2 = |det| exactly; scaffold on the in-cell octagon 16 rays / 8 pairs / 9 faces COMPLETE; p4m by the substrate-mirror argument; never clean at δ=60 (odd: 1088 odd vertices at ±5) |
 | `ah-oct-60` | Extended-ray Hankin θ-field on the orthogonal octagon grid (60) | p4m | same substrate and extended-ray law as ah-oct-45 at θ = 60° (Kaplan θK = 30°): X-crossings at every shared axis midpoint (the ray lines meet at 2θ = 120°/60°) and the facing midpoints' outward continuations meeting inside the gap squares; six orbit faces per cell (centered 16-gon 3.896575 + four axis hexagons 0.324469 + clipped gap octagon 0.633975, Σ = |det|; angle runs hexagon 60×3/165×2/210×1, gap octagon 120×4/150×4, 16-gon 120×8/195×8); scaffold 16/8/9 COMPLETE; p4m; never clean at δ=60 (odd: 1088) |
 | `ah-oct-30` | Extended-ray Hankin θ-field on the orthogonal octagon grid (30) | p4m | same substrate and extended-ray law at θ = 30° (Kaplan θK = 60°): the acute register, wide X-crossings (the ray lines meet at 2θ = 60°/120°) at the shared midpoints; six orbit faces per cell (centered 16-gon 2.811411 + four axis hexagons 0.662748 + gap octagon **exactly (√3−1)/2**, Σ = |det|; angle runs hexagon 105×2/120×3/150×1, gap octagon 60×4/210×4, 16-gon 60×8/255×8); scaffold 16/8/9 COMPLETE; p4m; never clean at δ=60 (odd: 1248) |
+| `ah-oct-70` | Extended-ray Hankin θ-field on the orthogonal octagon grid (70) | p4m | same substrate and extended-ray law at θ = 70° (Kaplan θK = 20°): X-crossings at every shared axis midpoint (the ray lines meet at 2θ = 140°/40°) and gap-square crossings; six orbit faces per cell, Σ = |det| exactly; scaffold 16/8/9 COMPLETE; p4m; never clean at δ=60 |
+| `ah-oct-80` | Extended-ray Hankin θ-field on the orthogonal octagon grid (80) | p4m | same substrate and extended-ray law at θ = 80° (Kaplan θK = 10°): the near-normal register, narrow X-crossings at every shared axis midpoint (the ray lines meet at 2θ = 160°/20°) and a strongly clipped gap square; six orbit faces per cell, Σ = |det| exactly; scaffold 16/8/9 COMPLETE; p4m; never clean at δ=60 |
+| `ah-oct-50-70` | Extended-ray Hankin θ-field on the octagon checkerboard (50/70) | p4m | the 4.8.8 octagon grid two-colored by (m+n) mod 2 on its bipartite axis-edge adjacency, on the parity period cell ⟨(2L,0),(L,L)⟩ (L = 1+√2, det = 2(3+2√2)); class 0 octagons fire at engine field angle θ = 50°, class 1 at θ = 70° (δ = 0), gap squares carry no rays of their own; at a midpoint shared by opposite-class octagons the two inward rays are NOT colinear — eight directed arms cross, consecutive-gap multiset {2θa×2, (θb−θa)×4, (180°−2θb)×2} = {100°×2, 40°×2, 20°×4}, no continuous strap; twenty-eight orbit faces per parity cell, Σ = |det| exactly, global greedy pairing complete at the closing patch; p4m (the checkerboard keeps the octagon grid's p4m point symmetry) |
 
 ### 4. Najm templates
 
@@ -1210,6 +1213,9 @@ Each member's full specification — algorithm, exact geometry, verification, so
 - [`ah-oct-45`](../tilings/ah-oct-45.md) — Extended-ray Hankin θ-field on the orthogonal octagon grid (45)
 - [`ah-oct-60`](../tilings/ah-oct-60.md) — Extended-ray Hankin θ-field on the orthogonal octagon grid (60)
 - [`ah-oct-30`](../tilings/ah-oct-30.md) — Extended-ray Hankin θ-field on the orthogonal octagon grid (30)
+- [`ah-oct-70`](../tilings/ah-oct-70.md) — Extended-ray Hankin θ-field on the orthogonal octagon grid (70)
+- [`ah-oct-80`](../tilings/ah-oct-80.md) — Extended-ray Hankin θ-field on the orthogonal octagon grid (80)
+- [`ah-oct-50-70`](../tilings/ah-oct-50-70.md) — Extended-ray Hankin θ-field on the octagon checkerboard (50/70)
 - [`girih-decagon-patch`](../tilings/girih-decagon-patch.md) — Girih Decagon Patch (Darb-i Imam, two-level)
 
 ---

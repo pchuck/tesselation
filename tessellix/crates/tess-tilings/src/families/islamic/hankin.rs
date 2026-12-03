@@ -724,6 +724,16 @@ pub fn build_cells_ray_faces(
 /// pair count and whether every ray was used. Private helper of
 /// [`build_cells_ray_lines`]; the registered per-tile path
 /// ([`infer_segments`]) is untouched.
+///
+/// MEASURED boundary of the colinear head-on branch (octagon-grid probe,
+/// M295+ job): the branch requires `d1·(b−a) > TOL` and `d2·(a−b) > TOL`,
+/// so a colinear pair whose starts COINCIDE — two opposite rays of
+/// distance 0 at a shared midpoint — is NOT a candidate, although a
+/// facing colinear pair at distance ε > TOL is. Where such pairs are a
+/// ray's only possible partner the ray strands and `complete` is false;
+/// the eligibility table on [`build_cells_ray_lines`] records what that
+/// costs per field angle. The behavior is the M295 entry's own — left
+/// as-is, documented here.
 fn greedy_pair_lines(rays: &[Ray]) -> (Vec<(Vec2, Vec2)>, usize, bool) {
     let n = rays.len();
     struct Cand {
@@ -837,7 +847,40 @@ fn greedy_pair_lines(rays: &[Ray]) -> (Vec<(Vec2, Vec2)>, usize, bool) {
 ///   square of side 1/√2 in each gap square).
 /// Rays at the same midpoint never pair with each other (contact id is
 /// the merged midpoint slot, shared by both owners of a shared edge —
-/// the full-line coincidence above).
+/// the full-line coincidence above). MEASURED follow-up (the
+/// octagon-checkerboard job): that coincidence is only present when the
+/// two owners fire the SAME field angle. At a midpoint shared by tiles of
+/// DIFFERENT classes (θa ≠ θb) the two inward rays are not colinear —
+/// eight directed arms through one point, no continuous strap; the face
+/// corners at the point pair up across it (the two colinear arms of each
+/// owner's line). Because the merge emits one canonical representative
+/// per orbit, the fundamental midpoint is NOT a vertex of any EMITTED
+/// face; the arm structure is pinned in the `hankin_oct_field_cb` kit by
+/// the analytic eight-arm gap multiset and by the emitted faces'
+/// interior-angle census (θb − θa, 2·θa and 180° − 2·θb all occur).
+///
+/// MEASURED eligibility of uniform field angles on the octagon grid (the
+/// checkerboard job's probes; θe = ray angle from the edge, δ = 0):
+///
+/// | θe              | outcome |
+/// |-----------------|---------|
+/// | 30, 45, 50, 60, 70, 80 | closes with a COMPLETE pairing (six orbit faces per cell) |
+/// | 10, 20          | the global pairing NEVER reaches completeness; 16 rays strand in the k = 3 patch (14 at k = 4..6) and the closing witness PANICS — reported, never bypassed |
+///
+/// Checkerboard (two-class) angle pairs on the parity cell `⟨(2L,0),(L,
+/// L)⟩` (measured on this entry, δ = 0): the requested `(50, 70)` closes
+/// with a complete pairing (28 orbit faces, Σ = |det of the parity cell|
+/// = 2·|det of the octagon grid|); `(70, 80)` and `(30, 70)` do NOT close
+/// (the pairing is incomplete at every closing patch, `assert!` refuses).
+/// A SAME-angle pair such as `(50, 50)` — geometrically a doubled copy of
+/// a closing uniform tiling — ALSO refuses here: with both classes at one
+/// angle the shared-midpoint firings are the exact-parallel distance-0
+/// colinear configuration, whose unique pairing is never a candidate, so
+/// rays strand through k = 6 exactly as at the shallow uniform angles
+/// (measured; growing the patch does not rescue it). This degeneracy is
+/// why the checkerboard needs DISTINCT class angles to close. The entry
+/// is left exactly as landed at M295; every refusal is documented, never
+/// bypassed.
 ///
 /// Completeness is arithmetic, not visual, exactly as in
 /// [`build_cells_ray_faces`]: one representative face per lattice orbit

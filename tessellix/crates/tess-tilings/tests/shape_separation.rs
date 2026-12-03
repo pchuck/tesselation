@@ -18,7 +18,7 @@
 //! * the one catalogued over-capacity tiling (`girih-star-cross`, 536
 //!   distinct similarity classes in its default window — per-instance
 //!   girih strap geometry) shares tones by construction;
-//! * the 51 tilings that collapsed under the old key are enumerated with
+//! * the 53 tilings that collapsed under the old key are enumerated with
 //!   their old vertex-count class count and their new geometric class
 //!   count, which the sweep must reproduce exactly.
 //!
@@ -161,14 +161,15 @@ fn shape_class_is_invariant_under_similarity_of_real_tiles() {
     }
 }
 
-/// The collapsed census: the 52 tilings whose distinct shapes the old
+/// The collapsed census: the 53 tilings whose distinct shapes the old
 /// vertex-count key merged, with the old key's class count and the new
 /// key's geometric class count in the default preview window (the
 /// derived pin list; re-derive with this file's sweep if the registry
 /// or engines change).
-const COLLAPSED: [(&str, usize, usize); 52] = [
+const COLLAPSED: [(&str, usize, usize); 53] = [
         ("ah-3col-30-45-60", 3, 4),
         ("ah-hsq-60-60", 3, 4),
+        ("ah-oct-50-70", 5, 7),
         ("ah-3col-45-60-67p5", 2, 4),
         ("ah-check-20-80", 2, 3),
         ("ah-check-45-60", 2, 3),
@@ -241,10 +242,18 @@ const OVER_CAPACITY: [(&str, usize); 1] = [("girih-star-cross", 536)];
 /// octagon grid, extended rays — same ray-line presentation) adds `ah-oct-60`:
 /// its window's three merged orbit classes (6/8/16-gon faces) land two of them
 /// on one tone; `ah-oct-45` and `ah-oct-30` measured clean (3/3) and none of
-/// the three collapses (old = classes = 3). Closed list: any other card
+/// the three collapses (old = classes = 3). The AHO2 follow-up (higher
+/// uniform registers + the octagon checkerboard, same ray-line
+/// presentation) adds `ah-oct-80`: like `ah-oct-60` its window's three
+/// merged orbit classes (6/8/16-gon faces) land two on one tone, while
+/// `ah-oct-70` measured clean (3/3); and `ah-oct-50-70` (2 shared): the
+/// checkerboard's default window carries seven merged orbit signatures
+/// over five vertex-count classes — the only new card that also collapses
+/// under the old key (matching its collapsed-census entry below). Closed
+/// list: any other card
 /// with a shared tone fails the sweep, and a drift of the shared count here
 /// fails too.
-const PALETTE_COLLISIONS: [(&str, usize); 7] = [
+const PALETTE_COLLISIONS: [(&str, usize); 9] = [
     ("ah-3col-30-45-60", 1),
     ("ah-col-35-60", 1),
     ("ah-col-45-60", 1),
@@ -252,6 +261,8 @@ const PALETTE_COLLISIONS: [(&str, usize); 7] = [
     ("ah-hsq-60-60", 1),
     ("ah-hsq-60-90", 1),
     ("ah-oct-60", 1),
+    ("ah-oct-80", 1),
+    ("ah-oct-50-70", 2),
 ];
 
 #[test]

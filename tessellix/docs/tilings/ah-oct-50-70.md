@@ -1,0 +1,35 @@
+# Extended-ray Hankin θ-field on the octagon checkerboard (50/70)
+
+`ah-oct-50-70` · family [Islamic](../families/islamic.md) (`islamic`) · wallpaper group `p4m` · square lattice
+
+The orthogonal octagon grid (the truncated-square tiling 4.8.8) **two-colored by `(m + n) mod 2`** — a genuine two-coloring of its edge-adjacency graph, which is the square lattice itself and therefore bipartite. Class-0 octagons fire Hankin rays at engine field angle θ = 50°, class-1 octagons at θ = 70° (δ = 0); the rays are extended across the substrate exactly as in the uniform `ah-oct-*` series (each ray runs until it meets a ray from an adjacent octagon). Because the two classes meet at every axis edge, the two fields interlace and no continuous strap passes through a shared midpoint: eight directed arms cross there. The emitted cells are the faces of the global arrangement merged one per orbit of the parity lattice.
+
+## Specification
+
+- **Substrate.** Regular octagons, side 1, on the square lattice ⟨(L, 0), (0, L)⟩ with L = 1+√2 (the 4.8.8 grid); the class-0 octagon is byte-reused from `hankin-4-8-8`. Octagon `(m, n)` is colored `(m + n) mod 2`: axis-edge neighbours are always opposite-class; the four diagonal gap-square neighbours are same-class; class density 1/2.
+- **Period cell.** A coloring-preserving translation `(u, v)` needs `u + v` even, so the parity sublattice `{(u, v) : u + v even}` has index 2 in `L·Z²`. Its basis **⟨(2L, 0), (L, L)⟩** (both vectors have even coordinate-sum) is used here: `det = 2L² = 2(3+2√2)`, holding one class-0 and one class-1 octagon (plus two gap squares). The class-1 octagon is the class-0 table translated by `(L, 0)` — an odd-sum shift, hence the opposite class — pinned bit-exact so the shared-edge midpoint slots agree to the engine's 1e-9 tolerance.
+- **The mixed-midpoint meeting law (the key feature).** At a midpoint shared by opposite-class octagons (θa ≠ θb) the two owners fire different field angles, so their rays are NOT the colinear negation that lets a uniform shared midpoint merge into one strap ray. Instead **eight directed arms** meet at the point (each owner contributes its line's two directions and both colinear continuations); the arms cross and there is no continuous strap. The eight consecutive angular gaps have the closed form `{ 2·θa (×2), θb − θa (×4), 180° − 2·θb (×2) }`, which for `(θa, θb) = (50°, 70°)` is `{100°, 100°, 40°, 40°, 20°, 20°, 20°, 20°}`.
+- **Symmetry (p4m).** The checkerboard ornament retains the octagon grid's p4m point symmetry (the two-coloring is preserved by the lattice translations that keep parity, by the 4-fold rotation about a gap-square centre, and by the substrate mirrors through opposite gap squares); the parity cell is a valid coloring period. Declared p4m / square, matching how the landed AH-7 checkerboard declares its doubled cell.
+
+## Verification
+
+- Orbit census: **28 orbit faces per parity cell** with a COMPLETE global pairing; Σ face areas = 11.656854… = |det| = 2(3+2√2) to ratio 1.000000 (measured ≤ 2 ulp). Corner-count histogram `{4:12, 5:8, 6:4, 8:1, 12:2, 16:1}`.
+- Mixed-midpoint arm structure pinned two ways: analytically (the eight-arm gap multiset above) and by the interior-angle census of the emitted faces, in which **20°, 40° and 100° each occur** (the fundamental midpoint is not a vertex of any orbit-merged representative, so the arm structure is read off the angle census).
+- Determinism: two renders through the plain-export route byte-identical (kit `determinism_byte_and_fnv_pins`).
+- Distinctness vs `ah-oct-70` (its nearest uniform neighbour — the checkerboard is a genuine two-angle refinement, not a re-basing artifact) and the rest of the series (kit `distinctness_matrix`).
+- Coverage contract: standard 3-test trio + `lattice_culling_matches_brute_force` via the `lattice_tilings()` roster.
+
+## Origin
+
+Pillar-3(b) creative composition on the user directive 2026-12-03 and the M295 extended-ray machinery: the octagon grid's own bipartite axis-edge adjacency supplies a true two-coloring, a parity period cell carries two field angles, and the two extended ray-fields interlace across the checkerboard. Built entirely from existing substrate + engine machinery (`hankin::build_cells_ray_lines`, the `hankin-4-8-8` octagon class); the checkerboard angle-pair construction and the mixed-midpoint eight-arm law are its own contribution. **Two sibling checkerboards requested in the directive — `(70°, 80°)` and `(30°, 70°)` — genuinely refuse to close** (the global pairing is incomplete at every closing patch, k = 3..=6; the engine refuses, reported never bypassed), so they are not cards. Unproven status: no published validation exists for this card.
+
+## See also
+
+- Family doc (catalog table + build arcs): [docs/families/islamic.md](../families/islamic.md)
+- Uniform siblings (one field angle): [`ah-oct-45`](ah-oct-45.md) · [`ah-oct-60`](ah-oct-60.md) · [`ah-oct-30`](ah-oct-30.md) · [`ah-oct-70`](ah-oct-70.md) · [`ah-oct-80`](ah-oct-80.md)
+- Two-coloring precedent: the AH-7 hexagon checkerboard trio
+- Render it: `cargo run -p tess-tui -- export --tiling ah-oct-50-70 --mode pattern --out ah-oct-50-70.svg`
+
+---
+
+*Per-tiling document of the [tessellix](../../README.md) registry · [documentation index](../INDEX.md)*

@@ -1,5 +1,13 @@
 //! AH-O — "Orthogonal octagon grid with extended rays": `ah-oct-45`,
-//! `ah-oct-60` and `ah-oct-30` (Hankin θ-field, extended rays).
+//! `ah-oct-60`, `ah-oct-30`, `ah-oct-70` and `ah-oct-80` (Hankin
+//! θ-field, extended rays). `ah-oct-70`/`ah-oct-80` are the two higher
+//! registers a follow-up directive asked for; like every card here the
+//! label is the ENGINE field angle θe (see the convention note below —
+//! the directive's "(θe = 20°/10°)" parenthetical was the Kaplan θK =
+//! 90° − θe reading, which does NOT match this register's labels; under
+//! θe labels the two cards close, and the shallow θe = 20°/10° that the
+//! θK reading would imply do not — see the kit). The checkerboard cards
+//! built on this machinery live in [`super::hankin_oct_field_cb`].
 //!
 //! USER DIRECTIVE 2026-12-03: place regular octagons (side 1) in an
 //! orthogonal/rectangular grid — leaving a secondary pattern of smaller
@@ -59,8 +67,10 @@
 //! | 45 | 16-gon, area 2+√2       | 4 × 5-gon, 1/8+√2/4 | 4-gon, area **exactly 1/2** — the axis-aligned square inscribed in the gap square (side 1/√2), the directive's secondary pattern reappearing in the ornament |
 //! | 60 | 16-gon                  | 4 × 6-gon (X at 120°/60°) | 8-gon, clipped by four X vertices inside the gap |
 //! | 30 | 16-gon                  | 4 × 6-gon (X at 60°/120°) | 8-gon, clipped |
+//! | 70 | 16-gon                  | 4 × 6-gon (X at 140°/40°) | 8-gon, clipped |
+//! | 80 | 16-gon                  | 4 × 6-gon (X at 160°/20°) | 8-gon, clipped |
 //!
-//! All three registers close: the global pairing is COMPLETE at every
+//! All five registers close: the global pairing is COMPLETE at every
 //! angle (every ray meets a ray), six orbit faces per lattice cell, and
 //! Σ orbit areas = |det| within 2 ulp at patch k = 3 (engine witness;
 //! the patch grows k = 3..=6 and an angle that never closes would panic
@@ -106,6 +116,18 @@ pub const THETA_45: f64 = 45.0;
 pub const THETA_60: f64 = 60.0;
 /// Engine field angle of card `ah-oct-30`.
 pub const THETA_30: f64 = 30.0;
+/// Engine field angle of card `ah-oct-70` (label = θe, as for every
+/// card in this register). The follow-up directive's "70°" is read on
+/// this θe register; the directive's "(θe = 20°)" parenthetical is the
+/// Kaplan θK = 90° − θe reading, and that shallow angle does NOT close
+/// here (the two inward rays at a shared axis midpoint form a colinear
+/// pair of distance 0, which the greedy candidate filter never accepts,
+/// so the k = 3 witness never completes — job probe, see the kit).
+pub const THETA_70: f64 = 70.0;
+/// Engine field angle of card `ah-oct-80` (label = θe). As with
+/// [`THETA_70`], the shallow θe = 10° implied by the directive's Kaplan
+/// reading does not close; the θe = 80° register does.
+pub const THETA_80: f64 = 80.0;
 
 /// Template tiles in canonical class order: the single octagon class at
 /// its in-cell position (the gap squares are crossed by octagon rays
@@ -202,6 +224,34 @@ pub fn ah_oct_30() -> LatticeTiling {
         "ah-oct-30",
         "Extended-ray Hankin θ-field on the orthogonal octagon grid (30)",
         "Orthogonal octagon grid (4.8.8 substrate, side-1 octagons, square lattice basis [(1+√2,0),(0,1+√2)]) with every edge midpoint's Hankin rays EXTENDED across the substrate (global greedy pairing, no tile clipping, δ = 0, uniform engine field angle θ = 30°): the acute register with wide X crossings (the ray lines meet at 60°/120°) at the shared midpoints and gap-square crossings. Six orbit faces per cell; Σ orbit areas = |det| exactly.",
+    )
+}
+
+/// The AH-O card `ah-oct-70`: uniform engine field angle θ = 70° (a
+/// higher register on this card's θe scale). X crossings at every shared
+/// axis midpoint (the ray lines meet at 2θ = 140°/40°) and the gap
+/// square clipped by its facing midpoints' outward continuations into an
+/// 8-gon (orbit inventory: centered 16-gon, four axis hexagons, gap
+/// 8-gon).
+pub fn ah_oct_70() -> LatticeTiling {
+    card(
+        THETA_70,
+        "ah-oct-70",
+        "Extended-ray Hankin θ-field on the orthogonal octagon grid (70)",
+        "Orthogonal octagon grid (4.8.8 substrate, side-1 octagons, square lattice basis [(1+√2,0),(0,1+√2)]) with every edge midpoint's Hankin rays EXTENDED across the substrate (global greedy pairing, no tile clipping, δ = 0, uniform engine field angle θ = 70°): X crossings at every shared axis-edge midpoint (the ray lines meet at 140°/40°) and gap-square crossings. Six orbit faces per cell; Σ orbit areas = |det| exactly.",
+    )
+}
+
+/// The AH-O card `ah-oct-80`: uniform engine field angle θ = 80° (the
+/// highest requested register). The near-normal register: narrow X
+/// crossings at the shared midpoints (the ray lines meet at 160°/20°)
+/// and a strongly clipped gap 8-gon.
+pub fn ah_oct_80() -> LatticeTiling {
+    card(
+        THETA_80,
+        "ah-oct-80",
+        "Extended-ray Hankin θ-field on the orthogonal octagon grid (80)",
+        "Orthogonal octagon grid (4.8.8 substrate, side-1 octagons, square lattice basis [(1+√2,0),(0,1+√2)]) with every edge midpoint's Hankin rays EXTENDED across the substrate (global greedy pairing, no tile clipping, δ = 0, uniform engine field angle θ = 80°): narrow X crossings at every shared axis-edge midpoint (the ray lines meet at 160°/20°) and a strongly clipped gap square. Six orbit faces per cell; Σ orbit areas = |det| exactly.",
     )
 }
 

@@ -1,2 +1,6 @@
 target/
 .git.bak/
+# L2 preview store: machine-local cache, rebuilt by `tess-tui warm`
+# (keyed on a compile-time render-law hash that changes whenever
+# paint.rs/raster.rs/previews.rs change — stale rows prune on every warm)
+previews/
