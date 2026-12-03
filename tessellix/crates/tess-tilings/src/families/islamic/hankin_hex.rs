@@ -56,7 +56,7 @@ pub(crate) const THETA_E_DEG: f64 = 45.0;
 pub(crate) const DELTA: f64 = 0.5;
 
 /// Substrate tile class 0 ('hex'), CCW, in-cell position.
-pub(crate) static TILE_0: [Vec2; 6] = [Vec2::new(1.0, 0.0), Vec2::new(0.5, 0.8660254037844386), Vec2::new(-0.5, 0.8660254037844386), Vec2::new(-1.0, 0.0), Vec2::new(-0.5, -0.8660254037844386), Vec2::new(0.5, -0.8660254037844386)];
+pub static TILE_0: [Vec2; 6] = [Vec2::new(1.0, 0.0), Vec2::new(0.5, 0.8660254037844386), Vec2::new(-0.5, 0.8660254037844386), Vec2::new(-1.0, 0.0), Vec2::new(-0.5, -0.8660254037844386), Vec2::new(0.5, -0.8660254037844386)];
 
 /// Template tiles in canonical class order.
 pub(crate) fn tiles() -> Vec<&'static [Vec2]> {

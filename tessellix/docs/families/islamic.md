@@ -8,7 +8,7 @@ Adding a tiling here touches only this family: `families/islamic.rs`
 `lattice_tilings` entries) plus the new module and its doc row below.
 Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 
-## Implemented (41 tilings)
+## Implemented (45 tilings)
 
 ### 1. Classic compositions
 
@@ -58,6 +58,10 @@ Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 | `ah-col-35-60` | Hankin theta-field mid columns (6³) | pmm | Two-angle column field on the flat-top 6³ substrate (stitch — no engine edits): even columns at Kaplan contact angle θK = 35° (engine θe = 55°), odd columns at θK = 60° (θe = 30°), δ = 0 (one-point construction), seeds = class id; supercell ⟨(3, √3), (0, √3)⟩ (2 hexagons, |det| = 3√3); class-0 35° faces land in the 12-gon (truncated 12-gon) regime; pmm by the class-assignment-breaks-6³-symmetry argument (same mechanism as hankin-hex-motifs; rot60/rot120 swap classes, rot90 fails, mirrors x = 3/2·k and y = k·√3/2 preserve parity — the torus probe was not re-run here) |
 | `hankin-hex-motifs` | Hankin motif hex weave (6³) | pmm | Kaplan §3.5 design elements on the regular hexagonal substrate, rectangular 2-hex cell ⟨(√3,0),(0,3)⟩ (|det| = 3√3): rosetted hexagon (ideal θ = π/6, s = 2; 6 hexagonal petals + 24-gon core, 24 segments) at the origin + extended-star hexagon (realized outer angle π/3, s = 1; child angle π/6, 6 quads + 12-gon core, 12 spurs) at (√3/2, 3/2); the class assignment breaks the substrate's 6-fold symmetry — rot60 maps hexagon A onto class-B centres, swapping rosettes and stars — so the pattern group is pmm: mirrors x = 0, y = 0, x = √3/2, y = 3/2 and rot180 at the hexagon centre and the shared-edge midpoint, exact on the torus segment multiset (rot60/rot120, the 30° mirror, rot90 and half-diagonal translations all fail) |
 | `ah-col-20-80` | Hankin theta-field extreme columns (6³) | p2 | Two-angle contact-angle field on the unit hexagonal substrate (stitch architecture): even columns at Kaplan θK = 20° (engine θe = 70°), odd columns at θK = 80° (engine θe = 10°), single-point contacts (δ = 0); supercell ⟨(3, √3), (0, √3)⟩ with two hexagons per unit cell (0,0) and (3/2, √3/2); each class built by the imported Hankin engine on its own shifted unit hexagon (seeds remapped to class id); class 0: 6 quads (area 0.075192, angles 120/20/200/20) + 12-gon core (area 2.146925, 160°/140°), class 1: 6 quads (area 0.331707, 120/80/80/80) + 12-gon core (area 0.607834, 20°/280°); both classes complete with partition-exact faces (Σ areas < 1e-9 at each); P2 (180° rotation about each hexagon centre — probed true, mirrors false); rectangular lattice kind (orthogonal certificate u = (3, 0), v = (0, √3), |u|² = 9 ≠ |v|² = 3 — rectangular supercell over the hexagonal substrate); min face area 7.519187e-2 (class 0) / 3.317070e-1 (class 1), min interior angle 20.0°, no slivers |
+| `ah-3col-30-45-60` | Hankin theta-field tricolor sweep (6³, 30/45/60) | p3m1 | θ-FIELD (avenue B): the greedy engine at a per-class contact angle (θK 30°/45°/60°, δ = 0) over the (m+2n) mod 3 tricoloring of the 6³ hexagon centres; straps bend 15°/30°/15° at every inter-class midpoint, straight within a class; 7 faces per hexagon — 21 faces per supercell ⟨(3,0),(1.5,3√3/2)⟩ (det 9√3/2); p3m1 measured on a class-tagged D6 face-multiset probe |
+| `ah-3col-45-60-67p5` | Hankin theta-field tricolor stars (6³, 45/60/67.5) | p3m1 | θ-FIELD: per-class greedy angles θK 45°/60°/67.5° (δ = 0) over the same tricoloring — three star registers (truncated 12-gon / {6/2} hexagram / 45°-notch star), gentlest kinks 7.5°/15°/22.5°; 21 faces per supercell ⟨(3,0),(1.5,3√3/2)⟩; p3m1 measured (class-tagged D6 probe) |
+| `ah-col-45-60` | Hankin theta-field duotone columns (6³, 45/60) | pmm | θ-FIELD: per-class greedy angles θK 45°/60° (δ = 0) over the m mod 2 column coloring — straight straps up the vertical shared edges, 15° kinks at every slanted inter-column midpoint; 14 faces per rectangular supercell ⟨(3,0),(0,√3)⟩ (det 3√3); pmm measured (class-tagged D6 probe) |
+| `ah-col-30-60` | Hankin theta-field contrast columns (6³, 30/60) | pmm | θ-FIELD: per-class greedy angles θK 30°/60° (δ = 0) over the column coloring — plain hexagon-core columns vs full {6/2} hexagram columns, 30° kinks at every column boundary; 14 faces per rectangular supercell ⟨(3,0),(0,√3)⟩; pmm measured (class-tagged D6 probe) |
 
 ### 4. Najm templates
 
@@ -1185,6 +1189,10 @@ Each member's full specification — algorithm, exact geometry, verification, so
 - [`andritz-bowtie-hexagon-10gon-2`](../tilings/andritz-bowtie-hexagon-10gon-2.md) — Andritz 10gon-2 (quasiperiodic)
 - [`andritz-bowtie-hexagon-10gon-3`](../tilings/andritz-bowtie-hexagon-10gon-3.md) — Andritz 10gon-3 (quasiperiodic)
 - [`rosette-transform-penrose`](../tilings/rosette-transform-penrose.md) — Rosette Transform (Penrose P3)
+- [`ah-3col-30-45-60`](../tilings/ah-3col-30-45-60.md) — Hankin theta-field tricolor sweep (6³, 30/45/60)
+- [`ah-3col-45-60-67p5`](../tilings/ah-3col-45-60-67p5.md) — Hankin theta-field tricolor stars (6³, 45/60/67.5)
+- [`ah-col-45-60`](../tilings/ah-col-45-60.md) — Hankin theta-field duotone columns (6³, 45/60)
+- [`ah-col-30-60`](../tilings/ah-col-30-60.md) — Hankin theta-field contrast columns (6³, 30/60)
 - [`girih-decagon-patch`](../tilings/girih-decagon-patch.md) — Girih Decagon Patch (Darb-i Imam, two-level)
 
 ---

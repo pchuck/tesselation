@@ -815,7 +815,7 @@ pub fn two_tone_slot(tile: &Tile) -> usize {
 /// `PALETTE[0]` is light gray `0xD4D4D4` and doubles as pattern index 0.
 /// The export default color mode is `Pattern`, and the single-aspect IH
 /// classes emit `seed ≡ 0 (mod 8)` for every tile — so the card's whole
-/// render lands on one light-gray slab. Exactly 18 of the 250 registry
+/// render lands on one light-gray slab. Exactly 18 of the 255 registry
 /// cards collapse this way at the standard 240×120 pattern-mode view: the
 /// 17 NA = 1 (single-aspect) isohedral cards plus the monohedral
 /// `pentagon-1`; multi-class cards — every uniform/kuniform/aperiodic

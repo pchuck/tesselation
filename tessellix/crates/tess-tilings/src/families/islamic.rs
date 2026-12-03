@@ -37,6 +37,7 @@ pub mod hankin_4_8_8;
 pub mod hankin_4_6_12;
 pub mod hankin_4_8_8_rosette_transform;
 pub mod hankin_hex;
+pub mod hankin_hex_field;
 pub mod hankin_3_12_12;
 pub mod hankin_square_two_point;
 pub mod hankin_3_6_3_6;
@@ -87,6 +88,13 @@ pub fn register(mut r: Registry) -> Registry {
         r = r.register(hankin_hex_motifs::hankin_hex_motifs());
         r = r.register(hankin_hex_field_ah5::hankin_hex_field_ah5());
         r = r.register(hankin_hex_field_ah6::ah_col_35_60());
+        // The θ-field cards are §3 (Hankin greedy inference) constructions:
+        // they register at the END of the §3 run (before the §4 najm block)
+        // so the Islamic tab keeps its contiguous section runs.
+        r = r.register(hankin_hex_field::ah_3col_30_45_60());
+        r = r.register(hankin_hex_field::ah_3col_45_60_67p5());
+        r = r.register(hankin_hex_field::ah_col_45_60());
+        r = r.register(hankin_hex_field::ah_col_30_60());
         r = r.register(najm::najm_63_2e_0_3e_ac());
         r = r.register(najm::najm_44_3e_0_0_a());
         r = r.register(najm::najm_44_2e_0_3e_ac());
@@ -264,6 +272,13 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
         "hankin-3-3-3-4-4" => hankin_greedy("3.3.3.4.4", "θK 60°", &[]),
         "hankin-3-3-4-3-4" => hankin_greedy("3.3.4.3.4", "θK 60°", &[]),
         "hankin-3-12-12" => hankin_greedy("3.12.12", "θK 45°", &[]),
+        // θ-field cards (avenue B): the greedy engine at a per-class
+        // contact angle over a coloring of the 6³ substrate — the
+        // method is still greedy inference, one angle per hexagon class.
+        "ah-3col-30-45-60" => hankin_greedy("6.6.6", "θK 30°/45°/60° per class (θ-field)", &["{6/2}"]),
+        "ah-3col-45-60-67p5" => hankin_greedy("6.6.6", "θK 45°/60°/67.5° per class (θ-field)", &["{6/2}"]),
+        "ah-col-45-60" => hankin_greedy("6.6.6", "θK 45°/60° per class (θ-field)", &["{6/2}"]),
+        "ah-col-30-60" => hankin_greedy("6.6.6", "θK 30°/60° per class (θ-field)", &["{6/2}"]),
         "hankin-4-8-8-motifs" => TilingClass {
             families: &["Islamic"],
             method: Some("Kaplan §3.5 motif library"),
@@ -416,6 +431,10 @@ pub(crate) fn lattice_tilings() -> Vec<(&'static str, crate::lattice::LatticeTil
             ("najm-44-3e-0-0-a", najm::najm_44_3e_0_0_a()),
             ("najm-44-2e-0-3e-ac", najm::najm_44_2e_0_3e_ac()),
             ("najm-63-3v-0-3e-ac", najm::najm_63_3v_0_3e_ac()),
+            ("ah-3col-30-45-60", hankin_hex_field::ah_3col_30_45_60()),
+            ("ah-3col-45-60-67p5", hankin_hex_field::ah_3col_45_60_67p5()),
+            ("ah-col-45-60", hankin_hex_field::ah_col_45_60()),
+            ("ah-col-30-60", hankin_hex_field::ah_col_30_60()),
     ]
 }
 
@@ -471,6 +490,10 @@ mod census {
         "girih-pentagon",
         "girih-rhombus",
         "rosette-transform-penrose",
+        "ah-3col-30-45-60",
+        "ah-3col-45-60-67p5",
+        "ah-col-45-60",
+        "ah-col-30-60",
     ];
 
     #[test]
@@ -478,7 +501,7 @@ mod census {
         let r = register(Registry::new());
         assert_eq!(
             r.len(),
-            41,
+            45,
             "islamic family census — update when adding a tiling to this family"
         );
         let have: BTreeSet<&str> = r.iter().map(|t| t.id()).collect();

@@ -12,11 +12,13 @@
 //!   slots in its default preview window (the slot weights are derived
 //!   by constraint solving against exactly this property — if a future
 //!   tiling collides, this test fails and the weights are re-derived;
-//!   see `SHAPE_SLOT_WEIGHTS`);
+//!   see `SHAPE_SLOT_WEIGHTS`), except for the closed, count-pinned
+//!   `PALETTE_COLLISIONS` cases where re-derivation is provably
+//!   impossible without repainting existing cards;
 //! * the one catalogued over-capacity tiling (`girih-star-cross`, 536
 //!   distinct similarity classes in its default window — per-instance
 //!   girih strap geometry) shares tones by construction;
-//! * the 46 tilings that collapsed under the old key are enumerated with
+//! * the 49 tilings that collapsed under the old key are enumerated with
 //!   their old vertex-count class count and their new geometric class
 //!   count, which the sweep must reproduce exactly.
 //!
@@ -159,14 +161,17 @@ fn shape_class_is_invariant_under_similarity_of_real_tiles() {
     }
 }
 
-/// The collapsed census: the 46 tilings whose distinct shapes the old
+/// The collapsed census: the 49 tilings whose distinct shapes the old
 /// vertex-count key merged, with the old key's class count and the new
 /// key's geometric class count in the default preview window (the
 /// derived pin list; re-derive with this file's sweep if the registry
 /// or engines change).
-const COLLAPSED: [(&str, usize, usize); 46] = [
+const COLLAPSED: [(&str, usize, usize); 49] = [
+        ("ah-3col-30-45-60", 4, 6),
+        ("ah-3col-45-60-67p5", 2, 6),
         ("ah-col-20-80", 2, 4),
         ("ah-col-35-60", 2, 4),
+        ("ah-col-45-60", 2, 4),
         ("alcove-cut-grid", 1, 3),
         ("ammann-beenker", 2, 3),
         ("andritz-bowtie-hexagon", 1, 2),
@@ -218,6 +223,27 @@ const COLLAPSED: [(&str, usize, usize); 46] = [
 /// list is closed (any new over-capacity tiling fails the sweep).
 const OVER_CAPACITY: [(&str, usize); 1] = [("girih-star-cross", 536)];
 
+/// Tilings that share a `Shape` tone between DISTINCT shape classes even
+/// though the window is within palette capacity — catalogued, count-pinned
+/// exceptions to the injectivity assert. This is the only home for such a
+/// case: a 2026-12-02 constraint solve over the 48-slot weight space
+/// (registry-wide per-tile slot census; 743 distinct signatures; three
+/// CP-SAT/proof-level results) showed NO weight table separates the
+/// theta-field collisions inside the `ah-*` windows while keeping the
+/// shape-slot PARITY of every existing card's tiles — the concave
+/// 90°/210° dodecagon of the 30°/45°/60° field shares its slot with the
+/// 30-60-90 triangle and with 45°-family rhombi whose slots are pinned by
+/// other windows' own injectivity (`hankin-hex-two-point`,
+/// `pic-3-12-12`, `triakis-triangular`, `ih40-p6m-triangle`). Re-coloring
+/// 168 existing cards' parity was ruled out (2026-12-02 orchestrator
+/// constraint), so these two windows share tones instead. Closed list:
+/// any other card with a shared tone fails the sweep, and a drift of the
+/// shared count here fails too.
+const PALETTE_COLLISIONS: [(&str, usize); 2] = [
+    ("ah-3col-30-45-60", 1),
+    ("ah-3col-45-60-67p5", 2),
+];
+
 #[test]
 fn shape_mode_is_injective_over_the_registry() {
     let registry = tess_tilings::registry();
@@ -254,17 +280,28 @@ fn shape_mode_is_injective_over_the_registry() {
         );
         // Injectivity is enforced by class_by_signature's pure-function
         // assert only up to same-signature agreement; the real check is
-        // color count == shape count:
+        // color count == shape count — modulo the closed, count-pinned
+        // `PALETTE_COLLISIONS` exemptions (an unlisted card still fails
+        // on any shared tone).
         let distinct_colors: std::collections::BTreeSet<_> = classes.values().collect();
-        assert_eq!(
-            distinct_colors.len(),
-            classes.len(),
-            "{}: palette collision — {} shape classes share {} colors: {:?}",
-            t.id(),
-            classes.len(),
-            distinct_colors.len(),
-            classes
-        );
+        if let Some((_, shared)) = PALETTE_COLLISIONS.iter().find(|(id, _)| *id == t.id()) {
+            assert_eq!(
+                classes.len() - distinct_colors.len(),
+                *shared,
+                "{}: tone-shared shape classes drifted from the pinned count",
+                t.id()
+            );
+        } else {
+            assert_eq!(
+                distinct_colors.len(),
+                classes.len(),
+                "{}: palette collision — {} shape classes share {} colors: {:?}",
+                t.id(),
+                classes.len(),
+                distinct_colors.len(),
+                classes
+            );
+        }
     }
     assert_eq!(
         collapsed_seen,

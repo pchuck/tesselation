@@ -544,10 +544,36 @@ pub fn build_cells(
     theta_e_deg: f64,
     delta: f64,
 ) -> (Vec<Cell>, HankinReport) {
+    // Delegation to the per-class field entry with one uniform angle:
+    // `tile_faces` receives exactly the same scalar it always did (no
+    // arithmetic reassociation), so every registered card's cells, seeds
+    // and report bytes are unchanged (the suite-wide registry pins are
+    // the drift proof).
+    let field = vec![theta_e_deg; tiles.len()];
+    build_cells_theta_field(tiles, &field, delta)
+}
+
+/// [`build_cells`] with a per-class engine contact angle — θ as a FIELD
+/// (avenue B, alternating-hexagon experiments): tile class `c` runs
+/// `tile_faces(tile, theta_e[c], delta)`. Pairing is per-tile, so mixed
+/// angles need no pairing change; the arrangement, canonicalization,
+/// congruence clustering and the exact-partition assertion are the same
+/// shared pipeline. `theta_e.len()` must equal `tiles.len()`. With an
+/// all-equal slice the output is byte-identical to [`build_cells`].
+pub fn build_cells_theta_field(
+    tiles: &[&[Vec2]],
+    theta_e: &[f64],
+    delta: f64,
+) -> (Vec<Cell>, HankinReport) {
+    assert_eq!(
+        tiles.len(),
+        theta_e.len(),
+        "hankin: one field angle per substrate tile class"
+    );
     let mut all_faces: Vec<Vec<Vec<Vec2>>> = Vec::with_capacity(tiles.len());
     let mut per_tile = Vec::with_capacity(tiles.len());
-    for tile in tiles {
-        let (faces, rep) = tile_faces(tile, theta_e_deg, delta);
+    for (tile, &t) in tiles.iter().zip(theta_e) {
+        let (faces, rep) = tile_faces(tile, t, delta);
         all_faces.push(faces);
         per_tile.push(rep);
     }
@@ -785,5 +811,104 @@ mod abs_oracle {
         assert_eq!(inside_big.clipped, 0, "{inside_big:?}");
         // Clipping is exercised: engine rays meet outside their own tile.
         assert!(on_own.clipped > 0, "{on_own:?}");
+    }
+}
+
+#[cfg(test)]
+mod theta_field {
+    //! The per-class θ-field entry ([`build_cells_theta_field`]):
+    //!
+    //! * **backward-compat byte stability** — `build_cells` and
+    //!   `build_cells_theta_field` with an all-equal angle slice must
+    //!   produce byte-identical cells (seeds, vertex count and every
+    //!   vertex bit) and byte-identical reports; the registered cards'
+    //!   renders ride this equality (zero drift tolerated).
+    //! * **per-class law** — mixing angles reproduces, per class, the
+    //!   rays/pairs/complete/face counts of the scalar path run with
+    //!   that class's angle alone, and the assembled cell list stays
+    //!   class-contiguous.
+
+    use super::*;
+    use crate::families::islamic::hankin_hex::TILE_0;
+
+    /// Full content fingerprint of a cell list: seed + vertex count +
+    /// every coordinate bit.
+    fn fingerprint(cells: &[Cell]) -> Vec<u64> {
+        let mut out = Vec::new();
+        for c in cells {
+            out.push(c.seed as u64);
+            out.push(c.poly.pts.len() as u64);
+            for p in &c.poly.pts {
+                out.push(p.x.to_bits());
+                out.push(p.y.to_bits());
+            }
+        }
+        out
+    }
+
+    fn report_bits(r: &HankinReport) -> Vec<u64> {
+        let mut out = vec![r.complete as u64];
+        for t in &r.per_tile {
+            out.extend_from_slice(&[
+                t.rays as u64,
+                t.pairs as u64,
+                t.complete as u64,
+                t.faces as u64,
+            ]);
+            out.push(t.area_sum.to_bits());
+            out.push(t.tile_area.to_bits());
+        }
+        out
+    }
+
+    #[test]
+    fn uniform_field_is_byte_identical_to_scalar_build() {
+        for &(theta, delta) in &[
+            (45.0, 0.5), // the hankin-hex two-point law
+            (30.0, 0.0),
+            (45.0, 0.0), // the 3_6_3_6-style single-point law
+            (60.0, 0.0),
+            (22.5, 0.0),
+            (67.5, 0.0),
+        ] {
+            for k in 1..=3 {
+                let tiles = vec![&TILE_0[..]; k];
+                let (a, ra) = build_cells(&tiles, theta, delta);
+                let (b, rb) = build_cells_theta_field(&tiles, &vec![theta; k], delta);
+                assert_eq!(fingerprint(&a), fingerprint(&b), "cells drifted at θe={theta} δ={delta} k={k}");
+                assert_eq!(report_bits(&ra), report_bits(&rb), "report drifted at θe={theta} δ={delta} k={k}");
+            }
+        }
+    }
+
+    #[test]
+    fn mixed_field_reproduces_scalar_reports_per_class() {
+        let tiles = vec![&TILE_0[..]; 3];
+        let field = [60.0, 45.0, 30.0];
+        let (cells, rep) = build_cells_theta_field(&tiles, &field, 0.0);
+        let mut off = 0;
+        for (class, &t) in field.iter().enumerate() {
+            let (solo_cells, solo) = build_cells(&[&TILE_0[..]], t, 0.0);
+            let r = &rep.per_tile[class];
+            assert_eq!(r.rays, solo.per_tile[0].rays, "class {class} rays");
+            assert_eq!(r.pairs, solo.per_tile[0].pairs, "class {class} pairs");
+            assert_eq!(r.complete, solo.per_tile[0].complete, "class {class} complete");
+            assert_eq!(r.faces, solo.per_tile[0].faces, "class {class} faces");
+            // The class's slice of the assembled list is exactly the
+            // solo run: same count, same geometry bits (the congruence
+            // seed may differ across a mixed assembly — the seeds are
+            // cluster ids over the WHOLE list — geometry may not).
+            let slice = &cells[off..off + r.faces];
+            assert_eq!(slice.len(), solo_cells.len(), "class {class} contiguity");
+            for (i, (s, o)) in slice.iter().zip(&solo_cells).enumerate() {
+                assert_eq!(s.poly.pts.len(), o.poly.pts.len(), "class {class} face {i} verts");
+                for (sp, op) in s.poly.pts.iter().zip(&o.poly.pts) {
+                    assert_eq!(sp.x.to_bits(), op.x.to_bits(), "class {class} face {i} x");
+                    assert_eq!(sp.y.to_bits(), op.y.to_bits(), "class {class} face {i} y");
+                }
+            }
+            off += r.faces;
+        }
+        assert_eq!(off, cells.len(), "class-contiguous assembly");
     }
 }
