@@ -3605,24 +3605,23 @@ mod tests {
 
     #[test]
     fn experimental_tab_listing_pins_the_curated_surface() {
-        // The pane's own listing pin: 4 curated entries — the
-        // post-2026-12-01 curation residue (the duplicate postings
-        // were removed by their ruling; the pane is rebuilt from this
-        // minimal set) plus the prototype-1 from-scratch posting
-        // (`exp-girih-qp-interleave`; the prototype-2 and prototype-3
-        // postings were removed by the 2026-12-02 user evaluation
-        // ruling). Deliberately separate
+        // The pane's own listing pin: 7 curated entries — the
+        // 2026-12-02 pane-surgery roster: the penrose flagship plus
+        // the six flag-free AH θ-field postings (the armchair and hat
+        // three-machinery triples and the girih-qp prototype-1 posting
+        // were removed by the surgery ruling; pane 4 → 1 → 7).
+        // Deliberately separate
         // from the built-ins census: the registry keeps its 12 tabs
-        // and 344 memberships (see
+        // and 350 memberships (see
         // registry_tabs_classify_every_tiling_once — the pane pin and
         // the membership census are distinct surfaces).
         let ids: Vec<&str> = crate::experimental::entries()
             .iter()
             .map(|e| e.id)
             .collect();
-        assert_eq!(ids.len(), 4, "the post-curation pane + the prototype-1 posting");
+        assert_eq!(ids.len(), 7, "the post-surgery pane roster");
         assert_eq!(ids[0], "exp-penrose-motif22e-orbits");
-        assert_eq!(*ids.last().unwrap(), "exp-girih-qp-interleave");
+        assert_eq!(*ids.last().unwrap(), "exp-ah-3col-45-60-67p5");
         let tui = fresh_tui();
         assert_eq!(tui.tabs.len(), 12, "the pane is not a registry tab");
         assert!(!tui.exp_tab, "the pane starts closed");
@@ -3638,7 +3637,7 @@ mod tests {
         let text = buffer_text(&term);
         let row0 = text.lines().next().unwrap();
         assert!(
-            row0.contains("EXPERIMENTAL PANE (4)"),
+            row0.contains("EXPERIMENTAL PANE (7)"),
             "tab bar must show the marked EXPERIMENTAL PANE tab: {row0}"
         );
         // The twelve registry labels keep their place ahead of it; the
@@ -3651,7 +3650,7 @@ mod tests {
             "the staging registry tab must sit before the pane: {row0}"
         );
         let exp_tab_at = row0.find("Experimental (1)").unwrap();
-        let pane_at = row0.find("EXPERIMENTAL PANE (4)").unwrap();
+        let pane_at = row0.find("EXPERIMENTAL PANE (7)").unwrap();
         assert!(
             exp_tab_at < pane_at,
             "Experimental (registry) precedes EXPERIMENTAL PANE (pane): {row0}"
@@ -3699,7 +3698,7 @@ mod tests {
         term.draw(|f| render(f, &mut tui)).unwrap();
         let text = buffer_text(&term);
         assert!(
-            text.contains("exp-armchair-mw-insets-orbits"),
+            text.contains("exp-ah-col-20-80"),
             "second entry must become the detail card: {text}"
         );
     }
@@ -3806,12 +3805,18 @@ mod tests {
     }
 
     /// The pane render fix — TUI flag application: opening a pane
-    /// entry sets the aperiodic pair (the ONLY flags the raster
-    /// honors), the status line shows them, walking re-applies the
-    /// next entry's flags, Escape clears (never leaking into a
-    /// registry render), and the detail card captions the split
-    /// per entry (marks/insets/bands stay UNSET here — the raster
-    /// draws nothing for them; they are captioned export-only).
+    /// entry applies the canvas-carried toggles (the aperiodic pair —
+    /// the ONLY flags the raster honors), the status line shows them,
+    /// walking re-applies the NEXT entry's flags, Escape clears
+    /// (never leaking into a registry render), and the detail card
+    /// captions the split per entry (marks/insets/bands stay UNSET
+    /// here — the raster draws nothing for them; they are captioned
+    /// export-only). The 2026-12-02 roster carries NO aperiodic-pair
+    /// or fused-weave entry (the hat triple and the girih-qp
+    /// prototype left in the surgery), so the status-line and
+    /// fused-weave caption laws run through test-only fixtures via
+    /// the SAME `apply_exp_flags` / `pane_caption_lines` paths the
+    /// pane uses — never posted entries.
     #[test]
     fn pane_open_applies_flags_and_clears_on_exit() {
         let id_pos = |s: &str| {
@@ -3828,45 +3833,72 @@ mod tests {
         let mut term = Terminal::new(TestBackend::new(200, 60)).unwrap();
         let mut tui = fresh_tui();
         tui.exp_tab = true;
-        tui.exp_cursor = id_pos("exp-hat-hl-outline-orbits");
+        tui.exp_cursor = id_pos("exp-penrose-motif22e-orbits");
         key(&mut tui, KeyCode::Enter);
         assert_eq!(tui.mode, Mode::Render);
-        assert!(tui.highlight_reflected, "the entry's hl flag applies");
-        assert!(tui.large_tile_outline, "the entry's lto flag applies");
+        assert_eq!(tui.exp_render, Some(0));
+        // The 2026-12-02 roster carries no aperiodic-pair entry: the
+        // penrose entry's motif/orbits/angle are export-only on the
+        // TUI raster, so the canvas state stays at the bare defaults.
+        assert!(
+            !tui.highlight_reflected && !tui.large_tile_outline,
+            "the penrose entry carries no aperiodic pair"
+        );
         assert!(
             !tui.tile_marks && !tui.prototile_insets,
             "marks/insets stay UNSET: the raster draws nothing for them (captioned instead)"
         );
-        // The render status reflects the pane-carried toggles.
+        // Walk → the first flag-free AH entry (exp-ah-col-20-80): no
+        // flags apply — the θ-field is baked into the card, the
+        // canvas stays on the base tiling.
+        key(&mut tui, KeyCode::Right);
+        assert_eq!(tui.exp_render, Some(id_pos("exp-ah-col-20-80")));
+        assert!(
+            !tui.highlight_reflected && !tui.large_tile_outline,
+            "the flag-free entry applies no aperiodic state"
+        );
+        assert!(!tui.tile_marks && !tui.prototile_insets);
+        // Walk the rest of the flag-free roster to the LAST entry
+        // (exp-ah-3col-45-60-67p5): the canvas state never changes.
+        for _ in 0..5 {
+            key(&mut tui, KeyCode::Right);
+        }
+        assert_eq!(tui.exp_render, Some(id_pos("exp-ah-3col-45-60-67p5")));
+        assert!(!tui.highlight_reflected && !tui.large_tile_outline);
+        assert!(!tui.tile_marks && !tui.prototile_insets);
+        // A final Right wraps to the FIRST entry (penrose): still no
+        // aperiodic state — no roster entry carries the pair.
+        key(&mut tui, KeyCode::Right);
+        assert_eq!(tui.exp_render, Some(id_pos("exp-penrose-motif22e-orbits")));
+        assert!(!tui.highlight_reflected && !tui.large_tile_outline);
+        assert!(!tui.tile_marks);
+        // The aperiodic pair's raster law (the hat triple left the
+        // pane in the 2026-12-02 surgery): applied PROGRAMMATICALLY
+        // through the same `apply_exp_flags` mapping the pane-open
+        // path uses — the status line names both toggles.
+        let aperiodic_fix = crate::experimental::ExpEntry {
+            id: "exp-test-aperiodic-fixture",
+            title: "test fixture",
+            tiling: "hat",
+            flags: "--highlight-reflected --large-tile-outline",
+            provenance: "test fixture",
+            origin: "test fixture",
+            note: "test fixture",
+            status: crate::experimental::EXPERIMENTAL_STATUS,
+        };
+        tui.apply_exp_flags(&aperiodic_fix);
+        assert!(tui.highlight_reflected, "the fixture's hl flag applies");
+        assert!(tui.large_tile_outline, "the fixture's lto flag applies");
+        assert!(
+            !tui.tile_marks && !tui.prototile_insets,
+            "marks/insets stay UNSET on the TUI raster"
+        );
         term.draw(|f| render(f, &mut tui)).unwrap();
         let text = buffer_text(&term);
         assert!(
             text.contains("f:reflect-hl") && text.contains("o:large-outline"),
             "the status line shows the pane-applied aperiodic pair: {text}"
         );
-        // Walk → the next entry is prototype-1
-        // (exp-girih-qp-interleave, the fourth and last curated):
-        // the aperiodic pair drops off with it, and the fused-weave
-        // pair stays export-only on the TUI canvas (captioned, never
-        // drawn), so no new flag state applies either.
-        key(&mut tui, KeyCode::Right);
-        assert_eq!(tui.exp_render, Some(id_pos("exp-girih-qp-interleave")));
-        assert!(
-            !tui.highlight_reflected && !tui.large_tile_outline,
-            "the aperiodic pair drops off at the girih entry"
-        );
-        assert!(
-            !tui.tile_marks && !tui.prototile_insets,
-            "the fused-weave pair is export-only on the TUI canvas"
-        );
-        // The final Right wraps to the FIRST entry
-        // (exp-penrose-motif22e-orbits): the aperiodic pair drops off,
-        // marks stay UNSET (the TUI raster carries only the pair;
-        // everything else is captioned, never drawn).
-        key(&mut tui, KeyCode::Right);
-        assert_eq!(tui.exp_render, Some(id_pos("exp-penrose-motif22e-orbits")));
-        assert!(!tui.highlight_reflected && !tui.large_tile_outline);
-        assert!(!tui.tile_marks);
         // Escape (the real exit path): the derived state clears.
         key(&mut tui, KeyCode::Esc);
         assert_eq!(tui.exp_render, None);
@@ -3889,48 +3921,38 @@ mod tests {
                 "the motif entry's export-only line must name {needle:?}: {line}"
             );
         }
-        // The armchair triple captions every export-only layer plus
-        // the angle (the TUI raster draws none of them).
-        tui.exp_cursor = id_pos("exp-armchair-mw-insets-orbits");
-        term.draw(|f| render(f, &mut tui)).unwrap();
-        let text = buffer_text(&term);
-        let line = text
-            .lines()
-            .find(|l| l.contains("export-only here:"))
-            .unwrap_or_else(|| panic!("the armchair entry must caption an export-only line: {text}"));
-        for needle in [
-            "medallion-weave",
-            "prototile-insets",
-            "vertex-orbits",
-            "strapwork 60°",
-        ] {
-            assert!(
-                line.contains(needle),
-                "the armchair entry's export-only line must name {needle:?}: {line}"
-            );
-        }
-        // Prototype-1's detail card: the fused-weave pair (and the
-        // wall-map angle) is captioned export-only — the TUI raster
-        // draws none of them, only the base tiling.
-        tui.exp_cursor = id_pos("exp-girih-qp-interleave");
+        // A flag-free AH entry captions "base tiling only" with NO
+        // export-only remainder: the θ-field is the card's own
+        // stored configuration, so nothing stays export-only.
+        tui.exp_cursor = id_pos("exp-ah-col-20-80");
         term.draw(|f| render(f, &mut tui)).unwrap();
         let text = buffer_text(&term);
         assert!(
             text.contains("canvas: base tiling only"),
-            "the TUI raster carries nothing for the girih entry: {text}"
+            "the flag-free entry captions the base tiling only: {text}"
         );
-        let line = text
-            .lines()
-            .find(|l| l.contains("export-only here:"))
-            .unwrap_or_else(|| panic!("the girih entry must caption an export-only line: {text}"));
-        for needle in [
-            "strapwork 54°",
-            "medallion-weave",
-            "interstitial-weave star:75",
-        ] {
+        assert!(
+            !text.contains("export-only here:"),
+            "a flag-free entry has no export-only remainder: {text}"
+        );
+        // Fused-weave caption coverage: the last entry that carried
+        // the fused-weave pair (exp-girih-qp-interleave) left the
+        // pane in the 2026-12-02 surgery; the caption law stays
+        // covered directly through `pane_caption_lines` with a
+        // test-only flag string, never a posted entry.
+        let (applied, omitted) = tess_core::experimental::pane_caption_lines(
+            "--strapwork 54 --medallion-weave --interstitial-weave star:75",
+            tess_core::experimental::PaneSurface::Tui,
+        );
+        assert_eq!(
+            applied, "canvas: base tiling only",
+            "the TUI raster draws none of the fused-weave set"
+        );
+        let line = omitted.expect("the fused-weave set must caption an export-only line");
+        for needle in ["strapwork 54°", "medallion-weave", "interstitial-weave star:75"] {
             assert!(
                 line.contains(needle),
-                "the girih entry's export-only line must name {needle:?}: {line}"
+                "the fused-weave caption must name {needle:?}: {line}"
             );
         }
     }

@@ -7170,79 +7170,84 @@ mod tests {
         };
         let mut gui = fresh_gui();
         gui.exp_tab = true;
-        // exp-hat-hl-outline-orbits: the aperiodic pair is canvas-live.
-        gui.exp_cursor = id_pos("exp-hat-hl-outline-orbits");
+        // exp-penrose-motif22e-orbits: the delta-driven motif arm is
+        // canvas-live (motif 22e + vertex-orbits; --strapwork 60
+        // drives the wall map and records the twin's angle).
+        gui.exp_cursor = id_pos("exp-penrose-motif22e-orbits");
         pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Enter, egui::Modifiers::NONE)]);
         assert_eq!(gui.mode, super::GuiMode::Render);
-        assert_eq!(gui.exp_render, Some(id_pos("exp-hat-hl-outline-orbits")));
-        assert!(gui.highlight_reflected, "the entry's hl flag applies");
-        assert!(gui.large_tile_outline, "the entry's lto flag applies");
-        assert!(!gui.tile_marks && !gui.prototile_insets && !gui.strapwork_bands);
-        assert_eq!(gui.strapwork_delta_deg, STRAPWORK_BANDS_GUI_DELTA_DEG);
-        assert_eq!(gui.strapwork_palette, tess_core::svg::Palette::Classic);
-        // Walk → the next entry (exp-girih-qp-interleave,
-        // prototype-1): the aperiodic pair drops back to off, and the
-        // fused-weave pair applies (medallion-weave + interstitial
-        // star:75; --strapwork 54 drives the wall map and records the
-        // twin's angle).
-        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
-        assert_eq!(gui.exp_render, Some(id_pos("exp-girih-qp-interleave")));
-        assert!(!gui.highlight_reflected && !gui.large_tile_outline);
-        assert!(gui.medallion_weave, "the medallion-weave arm applies");
-        assert_eq!(
-            gui.interstitial_weave.as_deref(),
-            Some("star:75"),
-            "the interstitial arm applies"
-        );
-        assert!(!gui.motif.is_some() && !gui.vertex_orbits);
-        assert_eq!(gui.strapwork, Some(54.0), "the delta-driven wall-map angle");
-        assert_eq!(gui.strapwork_delta_deg, 54.0);
-        assert!(!gui.tile_marks && !gui.prototile_insets && !gui.strapwork_bands);
-        // A final Right wraps to the FIRST entry
-        // (exp-penrose-motif22e-orbits): the fused-weave pair's state
-        // drops off, and the delta-driven motif arm applies (motif
-        // 22e + vertex-orbits; --strapwork 60 drives the wall map and
-        // records the twin's angle).
-        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
         assert_eq!(gui.exp_render, Some(id_pos("exp-penrose-motif22e-orbits")));
-        assert!(!gui.highlight_reflected && !gui.large_tile_outline);
         assert_eq!(gui.motif.as_deref(), Some("22e"), "the motif arm applies");
         assert!(gui.vertex_orbits, "the vertex-orbits overlay applies");
         assert_eq!(gui.strapwork, Some(60.0), "the delta-driven wall-map angle");
         assert_eq!(gui.strapwork_delta_deg, 60.0);
+        assert_eq!(gui.strapwork_palette, tess_core::svg::Palette::Classic);
+        assert!(!gui.highlight_reflected && !gui.large_tile_outline);
+        assert!(!gui.medallion_weave && gui.interstitial_weave.is_none());
+        assert!(gui.decoration.is_none() && !gui.construction_lines);
+        assert!(!gui.tile_marks && !gui.prototile_insets && !gui.strapwork_bands);
+        // Walk → the first flag-free AH entry (exp-ah-col-20-80): the
+        // θ-field is baked into the card's per-class seeds, so the
+        // entry carries NO flags — the penrose-derived state (motif,
+        // vertex-orbits, wall-map angle) drops back to the base
+        // tiling only.
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
+        assert_eq!(gui.exp_render, Some(id_pos("exp-ah-col-20-80")));
+        assert!(
+            gui.motif.is_none(),
+            "the flag-free entry drops the motif arm's state"
+        );
+        assert!(!gui.vertex_orbits, "the flag-free entry drops vertex-orbits");
+        assert_eq!(gui.strapwork, None, "the flag-free entry drops the wall-map angle");
+        assert_eq!(gui.strapwork_delta_deg, STRAPWORK_BANDS_GUI_DELTA_DEG);
+        assert_eq!(gui.strapwork_palette, tess_core::svg::Palette::Classic);
+        assert!(!gui.highlight_reflected && !gui.large_tile_outline);
+        assert!(!gui.medallion_weave && gui.interstitial_weave.is_none());
+        assert!(gui.decoration.is_none() && !gui.construction_lines);
+        assert!(!gui.tile_marks && !gui.prototile_insets && !gui.strapwork_bands);
+        // Walk the rest of the flag-free AH roster (five more steps,
+        // through to the LAST entry, exp-ah-3col-45-60-67p5): the
+        // canvas stays on the base tiling the whole way — no entry
+        // re-applies a derived state.
+        for _ in 0..5 {
+            pane_out(
+                &mut gui,
+                &ectx,
+                screen,
+                vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)],
+            );
+        }
+        assert_eq!(gui.exp_render, Some(id_pos("exp-ah-3col-45-60-67p5")));
+        assert!(gui.motif.is_none() && !gui.vertex_orbits);
+        assert_eq!(gui.strapwork, None);
+        assert!(!gui.medallion_weave && gui.interstitial_weave.is_none());
+        // A final Right wraps to the FIRST entry (penrose): the
+        // delta-driven motif arm re-applies on the wrap.
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
+        assert_eq!(gui.exp_render, Some(id_pos("exp-penrose-motif22e-orbits")));
+        assert_eq!(gui.motif.as_deref(), Some("22e"), "the motif arm re-applies on the wrap");
+        assert!(gui.vertex_orbits, "the vertex-orbits overlay re-applies");
+        assert_eq!(gui.strapwork, Some(60.0), "the wall-map angle re-applies");
+        assert_eq!(gui.strapwork_delta_deg, 60.0);
+        assert!(!gui.highlight_reflected && !gui.large_tile_outline);
         assert!(!gui.medallion_weave && gui.interstitial_weave.is_none());
         assert!(!gui.tile_marks && !gui.prototile_insets && !gui.strapwork_bands);
-        // Walk back ×2: penrose wraps to the LAST entry
-        // (exp-girih-qp-interleave — the motif arm's state drops, the
-        // fused-weave pair re-applies at the entry's δ = 54°), then →
-        // hat: the aperiodic pair returns, and the walk re-applies the
-        // entry's flags — the motif arm's state stays
-        // dropped (hat carries no motif), while vertex-orbits STAYS:
-        // the hat entry's own flags include --vertex-orbits.
+        // Walk back: the flag-free entry drops the motif arm's state
+        // again — the 2026-12-02 roster carries no fused-weave or
+        // aperiodic-pair entry, so that machinery coverage below runs
+        // through test-only fixtures, never a posted entry.
         pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
-        assert_eq!(gui.exp_render, Some(id_pos("exp-girih-qp-interleave")));
-        assert!(!gui.highlight_reflected && !gui.large_tile_outline);
-        assert!(gui.medallion_weave, "the weave pair re-applies on the walk");
-        assert_eq!(
-            gui.interstitial_weave.as_deref(),
-            Some("star:75"),
-            "the weave pair re-applies on the walk"
-        );
-        assert_eq!(gui.strapwork, Some(54.0));
-        assert!(gui.decoration.is_none(), "the decoration arm's state drops");
-        assert!(gui.motif.is_none(), "the motif arm's state drops");
-        assert!(!gui.vertex_orbits, "the girih entry carries no --vertex-orbits");
-        assert!(!gui.strapwork_bands, "the bands twin never re-applies");
-        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
-        assert!(gui.highlight_reflected && gui.large_tile_outline);
-        assert!(gui.motif.is_none(), "the motif arm's state drops");
-        assert!(gui.vertex_orbits, "hat carries --vertex-orbits");
+        assert_eq!(gui.exp_render, Some(id_pos("exp-ah-3col-45-60-67p5")));
+        assert!(gui.motif.is_none(), "the flag-free entry drops the motif arm's state");
+        assert!(!gui.vertex_orbits);
         assert_eq!(gui.strapwork, None);
         // Escape (the real exit path): the derived state clears — no
         // leak into a registry render.
         pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Escape, egui::Modifiers::NONE)]);
         assert_eq!(gui.exp_render, None);
         assert!(!gui.highlight_reflected && !gui.large_tile_outline);
+        assert!(gui.motif.is_none() && !gui.vertex_orbits);
+        assert_eq!(gui.strapwork, None);
         // The bands twin and the weave angle recording, driven
         // PROGRAMMATICALLY through the same `apply_exp_flags` mapping
         // the pane-open path uses (the bands/weave postings were
@@ -7290,6 +7295,29 @@ mod tests {
             "the set's --strapwork 75 is the pane's angle"
         );
         assert_eq!(gui.strapwork_palette, tess_core::svg::Palette::Classic);
+        // The aperiodic pair (--highlight-reflected --large-tile-
+        // outline): the last entry that carried it (exp-hat-hl-
+        // outline-orbits) left the pane in the 2026-12-02 surgery;
+        // the coverage stays, now through a test-only fixture.
+        let aperiodic_fix = tess_core::experimental::ExpEntry {
+            id: "exp-test-aperiodic-fixture",
+            title: "test fixture",
+            tiling: "hat",
+            flags: "--highlight-reflected --large-tile-outline",
+            provenance: "test fixture",
+            origin: "test fixture",
+            note: "test fixture",
+            status: tess_core::experimental::EXPERIMENTAL_STATUS,
+        };
+        gui.apply_exp_flags(&aperiodic_fix);
+        assert!(
+            gui.highlight_reflected && gui.large_tile_outline,
+            "the aperiodic pair applies"
+        );
+        assert!(gui.motif.is_none() && !gui.vertex_orbits);
+        assert_eq!(gui.strapwork, None);
+        assert!(!gui.medallion_weave && gui.interstitial_weave.is_none());
+        assert!(!gui.strapwork_bands);
         // A registry-opened render: the derived flags clear
         // (select_card's exit path).
         gui.select_card("square");

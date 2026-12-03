@@ -21,7 +21,7 @@
 //! the registry's own interactive surface, not the pane.
 //!
 //! This is a **separate surface**, not a registry change: the built-ins
-//! census (249 tilings / 344 tab memberships, per-tab counts, survival,
+//! census (255 tilings / 350 tab memberships, per-tab counts, survival,
 //! secondaries, color modes) and the CLI flags census (34 — 30 through
 //! M262, +3 θ-freedom export flags at M263, +1 --abs at M266) are
 //! untouched — the pane adds no [`TilingCategory`](crate::category::TilingCategory),
@@ -79,15 +79,16 @@ pub struct ExpEntry {
     pub status: &'static str,
 }
 
-/// The curated surface (4 entries, post-2026-12-01 curation + the
-/// prototype-1 posting): the duplicate postings were removed by their
-/// ruling, and the pane was rebuilt from this minimal residue — the
-/// three possibly-original entries named by the user (the penrose
-/// motif × vertex-orbits composition, the armchair three-machinery
-/// triple, the hat highlight-reflected triple), plus the one
-/// from-scratch posting (`exp-girih-qp-interleave`, prototype-1). The
-/// prototype-2 and prototype-3 postings were removed by the 2026-12-02
-/// user evaluation ruling.
+/// The curated surface (7 entries): the penrose flagship composition
+/// plus the six AH θ-field postings. The 2026-12-02 pane-surgery
+/// ruling cleared the pane to the penrose residue (pane 4 → 1 — the
+/// armchair and hat three-machinery triples and the girih-qp
+/// prototype-1 posting were removed; their machineries stay shipped)
+/// and posted the six per-class θ-field cards of the AH series
+/// (pane 1 → 7), ALL flag-free: the θ-field is baked into the cards'
+/// per-class seeds, so a plain `tess-tui export --tiling <id>` IS the
+/// θ-field render — `--strapwork` on these cards re-fires a uniform
+/// angle and does NOT portray the field.
 /// Measurement values quoted in the notes are the cited reports' numbers at
 /// their capture size; the gallery renders
 /// (`.scratch/experimental-tab/gallery/`) are reference renders, not
@@ -116,93 +117,185 @@ pub const ENTRIES: &[ExpEntry] = &[
                Not (c) — both machineries exist.",
         status: EXPERIMENTAL_STATUS,
     },
-    // --- exp-triples: the strongest three-machinery composition in the
-    // roster (.scratch/exp-triples/REPORT.md).
+    // --- AH θ-field postings (2026-12-02 pane surgery, pane 1 → 7):
+    // the six per-class θ-field cards of the AH series, ALL flag-free.
+    // The θ-field is baked into the card's per-class seeds, so a plain
+    // `tess-tui export --tiling <id>` IS the θ-field render; writing
+    // `--strapwork DEG` on these cards re-fires a UNIFORM angle and
+    // does NOT portray the field (the strapwork probe — decisive: the
+    // flag is live and byte-different on these cards; see the
+    // provenance reports).
+    // --- ah5: extreme columns θK 20°/80° (.scratch/pane-rebuild/ah5-col-20-80/REPORT.md).
     ExpEntry {
-        id: "exp-armchair-mw-insets-orbits",
-        title: "Armchair medallion-weave × prototile-insets × vertex-orbits triple",
-        tiling: "armchair",
-        flags: "--strapwork 60 --medallion-weave --prototile-insets \
-                --vertex-orbits",
-        provenance: "exp-triples — .scratch/exp-triples/REPORT.md",
-        origin: "Composed a three-machinery triple (medallion-weave \
-                 × prototile-insets × vertex-orbits) on the published \
-                 armchair substrate — six of six TRIPLE-NEW census; \
-                 inherited: medallion-weave machinery, prototile-insets \
-                 machinery, vertex-orbits orbit overlay, and the \
-                 published armchair substrate.",
-        note: "1200×800: 689,993 B / FNV 91851cfbf6acfef2 \
-               (10485819175902969586). 3-flag triple; 6/6 TRIPLE-NEW \
-               census; pair1/pair2 BOTH-VISIBLE (third pair fresh, \
-               not measured on armchair). 1/1 determinism; gate \
-               PASS. The strongest three-machinery composition in \
-               the roster (weakly: third pair unmeasured on armchair).",
+        id: "exp-ah-col-20-80",
+        title: "Hankin theta-field extreme columns (6³, 20/80)",
+        tiling: "ah-col-20-80",
+        flags: "",
+        provenance: "ah5-col-20-80 — .scratch/pane-rebuild/ah5-col-20-80/REPORT.md",
+        origin: "Creative derivation — a two-angle per-class Hankin \
+                 θ-field (θK 20°/80°) prescribed on the 6³ hexagonal \
+                 substrate via the stitch composition (per-class \
+                 `build_cells` + seed remap); inherited: Hankin contact \
+                 machinery (Kaplan PIC lineage), the 6³ lattice \
+                 substrate, the public `build_cells` API. Unproven — \
+                 pending user evaluation.",
+        note: "Flag-free 480×480: 158,349 B / FNV f5024bf8bce75c47 \
+                (17654757020939017287) / md5 \
+                ce22df7b63fd355453aad99a13e1de98 (double export \
+                byte-identical). Per-class \
+                completeness (12 rays → 6 pairs → 7 faces each); exact \
+                partition |Σ faces − 3√3/2| < 1e−9. θK=20° class: 6 \
+                quads (area 0.075192, angles 120/20/200/20) + 12-gon \
+                core (area 2.146925, alternating 160°/140°); θK=80° \
+                class: 6 quads (0.331707, 120/80/80/80) + 12-gon core \
+                (0.607834, alternating 20°/280°). Distinctness vs \
+                uniform baselines: 0.787365 (45°) / 0.787956 (60°) \
+                (kit raster, post ray-only fix). Wallpaper P2; \
+                rectangular supercell.",
         status: EXPERIMENTAL_STATUS,
     },
-    // --- exp-triples: the ONLY triple whose third pair
-    // (large-tile-outline × vertex-orbits) is already measured on
-    // card (.scratch/exp-triples/REPORT.md).
+    // --- ah6: mid columns θK 35°/60° (.scratch/pane-rebuild/ah6-col-35-60/REPORT.md).
     ExpEntry {
-        id: "exp-hat-hl-outline-orbits",
-        title: "Hat highlight-reflected × large-tile-outline × vertex-orbits triple",
-        tiling: "hat",
-        flags: "--highlight-reflected --large-tile-outline --vertex-orbits",
-        provenance: "exp-triples — .scratch/exp-triples/REPORT.md",
-        origin: "Composed a three-machinery triple (highlight-reflected × \
-                 large-tile-outline × vertex-orbits) on the published hat \
-                 substrate — the ONLY triple whose third pair (large-tile-outline \
-                 × vertex-orbits) is already measured on card (BOTH-VISIBLE); \
-                 inherited: highlight-reflected machinery, large-tile-outline \
-                 machinery, vertex-orbits orbit overlay, and the published hat \
-                 substrate.",
-        note: "1200×800: 51,549 B / FNV baebcb1c1eb2b6f5 \
-               (13469082432216151797). Gate SKIP (no angle-family axis); \
-               degeneracy + acceptance PASS; 6/6 TRIPLE-NEW census. Determinism \
-               NOT recorded at source — the r1/r2 fresh byte-identical pair at \
-               the worktree binary is the determinism evidence. Small render \
-               (189 paths, 5 markers, 12 fills).",
+        id: "exp-ah-col-35-60",
+        title: "Hankin theta-field mid columns (6³, 35/60)",
+        tiling: "ah-col-35-60",
+        flags: "",
+        provenance: "ah6-col-35-60 — .scratch/pane-rebuild/ah6-col-35-60/REPORT.md",
+        origin: "Creative derivation — a two-angle per-class Hankin \
+                 θ-field (θK 35°/60°) prescribed on the 6³ hexagonal \
+                 substrate via the stitch composition (per-class \
+                 `build_cells` + seed remap); inherited: Hankin contact \
+                 machinery (Kaplan PIC lineage), the 6³ lattice \
+                 substrate, the public `build_cells` API. Unproven — \
+                 pending user evaluation.",
+        note: "Flag-free 480×480: 158,349 B / FNV cbd83d01cbef0809 \
+                (14688557262594574345) / md5 \
+                1d7389f4014ed9522e3d9521fdbaed26 (double export \
+                byte-identical). THE \
+                truncated-12-gon transition: the 35° class core is a \
+                truncated 12-gon (area 1.8501324120, min interior \
+                110.000° — neither plain hexagon nor hexagram) + 6 \
+                quads (0.1246572999, min interior 35.000°); the 60° \
+                class: 6 quads (0.2165063509, 60.000°) + 12-gon core \
+                (1.2990381057, 60.000°). Per-class completeness 12 \
+                rays → 6 pairs → 7 faces; exact partition (−4.44e−16). \
+                Wallpaper pmm.",
         status: EXPERIMENTAL_STATUS,
     },
-    // --- p1-build: the FIRST from-scratch posting (prototype-1) — a
-    // {10/3} Hankin rosette medallion layer fused over the quasiperiodic
-    // Darb-i-Imam substrate with a census-chosen interstitial star:75
-    // secondary, rendered as one weave
-    // (.scratch/pane-rebuild/p1-build/REPORT.md).
+    // --- ah-field: the four-card θ-field round (.scratch/pane-rebuild/ah-field/REPORT.md).
     ExpEntry {
-        id: "exp-girih-qp-interleave",
-        title: "Darb-i-Imam aperiodic interleave ({10/3} rosettes × star:75 interstitial)",
-        tiling: "girih-quasiperiodic",
-        flags: "--strapwork 54 --medallion-weave --interstitial-weave star:75",
-        provenance: "exp-girih-qp-interleave — .scratch/pane-rebuild/p1-build/REPORT.md",
-        origin: "Novel derivation — the first aperiodic interleave in the \
-                 pane: a {10/3} Hankin rosette medallion layer inside every \
-                 decagon of the published Darb-i-Imam 3-prototile \
-                 substitution, fused with an interstitial star:75 secondary \
-                 over the suppressed bobbin/bow-tie interstices into one \
-                 wall map; the figure choices (rosette step k=3, interstice \
-                 regime, δ*=54) were selected by banked census/scan \
-                 [.scratch/pane-rebuild/p1-build/REPORT.md], not copied from \
-                 a published formula; inherited: Hankin contact machinery, \
-                 medallion layer table + fused weave engine (M172 lineage), \
-                 published Darb-i-Imam substrate (M18; Lu & Steinhardt \
-                 2007). Aperiodic by substrate — no translational unit \
-                 exists, so the ornament field itself is quasiperiodic.",
-        note: "δ*=54 = the {10/3} tangent-chord angle (absorption law L: \
-               clean LandingIdentity — the rosette chords are the 54° generic \
-               layer's own continuation: med-only baseline 316 open ends / \
-               202 strands vs 1854/1578 at δ60). 1200×800 δ scan of this \
-               entry (fused map): bytes {45: 987001, 54: 574200, \
-               55: 987601, 60: 987587, 65: 987545, 70: 1019689, \
-               75: 565407 — star:75 degenerates to the med-only map at \
-               δ=75, a silent no-op}; open ends 2120 at δ54 vs 3658 at δ60, \
-               wall maps 14958 vs 28494 — δ54 is the sparsest legible \
-               non-trivial fused map. Outline only: Fill/Interlace fail at \
-               every δ on this substrate (pinned regime, honeycomb M172 \
-               precedent; the interlace witness clause fires on the \
-               medallion chords). 1200×800 export: 574,200 B / 3,394 paths; \
-               480×480: 409,208 B / 2,434 paths — 7.8× the 52,339 B / 296 \
-               plain-medallion baseline, 9.3% d-shape overlap vs that \
-               baseline (226/2434), 0% vs the bare card.",
+        id: "exp-ah-col-45-60",
+        title: "Hankin theta-field duotone columns (6³, 45/60)",
+        tiling: "ah-col-45-60",
+        flags: "",
+        provenance: "ah-field — .scratch/pane-rebuild/ah-field/REPORT.md",
+        origin: "Creative derivation — a two-angle per-class Hankin \
+                 θ-field (θK 45°/60°) prescribed on the 6³ hexagonal \
+                 substrate via the per-class θ-field engine (per-class \
+                 `build_cells_theta_field` + seed remap); inherited: \
+                 Hankin contact machinery (Kaplan PIC lineage), the 6³ \
+                 lattice substrate, the public `build_cells` API. \
+                 Unproven — pending user evaluation.",
+        note: "Flag-free 480×480: 158,341 B / FNV b68aa227394ffb95 \
+                (13153503951037922197) / md5 \
+                793f1a73d58025ce8d527302a4ac670e (double export \
+                byte-identical). Per-class \
+                completeness 12 rays → 6 \
+                pairs → 7 faces (every class); exact partition |Σ \
+                faces − 3√3/2| < 1e−9. θK 45°/60° in alternating \
+                columns: truncated-12-gon register vs full {6/2} \
+                hexagram; 15° kinks at the slanted inter-column \
+                midpoints. Measured wallpaper pmm (class-tagged D6 \
+                probe). Closest pair in the six-render flag-free \
+                pane matrix (post ray-only fix): 14.0091% (vs \
+                ah-col-35-60 — the two nearest angle combos, \
+                shared 60° class; the old 45-60 vs 30-60 pair is \
+                now 62.3845%).",
+        status: EXPERIMENTAL_STATUS,
+    },
+    ExpEntry {
+        id: "exp-ah-col-30-60",
+        title: "Hankin theta-field contrast columns (6³, 30/60)",
+        tiling: "ah-col-30-60",
+        flags: "",
+        provenance: "ah-field — .scratch/pane-rebuild/ah-field/REPORT.md",
+        origin: "Creative derivation — a two-angle per-class Hankin \
+                 θ-field (θK 30°/60°) prescribed on the 6³ hexagonal \
+                 substrate via the per-class θ-field engine (per-class \
+                 `build_cells_theta_field` + seed remap); inherited: \
+                 Hankin contact machinery (Kaplan PIC lineage), the 6³ \
+                 lattice substrate, the public `build_cells` API. \
+                 Unproven — pending user evaluation.",
+        note: "Flag-free 480×480: 126,281 B / FNV b5bddf60f8546a04 \
+                (13095868899039406596) / md5 \
+                0285f2543a2de44030b7de4920720561 (double export \
+                byte-identical). Per-class \
+                completeness 12 rays → 6 \
+                pairs → 7 faces (every class); exact partition |Σ \
+                faces − 3√3/2| < 1e−9. θK 30°/60° in alternating \
+                columns: plain hexagon-core columns against full {6/2} \
+                hexagram columns; 30° kinks at every column-boundary \
+                midpoint. Measured wallpaper pmm (class-tagged D6 \
+                probe). Closest pair in the six-render flag-free \
+                pane matrix (post ray-only fix): 59.4345% (vs \
+                ah-col-35-60 — the two nearest angle combos, \
+                shared 60° class).",
+        status: EXPERIMENTAL_STATUS,
+    },
+    ExpEntry {
+        id: "exp-ah-3col-30-45-60",
+        title: "Hankin theta-field tricolor sweep (6³, 30/45/60)",
+        tiling: "ah-3col-30-45-60",
+        flags: "",
+        provenance: "ah-field — .scratch/pane-rebuild/ah-field/REPORT.md",
+        origin: "Creative derivation — a three-angle per-class Hankin \
+                 θ-field (θK 30°/45°/60°) prescribed on the 6³ \
+                 hexagonal substrate via the per-class θ-field engine \
+                 (per-class `build_cells_theta_field` + seed remap \
+                 over the (m+2n) mod 3 tricoloring); inherited: \
+                 Hankin contact machinery (Kaplan PIC lineage), the 6³ \
+                 lattice substrate, the public `build_cells` API. \
+                 Unproven — pending user evaluation.",
+        note: "Flag-free 480×480: 135,624 B / FNV fa356ac28c6a9a92 \
+                (18029434067059645074) / md5 \
+                451465e028b944affb0f5231d6151dad (double export \
+                byte-identical). Per-class \
+                completeness 12 rays \
+                → 6 pairs → 7 faces (all three classes); exact \
+                partition |Σ faces − 3√3/2| < 1e−9. θK 30°/45°/60° \
+                over the (m+2n) mod 3 tricoloring: plain hexagon \
+                cores, truncated-12-gon registers, full {6/2} \
+                hexagrams; kink spectrum 15°/30°/15° at the \
+                inter-class midpoints. Measured wallpaper p3m1 \
+                (class-tagged D6 probe; 541 faces probed).",
+        status: EXPERIMENTAL_STATUS,
+    },
+    ExpEntry {
+        id: "exp-ah-3col-45-60-67p5",
+        title: "Hankin theta-field tricolor stars (6³, 45/60/67.5)",
+        tiling: "ah-3col-45-60-67p5",
+        flags: "",
+        provenance: "ah-field — .scratch/pane-rebuild/ah-field/REPORT.md",
+        origin: "Creative derivation — a three-angle per-class Hankin \
+                 θ-field (θK 45°/60°/67.5°) prescribed on the 6³ \
+                 hexagonal substrate via the per-class θ-field engine \
+                 (per-class `build_cells_theta_field` + seed remap \
+                 over the (m+2n) mod 3 tricoloring); inherited: \
+                 Hankin contact machinery (Kaplan PIC lineage), the 6³ \
+                 lattice substrate, the public `build_cells` API. \
+                 Unproven — pending user evaluation.",
+        note: "Flag-free 480×480: 158,415 B / FNV fd9f3f713310b66b \
+                (18275395568313349739) / md5 \
+                0d4a83de1bd1295e61965062b0816b76 (double export \
+                byte-identical). Per-class \
+                completeness 12 \
+                rays → 6 pairs → 7 faces (all three classes); exact \
+                partition |Σ faces − 3√3/2| < 1e−9. θK 45°/60°/67.5° \
+                over the (m+2n) mod 3 tricoloring: truncated-12-gon \
+                registers, {6/2} hexagrams, 45°-notch stars; the \
+                gentlest kink spectrum of the round, 7.5°/15°/22.5°, \
+                at the inter-class midpoints. Measured wallpaper p3m1 \
+                (class-tagged D6 probe; 535 faces probed).",
         status: EXPERIMENTAL_STATUS,
     },
 ];
@@ -661,35 +754,40 @@ mod tests {
         status: EXPERIMENTAL_STATUS,
     };
 
-    /// This surface's OWN count assert: the pane lists exactly 4
+    /// This surface's OWN count assert: the pane lists exactly 7
     /// curated entries with these stable ids, in this order (the
-    /// post-2026-12-01 curation residue — the duplicate postings were
-    /// removed by their ruling, the pane was rebuilt from that minimal
-    /// set, and the prototype-1 posting `exp-girih-qp-interleave` was
-    /// appended; the prototype-2 θ-search and prototype-3 bands
-    /// postings were removed by the 2026-12-02 user evaluation
-    /// ruling).
+    /// 2026-12-02 pane-surgery roster — the penrose flagship plus the
+    /// six flag-free AH θ-field postings; the armchair and hat
+    /// three-machinery triples and the girih-qp prototype-1 posting
+    /// were removed by that ruling, pane 4 → 1 → 7).
     /// Separate from — and never merged into — the built-ins census.
     /// Updated at every posting/drop micro-landing.
     #[test]
     fn entry_count_and_ids() {
-        assert_eq!(entries().len(), 4);
+        assert_eq!(entries().len(), 7);
         let ids: Vec<&str> = entries().iter().map(|e| e.id).collect();
         assert_eq!(
             ids,
             vec![
                 "exp-penrose-motif22e-orbits",
-                "exp-armchair-mw-insets-orbits",
-                "exp-hat-hl-outline-orbits",
-                "exp-girih-qp-interleave",
+                "exp-ah-col-20-80",
+                "exp-ah-col-35-60",
+                "exp-ah-col-45-60",
+                "exp-ah-col-30-60",
+                "exp-ah-3col-30-45-60",
+                "exp-ah-3col-45-60-67p5",
             ]
         );
     }
 
     /// No entry without provenance: every entry cites a `.scratch/`
     /// measurement report, carries the one initial status, has a
-    /// non-empty note, title, flags and `origin` (the honest creative-
-    /// contribution line, ruling 3), and ids are unique.
+    /// non-empty note, title and `origin` (the honest creative-
+    /// contribution line, ruling 3), and ids are unique. `flags` MAY
+    /// be empty — a flag-free posting renders the card's own stored
+    /// configuration (the six AH θ-field entries: the θ-field is baked
+    /// into the cards' per-class seeds, so no export flag is needed,
+    /// and `--strapwork` must never be posted on them).
     #[test]
     fn every_entry_has_provenance_status_and_note() {
         for e in entries() {
@@ -704,7 +802,6 @@ mod tests {
             assert_eq!(e.status, EXPERIMENTAL_STATUS, "entry {}", e.id);
             assert!(!e.note.trim().is_empty(), "entry {}", e.id);
             assert!(!e.title.trim().is_empty(), "entry {}", e.id);
-            assert!(!e.flags.trim().is_empty(), "entry {}", e.id);
             assert!(
                 !e.origin.trim().is_empty(),
                 "entry {} must state its creative contribution",
@@ -780,10 +877,12 @@ mod tests {
         );
     }
 
-    /// The pane parser understands EVERY posted entry's flags: all 4
-    /// live entries parse Ok (the vocabulary parse covers the table;
-    /// the tess-tui parity test additionally pins field agreement with
-    /// the CLI's `parse_export` per entry).
+    /// The pane parser understands EVERY posted entry's flags: all 7
+    /// live entries parse Ok — including the six flag-free AH
+    /// postings (empty flags parse to `PaneFlags::default()`). The
+    /// vocabulary parse covers the table; the tess-tui parity test
+    /// additionally pins field agreement with the CLI's `parse_export`
+    /// per entry.
     #[test]
     fn pane_flags_parse_every_entry() {
         for e in entries() {
