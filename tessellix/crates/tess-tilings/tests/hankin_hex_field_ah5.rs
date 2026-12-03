@@ -1,21 +1,26 @@
 //! AH-5 — "Extreme columns": `ah-col-20-80` (Hankin theta-field).
 //!
-//! Pins (banked at 480×480 in `.scratch/pane-rebuild/ah5-col-20-80/`, uptimes
-//! recorded in `.scratch/pane-rebuild/ah5-col-20-80/REPORT.md`):
+//! The presentation is RAY-ONLY (substrate suppression, user directive
+//! 2026-12-02): the card emits the merged faces of the global ray
+//! arrangement (the hexagon substrate is scaffolding, not rendered);
+//! the per-class scaffold below is the engine run on the two shifted
+//! hexagons, unchanged. Pins (banked at 480×480 in
+//! `.scratch/pane-rebuild/ah-rays-only/`, determinism pairs verified
+//! there — see `.scratch/pane-rebuild/ah-rays-only/REPORT.md`):
 //!
 //! * (a) per-class completeness: both class reports fully pair — 12 rays,
 //!   6 pairs, 7 faces, 7 cells, at class θe = 70.0° (class 0, θK = 20°) and
 //!   θe = 10.0° (class 1, θK = 80°);
 //! * (b) partition exactness per class: |Σ faces − tile area| < 1e-9;
 //! * (c) sliver census: min face area and min interior angle across all
-//!   faces — class 0 min area 7.519187e-2 / min angle 20.0°; class 1 min
+//!   scaffold faces — class 0 min area 7.519187e-2 / min angle 20.0°; class 1 min
 //!   area 3.317070e-1 / min angle 20.0°; no sliver flags at either angle
 //!   (thresholds area < 1e-3, angle < 2° — the 280° reflex notches are large
 //!   reflexes, not slivers);
 //! * (d) determinism: two in-process renders through the exact CLI export
 //!   route are byte-identical, and both match the banked CLI export
-//!   (251,327 B, FNV-1a-64 0xa49a3e6064dd93f3, md5
-//!   a264b3bb394b5db8c0c0ce6d76071f20; the CLI's own two runs agree
+//!   (158,349 B, FNV-1a-64 0xf5024bf8bce75c47, md5
+//!   ce22df7b63fd355453aad99a13e1de98; the CLI's own two runs agree
 //!   byte-for-byte);
 //! * (e) distinctness: a 480×480 raster of the card differs from both
 //!   kit-internal uniform baselines (both classes at the same angle — 45°
@@ -47,10 +52,12 @@ use tess_tilings::hankin::{build_cells, HankinReport};
 /// The registered card id (the pane's target).
 const ID: &str = "ah-col-20-80";
 
-/// The banked 480×480 CLI export pins (two CLI runs agree byte-for-byte).
-const BANKED_BYTES: usize = 251_327;
-const BANKED_FNV: u64 = 0xa49a3e6064dd93f3;
-const BANKED_MD5: &str = "a264b3bb394b5db8c0c0ce6d76071f20";
+/// The banked 480×480 CLI export pins (two CLI runs agree byte-for-byte;
+/// re-banked 2026-12-03 for the ray-only presentation — substrate
+/// suppression merged the per-hexagon faces into the global ray-faces).
+const BANKED_BYTES: usize = 158_349;
+const BANKED_FNV: u64 = 0xf5024bf8bce75c47;
+const BANKED_MD5: &str = "ce22df7b63fd355453aad99a13e1de98";
 
 /// The banked class θe values (the card bakes 90 − θK; θK = 20° / 80°).
 const CLASS_0_THETA_E: f64 = 70.0;
@@ -478,4 +485,179 @@ fn e_distinctness_vs_uniform_baselines() {
     // from both uniform baselines.
     assert!(f45 > 0.15, "too close to the uniform-45° baseline: {f45}");
     assert!(f60 > 0.15, "too close to the uniform-60° baseline: {f60}");
+}
+
+// ---------------------------------------------------------------------------
+// (f) Merged ray-face partition witnesses: (i) Σ orbit areas = |det|
+//     (exact plane-tilness witness), (ii) torus edge parity (every
+//     lattice-edge class shared by exactly two cells), (iii) fine-grid
+//     sampling of the core window covered exactly once, (iv) clipped-area
+//     equality < 1e-6 relative. The rendered pattern covers the plane
+//     exactly once — no gaps, no double paint.
+// ---------------------------------------------------------------------------
+
+/// √3 (the supercell basis uses it exactly).
+const SQ3: f64 = 1.732_050_807_568_877_2;
+
+/// Lattice coordinates w.r.t. the basis [(3,√3),(0,√3)].
+fn lat_uv(p: Vec2) -> (f64, f64) {
+    (p.x / 3.0, (p.y - SQ3 / 3.0 * p.x) / SQ3)
+}
+
+fn q6(v: f64) -> i64 {
+    (v * 1e6).round() as i64
+}
+
+/// Fractional part on the 1e-6 grid with wrap.
+fn fr6(v: f64) -> i64 {
+    (((v.fract() + 1.0) % 1.0) * 1e6).round() as i64 % 1_000_000
+}
+
+/// Strict ray-cast point-in-polygon.
+fn in_poly(pts: &[Vec2], p: Vec2) -> bool {
+    let mut inside = false;
+    let n = pts.len();
+    for i in 0..n {
+        let (a, b) = (pts[i], pts[(i + 1) % n]);
+        if (a.y > p.y) != (b.y > p.y) {
+            let t = (p.y - a.y) / (b.y - a.y);
+            if p.x < a.x + t * (b.x - a.x) {
+                inside = !inside;
+            }
+        }
+    }
+    inside
+}
+
+/// Sutherland–Hodgman clip against the box [-h, h]².
+fn clip_box(pts: &[Vec2], h: f64) -> Vec<Vec2> {
+    let mut poly = pts.to_vec();
+    for (nx, ny) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+        if poly.is_empty() {
+            break;
+        }
+        let off = h;
+        let inside = |p: Vec2| nx * p.x + ny * p.y <= off + 1e-14;
+        let mut out = Vec::new();
+        for i in 0..poly.len() {
+            let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+            let (ia, ib) = (inside(a), inside(b));
+            if ia {
+                out.push(a);
+            }
+            if ia != ib {
+                let da = nx * a.x + ny * a.y - off;
+                let db = nx * b.x + ny * b.y - off;
+                let t = da / (da - db);
+                out.push(Vec2::new(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y)));
+            }
+        }
+        poly = out;
+    }
+    poly
+}
+
+#[test]
+fn f_merged_partition_witnesses() {
+    let t = card::hankin_hex_field_ah5();
+    let cells = &t.cells;
+    let lattice = t.lattice;
+    assert!(
+        (Vec2::new(3.0, SQ3).cross(Vec2::new(0.0, SQ3)) - lattice[0].cross(lattice[1])).abs() < 1e-9,
+        "card lattice drifted from ⟨(3,√3),(0,√3)⟩"
+    );
+    let det = 3.0 * SQ3;
+    let total: f64 = cells.iter().map(|c| shoelace(&c.poly.pts)).sum();
+    assert!(
+        (total - det).abs() < 1e-12 * det,
+        "Σ orbit areas {total:.15} vs |det| {det:.15} (diff {:.2e})",
+        (total - det).abs()
+    );
+    eprintln!("ah-col-20-80: {} orbits, Σ = {total:.15} = |det|", cells.len());
+
+    // (ii) torus edge parity.
+    let mut edges: std::collections::BTreeMap<(i64, i64, i64, i64), usize> =
+        std::collections::BTreeMap::new();
+    for c in cells {
+        let pts = &c.poly.pts;
+        for i in 0..pts.len() {
+            let (a, b) = (lat_uv(pts[i]), lat_uv(pts[(i + 1) % pts.len()]));
+            let (a, b) = if (fr6(a.0), fr6(a.1)) <= (fr6(b.0), fr6(b.1)) {
+                (a, b)
+            } else {
+                (b, a)
+            };
+            *edges.entry((q6(b.0 - a.0), q6(b.1 - a.1), fr6(a.0), fr6(a.1))).or_default() += 1;
+        }
+    }
+    let bad: Vec<_> = edges.iter().filter(|(_, n)| **n != 2).collect();
+    assert!(
+        bad.is_empty(),
+        "torus edge parity broken — {} of {} edge classes not shared by exactly 2 cells: {:?}",
+        bad.len(),
+        edges.len(),
+        bad.iter().take(4).collect::<Vec<_>>()
+    );
+    eprintln!("ah-col-20-80: {} lattice-edge classes, all shared by exactly 2 cells", edges.len());
+
+    // (iii) fine-grid coverage over the core window, 7×7 orbit.
+    const HH: f64 = 1.9;
+    let shifted: Vec<(Vec<Vec2>, (f64, f64, f64, f64))> = (0..cells.len())
+        .flat_map(|ci| (0..=6).flat_map(move |u| (0..=6).map(move |v| (ci, u, v))))
+        .map(|(ci, u, v)| {
+            let off = lattice[0] * ((u - 3) as f64) + lattice[1] * ((v - 3) as f64);
+            let pts: Vec<Vec2> = cells[ci].poly.pts.iter().map(|q| *q + off).collect();
+            let mut bb = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+            for p in &pts {
+                bb.0 = bb.0.min(p.x);
+                bb.1 = bb.1.min(p.y);
+                bb.2 = bb.2.max(p.x);
+                bb.3 = bb.3.max(p.y);
+            }
+            (pts, bb)
+        })
+        .collect();
+    let cover = |p: Vec2| -> usize {
+        shifted
+            .iter()
+            .filter(|(_, bb)| p.x >= bb.0 && p.x <= bb.2 && p.y >= bb.1 && p.y <= bb.3)
+            .map(|(pts, _)| in_poly(pts, p) as usize)
+            .sum()
+    };
+    let (mut steps, mut nudges) = (0usize, 0usize);
+    let mut x = -HH;
+    while x < HH {
+        let mut y = -HH;
+        while y < HH {
+            let count = cover(Vec2::new(x, y));
+            if count != 1 {
+                nudges += 1;
+                let c2 = cover(Vec2::new(x + 1.309_017, y + 0.723_451));
+                assert_eq!(c2, 1, "sample ({x}, {y}) count {count}, nudged {c2}");
+            }
+            steps += 1;
+            y += 0.0473;
+        }
+        x += 0.0473;
+    }
+    eprintln!("ah-col-20-80: {steps} grid samples covered exactly once ({nudges} boundary nudges)");
+
+    // (iv) clipped-area equality.
+    let mut area = 0.0;
+    for (pts, bb) in &shifted {
+        if bb.2 < -HH || bb.0 > HH || bb.3 < -HH || bb.1 > HH {
+            continue;
+        }
+        area += shoelace(&clip_box(pts, HH));
+    }
+    let want = (2.0 * HH) * (2.0 * HH);
+    assert!(
+        (area - want).abs() < 1e-6 * want,
+        "clipped-area sum {area:.12} vs window {want} (rel {:.2e})",
+        (area - want).abs() / want
+    );
+    eprintln!(
+        "ah-col-20-80: clipped-area Σ {area:.12} = window {want} (rel {:.2e})",
+        (area - want).abs() / want
+    );
 }

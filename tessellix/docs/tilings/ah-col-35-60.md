@@ -2,7 +2,7 @@
 
 `ah-col-35-60` · family [Islamic](../families/islamic.md) (`islamic`) · wallpaper group `pmm` · rectangular lattice
 
-Column-alternating Hankin theta field on the regular hexagonal (6³) substrate — the mid-column combo: class 0 (even columns) at Kaplan contact angle θK = 35° (engine θe = 55°), class 1 (odd columns) at θK = 60° (engine θe = 30°), zero split (δ = 0, one-point construction). STITCH architecture, no engine edits: each class runs the existing public `hankin::build_cells` on its shifted hexagon copy, faces are in-cell positioned, seeds remapped to the class id, and the two classes concatenated into the supercell's cell vector — 14 faces per ⟨(3, √3), (0, √3)⟩ cell (|det| = 3√3), 7 per class (6 quads + one 12-gon core), per-class Σ areas = 3√3/2 exactly.
+Column-alternating Hankin theta field on the regular hexagonal (6³) substrate — the mid-column combo: class 0 (even columns) at Kaplan contact angle θK = 35° (engine θe = 55°), class 1 (odd columns) at θK = 60° (engine θe = 30°), zero split (δ = 0, one-point construction). STITCH scaffold with a **ray-only** presentation (substrate-suppression directive 2026-12-02): each class runs the existing public Hankin greedy inference on its shifted hexagon copy (per-class Σ stitch-face areas = 3√3/2 exactly, 7 faces: 6 quads + one 12-gon core); the render drops the substrate — the paired rays of every instance are arranged jointly and the hexagon boundary curves discarded, so faces sharing a substrate edge merge. What is emitted per ⟨(3, √3), (0, √3)⟩ cell (|det| = 3√3) is exactly 6 ray-face orbits: the 12-gon cores 1.850132 (35° class) and 1.299038 (60° class), 2 hexagons 0.557670, 2 hexagons 0.465821, filling the cell exactly once (Σ areas = |det|, engine-asserted). Seeds are congruence clusters (4 shape colors, the classic Hankin presentation).
 
 ## Specification
 
@@ -12,15 +12,16 @@ Column-alternating Hankin theta field on the regular hexagonal (6³) substrate �
 
 ## Verification
 
-- Per-class Hankin completeness (pairing) and face-partition exactness |Σ faces − tile area| < 1e-9: both classes pass (kit: two `HankinReport`s).
-- Sliver census (kit): class 0 — 6 quads at area 0.1246572999, min interior-ish angle 35.000°, 12-gon core (12 vertices, area 1.8501324120, min interior-ish angle 110.000°); class 1 — 6 quads at area 0.2165063509, min angle 60.000°, 12-gon core (12 vertices, area 1.2990381057, min angle 60.000°). The 35° class lands in the **12-gon (truncated 12-gon) regime** — not the plain-hexagon (6-vertex core) regime.
-- Partition exactness: Σ faces per class = 2.5980762113533156 = 3√3/2, diff −4.4e-16.
-- Determinism: two in-process renders byte-identical; CLI export repeat run byte-identical (FNV-1a-64 + md5 banked in REPORT.md).
-- Distinctness: 480×480 raster, any-channel |diff|>10 pixel fraction vs uniform 45° and 60° baselines (measured in kit; banked in REPORT.md).
+- Per-class Hankin completeness (pairing) and scaffold face-partition exactness |Σ faces − tile area| < 1e-9: both classes pass (kit: two `HankinReport`s).
+- Scaffold sliver census (kit): class 0 — 6 quads at area 0.1246572999, min interior-ish angle 35.000°, 12-gon core (12 vertices, area 1.8501324120, min interior-ish angle 110.000°); class 1 — 6 quads at area 0.2165063509, min angle 60.000°, 12-gon core (12 vertices, area 1.2990381057, min angle 60.000°). The 35° class lands in the **12-gon (truncated 12-gon) regime** — not the plain-hexagon (6-vertex core) regime.
+- Merged ray-face census (kit): 6 orbit faces, Σ area = 5.196152422707 = |det| exactly (1e-12 rel); torus edge parity — all 24 lattice-edge classes shared by exactly two cells; min face area 0.465821, min interior angle 60.000°; the two 12-gon cores are present and are the two largest faces.
+- Partition exactness: Σ scaffold faces per class = 2.5980762113533156 = 3√3/2, diff −4.4e-16.
+- Determinism: two in-process renders byte-identical; CLI export repeat run byte-identical (FNV-1a-64 0xcbd83d01cbef0809, 158,349 B, banked in the kit; pair verified in `.scratch/pane-rebuild/ah-rays-only/`).
+- Distinctness: 480×480 raster, any-channel |diff|>10 pixel fraction vs uniform 45° and 60° baselines 0.8158 / 0.7757 (kit).
 
 ## Origin
 
-Pillar-3 creative composition: a two-angle column coloring of a single existing Hankin θ-field substrate (the two-class supercell stitch is the card's own — no engine edits). Unproven status: no published validation exists for this two-angle column field; per-class guarantees (pairing completeness, exact face partition) are inherited from the existing engine, the composition is this card's own.
+Pillar-3 creative composition: a two-angle column coloring of a single existing Hankin θ-field substrate (the two-class supercell stitch is the card's own; the global ray-arrangement pass it renders through, `hankin::build_cells_ray_faces`, is shared engine machinery). Unproven status: no published validation exists for this two-angle column field; per-class guarantees (pairing completeness, exact face partition) are inherited from the existing engine, the composition is this card's own.
 - Registry census + per-tiling doc + family doc sync (docs guards).
 
 ## See also

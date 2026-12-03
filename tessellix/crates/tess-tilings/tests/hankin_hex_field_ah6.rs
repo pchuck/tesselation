@@ -3,17 +3,24 @@
 //! two-angle θ-field: class 0 (even columns) θK = 35°, class 1 (odd
 //! columns) θK = 60°, δ = 0).
 //!
-//! What this pins (all four gates are live; none is optional):
+//! What this pins (all four gates are live; none is optional). The
+//! presentation is the RAY-ONLY one (substrate suppression, user
+//! directive 2026-12-02): the emitted cells are the merged faces of the
+//! global ray arrangement, seeded by congruence cluster.
 //!
-//! - **(a) Per-class completeness + partition exactness.** The module's
-//!   `cells_for_angles([35.0, 60.0])` is re-run through the engine and
-//!   both returned [`hankin::HankinReport`]s must agree: `complete == true`
-//!   and per-class `Σ face areas − tile area` < 1e-9. A failure is a
-//!   named refusal (the class id and report), never a silent angle swap.
-//! - **(b) Sliver census.** Per class: the minimum face area and minimum
-//!   interior/apex angle are measured over the actual faces and pinned
-//!   with tolerance. A regression in either (a face vanishing, a sliver
-//!   growing to a sliver larger than it should be) trips the gate.
+//! - **(a) Per-class completeness + merged partition exactness.** The
+//!   module's `cells_for_angles([35.0, 60.0])` is re-run through the
+//!   engine: the per-class scaffold reports must say `complete == true`
+//!   and their own faces must partition each hexagon exactly (< 1e-9).
+//!   The emitted merged-orbit cell list then carries the render
+//!   contract: Σ orbit-representative areas = |det| = 3√3 (the orbits
+//!   fill the supercell exactly once) AND torus edge parity — every
+//!   cell edge modulo the supercell lattice is shared by exactly two
+//!   cells. A failure is a named refusal, never a silent pass.
+//! - **(b) Sliver census.** Minimum face area and minimum interior/apex
+//!   angle measured over the merged faces, pinned with tolerance; the
+//!   two per-class 12-gon cores must be present and be the two largest
+//!   faces (their geometry is unchanged from the per-tile scaffold).
 //! - **(c) Determinism.** Two renders through the exact CLI plain-export
 //!   route (`main.rs` `render_svg_with_walls_orbits_aperiodic_marks_insets`,
 //!   region 480×480 @ scale 1.0) are byte-identical, and the byte length
@@ -25,8 +32,8 @@
 //!   `uniform_baseline(45.0)` (both classes at θK = 45°) and
 //!   `uniform_baseline(60.0)` (both classes at θK = 60°): the fraction
 //!   of pixels whose any channel differs by more than 10 must stay above
-//!   a floor. This is what proves the two-angle stitch and the uniform
-//!   substrate are visibly distinct patterns, not the same card.
+//!   a floor. This is what proves the two-angle field and the uniform
+//!   field are visibly distinct patterns, not the same card.
 //!
 //! The module's public surfaces are used unchanged; the kit writes no
 //! files and touches no code — it only verifies and records.
@@ -152,15 +159,47 @@ fn min_interior_angle(pts: &[Vec2]) -> f64 {
 
 // The two pinned actuals from the measurement pass (bytes re-pinned if
 // the engine legitimately moves; the REPORT records the actuals).
-const EXPECTED_SVG_BYTES: usize = 251327;
-const EXPECTED_FNV: u64 = 0x82c7fbb4c05c81bf;
+// Re-banked 2026-12-03 for the ray-only presentation (substrate
+// suppression): the emitted cells are the merged faces of the global
+// ray arrangement, not the per-hexagon stitch faces.
+const EXPECTED_SVG_BYTES: usize = 158349;
+const EXPECTED_FNV: u64 = 0xcbd83d01cbef0809;
 
 // ---------------------------------------------------------------------------
-// (a) Per-class completeness + partition exactness (the CONTRACT gate).
+// (a) Per-class completeness + MERGED PARTITION exactness (the CONTRACT
+//     gate). The scaffold reports stay per-class (pairing complete, the
+//     class's own faces partition its hexagon); the emitted cell list is
+//     the merged ray-face orbit set, whose exactness is now proven two
+//     ways: the supercell area identity (Σ orbit areas = |det| = 3√3)
+//     and torus edge parity (every edge, modulo the supercell lattice,
+//     is shared by exactly two cells — a closed quotient, so the
+//     pattern covers the torus exactly once with no dangling sides).
 // ---------------------------------------------------------------------------
+
+/// Quantize a real to the 1e-6 grid.
+fn q6(v: f64) -> i64 {
+    (v * 1e6).round() as i64
+}
+
+/// Fractional part on the 1e-6 grid with wrap: 0.99999996 and 4e-7 both
+/// map to 0, so lattice-translate noise (~1e-13) cannot flip a key.
+fn fr6(v: f64) -> i64 {
+    (((v.fract() + 1.0) % 1.0) * 1e6).round() as i64 % 1_000_000
+}
+
+/// Lattice coordinates w.r.t. the supercell basis [(3,√3),(0,√3)]
+/// (p = u.x·l1 + u.y·l2, det = 3√3).
+fn lat_u(p: Vec2) -> (f64, f64) {
+    let det = 3.0 * SQ3;
+    // cross(p, l2)/det and cross(l1, p)/det with l1=(3,√3), l2=(0,√3).
+    (
+        (p.x * SQ3 - p.y * 0.0) / det,
+        (3.0 * p.y - SQ3 * p.x) / det,
+    )
+}
 
 #[test]
-fn per_class_completeness_and_partition_exactness() {
+fn per_class_completeness_and_merged_partition() {
     let (cells, reports) = cells_for_angles([THETA_K_CLASS_0, THETA_K_CLASS_1]);
     assert_eq!(reports.len(), 2, "test expects both classes");
     for (class, report) in reports.iter().enumerate() {
@@ -173,105 +212,109 @@ fn per_class_completeness_and_partition_exactness() {
             let diff = (tile.area_sum - tile.tile_area).abs();
             assert!(
                 diff < 1e-9,
-                "AH-6 class {class} (θK={theta_k}°): face partition inexact — Σ faces − tile area = {diff:.2e}"
+                "AH-6 class {class} (θK={theta_k}°): scaffold face partition inexact — Σ faces − tile area = {diff:.2e}"
+            );
+            assert_eq!(tile.rays, 12, "AH-6 class {class}: 12 rays");
+            assert_eq!(tile.pairs, 6, "AH-6 class {class}: 6 pairs");
+            assert_eq!(tile.faces, 7, "AH-6 class {class}: scaffold 7 faces");
+            assert!(
+                (tile.tile_area - 3.0 * SQ3 / 2.0).abs() < 1e-9,
+                "AH-6 class {class}: tile area {0:.12} ≠ 3√3/2",
+                tile.tile_area
             );
         }
-        // per-class cells: 7 faces, all seeded with the class id.
-        let cls: Vec<&_> = cells.iter().filter(|c| c.seed == class as u32).collect();
-        assert_eq!(
-            cls.len(),
-            7,
-            "AH-6 class {class}: expected 7 faces (6 quads + 1 core), got {}",
-            cls.len()
-        );
-        let areas: Vec<f64> = cls.iter().map(|c| poly_area(&c.poly.pts)).collect();
-        let sum: f64 = areas.iter().sum();
-        let tile_area = report.per_tile[0].tile_area;
-        assert!(
-            (sum - tile_area).abs() < 1e-9,
-            "AH-6 class {class}: concatenated face areas ({sum:.12}) vs tile area ({tile_area:.12})"
-        );
-        assert!(
-            (tile_area - 3.0 * SQ3 / 2.0).abs() < 1e-9,
-            "AH-6 class {class}: tile area {tile_area:.12} ≠ 3√3/2 ({:.12})",
-            3.0 * SQ3 / 2.0
-        );
         eprintln!(
-            "AH-6 class {class} (θK={theta_k}°): complete=true, 7 faces, Σ={sum:.12}, min area={:.10}, min interior={:.3}°, rays={}, pairs={}",
-            areas.iter().cloned().fold(1e9, f64::min),
-            cls.iter().map(|c| min_interior_angle(&c.poly.pts)).fold(1e9, f64::min),
-            report.per_tile[0].rays,
-            report.per_tile[0].pairs
+            "AH-6 class {class} (θK={theta_k}°): scaffold complete, 7 faces per hexagon, Σ = tile area"
         );
     }
-    // Both classes together: 2 hexagons' worth of area in the supercell.
+    // Merged ray-face partition, witness 1: the orbit representatives
+    // fill the supercell exactly once.
     let total: f64 = cells.iter().map(|c| poly_area(&c.poly.pts)).sum();
     assert!(
         (total - 3.0 * SQ3).abs() < 1e-9,
-        "AH-6 supercell area {total:.12} ≠ 3√3 ({:.12})",
+        "AH-6 merged orbit areas {total:.12} ≠ 3√3 ({:.12})",
         3.0 * SQ3
+    );
+    // Witness 2: torus edge parity. Canonicalize every cell edge by
+    // (lattice delta, fractional anchor) — translation-invariant keys —
+    // and require each class to appear exactly twice (both sides).
+    let mut edges: std::collections::BTreeMap<(i64, i64, i64, i64), usize> =
+        std::collections::BTreeMap::new();
+    for c in &cells {
+        let pts = &c.poly.pts;
+        for i in 0..pts.len() {
+            let (a, b) = (lat_u(pts[i]), lat_u(pts[(i + 1) % pts.len()]));
+            let (a, b) = if (fr6(a.0), fr6(a.1)) <= (fr6(b.0), fr6(b.1)) {
+                (a, b)
+            } else {
+                (b, a)
+            };
+            let key = (q6(b.0 - a.0), q6(b.1 - a.1), fr6(a.0), fr6(a.1));
+            *edges.entry(key).or_default() += 1;
+        }
+    }
+    let bad: Vec<_> = edges.iter().filter(|(_, n)| **n != 2).collect();
+    assert!(
+        bad.is_empty(),
+        "AH-6: torus edge parity broken — {} of {} edge classes not shared by exactly 2 cells: {:?}",
+        bad.len(),
+        edges.len(),
+        bad.iter().take(4).collect::<Vec<_>>()
+    );
+    eprintln!(
+        "AH-6 merged partition: {} orbit faces, Σ area = {total:.12}, {} edge classes all paired exactly twice",
+        cells.len(),
+        edges.len()
     );
 }
 
 // ---------------------------------------------------------------------------
-// (b) Sliver census — min face area + min interior angle, pinned with
-// tolerance. Class 0 (35°) lands in the truncated-12-gon regime:
-// six small quads (sliver area 0.1247, min apex 35.000°) + one 12-gon
-// core (1.8501, min apex 110.000°). Class 1 (60°): six quads (0.2165,
-// min apex 60.000°) + one 12-gon core (1.2990, min apex 60.000°).
+// (b) Sliver census — measured over the MERGED ray-faces (the rendered
+//     tile set). Min face area and min interior angle pinned with slack
+//     (exact values in REPORT.md); the two 12-gon cores (one per class,
+//     the pure-ray regions the straps leave inside each hexagon) must
+//     be present.
 // ---------------------------------------------------------------------------
 
 #[test]
 fn sliver_census() {
     let (cells, _reports) = cells_for_angles([THETA_K_CLASS_0, THETA_K_CLASS_1]);
-    for class in [0u32, 1u32] {
-        let cls: Vec<&_> = cells.iter().filter(|c| c.seed == class).collect();
-        let min_area = cls
+    let min_area = cells
+        .iter()
+        .map(|c| poly_area(&c.poly.pts))
+        .fold(1e9, f64::min);
+    let min_angle = cells
+        .iter()
+        .map(|c| min_interior_angle(&c.poly.pts))
+        .fold(1e9, f64::min);
+    let cores: Vec<&_> = cells
+        .iter()
+        .filter(|c| c.poly.pts.len() == 12)
+        .collect();
+    let mut core_areas: Vec<f64> = cores.iter().map(|c| poly_area(&c.poly.pts)).collect();
+    core_areas.sort_by(|a, b| a.total_cmp(b));
+    assert_eq!(cores.len(), 2, "AH-6: two 12-gon cores per supercell");
+    // No sliver flags (floors with slack around the measured values:
+    // min face area 0.465821, min interior angle 60.0°).
+    assert!(min_area >= 0.46, "AH-6: merged face area sliver {min_area:.10}");
+    assert!(min_angle >= 59.9, "AH-6: merged face angle sliver {min_angle:.3}°");
+    // The cores are the two largest faces and match the per-class
+    // scaffold cores (35°: 1.8501, 60°: 1.2990 — unchanged geometry).
+    let last = cells.len();
+    let two_largest: Vec<f64> = {
+        let mut all: Vec<f64> = cells.iter().map(|c| poly_area(&c.poly.pts)).collect();
+        all.sort_by(|a, b| a.total_cmp(b));
+        all[last - 2..].to_vec()
+    };
+    assert_eq!(two_largest, core_areas, "AH-6: the 12-gon cores are the two largest faces");
+    eprintln!(
+        "AH-6 merged census: min face area={min_area:.10}, min interior={min_angle:.3}°, cores {}",
+        core_areas
             .iter()
-            .map(|c| poly_area(&c.poly.pts))
-            .fold(1e9, f64::min);
-        let min_angle = cls
-            .iter()
-            .map(|c| min_interior_angle(&c.poly.pts))
-            .fold(1e9, f64::min);
-        let core = cls
-            .iter()
-            .find(|c| c.poly.pts.len() == 12)
-            .expect("expected exactly one 12-gon core face per class");
-        // per-class floors (actuals are recorded in REPORT.md):
-        let (area_floor, angle_floor) = match class {
-            0 => (0.120, 34.9),
-            _ => (0.200, 59.9),
-        };
-        assert!(
-            min_area >= area_floor,
-            "AH-6 class {class}: min face area {min_area:.10} < floor {area_floor}"
-        );
-        assert!(
-            min_angle >= angle_floor,
-            "AH-6 class {class}: min interior angle {min_angle:.3}° < floor {angle_floor}°"
-        );
-        // The sliver-like quad faces must be smaller than the core.
-        let core_area = poly_area(&core.poly.pts);
-        let max_quad_area = cls
-            .iter()
-            .filter(|c| c.poly.pts.len() == 4)
-            .map(|c| poly_area(&c.poly.pts))
-            .fold(0.0, f64::max);
-        assert!(
-            max_quad_area < core_area,
-            "AH-6 class {class}: quad faces (max {max_quad_area:.10}) must be smaller than the 12-gon core ({core_area:.10})"
-        );
-        assert_eq!(
-            core.poly.pts.len(),
-            12,
-            "AH-6 class {class}: core must be a 12-gon"
-        );
-        eprintln!(
-            "AH-6 class {class}: min face area={min_area:.10}, min interior={min_angle:.3}°, core={}-gon (area {core_area:.10})",
-            core.poly.pts.len()
-        );
-    }
+            .map(|a| format!("{a:.6}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -394,4 +437,117 @@ fn distinctness_against_uniform_baselines() {
             frac
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// (a′) Merged fine-grid coverage + clipped-area equality (with the area
+//     identity and torus edge parity in gate (a), this proves the rendered
+//     pattern covers the plane exactly once — no gaps, no double paint).
+// ---------------------------------------------------------------------------
+
+/// Strict ray-cast point-in-polygon.
+fn in_poly(pts: &[Vec2], p: Vec2) -> bool {
+    let mut inside = false;
+    let n = pts.len();
+    for i in 0..n {
+        let (a, b) = (pts[i], pts[(i + 1) % n]);
+        if (a.y > p.y) != (b.y > p.y) {
+            let t = (p.y - a.y) / (b.y - a.y);
+            if p.x < a.x + t * (b.x - a.x) {
+                inside = !inside;
+            }
+        }
+    }
+    inside
+}
+
+/// Sutherland–Hodgman clip against the box [-h, h]².
+fn clip_box(pts: &[Vec2], h: f64) -> Vec<Vec2> {
+    let mut poly = pts.to_vec();
+    for (nx, ny) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+        if poly.is_empty() {
+            break;
+        }
+        let off = h;
+        let inside = |p: Vec2| nx * p.x + ny * p.y <= off + 1e-14;
+        let mut out = Vec::new();
+        for i in 0..poly.len() {
+            let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+            let (ia, ib) = (inside(a), inside(b));
+            if ia {
+                out.push(a);
+            }
+            if ia != ib {
+                let da = nx * a.x + ny * a.y - off;
+                let db = nx * b.x + ny * b.y - off;
+                let t = da / (da - db);
+                out.push(Vec2::new(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y)));
+            }
+        }
+        poly = out;
+    }
+    poly
+}
+
+#[test]
+fn merged_fine_grid_and_clipped_area() {
+    let (cells, _reports) = cells_for_angles([THETA_K_CLASS_0, THETA_K_CLASS_1]);
+    let lattice = [Vec2::new(3.0, SQ3), Vec2::new(0.0, SQ3)];
+    const HH: f64 = 1.9;
+    let shifted: Vec<(Vec<Vec2>, (f64, f64, f64, f64))> = (0..cells.len())
+        .flat_map(|ci| (0..=6).flat_map(move |u| (0..=6).map(move |v| (ci, u, v))))
+        .map(|(ci, u, v)| {
+            let off = lattice[0] * ((u - 3) as f64) + lattice[1] * ((v - 3) as f64);
+            let pts: Vec<Vec2> = cells[ci].poly.pts.iter().map(|q| *q + off).collect();
+            let mut bb = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+            for p in &pts {
+                bb.0 = bb.0.min(p.x);
+                bb.1 = bb.1.min(p.y);
+                bb.2 = bb.2.max(p.x);
+                bb.3 = bb.3.max(p.y);
+            }
+            (pts, bb)
+        })
+        .collect();
+    let cover = |p: Vec2| -> usize {
+        shifted
+            .iter()
+            .filter(|(_, bb)| p.x >= bb.0 && p.x <= bb.2 && p.y >= bb.1 && p.y <= bb.3)
+            .map(|(pts, _)| in_poly(pts, p) as usize)
+            .sum()
+    };
+    let (mut steps, mut nudges) = (0usize, 0usize);
+    let mut x = -HH;
+    while x < HH {
+        let mut y = -HH;
+        while y < HH {
+            let count = cover(Vec2::new(x, y));
+            if count != 1 {
+                nudges += 1;
+                let c2 = cover(Vec2::new(x + 1.309_017, y + 0.723_451));
+                assert_eq!(c2, 1, "sample ({x}, {y}) count {count}, nudged {c2}");
+            }
+            steps += 1;
+            y += 0.0473;
+        }
+        x += 0.0473;
+    }
+    eprintln!("AH-6 merged: {steps} grid samples covered exactly once ({nudges} boundary nudges)");
+    let mut area = 0.0;
+    for (pts, bb) in &shifted {
+        if bb.2 < -HH || bb.0 > HH || bb.3 < -HH || bb.1 > HH {
+            continue;
+        }
+        area += poly_area(&clip_box(pts, HH));
+    }
+    let want = (2.0 * HH) * (2.0 * HH);
+    assert!(
+        (area - want).abs() < 1e-6 * want,
+        "AH-6: clipped-area sum {area:.12} vs window {want} (rel {:.2e})",
+        (area - want).abs() / want
+    );
+    eprintln!(
+        "AH-6 merged: clipped-area Σ {area:.12} = window {want} (rel {:.2e})",
+        (area - want).abs() / want
+    );
 }

@@ -167,8 +167,8 @@ fn shape_class_is_invariant_under_similarity_of_real_tiles() {
 /// derived pin list; re-derive with this file's sweep if the registry
 /// or engines change).
 const COLLAPSED: [(&str, usize, usize); 49] = [
-        ("ah-3col-30-45-60", 4, 6),
-        ("ah-3col-45-60-67p5", 2, 6),
+        ("ah-3col-30-45-60", 3, 4),
+        ("ah-3col-45-60-67p5", 2, 4),
         ("ah-col-20-80", 2, 4),
         ("ah-col-35-60", 2, 4),
         ("ah-col-45-60", 2, 4),
@@ -226,22 +226,18 @@ const OVER_CAPACITY: [(&str, usize); 1] = [("girih-star-cross", 536)];
 /// Tilings that share a `Shape` tone between DISTINCT shape classes even
 /// though the window is within palette capacity — catalogued, count-pinned
 /// exceptions to the injectivity assert. This is the only home for such a
-/// case: a 2026-12-02 constraint solve over the 48-slot weight space
-/// (registry-wide per-tile slot census; 743 distinct signatures; three
-/// CP-SAT/proof-level results) showed NO weight table separates the
-/// theta-field collisions inside the `ah-*` windows while keeping the
-/// shape-slot PARITY of every existing card's tiles — the concave
-/// 90°/210° dodecagon of the 30°/45°/60° field shares its slot with the
-/// 30-60-90 triangle and with 45°-family rhombi whose slots are pinned by
-/// other windows' own injectivity (`hankin-hex-two-point`,
-/// `pic-3-12-12`, `triakis-triangular`, `ih40-p6m-triangle`). Re-coloring
-/// 168 existing cards' parity was ruled out (2026-12-02 orchestrator
-/// constraint), so these two windows share tones instead. Closed list:
-/// any other card with a shared tone fails the sweep, and a drift of the
-/// shared count here fails too.
-const PALETTE_COLLISIONS: [(&str, usize); 2] = [
+/// case: the 2026-12-03 re-derivation (ray-only presentation of the
+/// theta-field cards, merged ray-face orbits) shows three θ-field windows
+/// whose class-by-signature slots collide — the merged vertex/edge orbit
+/// signatures land on weights already pinned by other cards' own
+/// injectivity, and re-coloring the other 168 cards' parity was ruled out
+/// (2026-12-02 orchestrator constraint), so these windows share tones
+/// instead. Closed list: any other card with a shared tone fails the
+/// sweep, and a drift of the shared count here fails too.
+const PALETTE_COLLISIONS: [(&str, usize); 3] = [
     ("ah-3col-30-45-60", 1),
-    ("ah-3col-45-60-67p5", 2),
+    ("ah-col-35-60", 1),
+    ("ah-col-45-60", 1),
 ];
 
 #[test]

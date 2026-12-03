@@ -5,12 +5,16 @@
 //! (`[(3,√3), (0,√3)]` basis) where the two column classes alternate the
 //! Kaplan contact angle — class 0 (even column, m even) at θK = 35° and
 //! class 1 (odd column, m odd) at θK = 60° — with zero split (δ = 0, the
-//! one-point construction). The construction is a STITCH (no engine
-//! edits): each class runs the existing public `hankin::build_cells`
-//! engine unchanged on its shifted hexagon copy, the faces are already
-//! in-cell positioned, and the two classes are concatenated into the
-//! supercell's `Vec<Cell>` with every `Cell::seed` remapped to the class
-//! id (0 or 1).
+//! one-point construction). The construction is a STITCH with the
+//! ray-only presentation (SUBSTRATE-SUPPRESSION user directive
+//! 2026-12-02): the paired rays of both classes at all lattice instances
+//! are arranged jointly through
+//! [`hankin::build_cells_ray_faces`] — the emitted cells are the merged
+//! ray-bounded faces of the global arrangement (the hexagon substrate is
+//! construction scaffolding and is not rendered), seeded by congruence
+//! cluster (shape colors, classic Hankin presentation). The per-class
+//! greedy pairing on the two shifted hexagon copies stays the
+//! construction scaffold and is asserted per class.
 //!
 //! ## Angles (the convention trap)
 //!
@@ -122,25 +126,30 @@ const LATTICE: [Vec2; 2] = [
 ];
 
 /// Build the supercell cells from two Kaplan contact angles (degrees),
-/// one per class. The returned cells are in-cell positioned (the
-/// per-class in-cell offset is baked into the polygon vertices), with
-/// every cell seeded by its class id. The returned [`HankinReport`]s
-/// are per-class (each covers the class's single shifted hexagon).
+/// one per class, in the **ray-only presentation** (SUBSTRATE-SUPPRESSION,
+/// user directive 2026-12-02): the paired rays of both classes at all
+/// lattice instances are arranged jointly and the emitted cells are the
+/// merged ray-bounded faces (the hexagon substrate is scaffolding and is
+/// not rendered), seeded by congruence cluster — see
+/// [`hankin::build_cells_ray_faces`]. The returned [`HankinReport`]s are
+/// per-class scaffold reports (each covers the class's single shifted
+/// hexagon: pairing completeness and the exact per-class partition of
+/// the substrate tile by its own faces, unchanged from the stitch era).
 pub fn cells_for_angles(angles: [f64; 2]) -> (Vec<Cell>, [HankinReport; 2]) {
     let tiles = tiles();
-    let mut all: Vec<Cell> = Vec::new();
-    let mut report: [Option<HankinReport>; 2] = [None, None];
-    for (class, tile) in tiles.iter().enumerate() {
-        let theta_e = 90.0 - angles[class];
-        let (mut cells, engine_report) = hankin::build_cells(&[*tile], theta_e, 0.0);
-        for c in cells.iter_mut() {
-            c.seed = class as u32;
-        }
-        all.append(&mut cells);
-        report[class] = Some(engine_report);
-    }
-    let reports = [report[0].take().unwrap(), report[1].take().unwrap()];
-    (all, reports)
+    let theta_e = [90.0 - angles[0], 90.0 - angles[1]];
+    let (cells, report) = hankin::build_cells_ray_faces(&tiles, &theta_e, 0.0, LATTICE);
+    let reports = [
+        HankinReport {
+            complete: report.per_tile[0].complete,
+            per_tile: vec![report.per_tile[0]],
+        },
+        HankinReport {
+            complete: report.per_tile[1].complete,
+            per_tile: vec![report.per_tile[1]],
+        },
+    ];
+    (cells, reports)
 }
 
 /// The AH-6 card: Hankin theta-field mid columns (6³, θK 35°/60°).
@@ -159,7 +168,7 @@ pub fn ah_col_35_60() -> LatticeTiling {
     LatticeTiling {
         id: "ah-col-35-60",
         name: "Hankin theta-field mid columns (6³, 35/60)",
-        description: "Column-alternating Hankin theta field on the regular hexagonal (6³) substrate — the mid-column combo: class 0 (even columns) at Kaplan contact angle θK = 35°, class 1 (odd columns) at θK = 60°, δ = 0 (one-point construction), supercell basis [(3,√3),(0,√3)] (2 hexagons per cell, 3√3 area), seeds = class id; wallpaper group pmm.",
+        description: "Column-alternating Hankin theta field on the regular hexagonal (6³) substrate — the mid-column combo: class 0 (even columns) at Kaplan contact angle θK = 35°, class 1 (odd columns) at θK = 60°, δ = 0 (one-point construction), supercell basis [(3,√3),(0,√3)] (2 hexagons per cell, 3√3 area); ray-only presentation (the merged faces of the global ray arrangement are the tile set, the hexagon substrate is scaffolding and not rendered), seeds = congruence cluster; wallpaper group pmm.",
         lattice: LATTICE,
         cells,
         offset: Vec2::ZERO,

@@ -60,6 +60,7 @@ struct Ray {
 }
 
 /// Per-tile engine report (used by tests to pin engine invariants).
+#[derive(Clone, Copy)]
 pub struct TileReport {
     pub rays: usize,
     pub pairs: usize,
@@ -578,6 +579,142 @@ pub fn build_cells_theta_field(
         per_tile.push(rep);
     }
     assemble_cells(all_faces, per_tile)
+}
+
+/// Ray-only presentation emission (SUBSTRATE-SUPPRESSION, user directive
+/// 2026-12-02): the renderable cells are the faces of the **global motif
+/// arrangement** — the paired ray segments of every lattice instance laid
+/// over a supercell patch and arranged jointly, with the substrate tile
+/// boundary curves dropped. Where two per-tile faces share a substrate
+/// boundary piece they merge into the one polygon the rays bound: the
+/// classic Hankin presentation, in which the ray-bounded regions ARE the
+/// tile set (the khatam/weave precedent). The per-tile partition stays
+/// the construction scaffold: the per-class greedy pairing and the
+/// per-class face partition are computed and reported here exactly as in
+/// [`build_cells_theta_field`]; only the emitted cell list differs.
+///
+/// Completeness is arithmetic, not visual: one representative face is
+/// kept per lattice orbit (translated to the cell by the 1e-6-quantized
+/// floor of the lattice-coordinate centroid, so translation noise between
+/// orbit instances cannot flip the key), and the representatives' areas
+/// must sum to |det lattice| to 1e-12 relative — a face that extends past
+/// the patch core shrinks the sum, so the patch grows (k = 3..=6) until
+/// the identity closes. Spurious cycles at the truncated patch rim sit
+/// outside the core (all representative vertices must lie within ±(k−1)
+/// lattice units), and an orbit present twice would push the sum above
+/// |det| just as loudly. Every emitted face is a complete global face:
+/// its vertices sit one full margin inside the patch, so every incident
+/// segment is present in the arrangement.
+///
+/// `tiles` are the per-class template tiles at their in-cell positions
+/// (per-class in-cell offsets baked in, as every hankin card does);
+/// `theta_e` is the per-class field angle; `lattice` is the supercell
+/// basis in cell space (cell space is world space at scale 1). Determinism:
+/// pure function of the inputs over sorted structures and the shared,
+/// order-stable engine pipeline.
+pub fn build_cells_ray_faces(
+    tiles: &[&[Vec2]],
+    theta_e: &[f64],
+    delta: f64,
+    lattice: [Vec2; 2],
+) -> (Vec<Cell>, HankinReport) {
+    assert_eq!(
+        tiles.len(),
+        theta_e.len(),
+        "hankin: one field angle per substrate tile class"
+    );
+    let [l1, l2] = lattice;
+    let det = l1.cross(l2);
+    assert!(det.abs() > 1e-12, "hankin: degenerate lattice basis");
+    // Lattice coordinates: p = u.x·l1 + u.y·l2.
+    let uof = |p: Vec2| Vec2::new(p.cross(l2) / det, l1.cross(p) / det);
+    let invu = |u: Vec2| l1 * u.x + l2 * u.y;
+
+    // The per-class engine reports are the unchanged per-tile pairing:
+    // completeness and the per-class exact partition mean the same here
+    // as in [`build_cells_theta_field`] (the scaffold is unchanged).
+    let mut per_tile = Vec::with_capacity(tiles.len());
+    for (tile, &t) in tiles.iter().zip(theta_e) {
+        let (_faces, rep) = tile_faces(tile, t, delta);
+        per_tile.push(rep);
+    }
+
+    // Patch radius k: the core window (all representative vertices in
+    // lattice coords [-(k−1), k−1)²) sits one full margin inside the
+    // ±k instance box, so every emitted face sees every incident segment.
+    // Each face orbit has instances at every integer translate, so every
+    // orbit contributes a representative once the face span (≪ 1 lattice
+    // cell for these motifs) fits the margin; the area identity is the
+    // witness and k grows 3..=6 only if a face ever spans more.
+    for k in 3i64..=6 {
+        // Patch segments: every class tile at every lattice translate in
+        // the ±k supercell box, each run through the unchanged pairing.
+        let mut segs: Vec<(Vec2, Vec2)> = Vec::new();
+        for i in -k..=k {
+            for j in -k..=k {
+                let tr = invu(Vec2::new(i as f64, j as f64));
+                for (tile, &t) in tiles.iter().zip(theta_e) {
+                    let placed: Vec<Vec2> = tile.iter().map(|p| *p + tr).collect();
+                    segs.extend(infer_segments(&placed, t, delta).0);
+                }
+            }
+        }
+        // Global arrangement of the motif segments alone — an empty tile
+        // contributes no boundary curves, so the bounded faces are exactly
+        // the polygons the rays produce (substrate pieces merged away).
+        let faces = arrangement_faces(&[], &segs);
+        // One representative per lattice orbit, keyed by the quantized
+        // cell-translated vertex ring under the minimal cyclic rotation
+        // (arrangement walks may start the same face at any vertex).
+        let mut reps: std::collections::BTreeMap<(usize, Vec<(i64, i64)>), (Vec<Vec2>, f64)> =
+            std::collections::BTreeMap::new();
+        for f in faces {
+            let lo = -(k - 1) as f64;
+            if !f.iter().all(|p| {
+                let u = uof(*p);
+                u.x >= lo && u.x < -lo && u.y >= lo && u.y < -lo
+            }) {
+                continue;
+            }
+            let n = f.len() as f64;
+            let cen = f.iter().fold(Vec2::ZERO, |s, p| s + *p) / n;
+            let cu = uof(cen);
+            // Quantized floor: rounding to a 1e-6 grid before the floor
+            // absorbs ~1e-13 inter-instance translation noise, so every
+            // orbit instance lands on the key of its centroid-floor
+            // translate and duplicates collapse exactly.
+            let i0 = ((cu.x * 1e6).round() as f64 / 1e6).floor();
+            let j0 = ((cu.y * 1e6).round() as f64 / 1e6).floor();
+            let shift = invu(Vec2::new(i0, j0));
+            let mut q: Vec<(i64, i64)> = f
+                .iter()
+                .map(|p| {
+                    let m = *p - shift;
+                    ((m.x * 1e6).round() as i64, (m.y * 1e6).round() as i64)
+                })
+                .collect();
+            let mut best = q.clone();
+            for _ in 1..q.len() {
+                q.rotate_left(1);
+                if q < best {
+                    best = q.clone();
+                }
+            }
+            reps.entry((f.len(), best))
+                .or_insert((f.clone(), shoelace(&f).abs()));
+        }
+        // Exact plane-tilness witness: every orbit contributes exactly one
+        // face per fundamental domain, so the representative areas must sum
+        // to |det lattice| (a missing rim orbit shrinks the sum, a doubled
+        // orbit inflates it — both fail loudly here).
+        let total: f64 = reps.values().map(|(_, a)| a).sum();
+        if (total - det.abs()).abs() <= 1e-12 * det.abs() {
+            let mut out: Vec<Vec<Vec2>> = reps.values().map(|(f, _)| f.clone()).collect();
+            out.sort_by(|a, b| face_cmp(a, b));
+            return assemble_cells(vec![out], per_tile);
+        }
+    }
+    panic!("hankin: ray-face orbits never closed to |det| within k = 6");
 }
 
 /// Faces of one tile under designer-supplied motif segments: the same

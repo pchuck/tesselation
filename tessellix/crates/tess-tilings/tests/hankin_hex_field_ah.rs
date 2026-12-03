@@ -18,6 +18,12 @@
 //!    disk, 12 D6 elements, 1e-6-quantized canonical face keys tagged
 //!    with the class seed). The surviving subgroup per card is printed
 //!    verbatim and must equal the family's declared-group expectation.
+//! 5. **merged partition witnesses** — the rendered ray-face orbit set
+//!    (re-derived through `hankin::build_cells_ray_faces`): Σ orbit
+//!    areas = |det| (< 1e-12 rel), torus edge parity (every lattice-edge
+//!    class shared by exactly two cells), fine-grid sampling covered
+//!    exactly once, and clipped-area equality (< 1e-6 rel) — the plane
+//!    is covered exactly once with no gaps and no double paint.
 //!
 //! The probe's provenance: the ±5-window/12-element law is documented in
 //! `families/islamic/hankin_3_6_3_6.rs` but exists nowhere as executable
@@ -122,7 +128,233 @@ fn outline_svg(card: &str) -> String {
     tess_core::svg::render_svg_decorated(&region(), &plan, FacePaint::TwoTone)
 }
 
+// ---- gate 5: merged ray-face partition witnesses ----------------------
+
+use tess_tilings::hankin::build_cells_ray_faces;
+
+/// Lattice coordinates of `p` w.r.t. the basis `l` (u·l1 + v·l2 = p).
+fn lat_uv(p: Vec2, l: [Vec2; 2]) -> (f64, f64) {
+    let det = l[0].cross(l[1]);
+    (p.cross(l[1]) / det, l[0].cross(p) / det)
+}
+
+/// Quantize to the 1e-6 grid.
+fn q6(v: f64) -> i64 {
+    (v * 1e6).round() as i64
+}
+
+/// Fractional part on the 1e-6 grid with wrap (translate noise ~1e-13
+/// cannot flip a key).
+fn fr6(v: f64) -> i64 {
+    (((v.fract() + 1.0) % 1.0) * 1e6).round() as i64 % 1_000_000
+}
+
+/// Strict ray-cast point-in-polygon (generic points only — boundary
+/// hits are excluded by construction at the call site).
+fn in_poly(pts: &[Vec2], p: Vec2) -> bool {
+    let mut inside = false;
+    let n = pts.len();
+    for i in 0..n {
+        let (a, b) = (pts[i], pts[(i + 1) % n]);
+        if (a.y > p.y) != (b.y > p.y) {
+            let t = (p.y - a.y) / (b.y - a.y);
+            if p.x < a.x + t * (b.x - a.x) {
+                inside = !inside;
+            }
+        }
+    }
+    inside
+}
+
+/// Sutherland–Hodgman clip of a convex-window clip against the box
+/// [-h, h]² (the merged faces are non-convex in general, but the window
+/// is convex and small; the algorithm is exact for any simple polygon).
+fn clip_box(pts: &[Vec2], h: f64) -> Vec<Vec2> {
+    let mut poly = pts.to_vec();
+    for (nx, ny, off) in [
+        (-1.0, 0.0, h),
+        (1.0, 0.0, h),
+        (0.0, -1.0, h),
+        (0.0, 1.0, h),
+    ] {
+        if poly.is_empty() {
+            break;
+        }
+        let inside = |p: Vec2| nx * p.x + ny * p.y <= off + 1e-14;
+        let mut out = Vec::new();
+        for i in 0..poly.len() {
+            let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+            let (ia, ib) = (inside(a), inside(b));
+            if ia {
+                out.push(a);
+                if !ib {
+                    // exit: push intersection
+                    let da = nx * a.x + ny * a.y - off;
+                    let db = nx * b.x + ny * b.y - off;
+                    let t = da / (da - db);
+                    out.push(Vec2::new(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y)));
+                }
+            } else if ib {
+                let da = nx * a.x + ny * a.y - off;
+                let db = nx * b.x + ny * b.y - off;
+                let t = da / (da - db);
+                out.push(Vec2::new(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y)));
+            }
+        }
+        poly = out;
+    }
+    poly
+}
+
+fn shoelace(pts: &[Vec2]) -> f64 {
+    let n = pts.len();
+    let mut a = 0.0;
+    for i in 0..n {
+        let (p, q) = (pts[i], pts[(i + 1) % n]);
+        a += p.x * q.y - q.x * p.y;
+    }
+    a.abs() * 0.5
+}
+
+/// Rebuild the merged ray-face orbit set for a field exactly as the
+/// family module constructs it (TILE_0 at the class coset reps).
+fn merged_cells(field: &[f64]) -> (Vec<Cell>, [Vec2; 2]) {
+    let reps: [Vec2; 3] = [
+        Vec2::ZERO,
+        Vec2::new(1.5, 0.8660254037844386),
+        Vec2::new(3.0, 1.7320508075688772),
+    ];
+    let lattice = if field.len() == 2 {
+        [Vec2::new(3.0, 0.0), Vec2::new(0.0, 1.7320508075688772)]
+    } else {
+        [Vec2::new(3.0, 0.0), Vec2::new(1.5, 2.598076211353316)]
+    };
+    let placed: Vec<Vec<Vec2>> = (0..field.len())
+        .map(|c| TILE_0.iter().map(|p| *p + reps[c]).collect())
+        .collect();
+    let tiles: Vec<&[Vec2]> = placed.iter().map(|t| &t[..]).collect();
+    let (cells, rep) = build_cells_ray_faces(&tiles, field, 0.0, lattice);
+    assert!(rep.per_tile.iter().all(|t| t.complete));
+    (cells, lattice)
+}
+
+/// Gate 5 — the merged ray-face partition witnesses for every field
+/// card: (i) Σ orbit areas = |det| (exact plane-tilness witness),
+/// (ii) torus edge parity (every lattice-edge class shared by exactly
+/// two cells), (iii) fine-grid sampling of a [-1.9, 1.9]² window over
+/// the lattice orbit (7×7 translates) hits exactly one cell per sample,
+/// (iv) clipped-area equality: Σ area(cell ∩ window) = window area to
+/// < 1e-6 relative. Together: the rendered pattern covers the plane
+/// exactly once, with no gaps and no double paint.
+#[test]
+fn gate5_merged_partition_witnesses() {
+    for (card, field) in FIELD {
+        let (cells, lattice) = merged_cells(field);
+        let det = lattice[0].cross(lattice[1]).abs();
+        let total: f64 = cells.iter().map(|c| shoelace(&c.poly.pts)).sum();
+        assert!(
+            (total - det).abs() < 1e-12 * det,
+            "{card}: Σ orbit areas {total:.15} vs |det| {det:.15} (diff {:.2e})",
+            (total - det).abs()
+        );
+        println!("{card}: {} orbits, Σ = {total:.15}, |det| = {det:.15}", cells.len());
+
+        // Torus edge parity.
+        let mut edges: std::collections::BTreeMap<(i64, i64, i64, i64), usize> =
+            std::collections::BTreeMap::new();
+        for c in &cells {
+            let pts = &c.poly.pts;
+            for i in 0..pts.len() {
+                let (a, b) = (lat_uv(pts[i], lattice), lat_uv(pts[(i + 1) % pts.len()], lattice));
+                let (a, b) = if (fr6(a.0), fr6(a.1)) <= (fr6(b.0), fr6(b.1)) {
+                    (a, b)
+                } else {
+                    (b, a)
+                };
+                *edges.entry((q6(b.0 - a.0), q6(b.1 - a.1), fr6(a.0), fr6(a.1))).or_default() += 1;
+            }
+        }
+        let bad: Vec<_> = edges.iter().filter(|(_, n)| **n != 2).collect();
+        assert!(
+            bad.is_empty(),
+            "{card}: torus edge parity broken — {} of {} edge classes not shared by exactly 2 cells: {:?}",
+            bad.len(),
+            edges.len(),
+            bad.iter().take(4).collect::<Vec<_>>()
+        );
+        println!("{card}: {} lattice-edge classes, all shared by exactly 2 cells", edges.len());
+
+        // Fine-grid coverage over the core window, 7×7 lattice orbit
+        // (precomputed shifted polygons + bbox pruning for the debug build).
+        const H: f64 = 1.9;
+        let shifted: Vec<(Vec<Vec2>, (f64, f64, f64, f64))> = (0..cells.len())
+            .flat_map(|ci| {
+                (0..=6).flat_map(move |u| (0..=6).map(move |v| (ci, u, v)))
+            })
+            .map(|(ci, u, v)| {
+                let off = lattice[0] * ((u - 3) as f64) + lattice[1] * ((v - 3) as f64);
+                let pts: Vec<Vec2> = cells[ci].poly.pts.iter().map(|q| *q + off).collect();
+                let mut bb = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+                for p in &pts {
+                    bb.0 = bb.0.min(p.x);
+                    bb.1 = bb.1.min(p.y);
+                    bb.2 = bb.2.max(p.x);
+                    bb.3 = bb.3.max(p.y);
+                }
+                (pts, bb)
+            })
+            .collect();
+        let cover = |p: Vec2| -> usize {
+            shifted
+                .iter()
+                .filter(|(_, bb)| p.x >= bb.0 && p.x <= bb.2 && p.y >= bb.1 && p.y <= bb.3)
+                .map(|(pts, _)| in_poly(pts, p) as usize)
+                .sum()
+        };
+        let mut nudges = 0usize;
+        let mut steps = 0usize;
+        let mut x = -H;
+        while x < H {
+            let mut y = -H;
+            while y < H {
+                let p = Vec2::new(x, y);
+                let count = cover(p);
+                if count != 1 {
+                    // Generic offset nudge (deterministic): boundary hit.
+                    nudges += 1;
+                    let c2 = cover(Vec2::new(p.x + 1.309_017, p.y + 0.723_451));
+                    assert_eq!(c2, 1, "{card}: sample ({x}, {y}) count {count}, nudged {c2}");
+                }
+                steps += 1;
+                y += 0.0473; // irrational-ish step: hits on edges are avoided
+            }
+            x += 0.0473;
+        }
+        println!("{card}: {steps} grid samples covered exactly once ({nudges} boundary nudges)");
+
+        // Clipped-area equality over the same window.
+        let mut area = 0.0;
+        for (pts, bb) in &shifted {
+            if bb.2 < -H || bb.0 > H || bb.3 < -H || bb.1 > H {
+                continue;
+            }
+            area += shoelace(&clip_box(pts, H));
+        }
+        let want = (2.0 * H) * (2.0 * H);
+        assert!(
+            (area - want).abs() < 1e-6 * want,
+            "{card}: clipped-area sum {area:.12} vs window {want} (rel {:.2e})",
+            (area - want).abs() / want
+        );
+        println!(
+            "{card}: clipped-area Σ {area:.12} = window {want} (rel {:.2e})",
+            (area - want).abs() / want
+        );
+    }
+}
+
 // ---- hashing ---------------------------------------------------------
+
 
 fn fnv1a64(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -248,10 +480,10 @@ const RENDER_SET: [&str; 6] = [
 /// their own two-run byte identity + md5 in
 /// `.scratch/pane-rebuild/ah-field/REPORT.md`.
 const SVG_PINS: [(&str, u64, &str); 6] = [
-    ("ah-3col-30-45-60", 0xc993aab04fbbb759, "20f7f65eb15e77b370c7c131464a13c4"),
-    ("ah-3col-45-60-67p5", 0x353457a59c6babe3, "945412ff5e7f31a73a210579392b3b71"),
-    ("ah-col-45-60", 0xa16378ef7bb648fb, "d47451f85ffeffb29a52a24cfbdf2b3c"),
-    ("ah-col-30-60", 0xc177243d817c394f, "407894f1ac7f2b8a7c7178899c74ad7a"),
+    ("ah-3col-30-45-60", 0x93d49c83de558e93, "1a01107cc985114873a3ede446f84676"),
+    ("ah-3col-45-60-67p5", 0xab82a2b64e07f54d, "4a9845d1a35dcf0ebdcb757cbe9b9bff"),
+    ("ah-col-45-60", 0xec438ff97f3ac1ed, "ce5c563ad85c0b30ffa69395c65d680b"),
+    ("ah-col-30-60", 0x80242dfeceb4f92f, "50e50cf51bca7281f3259d863f8f4e18"),
     ("uniform-45", 0x102bb6fcd543b61e, "04f0b126fe69e01fca6d4c8ca9a4f46f"),
     ("uniform-60", 0x11178e1a0bb27da1, "951b59d565a9b08e4deec5c50369e5b6"),
 ];

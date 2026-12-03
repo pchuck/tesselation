@@ -31,12 +31,20 @@
 //!   sublattice is ⟨(3,0),(0,√3)⟩, rectangular, index 2; coset
 //!   representatives (0,0), a1.
 //!
-//! Emission: k copies of TILE_0 as tile classes 0..k with the class's
-//! field angle through [`hankin::build_cells_theta_field`], each class's
-//! faces translated to its coset representative inside the supercell and
-//! seeded with the class id ([`SeedPattern::Uniform`], so the pattern
-//! color IS the coloring). All cards are one-point constructions
-//! (δ = 0) at `--decoration outline`.
+//! Emission (ray-only presentation, SUBSTRATE-SUPPRESSION user directive
+//! 2026-12-02): k copies of TILE_0 at the class coset representatives
+//! with the class field angle through [`hankin::build_cells_ray_faces`]
+//! — the rendered cells are the faces of the GLOBAL motif arrangement
+//! (all paired rays of all instances arranged jointly, substrate hexagon
+//! boundary curves dropped), so where two per-tile faces shared a
+//! substrate edge they merge into the one polygon the rays bound: the
+//! render shows only the polygons the rays produce (classic Hankin
+//! presentation, the khatam/weave precedent). Seeds are congruence-cluster
+//! ranks (shape colors, like every classic hankin card); the coloring
+//! stays legible through the polygon populations of the columns/classes.
+//! The per-class greedy pairing and exact per-class partition remain the
+//! construction scaffold and are asserted per class. All cards are
+//! one-point constructions (δ = 0) at `--decoration outline`.
 //!
 //! ## Angle law
 //!
@@ -92,20 +100,26 @@ const TRICOLOR_LATTICE: [Vec2; 2] = [
 /// ⟨2a1 − a2, a2⟩ = ⟨(3,0),(0,√3)⟩, det = 3√3 (2 hexagons).
 const COLUMN_LATTICE: [Vec2; 2] = [Vec2::new(3.0, 0.0), Vec2::new(0.0, 1.7320508075688772)];
 
-/// Build the supercell cells for one field: k copies of TILE_0 with the
-/// per-class angle through [`hankin::build_cells_theta_field`], each
-/// class translated to its coset representative and seeded with the
-/// class id. Completeness and the exact partition are asserted per class
-/// here (the engine asserts the partition; completeness is the field
-/// gate): an incomplete prescribed combo is a named refusal, never a
-/// silent angle swap.
-pub(crate) fn field_cells(theta_e: &[f64]) -> Vec<Cell> {
+/// Build the supercell cells for one field in the **ray-only
+/// presentation** (SUBSTRATE-SUPPRESSION, user directive 2026-12-02):
+/// k copies of TILE_0 at their coset representatives with the per-class
+/// angle, emitted through [`hankin::build_cells_ray_faces`] — the faces
+/// of the global motif arrangement (substrate hexagons merged away), so
+/// the render shows only the polygons the rays produce. Completeness of
+/// the prescribed combo is asserted per class from the engine report: an
+/// incomplete combo is a named refusal, never a silent angle swap. The
+/// exact partition is the ray-face orbit identity asserted inside the
+/// engine (Σ representative areas = |det lattice|).
+pub(crate) fn field_cells(theta_e: &[f64], lattice: [Vec2; 2]) -> Vec<Cell> {
     let k = theta_e.len();
     assert!((1..=3).contains(&k), "field classes are 2 (columns) or 3 (tricolor)");
-    let tiles = vec![&hankin_hex::TILE_0[..]; k];
-    let (cells, report) = hankin::build_cells_theta_field(&tiles, theta_e, DELTA);
-    let mut out = Vec::with_capacity(cells.len());
-    let mut off = 0usize;
+    // Class templates: TILE_0 at each class's in-cell offset, so patch
+    // translates of the basis reproduce the coloring exactly.
+    let placed: Vec<Vec<Vec2>> = (0..k)
+        .map(|class| hankin_hex::TILE_0.iter().map(|p| *p + REPS[class]).collect())
+        .collect();
+    let tiles: Vec<&[Vec2]> = placed.iter().map(|t| &t[..]).collect();
+    let (cells, report) = hankin::build_cells_ray_faces(&tiles, theta_e, DELTA, lattice);
     for class in 0..k {
         let t = &report.per_tile[class];
         assert!(t.complete, "hankin theta-field class {class} pairing incomplete at θe = {}°", theta_e[class]);
@@ -113,13 +127,8 @@ pub(crate) fn field_cells(theta_e: &[f64]) -> Vec<Cell> {
             (t.area_sum - t.tile_area).abs() < 1e-9,
             "hankin theta-field class {class} partition inexact at θe = {}°", theta_e[class]
         );
-        for c in &cells[off..off + t.faces] {
-            out.push(Cell { seed: class as u32, poly: c.poly.translated(REPS[class]) });
-        }
-        off += t.faces;
     }
-    assert_eq!(off, cells.len(), "field cell list is class-contiguous");
-    out
+    cells
 }
 
 /// One field card.
@@ -137,7 +146,7 @@ fn field_tiling(
         name,
         description,
         lattice,
-        cells: field_cells(theta_e),
+        cells: field_cells(theta_e, lattice),
         offset: Vec2::ZERO,
         group,
         lattice_kind,
@@ -218,33 +227,36 @@ mod tests {
     #[test]
     fn field_cards_close_and_partition_exactly() {
         // Construction-time asserts already run for every registered
-        // card; this names the failure from the test side too.
-        for t in [ah_3col_30_45_60(), ah_3col_45_60_67p5(), ah_col_45_60(), ah_col_30_60()] {
+        // card; this names the failure from the test side too, and pins
+        // the ray-face orbit identity: Σ representative areas = |det|.
+        for (t, lattice) in [
+            (ah_3col_30_45_60(), TRICOLOR_LATTICE),
+            (ah_3col_45_60_67p5(), TRICOLOR_LATTICE),
+            (ah_col_45_60(), COLUMN_LATTICE),
+            (ah_col_30_60(), COLUMN_LATTICE),
+        ] {
             assert!(!t.cells.is_empty(), "{}: empty supercell", t.id);
+            let det = lattice[0].cross(lattice[1]).abs();
+            let area: f64 = t.cells.iter().map(|c| c.poly.area()).sum();
+            assert!(
+                (area - det).abs() < 1e-12 * det,
+                "{}: ray-face orbits sum {area} vs |det| {det}",
+                t.id
+            );
         }
     }
 
     #[test]
-    fn tricolor_supercell_holds_three_classes() {
-        let t = ah_3col_30_45_60();
-        let seeds: Vec<u32> = {
-            let mut s: Vec<u32> = t.cells.iter().map(|c| c.seed).collect();
-            s.sort_unstable();
-            s.dedup();
-            s
-        };
-        assert_eq!(seeds, vec![0, 1, 2], "tricolor supercell carries classes 0/1/2");
-    }
-
-    #[test]
-    fn column_supercell_holds_two_classes() {
-        let t = ah_col_45_60();
-        let seeds: Vec<u32> = {
-            let mut s: Vec<u32> = t.cells.iter().map(|c| c.seed).collect();
-            s.sort_unstable();
-            s.dedup();
-            s
-        };
-        assert_eq!(seeds, vec![0, 1], "column supercell carries classes 0/1");
+    fn field_cards_show_multiple_shape_classes() {
+        // Ray-only emission seeds by congruence cluster (shape), not by
+        // class id: the polygon populations carry the coloring. Every
+        // field card must show at least two distinct shape colors.
+        for t in [ah_3col_30_45_60(), ah_3col_45_60_67p5(), ah_col_45_60(), ah_col_30_60()] {
+            let mut seeds: Vec<u32> = t.cells.iter().map(|c| c.seed).collect();
+            seeds.sort_unstable();
+            seeds.dedup();
+            assert!(seeds.len() >= 2, "{}: single shape color", t.id);
+            assert_eq!(seeds, (0..seeds.len() as u32).collect::<Vec<_>>(), "{}: seeds are cluster ranks 0..k-1", t.id);
+        }
     }
 }

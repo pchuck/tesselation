@@ -7,17 +7,20 @@
 //! honeycomb basis a1 = (3/2, √3/2), a2 = (0, √3)). Class 0 sits at the local
 //! position (0, 0) and class 1 at (3/2, √3/2); the world column order alternates
 //! class 0 / class 1 every 1.5 units of x, and column coloring c(m, n) = m mod 2
-//! falls out of the construction (SeedPattern::Uniform + cell.seed = class id
-//! gives the two motif classes distinct fill seeds).
+//! falls out of the construction.
 //!
-//! Stitch architecture (per .scratch/pane-rebuild/AH-BRIEFS.md, shared fast-tier
-//! recipe — no engine edits): each class is built by running the ported Hankin
-//! inference engine in `hankin` on a single shifted unit hexagon (in-cell
-//! positions baked into the tile coordinates), and the two per-class
-//! `Vec<Cell>`s are concatenated with every cell's `seed` remapped to the
-//! class id. The two-class supercell is the `Vec<Cell>` of the `LatticeTiling`;
-//! the `tiles()` accessor returns the two shifted unit hexagons (in-cell
-//! offsets baked in) for tests and doc pins.
+//! Stitch architecture (per .scratch/pane-rebuild/AH-BRIEFS.md) with the
+//! ray-only presentation (SUBSTRATE-SUPPRESSION user directive
+//! 2026-12-02): the paired rays of both classes at all lattice
+//! instances are arranged jointly through
+//! [`hankin::build_cells_ray_faces`] — the emitted cells are the merged
+//! ray-bounded faces of the global arrangement (the hexagon substrate is
+//! construction scaffolding and is not rendered), seeded by congruence
+//! cluster (shape colors, classic Hankin presentation). The per-class
+//! greedy pairing on the two shifted unit hexagons (in-cell positions
+//! baked into the tile coordinates) stays the construction scaffold and
+//! is asserted per class. The `tiles()` accessor returns the two shifted
+//! unit hexagons (in-cell offsets baked in) for tests and doc pins.
 //!
 //! Contact-angle conversion: the brief prescribes Kaplan θK (from the edge line).
 //! The engine's ray angle is θe = 90 − θK (rays are emitted symmetric about the
@@ -104,35 +107,32 @@ pub fn tiles() -> Vec<&'static [Vec2]> {
     vec![&TILE_0, &TILE_1]
 }
 
-/// Build the supercell cells: class 0 at θe = 70.0, class 1 at θe = 10.0,
-/// every cell's seed remapped to the class id, classes concatenated
-/// (class-0 faces first).
+/// Build the supercell cells in the **ray-only presentation**
+/// (SUBSTRATE-SUPPRESSION, user directive 2026-12-02): the paired rays
+/// of every hexagon instance (class 0 at θe = 70°, class 1 at θe = 10°)
+/// are arranged globally over a supercell patch and the emitted cells
+/// are the merged ray-bounded faces — no substrate hexagon outlines, no
+/// per-hexagon flat class blobs (see [`hankin::build_cells_ray_faces`]).
+/// Seeds are congruence-cluster ranks (shape colors); the two-angle
+/// column structure stays legible through the polygon populations. The
+/// per-class engine pairing and exact per-class partition remain the
+/// construction scaffold and are asserted here.
 pub fn hankin_hex_field_ah5() -> LatticeTiling {
-    let (mut cells0, report0) = hankin::build_cells(&[&TILE_0], THETA_E_0, DELTA);
-    let (mut cells1, report1) = hankin::build_cells(&[&TILE_1], THETA_E_1, DELTA);
-    debug_assert!(report0.complete, "class 0 pairing incomplete");
-    debug_assert!(report1.complete, "class 1 pairing incomplete");
-    debug_assert!(
-        report0.per_tile.iter().all(|t| (t.area_sum - t.tile_area).abs() < 1e-9),
-        "class 0 face partition inexact"
-    );
-    debug_assert!(
-        report1.per_tile.iter().all(|t| (t.area_sum - t.tile_area).abs() < 1e-9),
-        "class 1 face partition inexact"
-    );
-    for cell in cells0.iter_mut() {
-        cell.seed = 0;
+    let lattice = [Vec2::new(3.0, 1.7320508075688772), Vec2::new(0.0, 1.7320508075688772)];
+    let (cells, report) =
+        hankin::build_cells_ray_faces(&[&TILE_0, &TILE_1], &[THETA_E_0, THETA_E_1], DELTA, lattice);
+    assert!(report.complete, "ah-col-20-80: class pairing incomplete");
+    for t in &report.per_tile {
+        assert!(
+            (t.area_sum - t.tile_area).abs() < 1e-9,
+            "ah-col-20-80: class face partition inexact"
+        );
     }
-    for cell in cells1.iter_mut() {
-        cell.seed = 1;
-    }
-    let mut cells = cells0;
-    cells.append(&mut cells1);
     LatticeTiling {
         id: "ah-col-20-80",
         name: "Hankin theta-field extreme columns (6³, 20/80)",
-        description: "Two-angle contact-angle field on the regular hexagonal (6³) substrate: even columns at Kaplan contact angle 20° (engine θe = 70°), odd columns at 80° (engine θe = 10°), single-point contacts (δ = 0), supercell ⟨(3, √3), (0, √3)⟩ with two hexagons per unit cell — the extreme-column members of the 6³ two-angle Hankin field, built by the stitch architecture (two per-class Hankin engines, seeds = class id). Wallpaper group P2 (180° rotation about each hexagon center, no mirrors); rectangular supercell over a hexagonal substrate (basis measures Rectangular: orthogonal certificate u = (3, 0), v = (0, √3), |u|² = 9 ≠ |v|² = 3, no equal-length 60°/120° basis exists).",
-        lattice: [Vec2::new(3.0, 1.7320508075688772), Vec2::new(0.0, 1.7320508075688772)],
+        description: "Two-angle contact-angle field on the regular hexagonal (6³) substrate: even columns at Kaplan contact angle 20° (engine θe = 70°), odd columns at 80° (engine θe = 10°), single-point contacts (δ = 0), supercell ⟨(3, √3), (0, √3)⟩ with two hexagons per unit cell — the extreme-column members of the 6³ two-angle Hankin field, ray-only presentation (the merged faces of the global ray arrangement are the tile set; the hexagon substrate is construction scaffolding and is not rendered). Wallpaper group P2 (180° rotation about each hexagon center, no mirrors); rectangular supercell over a hexagonal substrate (basis measures Rectangular: orthogonal certificate u = (3, 0), v = (0, √3), |u|² = 9 ≠ |v|² = 3, no equal-length 60°/120° basis exists).",
+        lattice,
         cells,
         offset: Vec2::ZERO,
         group: WallpaperGroup::P2,
