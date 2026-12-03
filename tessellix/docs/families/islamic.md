@@ -8,7 +8,7 @@ Adding a tiling here touches only this family: `families/islamic.rs`
 `lattice_tilings` entries) plus the new module and its doc row below.
 Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 
-## Implemented (39 tilings)
+## Implemented (40 tilings)
 
 ### 1. Classic compositions
 
@@ -56,6 +56,7 @@ Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 | `hankin-4-8-8-rosette-transform` | Hankin rosette-transform khatam | p4m | Kaplan rosette transform (diss. §3.8) on the 4.8.8 substrate at θK = 45°, δ = 0: each octagon → concentric inner octagon (r′ = r·cos(π/8)/(1+sin(π/8)), rotated π/8, spokes = half the inner side) + 8 pentagons; each square → 4 half-squares of side 1/2 (all four bisectors pass through the centre — Kaplan's cluster heuristic fires: 4 of the 6 bisector-pair intersections, one cluster) — 93-tile transformed table per ⟨(1+√2,0),(0,1+√2)⟩ cell (16 triangles, 36 quads, 32 pentagons, 8 hexagons, one 16-gon), edge-to-edge (0 unpaired, 0 T-junctions, w = 4), area census |det| = 3+2√2, exact Q(√2); then M94 inference at θE = 45°; transformed table p4m-exact to 6.5e-16 (M99) |
 | `hankin-4-8-8-motifs` | Hankin motif khatam (4.8.8) | p4m | Kaplan §3.5 design elements on the 4.8.8 substrate (hankin_motifs library, table reused from hankin-4-8-8-rosette): ideal rosette θ = π/8, h = 1, depth s = 3 on the octagon — 8 hexagonal petals + 32-gon core (32 segments); extension operator at realized outer angle 3π/8, s = 2 on the diamond — child angle π/8, fit factor F = cos θ/cos(π/n − θ), 4 quads + octagonal core (8 segments); every child arm line lands exactly on a parent-edge midpoint (spur identity −F·cos θ + cos(θ − π/n) = 0, pinned to 1e-13); 14 faces per ⟨(1+√2,0),(0,1+√2)⟩ cell, Σ areas = |det|; p4m exact on the torus segment multiset (rot90 at both centres, mirrors y = 0, y = x; rot45, half-translations, rot60 fail) |
 | `hankin-hex-motifs` | Hankin motif hex weave (6³) | pmm | Kaplan §3.5 design elements on the regular hexagonal substrate, rectangular 2-hex cell ⟨(√3,0),(0,3)⟩ (|det| = 3√3): rosetted hexagon (ideal θ = π/6, s = 2; 6 hexagonal petals + 24-gon core, 24 segments) at the origin + extended-star hexagon (realized outer angle π/3, s = 1; child angle π/6, 6 quads + 12-gon core, 12 spurs) at (√3/2, 3/2); the class assignment breaks the substrate's 6-fold symmetry — rot60 maps hexagon A onto class-B centres, swapping rosettes and stars — so the pattern group is pmm: mirrors x = 0, y = 0, x = √3/2, y = 3/2 and rot180 at the hexagon centre and the shared-edge midpoint, exact on the torus segment multiset (rot60/rot120, the 30° mirror, rot90 and half-diagonal translations all fail) |
+| `ah-col-20-80` | Hankin theta-field extreme columns (6³) | p2 | Two-angle contact-angle field on the unit hexagonal substrate (stitch architecture): even columns at Kaplan θK = 20° (engine θe = 70°), odd columns at θK = 80° (engine θe = 10°), single-point contacts (δ = 0); supercell ⟨(3, √3), (0, √3)⟩ with two hexagons per unit cell (0,0) and (3/2, √3/2); each class built by the imported Hankin engine on its own shifted unit hexagon (seeds remapped to class id); class 0: 6 quads (area 0.075192, angles 120/20/200/20) + 12-gon core (area 2.146925, 160°/140°), class 1: 6 quads (area 0.331707, 120/80/80/80) + 12-gon core (area 0.607834, 20°/280°); both classes complete with partition-exact faces (Σ areas < 1e-9 at each); P2 (180° rotation about each hexagon centre — probed true, mirrors false); rectangular lattice kind (orthogonal certificate u = (3, 0), v = (0, √3), |u|² = 9 ≠ |v|² = 3 — rectangular supercell over the hexagonal substrate); min face area 7.519187e-2 (class 0) / 3.317070e-1 (class 1), min interior angle 20.0°, no slivers |
 
 ### 4. Najm templates
 
@@ -1164,6 +1165,7 @@ Each member's full specification — algorithm, exact geometry, verification, so
 - [`hankin-3-3-4-3-4`](../tilings/hankin-3-3-4-3-4.md) — Hankin snub-square motif (3.3.4.3.4)
 - [`hankin-4-8-8-motifs`](../tilings/hankin-4-8-8-motifs.md) — Hankin motif khatam (4.8.8)
 - [`hankin-hex-motifs`](../tilings/hankin-hex-motifs.md) — Hankin motif hex weave (6³)
+- [`ah-col-20-80`](../tilings/ah-col-20-80.md) — Hankin theta-field extreme columns (6³, 20°/80°)
 - [`khatam-girih`](../tilings/khatam-girih.md) — Khatam Girih Decomposition (8-point)
 - [`dodecagon-hexagram-honeycomb`](../tilings/dodecagon-hexagram-honeycomb.md) — Dodecagon-Hexagram Composition (Honeycomb)
 - [`najm-63-2e-0-3e-ac`](../tilings/najm-63-2e-0-3e-ac.md) — Najm template (6,3)
