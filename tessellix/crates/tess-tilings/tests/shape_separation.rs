@@ -161,13 +161,14 @@ fn shape_class_is_invariant_under_similarity_of_real_tiles() {
     }
 }
 
-/// The collapsed census: the 51 tilings whose distinct shapes the old
+/// The collapsed census: the 52 tilings whose distinct shapes the old
 /// vertex-count key merged, with the old key's class count and the new
 /// key's geometric class count in the default preview window (the
 /// derived pin list; re-derive with this file's sweep if the registry
 /// or engines change).
-const COLLAPSED: [(&str, usize, usize); 51] = [
+const COLLAPSED: [(&str, usize, usize); 52] = [
         ("ah-3col-30-45-60", 3, 4),
+        ("ah-hsq-60-60", 3, 4),
         ("ah-3col-45-60-67p5", 2, 4),
         ("ah-check-20-80", 2, 3),
         ("ah-check-45-60", 2, 3),
@@ -229,18 +230,23 @@ const OVER_CAPACITY: [(&str, usize); 1] = [("girih-star-cross", 536)];
 /// though the window is within palette capacity — catalogued, count-pinned
 /// exceptions to the injectivity assert. This is the only home for such a
 /// case: the 2026-12-03 re-derivation (ray-only presentation of the
-/// theta-field cards, merged ray-face orbits) shows four θ-field
+/// theta-field cards, merged ray-face orbits) shows θ-field
 /// windows whose class-by-signature slots collide — the merged vertex/edge
 /// orbit signatures land on weights already pinned by other cards' own
-/// injectivity, and re-coloring the other 168 cards' parity was ruled out
+/// injectivity, and re-coloring the other cards' parity was ruled out
 /// (2026-12-02 orchestrator constraint), so these windows share tones
-/// instead. Closed list: any other card with a shared tone fails the
-/// sweep, and a drift of the shared count here fails too.
-const PALETTE_COLLISIONS: [(&str, usize); 4] = [
+/// instead. The AH-8 follow-up (AH-8 hsq pair, same ray-only presentation)
+/// adds `ah-hsq-60-60` and `ah-hsq-60-90` to this closed list, matching the
+/// collapsed census entry `ah-hsq-60-60` below. Closed list: any other card
+/// with a shared tone fails the sweep, and a drift of the shared count here
+/// fails too.
+const PALETTE_COLLISIONS: [(&str, usize); 6] = [
     ("ah-3col-30-45-60", 1),
     ("ah-col-35-60", 1),
     ("ah-col-45-60", 1),
     ("ah-check-45-60", 1),
+    ("ah-hsq-60-60", 1),
+    ("ah-hsq-60-90", 1),
 ];
 
 #[test]
