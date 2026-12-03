@@ -3605,11 +3605,13 @@ mod tests {
 
     #[test]
     fn experimental_tab_listing_pins_the_curated_surface() {
-        // The pane's own listing pin: 7 curated entries — the
-        // 2026-12-02 pane-surgery roster: the penrose flagship plus
-        // the six flag-free AH θ-field postings (the armchair and hat
+        // The pane's own listing pin: 12 curated entries — the
+        // 2026-12-02 pane-surgery roster (the penrose flagship plus
+        // the six flag-free AH θ-field postings; the armchair and hat
         // three-machinery triples and the girih-qp prototype-1 posting
-        // were removed by the surgery ruling; pane 4 → 1 → 7).
+        // were removed by the surgery ruling; pane 4 → 1 → 7) plus the
+        // 2026-12-03 pass B's five ah-check/ah-hsq postings
+        // (pane 7 → 12).
         // Deliberately separate
         // from the built-ins census: the registry keeps its 12 tabs
         // and 355 memberships (see
@@ -3619,9 +3621,9 @@ mod tests {
             .iter()
             .map(|e| e.id)
             .collect();
-        assert_eq!(ids.len(), 7, "the post-surgery pane roster");
+        assert_eq!(ids.len(), 12, "the post-surgery pane roster (pass B: 7 → 12)");
         assert_eq!(ids[0], "exp-penrose-motif22e-orbits");
-        assert_eq!(*ids.last().unwrap(), "exp-ah-3col-45-60-67p5");
+        assert_eq!(*ids.last().unwrap(), "exp-ah-hsq-60-90");
         let tui = fresh_tui();
         assert_eq!(tui.tabs.len(), 12, "the pane is not a registry tab");
         assert!(!tui.exp_tab, "the pane starts closed");
@@ -3637,7 +3639,7 @@ mod tests {
         let text = buffer_text(&term);
         let row0 = text.lines().next().unwrap();
         assert!(
-            row0.contains("EXPERIMENTAL PANE (7)"),
+            row0.contains("EXPERIMENTAL PANE (12)"),
             "tab bar must show the marked EXPERIMENTAL PANE tab: {row0}"
         );
         // The twelve registry labels keep their place ahead of it; the
@@ -3650,7 +3652,7 @@ mod tests {
             "the staging registry tab must sit before the pane: {row0}"
         );
         let exp_tab_at = row0.find("Experimental (1)").unwrap();
-        let pane_at = row0.find("EXPERIMENTAL PANE (7)").unwrap();
+        let pane_at = row0.find("EXPERIMENTAL PANE (12)").unwrap();
         assert!(
             exp_tab_at < pane_at,
             "Experimental (registry) precedes EXPERIMENTAL PANE (pane): {row0}"
@@ -3859,11 +3861,11 @@ mod tests {
         );
         assert!(!tui.tile_marks && !tui.prototile_insets);
         // Walk the rest of the flag-free roster to the LAST entry
-        // (exp-ah-3col-45-60-67p5): the canvas state never changes.
-        for _ in 0..5 {
+        // (exp-ah-hsq-60-90): the canvas state never changes.
+        for _ in 0..10 {
             key(&mut tui, KeyCode::Right);
         }
-        assert_eq!(tui.exp_render, Some(id_pos("exp-ah-3col-45-60-67p5")));
+        assert_eq!(tui.exp_render, Some(id_pos("exp-ah-hsq-60-90")));
         assert!(!tui.highlight_reflected && !tui.large_tile_outline);
         assert!(!tui.tile_marks && !tui.prototile_insets);
         // A final Right wraps to the FIRST entry (penrose): still no

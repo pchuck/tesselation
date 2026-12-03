@@ -21,7 +21,7 @@
 //! the registry's own interactive surface, not the pane.
 //!
 //! This is a **separate surface**, not a registry change: the built-ins
-//! census (255 tilings / 350 tab memberships, per-tab counts, survival,
+//! census (260 tilings / 355 tab memberships, per-tab counts, survival,
 //! secondaries, color modes) and the CLI flags census (34 — 30 through
 //! M262, +3 θ-freedom export flags at M263, +1 --abs at M266) are
 //! untouched — the pane adds no [`TilingCategory`](crate::category::TilingCategory),
@@ -79,16 +79,20 @@ pub struct ExpEntry {
     pub status: &'static str,
 }
 
-/// The curated surface (7 entries): the penrose flagship composition
-/// plus the six AH θ-field postings. The 2026-12-02 pane-surgery
-/// ruling cleared the pane to the penrose residue (pane 4 → 1 — the
-/// armchair and hat three-machinery triples and the girih-qp
-/// prototype-1 posting were removed; their machineries stay shipped)
-/// and posted the six per-class θ-field cards of the AH series
-/// (pane 1 → 7), ALL flag-free: the θ-field is baked into the cards'
-/// per-class seeds, so a plain `tess-tui export --tiling <id>` IS the
-/// θ-field render — `--strapwork` on these cards re-fires a uniform
-/// angle and does NOT portray the field.
+/// The curated surface (12 entries): the penrose flagship
+/// composition plus the eleven flag-free AH θ-field postings. The
+/// 2026-12-02 pane-surgery ruling cleared the pane to the penrose
+/// residue (pane 4 → 1 — the armchair and hat three-machinery
+/// triples and the girih-qp prototype-1 posting were removed; their
+/// machineries stay shipped) and posted the six per-class θ-field
+/// cards of the AH series (pane 1 → 7); the 2026-12-03 pass B posted
+/// the five pass-B cards — the ah-check ×3 checkerboard family (the
+/// user's checkerboard arrangement ruling) and the ah-hsq ×2
+/// orthogonal-hexagon substrate family (pane 7 → 12). ALL flag-free:
+/// the θ-field is baked into the cards' per-class seeds, so a plain
+/// `tess-tui export --tiling <id>` IS the θ-field render —
+/// `--strapwork` on these cards re-fires a uniform angle and does NOT
+/// portray the field.
 /// Measurement values quoted in the notes are the cited reports' numbers at
 /// their capture size; the gallery renders
 /// (`.scratch/experimental-tab/gallery/`) are reference renders, not
@@ -117,8 +121,9 @@ pub const ENTRIES: &[ExpEntry] = &[
                Not (c) — both machineries exist.",
         status: EXPERIMENTAL_STATUS,
     },
-    // --- AH θ-field postings (2026-12-02 pane surgery, pane 1 → 7):
-    // the six per-class θ-field cards of the AH series, ALL flag-free.
+    // --- AH θ-field postings (2026-12-02 pane surgery, pane 1 → 7;
+    // 2026-12-03 pass B, pane 7 → 12): the eleven per-class θ-field
+    // cards of the AH series, ALL flag-free.
     // The θ-field is baked into the card's per-class seeds, so a plain
     // `tess-tui export --tiling <id>` IS the θ-field render; writing
     // `--strapwork DEG` on these cards re-fires a UNIFORM angle and
@@ -296,6 +301,180 @@ pub const ENTRIES: &[ExpEntry] = &[
                 gentlest kink spectrum of the round, 7.5°/15°/22.5°, \
                 at the inter-class midpoints. Measured wallpaper p3m1 \
                 (class-tagged D6 probe; 535 faces probed).",
+        status: EXPERIMENTAL_STATUS,
+    },
+    // --- ah7-check: the checkerboard family — the user's 2026-12-02
+    // arrangement ruling, three θ mappings on ONE shared 6³ tricolor
+    // substrate (class 0 = θa islands, never adjacent; classes 1+2 =
+    // θb). (.scratch/pane-rebuild/ah7-check/REPORT.md)
+    ExpEntry {
+        id: "exp-ah-check-30-60",
+        title: "Hankin theta-field checkerboard (tricolor 6³, 30/60)",
+        tiling: "ah-check-30-60",
+        flags: "",
+        provenance: "ah7-check — .scratch/pane-rebuild/ah7-check/REPORT.md",
+        origin: "Creative derivation — a two-angle per-class Hankin \
+                  θ-field (θK 30°/60°) on the corrected Avenue-B \
+                  tricolor analysis, arranged per the user's 2026-12-02 \
+                  checkerboard ruling (class 0 = the θa islands, classes \
+                  1+2 = θb); inherited: Hankin contact machinery \
+                  (Kaplan PIC lineage), the ray-face stitch composition \
+                  (M290), the published 6³ tricolor substrate. Unproven \
+                  — pending user evaluation.",
+        note: "Flag-free 480×480: 135,596 B (0x211ac) / FNV \
+                 5171c68470bdb8ce (5868690061569931470) (double export \
+                 byte-identical). Merged ray-face census: 9 faces (6 \
+                 pentagons + 1 hexagon core + 2 dodecagon cores), orbit \
+                 areas [1.948557, 1.299038, 1.299038, 0.541266×6], min \
+                 area 0.5412658774, 30 edge classes; Σ orbit areas = \
+                 9√3/2 exact, torus edge parity exact; per-class \
+                 scaffold 12 rays → 6 pairs → 7 faces, Σ = 3√3/2 per \
+                 class. Checkerboard census (substrate property — \
+                 identical across all 3 cards): class counts \
+                 [17,16,16], θa density 0.3469, 32/32 ring-alternation, \
+                 17/17 class-0 islands, 96 same-θ 1↔2 adjacency \
+                 endpoints, 0 same-class. Wallpaper p6m (D6 \
+                 two-tone-tag probe). Distinctness minima: 0.5462 (vs \
+                 45-60), 0.6269 (vs ah-col-30-60), 0.2248 (vs \
+                 ah-3col-30-45-60), 0.4126 (vs uniform 60°).",
+        status: EXPERIMENTAL_STATUS,
+    },
+    ExpEntry {
+        id: "exp-ah-check-45-60",
+        title: "Hankin theta-field checkerboard (tricolor 6³, 45/60)",
+        tiling: "ah-check-45-60",
+        flags: "",
+        provenance: "ah7-check — .scratch/pane-rebuild/ah7-check/REPORT.md",
+        origin: "Creative derivation — a two-angle per-class Hankin \
+                  θ-field (θK 45°/60°) on the corrected Avenue-B \
+                  tricolor analysis, arranged per the user's 2026-12-02 \
+                  checkerboard ruling (class 0 = the θa islands, classes \
+                  1+2 = θb); inherited: Hankin contact machinery \
+                  (Kaplan PIC lineage), the ray-face stitch composition \
+                  (M290), the published 6³ tricolor substrate. Unproven \
+                  — pending user evaluation.",
+        note: "Flag-free 480×480: 158,355 B (0x26a93) / FNV \
+                 3e45d90944ce2b7e (4487231237576862590) (double export \
+                 byte-identical). Merged ray-face census: 9 faces (6 \
+                 hexagons + 3 dodecagon cores), orbit areas \
+                 [1.647114, 1.299038, 1.299038, 0.591506×6], min area \
+                 0.5915063509, 36 edge classes; Σ orbit areas = 9√3/2 \
+                 exact, torus edge parity exact; per-class scaffold 12 \
+                 rays → 6 pairs → 7 faces, Σ = 3√3/2 per class. The \
+                 0x26a93 byte count is shared with 20-80 — same face \
+                 topology, slightly different coordinates (the FNVs \
+                 differ). Checkerboard census identical across all 3 \
+                 cards (see 30-60's note). Wallpaper p6m (D6 \
+                 two-tone-tag probe). Distinctness minima: 0.3458 (vs \
+                 20-80 — the family's mutual minimum), 0.6795 (vs \
+                 ah-col-45-60), 0.3552 (vs ah-3col-45-60-67p5), 0.2091 \
+                 (vs uniform 60° — the family's uniform minimum).",
+        status: EXPERIMENTAL_STATUS,
+    },
+    ExpEntry {
+        id: "exp-ah-check-20-80",
+        title: "Hankin theta-field checkerboard (tricolor 6³, 20/80)",
+        tiling: "ah-check-20-80",
+        flags: "",
+        provenance: "ah7-check — .scratch/pane-rebuild/ah7-check/REPORT.md",
+        origin: "Creative derivation — a two-angle per-class Hankin \
+                  θ-field (θK 20°/80°, the extreme pair) on the \
+                  corrected Avenue-B tricolor analysis, arranged per the \
+                  user's 2026-12-02 checkerboard ruling (class 0 = the \
+                  θa islands, classes 1+2 = θb); inherited: Hankin \
+                  contact machinery (Kaplan PIC lineage), the ray-face \
+                  stitch composition (M290), the published 6³ tricolor \
+                  substrate. Unproven — pending user evaluation.",
+        note: "Flag-free 480×480: 158,355 B (0x26a93) / FNV \
+                 c5edfd7ffddb63ee (14262334321113916398) (double export \
+                 byte-identical). Merged ray-face census: 9 faces (6 \
+                 hexagons + 3 dodecagon cores), orbit areas \
+                 [2.146925, 0.738606×6, 0.607834×2], min area \
+                 0.6078343668, min interior angle 20.000°, 36 edge \
+                 classes; Σ orbit areas = 9√3/2 exact, torus edge \
+                 parity exact; per-class scaffold 12 rays → 6 pairs → 7 \
+                 faces, Σ = 3√3/2 per class. The 0x26a93 byte count is \
+                 shared with 45-60 — same face topology, slightly \
+                 different coordinates (the FNVs differ). Checkerboard \
+                 census identical across all 3 cards (see 30-60's \
+                 note). Wallpaper p6m (D6 two-tone-tag probe). \
+                 Distinctness minima: 0.3458 (vs 45-60 — the family's \
+                 mutual minimum), 0.7537 (vs ah-col-30-60), 0.5554 (vs \
+                 ah-3col-45-60-67p5), 0.2786 (vs uniform 80°).",
+        status: EXPERIMENTAL_STATUS,
+    },
+    // --- ah8-hsq: the orthogonal-hexagon substrate family — the
+    // user's 2026-12-02 ruling: stretched hexagons in an orthogonal
+    // grid, the v−c=h square condition forcing complementary squares,
+    // both classes ray-divided. (.scratch/pane-rebuild/ah8-hsq/REPORT.md)
+    ExpEntry {
+        id: "exp-ah-hsq-60-60",
+        title: "Hankin theta-field hexagon+square (orthogonal AH, 60/60)",
+        tiling: "ah-hsq-60-60",
+        flags: "",
+        provenance: "ah8-hsq — .scratch/pane-rebuild/ah8-hsq/REPORT.md",
+        origin: "Creative composition/derivation — the user's 2026-12-02 \
+                  orthogonal-hexagon arrangement: stretched flat-top \
+                  hexagons on the AH rectangular lattice with the \
+                  square condition v−c=h forcing 45°-rotated \
+                  complementary squares at the cell centers, the \
+                  per-class θ-field (θH = θS = 60° — one continuous \
+                  strap system through hexagons AND squares) through \
+                  the ray-face engine; inherited: Hankin contact \
+                  machinery (Kaplan PIC lineage), the ray-face emission \
+                  (M290). Unproven — pending user evaluation.",
+        note: "Flag-free 480×480: 128,195 B / FNV 6da27bb73b27c905 \
+                 (7900012723262966021) / md5 6f94896d9192718a9813fd40cb301ab9 \
+                 (double export byte-identical). Substrate: stretched \
+                 hexagons (90° at E/W, 135° at the oblique vertices) + \
+                 45° squares (side √(3/2)), vertex types (6,6,4)/\
+                 (6,6,4,4) — a NEW substrate for the family (not 6³); \
+                 per lattice cell 1 hexagon + 1 square, Σ = 3√3 = |det| \
+                 exact. Merged ray-face census: 5 orbits [hex \
+                 1.0209119491 ×2, oct 0.9509618943, oct 0.5490381057, \
+                 dodec 1.6543285245], min interior angle 60°, torus \
+                 edge parity exact; per-class scaffold 12 rays/6 pairs \
+                 /7 faces (hexagon) + 8/4/5 (square). The vs uniform-60° \
+                 comparison is skipped by design (60-60 IS the \
+                 uniform-60° construction on this substrate). \
+                 Distinctness minima: 0.3995 (vs 60-90), 0.6874 (vs \
+                 ah-check-30-60), 0.4154 (vs ah-col-20-80), 0.6527 (vs \
+                 ah-3col-45-60-67p5).",
+        status: EXPERIMENTAL_STATUS,
+    },
+    ExpEntry {
+        id: "exp-ah-hsq-60-90",
+        title: "Hankin theta-field hexagon+square (orthogonal AH, 60/90)",
+        tiling: "ah-hsq-60-90",
+        flags: "",
+        provenance: "ah8-hsq — .scratch/pane-rebuild/ah8-hsq/REPORT.md",
+        origin: "Creative composition/derivation — the user's 2026-12-02 \
+                  orthogonal-hexagon arrangement: stretched flat-top \
+                  hexagons on the AH rectangular lattice with the \
+                  square condition v−c=h forcing 45°-rotated \
+                  complementary squares at the cell centers, the \
+                  per-class θ-field (θH = 60°, θS = 90° — each square \
+                  quarters into 4 congruent mini-diamonds, the user's \
+                  \"interesting secondary tiling pattern\") through the \
+                  ray-face engine; inherited: Hankin contact machinery \
+                  (Kaplan PIC lineage), the ray-face emission (M290). \
+                  Unproven — pending user evaluation.",
+        note: "Flag-free 480×480: 107,315 B / FNV 0341833bef7eadc6 \
+                 (234612949044342214) / md5 42ab2c5b79fee5905048015416356a26 \
+                 (double export byte-identical). Substrate: same as \
+                 60-60 (stretched hexagons 90°/135° + 45° squares, \
+                 vertex types (6,6,4)/(6,6,4,4), Σ = 3√3 = |det| exact). \
+                 Merged ray-face census: 4 orbits [hex 1.1581714755 ×2, \
+                 oct 1.2254809472, dodec 1.6543285245], min interior \
+                 angle 60°, torus edge parity exact; the dodecagon face \
+                 is IDENTICAL to 60-60's (area 1.6543285245). Per-class \
+                 scaffold 12 rays/6 pairs/7 faces (hexagon) + 8/4/4 \
+                 (square, no core at θe=0°). Distinctness minima: \
+                 0.3995 (vs 60-60), 0.6013 (vs ah-check-30-60), 0.5283 \
+                 (vs ah-col-30-60), 0.6704 (vs ah-3col-45-60-67p5), \
+                 0.3995 (vs uniform 60° — the only uniform baseline \
+                 kept; 80°/90° baselines panic the orbit-closure \
+                 witness).",
         status: EXPERIMENTAL_STATUS,
     },
 ];
@@ -754,17 +933,19 @@ mod tests {
         status: EXPERIMENTAL_STATUS,
     };
 
-    /// This surface's OWN count assert: the pane lists exactly 7
+    /// This surface's OWN count assert: the pane lists exactly 12
     /// curated entries with these stable ids, in this order (the
     /// 2026-12-02 pane-surgery roster — the penrose flagship plus the
     /// six flag-free AH θ-field postings; the armchair and hat
     /// three-machinery triples and the girih-qp prototype-1 posting
-    /// were removed by that ruling, pane 4 → 1 → 7).
+    /// were removed by that ruling, pane 4 → 1 → 7; the 2026-12-03
+    /// pass B posted the ah-check ×3 checkerboard family and the
+    /// ah-hsq ×2 orthogonal-hexagon family, pane 7 → 12).
     /// Separate from — and never merged into — the built-ins census.
     /// Updated at every posting/drop micro-landing.
     #[test]
     fn entry_count_and_ids() {
-        assert_eq!(entries().len(), 7);
+        assert_eq!(entries().len(), 12);
         let ids: Vec<&str> = entries().iter().map(|e| e.id).collect();
         assert_eq!(
             ids,
@@ -776,6 +957,11 @@ mod tests {
                 "exp-ah-col-30-60",
                 "exp-ah-3col-30-45-60",
                 "exp-ah-3col-45-60-67p5",
+                "exp-ah-check-30-60",
+                "exp-ah-check-45-60",
+                "exp-ah-check-20-80",
+                "exp-ah-hsq-60-60",
+                "exp-ah-hsq-60-90",
             ]
         );
     }
