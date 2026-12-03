@@ -1965,11 +1965,11 @@ mod tests {
         assert_eq!(tui.tabs.len(), 12, "one tab per TilingCategory::ALL entry");
         // Multi-tab membership (M76): a tiling appears in its primary
         // tab plus every secondary tab, so the tab sizes sum to the
-        // 350 memberships of the 255 registered tilings, not to 255.
+        // 353 memberships of the 258 registered tilings, not to 258.
         let total: usize = tui.tabs.iter().map(|t| t.cards.len()).sum();
-        assert_eq!(total, 350, "255 tilings carry 350 tab memberships");
+        assert_eq!(total, 353, "258 tilings carry 353 tab memberships");
         let counts: Vec<usize> = tui.tabs.iter().map(|t| t.cards.len()).collect();
-        assert_eq!(counts, vec![11, 20, 112, 17, 15, 81, 38, 8, 23, 6, 18, 1]);
+        assert_eq!(counts, vec![11, 20, 112, 17, 15, 81, 41, 8, 23, 6, 18, 1]);
     }
 
     /// Gate (a) of the M254 re-home, at the registry level: the card's
@@ -2151,7 +2151,7 @@ mod tests {
             ("Wallpaper", 17),
 ("Pentagon Types", 15),
 ("Isohedral", 81),
-("Islamic", 38),
+("Islamic", 41),
             ("Bonds & dissections", 8),
             ("Quasiperiodic", 23),
             ("Aperiodic", 6),
@@ -3612,7 +3612,7 @@ mod tests {
         // were removed by the surgery ruling; pane 4 → 1 → 7).
         // Deliberately separate
         // from the built-ins census: the registry keeps its 12 tabs
-        // and 350 memberships (see
+        // and 353 memberships (see
         // registry_tabs_classify_every_tiling_once — the pane pin and
         // the membership census are distinct surfaces).
         let ids: Vec<&str> = crate::experimental::entries()

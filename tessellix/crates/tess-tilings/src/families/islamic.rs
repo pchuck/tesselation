@@ -48,6 +48,7 @@ pub mod hankin_4_8_8_motifs;
 pub mod hankin_hex_motifs;
 pub mod hankin_hex_field_ah5;
 pub mod hankin_hex_field_ah6;
+pub mod hankin_hex_field_ah7;
 pub mod khatam_girih;
 pub mod dodecagon_hexagram_honeycomb;
 pub mod najm;
@@ -95,6 +96,9 @@ pub fn register(mut r: Registry) -> Registry {
         r = r.register(hankin_hex_field::ah_3col_45_60_67p5());
         r = r.register(hankin_hex_field::ah_col_45_60());
         r = r.register(hankin_hex_field::ah_col_30_60());
+        r = r.register(hankin_hex_field_ah7::ah_check_30_60());
+        r = r.register(hankin_hex_field_ah7::ah_check_45_60());
+        r = r.register(hankin_hex_field_ah7::ah_check_20_80());
         r = r.register(najm::najm_63_2e_0_3e_ac());
         r = r.register(najm::najm_44_3e_0_0_a());
         r = r.register(najm::najm_44_2e_0_3e_ac());
@@ -307,6 +311,27 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             contact_angle: Some("θK 35°/60°, δ = 0"),
             ..TilingClass::EMPTY
         },
+        "ah-check-30-60" => TilingClass {
+            families: &["Islamic"],
+            method: Some("Hankin θ-field (tricolor two-tone checkerboard)"),
+            base_tiling: Some("6.6.6"),
+            contact_angle: Some("θK 30°/60°, δ = 0 (tricolor two-tone)"),
+            ..TilingClass::EMPTY
+        },
+        "ah-check-45-60" => TilingClass {
+            families: &["Islamic"],
+            method: Some("Hankin θ-field (tricolor two-tone checkerboard)"),
+            base_tiling: Some("6.6.6"),
+            contact_angle: Some("θK 45°/60°, δ = 0 (tricolor two-tone)"),
+            ..TilingClass::EMPTY
+        },
+        "ah-check-20-80" => TilingClass {
+            families: &["Islamic"],
+            method: Some("Hankin θ-field (tricolor two-tone checkerboard)"),
+            base_tiling: Some("6.6.6"),
+            contact_angle: Some("θK 20°/80°, δ = 0 (tricolor two-tone)"),
+            ..TilingClass::EMPTY
+        },
         "khatam-girih" => TilingClass {
             families: &["Islamic"],
             method: Some("girih decomposition"),
@@ -435,6 +460,9 @@ pub(crate) fn lattice_tilings() -> Vec<(&'static str, crate::lattice::LatticeTil
             ("ah-3col-45-60-67p5", hankin_hex_field::ah_3col_45_60_67p5()),
             ("ah-col-45-60", hankin_hex_field::ah_col_45_60()),
             ("ah-col-30-60", hankin_hex_field::ah_col_30_60()),
+            ("ah-check-30-60", hankin_hex_field_ah7::ah_check_30_60()),
+            ("ah-check-45-60", hankin_hex_field_ah7::ah_check_45_60()),
+            ("ah-check-20-80", hankin_hex_field_ah7::ah_check_20_80()),
     ]
 }
 
@@ -494,6 +522,9 @@ mod census {
         "ah-3col-45-60-67p5",
         "ah-col-45-60",
         "ah-col-30-60",
+        "ah-check-30-60",
+        "ah-check-45-60",
+        "ah-check-20-80",
     ];
 
     #[test]
@@ -501,7 +532,7 @@ mod census {
         let r = register(Registry::new());
         assert_eq!(
             r.len(),
-            45,
+            48,
             "islamic family census — update when adding a tiling to this family"
         );
         let have: BTreeSet<&str> = r.iter().map(|t| t.id()).collect();

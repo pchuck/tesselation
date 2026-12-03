@@ -557,11 +557,11 @@ mod tests {
         let sizes: Vec<usize> = tabs.iter().map(|t| t.cards.len()).collect();
         assert_eq!(
             sizes,
-            vec![11, 20, 112, 17, 15, 81, 38, 8, 23, 6, 18, 1],
+            vec![11, 20, 112, 17, 15, 81, 41, 8, 23, 6, 18, 1],
             "per-tab census (update when adding tilings)"
         );
-        assert_eq!(r.len(), 255, "built-in tiling count (update when adding tilings)");
-        assert_eq!(memberships, 350, "membership census (update when adding tilings)");
+        assert_eq!(r.len(), 258, "built-in tiling count (update when adding tilings)");
+        assert_eq!(memberships, 353, "membership census (update when adding tilings)");
 
         // The Wallpaper tab is the group catalog: exactly one card per
         // represented group, and the represented groups are precisely
@@ -983,10 +983,10 @@ mod tests {
             "docs/INDEX.md (line {line_no}): eleven-families-with-doc-links word form"
         );
 
-        // "255 files" — the per-tiling-documents count.
+        // "258 files" — the per-tiling-documents count.
         let anchor_pos = unique_anchor(
             &index,
-            "255 files",
+            "258 files",
             "docs/INDEX.md: per-tiling-documents total pin",
         );
         let line_no = anchor_line(&index, anchor_pos);
@@ -1082,7 +1082,7 @@ mod tests {
         )
         .expect("docs/families/aperiodic.md readable from crates/tess-tilings");
 
-        // "250 tilings, 345 memberships" — the M168 status-line census
+        // "258 tilings, 353 memberships" — the M168 status-line census
         // (not the historical M34/M37/M38/M93 status lines, which are
         // frozen history, not live census). The test-suite count on the
         // same line is NOT pinned: it is not a census claim, and every
@@ -1145,7 +1145,7 @@ mod tests {
             "docs/TAXONOMY.md (line {line_no}): twelve-since word form"
         );
 
-        // "345 memberships over the 250 implemented tilings; the 95 extra
+        // "353 memberships over the 258 implemented tilings; the 95 extra
         // are" — the live membership census and the derived "extra"
         // arithmetic: extra == memberships - built-ins, both live
         // values. The per-tab figures in the same file
@@ -1434,7 +1434,7 @@ mod tests {
         let r = super::registry();
         assert_eq!(
             r.len(),
-            255,
+            258,
             "registry census (this tier covers all registered docs)"
         );
         let n_docs = std::fs::read_dir(&docs_dir)
@@ -2850,7 +2850,7 @@ mod lattice_culling_tests {
     /// This is the exact identity the doc-determinant pin
     /// (`doc_lattice_determinants_match_constructors`, end of `mod tests`)
     /// asserts against; this pin makes the per-cell-count × prototile-area half
-    /// permanent over the WHOLE data-table class (all 111 lattice tilings),
+    /// permanent over the WHOLE data-table class (all 118 lattice tilings),
     /// parameter-independently (the cell polygons and the basis live in cell
     /// space), instead of only at the two 42- and 27-doc doc-pin scopes.
     ///
@@ -2879,8 +2879,8 @@ mod lattice_culling_tests {
 
         assert_eq!(
             lattices.len(),
-            115,
-            "DESIGN.md claims \"All 115 lattice tilings\" — the lattice class enumerates {}",
+            118,
+            "DESIGN.md claims \"All 118 lattice tilings\" — the lattice class enumerates {}",
             lattices.len()
         );
         // Cross-check: the enumeration is a subset of the registry — every
@@ -3176,7 +3176,7 @@ mod decoration_finiteness_battery {
 /// pins exactly what the mode does:
 ///
 /// * scope: the mode's `classify_into` islamic gate selects exactly the
-///   45-card islamic census — no other registry card claims the family;
+///   48-card islamic census — no other registry card claims the family;
 /// * the 4 ever-clean cards (TABLE.md §2) render every clean classic-δ
 ///   cell in all four styles through [`FacePaint::ThreeTone`] with zero
 ///   non-finite coordinates, and the face layer is painted in the
@@ -3184,7 +3184,7 @@ mod decoration_finiteness_battery {
 /// * the two degenerate-median-chord cells (TABLE.md note D) close at
 ///   90° — fill + outline pass — and the interlace styles are refused on
 ///   the exact crossing counts (333 / 228);
-/// * the 41 never-clean cards fail fast at the canonical 60° (the GUI's
+/// * the 44 never-clean cards fail fast at the canonical 60° (the GUI's
 ///   fixed wall-map angle) with the honest, named [`DecorationError`] —
 ///   never a panic, never a silent 2-tone fallback.
 #[cfg(all(test, feature = "islamic"))]
@@ -3201,10 +3201,10 @@ mod strapwork_bands_on_state_census {
         BBox::new(Vec2::new(-r, -r), Vec2::new(r, r))
     }
 
-    /// The islamic family census — 45 ids, in registration order from
+    /// The islamic family census — 48 ids, in registration order from
     /// `families/islamic.rs` (drift-guarded against
-    /// the live registry by `scope_gate_covers_exactly_the_45_islamic_ids`).
-    const ISLAMIC_IDS: [&str; 45] = [
+    /// the live registry by `scope_gate_covers_exactly_the_48_islamic_ids`).
+    const ISLAMIC_IDS: [&str; 48] = [
         "star-cross",
         "star-cross-8-2",
         "girih-shesh-band",
@@ -3250,6 +3250,9 @@ mod strapwork_bands_on_state_census {
         "ah-3col-45-60-67p5",
         "ah-col-45-60",
         "ah-col-30-60",
+        "ah-check-30-60",
+        "ah-check-45-60",
+        "ah-check-20-80",
     ];
 
     /// The 4 ever-clean cards (TABLE.md §2) with every δ at which the
@@ -3288,9 +3291,9 @@ mod strapwork_bands_on_state_census {
         ("hexagram", 228),
     ];
 
-    /// The 41 never-clean cards (the census minus the 4 ever-clean) with
+    /// The 44 never-clean cards (the census minus the 4 ever-clean) with
     /// the gate kind their δ=60 Fill refusal takes — TABLE.md §3's δ=60
-    /// fill column, re-derived here: 40 odd-degree, 1 ray-edge
+    /// fill column, re-derived here: 43 odd-degree, 1 ray-edge
     /// (hankin-3-6-3-6). The AH-5 addition (ah-col-20-80) is likewise odd-degree:
     /// its two non-classic-angle motif classes (20° / 80°) leave odd-degree
     /// vertices in the δ=60 wall map (Fill refuses, named "odd-degree" error;
@@ -3309,7 +3312,11 @@ mod strapwork_bands_on_state_census {
     /// contact angles leave odd face-valence vertices in the δ=60 wall map
     /// at every kinked midpoint (measured 2026-12-02 in this worktree:
     /// 11160 / 16600 / 11120 / 3480 odd vertices in the census region).
-    const NEVER_CLEAN_60: [(&str, &str); 41] = [
+    /// The AH-7 additions (ah-check-30-60, ah-check-45-60, ah-check-20-80)
+    /// are likewise odd-degree: the same per-class contact-angle geometry
+    /// on the tricolor two-tone substrate leaves odd-degree vertices in the
+    /// δ=60 wall map (measured in this worktree at the canonical 60°).
+    const NEVER_CLEAN_60: [(&str, &str); 44] = [
         ("star-cross", "odd"),
         ("star-cross-8-2", "odd"),
         ("girih-shesh-band", "odd"),
@@ -3351,6 +3358,9 @@ mod strapwork_bands_on_state_census {
         ("ah-3col-45-60-67p5", "odd"),
         ("ah-col-45-60", "odd"),
         ("ah-col-30-60", "odd"),
+        ("ah-check-30-60", "odd"),
+        ("ah-check-45-60", "odd"),
+        ("ah-check-20-80", "odd"),
     ];
 
     const STYLES: [Decoration; 4] = [
@@ -3445,10 +3455,10 @@ mod strapwork_bands_on_state_census {
 
     /// The mode's islamic scope gate (the same `classify_into` check the
     /// CLI's named refusal (c) and the GUI's plan hook run) selects
-    /// exactly the 45-card census — no other registry card claims the
+    /// exactly the 48-card census — no other registry card claims the
     /// "Islamic" family (the string appears only in islamic.rs's arms).
     #[test]
-    fn scope_gate_covers_exactly_the_45_islamic_ids() {
+    fn scope_gate_covers_exactly_the_48_islamic_ids() {
         let registry = crate::registry();
         for id in ISLAMIC_IDS {
             assert!(
@@ -3456,7 +3466,7 @@ mod strapwork_bands_on_state_census {
                 "census id missing from the live registry: {id}"
             );
         }
-        assert_eq!(ISLAMIC_IDS.len(), 45);
+        assert_eq!(ISLAMIC_IDS.len(), 48);
         let live: std::collections::BTreeSet<String> = registry
             .iter()
             .filter(|t| {
@@ -3470,7 +3480,7 @@ mod strapwork_bands_on_state_census {
             ISLAMIC_IDS.iter().map(|s| s.to_string()).collect();
         assert_eq!(
             live, census,
-            "the islamic-scope gate drifted from the 45-card census"
+            "the islamic-scope gate drifted from the 48-card census"
         );
     }
 
@@ -3573,11 +3583,11 @@ mod strapwork_bands_on_state_census {
         }
     }
 
-    /// The 41 never-clean cards: at the canonical 60° (the GUI's fixed
+    /// The 44 never-clean cards: at the canonical 60° (the GUI's fixed
     /// wall-map angle; TABLE.md §3 records all 34 cards never-clean at
     /// every δ — the full sweep is the cited authority, not re-run here)
     /// the mode's Fill plan is an honest, named [`DecorationError`] of
-    /// the gate kind TABLE.md §3 records for δ=60 (35 odd-degree, 1
+    /// the gate kind TABLE.md §3 records for δ=60 (43 odd-degree, 1
     /// ray-edge) — never a panic, never a silent 2-tone paint.
     #[test]
     fn never_clean_cards_fail_fast_with_honest_errors() {
