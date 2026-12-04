@@ -7205,11 +7205,11 @@ mod tests {
         assert!(!gui.medallion_weave && gui.interstitial_weave.is_none());
         assert!(gui.decoration.is_none() && !gui.construction_lines);
         assert!(!gui.tile_marks && !gui.prototile_insets && !gui.strapwork_bands);
-        // Walk the rest of the flag-free AH roster (ten more steps,
-        // through to the LAST entry, exp-ah-hsq-60-90): the
+        // Walk the rest of the flag-free AH roster (sixteen more steps,
+        // through to the LAST entry, exp-ah-oct-50-70): the
         // canvas stays on the base tiling the whole way — no entry
         // re-applies a derived state.
-        for _ in 0..10 {
+        for _ in 0..16 {
             pane_out(
                 &mut gui,
                 &ectx,
@@ -7217,7 +7217,7 @@ mod tests {
                 vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)],
             );
         }
-        assert_eq!(gui.exp_render, Some(id_pos("exp-ah-hsq-60-90")));
+        assert_eq!(gui.exp_render, Some(id_pos("exp-ah-oct-50-70")));
         assert!(gui.motif.is_none() && !gui.vertex_orbits);
         assert_eq!(gui.strapwork, None);
         assert!(!gui.medallion_weave && gui.interstitial_weave.is_none());
@@ -7237,7 +7237,7 @@ mod tests {
         // aperiodic-pair entry, so that machinery coverage below runs
         // through test-only fixtures, never a posted entry.
         pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
-        assert_eq!(gui.exp_render, Some(id_pos("exp-ah-hsq-60-90")));
+        assert_eq!(gui.exp_render, Some(id_pos("exp-ah-oct-50-70")));
         assert!(gui.motif.is_none(), "the flag-free entry drops the motif arm's state");
         assert!(!gui.vertex_orbits);
         assert_eq!(gui.strapwork, None);

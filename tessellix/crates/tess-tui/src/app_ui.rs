@@ -3611,7 +3611,8 @@ mod tests {
         // three-machinery triples and the girih-qp prototype-1 posting
         // were removed by the surgery ruling; pane 4 → 1 → 7) plus the
         // 2026-12-03 pass B's five ah-check/ah-hsq postings
-        // (pane 7 → 12).
+        // (pane 7 → 12) plus the 2026-12-03 pass C's six AHO
+        // extended-ray octagon postings (pane 12 → 18).
         // Deliberately separate
         // from the built-ins census: the registry keeps its 12 tabs
         // and 361 memberships (see
@@ -3621,9 +3622,13 @@ mod tests {
             .iter()
             .map(|e| e.id)
             .collect();
-        assert_eq!(ids.len(), 12, "the post-surgery pane roster (pass B: 7 → 12)");
+        assert_eq!(
+            ids.len(),
+            18,
+            "the post-surgery pane roster (pass B: 7 → 12, pass C: 12 → 18)"
+        );
         assert_eq!(ids[0], "exp-penrose-motif22e-orbits");
-        assert_eq!(*ids.last().unwrap(), "exp-ah-hsq-60-90");
+        assert_eq!(*ids.last().unwrap(), "exp-ah-oct-50-70");
         let tui = fresh_tui();
         assert_eq!(tui.tabs.len(), 12, "the pane is not a registry tab");
         assert!(!tui.exp_tab, "the pane starts closed");
@@ -3639,7 +3644,7 @@ mod tests {
         let text = buffer_text(&term);
         let row0 = text.lines().next().unwrap();
         assert!(
-            row0.contains("EXPERIMENTAL PANE (12)"),
+            row0.contains("EXPERIMENTAL PANE (18)"),
             "tab bar must show the marked EXPERIMENTAL PANE tab: {row0}"
         );
         // The twelve registry labels keep their place ahead of it; the
@@ -3652,7 +3657,7 @@ mod tests {
             "the staging registry tab must sit before the pane: {row0}"
         );
         let exp_tab_at = row0.find("Experimental (1)").unwrap();
-        let pane_at = row0.find("EXPERIMENTAL PANE (12)").unwrap();
+        let pane_at = row0.find("EXPERIMENTAL PANE (18)").unwrap();
         assert!(
             exp_tab_at < pane_at,
             "Experimental (registry) precedes EXPERIMENTAL PANE (pane): {row0}"
@@ -3861,11 +3866,11 @@ mod tests {
         );
         assert!(!tui.tile_marks && !tui.prototile_insets);
         // Walk the rest of the flag-free roster to the LAST entry
-        // (exp-ah-hsq-60-90): the canvas state never changes.
-        for _ in 0..10 {
+        // (exp-ah-oct-50-70): the canvas state never changes.
+        for _ in 0..16 {
             key(&mut tui, KeyCode::Right);
         }
-        assert_eq!(tui.exp_render, Some(id_pos("exp-ah-hsq-60-90")));
+        assert_eq!(tui.exp_render, Some(id_pos("exp-ah-oct-50-70")));
         assert!(!tui.highlight_reflected && !tui.large_tile_outline);
         assert!(!tui.tile_marks && !tui.prototile_insets);
         // A final Right wraps to the FIRST entry (penrose): still no

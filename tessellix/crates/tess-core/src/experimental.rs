@@ -79,8 +79,8 @@ pub struct ExpEntry {
     pub status: &'static str,
 }
 
-/// The curated surface (12 entries): the penrose flagship
-/// composition plus the eleven flag-free AH θ-field postings. The
+/// The curated surface (18 entries): the penrose flagship
+/// composition plus the seventeen flag-free AH θ-field postings. The
 /// 2026-12-02 pane-surgery ruling cleared the pane to the penrose
 /// residue (pane 4 → 1 — the armchair and hat three-machinery
 /// triples and the girih-qp prototype-1 posting were removed; their
@@ -88,7 +88,12 @@ pub struct ExpEntry {
 /// cards of the AH series (pane 1 → 7); the 2026-12-03 pass B posted
 /// the five pass-B cards — the ah-check ×3 checkerboard family (the
 /// user's checkerboard arrangement ruling) and the ah-hsq ×2
-/// orthogonal-hexagon substrate family (pane 7 → 12). ALL flag-free:
+/// orthogonal-hexagon substrate family (pane 7 → 12); the 2026-12-03
+/// pass C posted the six extended-ray octagon cards of the AHO series
+/// (the user's 2026-12-03 octagon directive — the 4.8.8 substrate
+/// with rays extended inside AND outside each octagon: three uniform
+/// registers 45/60/30 + the higher registers 70/80 + the 50/70
+/// true-2-color checkerboard; pane 12 → 18). ALL flag-free:
 /// the θ-field is baked into the cards' per-class seeds, so a plain
 /// `tess-tui export --tiling <id>` IS the θ-field render —
 /// `--strapwork` on these cards re-fires a uniform angle and does NOT
@@ -475,6 +480,205 @@ pub const ENTRIES: &[ExpEntry] = &[
                  0.3995 (vs uniform 60° — the only uniform baseline \
                  kept; 80°/90° baselines panic the orbit-closure \
                  witness).",
+        status: EXPERIMENTAL_STATUS,
+    },
+    // --- ah-oct / ah-oct2: the extended-ray octagon family — the user's
+    // 2026-12-03 directive: regular octagons in an orthogonal grid on the
+    // 4.8.8 truncated-square substrate, rays extended BOTH inside each
+    // octagon (until they meet other rays) and outside (where the octagon
+    // edge is at a multiple of 45°) until they meet a ray from an adjacent
+    // octagon, leaving the gap squares ray-crossed ("a secondary pattern of
+    // smaller squares at the corner of each octagon"). Ray-law provenance:
+    // the brief's "full straight lines through every midpoint" reading was
+    // REFUTED at θe = 60/30 (line directions there have irrational
+    // intercept ratios vs the lattice → dense parallel families, not
+    // locally finite); the implemented law is the user's literal
+    // stop-at-first-meeting rule (global greedy pairing + midpoint-slot
+    // dedup + intrinsic-anchor orbit merge) via the additive engine entry
+    // `hankin::build_cells_ray_lines` (M295). (.scratch/pane-rebuild/
+    // ah-oct/REPORT.md + ah-oct2/REPORT.md)
+    ExpEntry {
+        id: "exp-ah-oct-45",
+        title: "Hankin theta-field extended-ray octagon (4.8.8, 45°)",
+        tiling: "ah-oct-45",
+        flags: "",
+        provenance: "ah-oct — .scratch/pane-rebuild/ah-oct/REPORT.md",
+        origin: "Creative derivation — the user's 2026-12-03 octagon \
+                  directive: regular octagons on the published 4.8.8 \
+                  truncated-square substrate (side-1 octagons on \
+                  ⟨(1+√2,0),(0,1+√2)⟩, |det| = 3+2√2 EXACT, four \
+                  45°-rotated side-1 gap squares at the corners where \
+                  four octagons meet — the user's \"secondary pattern \
+                  of smaller squares\"), Hankin rays fired from the \
+                  edge midpoints and extended both inside and outside \
+                  each octagon until they meet a ray from an adjacent \
+                  octagon (stop-at-first-meeting — the outside-extension \
+                  differentiates this from the same-substrate \
+                  hankin-4-8-8 classics), the θe = 45° register through \
+                  the build_cells_ray_lines engine; inherited: Hankin \
+                  contact machinery (Kaplan PIC lineage), the ray-face \
+                  emission (M290), the published 4.8.8 substrate. \
+                  Unproven — pending user evaluation.",
+        note: "Flag-free 480×480: 125,919 B / FNV d6eedf8052eada63 \
+                 (double export byte-identical). Merged ray-face \
+                 census: 6 faces/cell — gap-square face exactly 1/2 \
+                 (the inscribed axis square of side 1/√2 through the \
+                 gap-square edge midpoints), axis pentagons ×4 at \
+                 1/8+√2/4 exact, centred 16-gon 2+√2 exact — every \
+                 area an exact Q(√2) closed form; Σ = |det| = 3+2√2 \
+                 ≤ 2 ulp; scaffold 16 rays/8 pairs/9 faces COMPLETE, \
+                 closure at k=3. Crossing geometry: orthogonal X at \
+                 45°. δ=60 fill refuses (honest odd-degree gate). \
+                 Wallpaper p4m (substrate-mirror argument). \
+                 Distinctness: 0.4578 (vs 60), 0.5582 (vs 30), 0.9863 \
+                 (vs hankin-4-8-8-rosette — same substrate, different \
+                 ray law).",
+        status: EXPERIMENTAL_STATUS,
+    },
+    ExpEntry {
+        id: "exp-ah-oct-60",
+        title: "Hankin theta-field extended-ray octagon (4.8.8, 60°)",
+        tiling: "ah-oct-60",
+        flags: "",
+        provenance: "ah-oct — .scratch/pane-rebuild/ah-oct/REPORT.md",
+        origin: "Creative derivation — the user's 2026-12-03 octagon \
+                  directive (published 4.8.8 substrate, rays extended \
+                  inside and outside each octagon, \
+                  stop-at-first-meeting), the θe = 60° register \
+                  (120/60 crossings) through the build_cells_ray_lines \
+                  engine; inherited: Hankin contact machinery (Kaplan \
+                  PIC lineage), the ray-face emission (M290), the \
+                  published 4.8.8 substrate. Unproven — pending user \
+                  evaluation.",
+        note: "Flag-free 480×480: 144,202 B / FNV b6e6339733ef354c \
+                 (double export byte-identical; byte count shared with \
+                 70/80 — same 6-face topology, different coordinates, \
+                 the FNVs differ). 6 faces/cell: axis hexagons ×4 \
+                 (0.324469…), clipped gap octagon (0.633975…), centred \
+                 16-gon (3.896575…); Σ = |det| ≤ 2 ulp; scaffold 16/8/9 \
+                 COMPLETE, closure k=3. δ=60 refuses (odd-degree). \
+                 Wallpaper p4m. Distinctness: 0.4578 (vs 45), 0.3252 \
+                 (vs 30 — the uniform register's tightest), 0.8812 (vs \
+                 hankin-4-8-8-rosette).",
+        status: EXPERIMENTAL_STATUS,
+    },
+    ExpEntry {
+        id: "exp-ah-oct-30",
+        title: "Hankin theta-field extended-ray octagon (4.8.8, 30°)",
+        tiling: "ah-oct-30",
+        flags: "",
+        provenance: "ah-oct — .scratch/pane-rebuild/ah-oct/REPORT.md",
+        origin: "Creative derivation — the user's 2026-12-03 octagon \
+                  directive (published 4.8.8 substrate, rays extended \
+                  inside and outside each octagon, \
+                  stop-at-first-meeting), the θe = 30° register (wide-X \
+                  crossings at 30°) through the build_cells_ray_lines \
+                  engine; inherited: Hankin contact machinery (Kaplan \
+                  PIC lineage), the ray-face emission (M290), the \
+                  published 4.8.8 substrate. Unproven — pending user \
+                  evaluation.",
+        note: "Flag-free 480×480: 153,082 B / FNV f560fde1e95717a0 \
+                 (double export byte-identical). 6 faces/cell: axis \
+                 hexagons ×4 (0.662748…), clipped gap octagon EXACTLY \
+                 (√3−1)/2 = 0.366025…, centred 16-gon (2.811411…); \
+                 Σ = |det| ≤ 2 ulp; closure k=3. δ=60 refuses \
+                 (odd-degree, 1248 odd vertices in the ±5 census \
+                 region). Wallpaper p4m. Distinctness: 0.5582 (vs 45), \
+                 0.3252 (vs 60), 0.6752 (vs hankin-4-8-8-rosette).",
+        status: EXPERIMENTAL_STATUS,
+    },
+    ExpEntry {
+        id: "exp-ah-oct-70",
+        title: "Hankin theta-field extended-ray octagon (4.8.8, 70°)",
+        tiling: "ah-oct-70",
+        flags: "",
+        provenance: "ah-oct2 — .scratch/pane-rebuild/ah-oct2/REPORT.md",
+        origin: "Creative derivation — the user's 2026-12-03 \"generate \
+                  a few at higher contact angles\" directive (published \
+                  4.8.8 substrate, rays extended inside and outside \
+                  each octagon, stop-at-first-meeting), the θe = 70° \
+                  register (θK = 20°; narrow X, 140°/40° crossings) \
+                  through the build_cells_ray_lines engine; inherited: \
+                  Hankin contact machinery (Kaplan PIC lineage), the \
+                  ray-face emission (M290), the published 4.8.8 \
+                  substrate. Unproven — pending user evaluation.",
+        note: "Flag-free 480×480: 144,202 B / FNV ff07ac262189e42c \
+                 (double export byte-identical; byte count shared with \
+                 60/80 — same 6-face topology). Closes by the same \
+                 uniform-midpoint dedup law as 45/60/30: at a shared \
+                 midpoint the two inward rays are exact colinear \
+                 negations, deduped into one through-ray. 6 faces/cell \
+                 (centred 16-gon + four axis hexagons + clipped gap \
+                 8-gon), Σ = |det| = 3+2√2 ≤ 2 ulp, pairing COMPLETE \
+                 at k=3. δ=60 refuses (odd-degree). Distinctness: \
+                 0.1350 (vs 80 — BELOW the 0.2 uniform-register floor, \
+                 FLAGGED for visual culling: near-normal rays make the \
+                 global strap layouts near-duplicate at screen \
+                 resolution though the cards are geometrically \
+                 distinct), 0.9331 (vs 50-70).",
+        status: EXPERIMENTAL_STATUS,
+    },
+    ExpEntry {
+        id: "exp-ah-oct-80",
+        title: "Hankin theta-field extended-ray octagon (4.8.8, 80°)",
+        tiling: "ah-oct-80",
+        flags: "",
+        provenance: "ah-oct2 — .scratch/pane-rebuild/ah-oct2/REPORT.md",
+        origin: "Creative derivation — the user's 2026-12-03 \"generate \
+                  a few at higher contact angles\" directive (published \
+                  4.8.8 substrate, rays extended inside and outside \
+                  each octagon, stop-at-first-meeting), the θe = 80° \
+                  register (θK = 10°; narrowest X, 160°/20° crossings) \
+                  through the build_cells_ray_lines engine; inherited: \
+                  Hankin contact machinery (Kaplan PIC lineage), the \
+                  ray-face emission (M290), the published 4.8.8 \
+                  substrate. Unproven — pending user evaluation.",
+        note: "Flag-free 480×480: 144,202 B / FNV 120ebe0ddd0703c0 \
+                 (double export byte-identical; byte count shared with \
+                 60/70 — same 6-face topology). Closes by the \
+                 uniform-midpoint dedup law. 6 faces/cell, Σ = |det| \
+                 ≤ 2 ulp, pairing COMPLETE at k=3. δ=60 refuses \
+                 (odd-degree). Distinctness: 0.1350 (vs 70 — the \
+                 pane-flagged loose pair), 0.9668 (vs 50-70).",
+        status: EXPERIMENTAL_STATUS,
+    },
+    ExpEntry {
+        id: "exp-ah-oct-50-70",
+        title: "Hankin theta-field octagon checkerboard (4.8.8, 50/70)",
+        tiling: "ah-oct-50-70",
+        flags: "",
+        provenance: "ah-oct2 — .scratch/pane-rebuild/ah-oct2/REPORT.md",
+        origin: "Creative composition — the user's 2026-12-03 \
+                  checkerboard directive applied to the octagon \
+                  directive: alternating octagons carry different \
+                  contact angles (θe = 50°/70°) via a TRUE 2-color \
+                  checkerboard on the 4.8.8 substrate (the axis-edge \
+                  adjacency graph is the square lattice = bipartite; \
+                  every edge-sharing pair opposite class, the four \
+                  diagonal neighbors across gap squares same class, \
+                  density exactly 1/2 — unlike the 6³ ah-check family \
+                  which needed the tricolor), rays extended inside and \
+                  outside each octagon, stop-at-first-meeting, through \
+                  build_cells_ray_lines; inherited: Hankin contact \
+                  machinery (Kaplan PIC lineage), the ray-face emission \
+                  (M290), the published 4.8.8 substrate. Unproven — \
+                  pending user evaluation.",
+        note: "Flag-free 480×480: 247,103 B / FNV f3efcc6e0981dece \
+                 (double export byte-identical). Parity supercell \
+                 ⟨(2L,0),(0,L)⟩: 28 orbit faces (corner histogram \
+                 {4:12, 5:8, 6:4, 8:1, 12:2, 16:1}), Σ = 2(3+2√2) \
+                 EXACT; per-class scaffold 16 rays/8 pairs/9 faces \
+                 COMPLETE, exact octagon-area partition 2(1+√2) per \
+                 class; every gap square bordered by 2 class-0 + 2 \
+                 class-1 octagons (both fields' rays cross it). \
+                 Mixed-midpoint 8-arm multiset {2θa×2, (θb−θa)×4, \
+                 (180−2θb)×2} pinned analytically AND via the 28-face \
+                 interior-angle census (20°/40°/100° ×16 each). Sister \
+                 checkerboards cb(70,80)/cb(30,70) genuinely REFUSE to \
+                 close (stranded arms / distance-0 colinear \
+                 degeneracies — documented, never bypassed). \
+                 δ=60 refuses (kit-pinned). Distinctness: 0.9331 (vs \
+                 70), 0.9668 (vs 80), 0.9583 (vs 45).",
         status: EXPERIMENTAL_STATUS,
     },
 ];
@@ -933,19 +1137,22 @@ mod tests {
         status: EXPERIMENTAL_STATUS,
     };
 
-    /// This surface's OWN count assert: the pane lists exactly 12
+    /// This surface's OWN count assert: the pane lists exactly 18
     /// curated entries with these stable ids, in this order (the
     /// 2026-12-02 pane-surgery roster — the penrose flagship plus the
     /// six flag-free AH θ-field postings; the armchair and hat
     /// three-machinery triples and the girih-qp prototype-1 posting
     /// were removed by that ruling, pane 4 → 1 → 7; the 2026-12-03
     /// pass B posted the ah-check ×3 checkerboard family and the
-    /// ah-hsq ×2 orthogonal-hexagon family, pane 7 → 12).
+    /// ah-hsq ×2 orthogonal-hexagon family, pane 7 → 12; the
+    /// 2026-12-03 pass C posted the AHO ×6 extended-ray octagon
+    /// family — 45/60/30 + 70/80 + the 50-70 checkerboard —
+    /// pane 12 → 18).
     /// Separate from — and never merged into — the built-ins census.
     /// Updated at every posting/drop micro-landing.
     #[test]
     fn entry_count_and_ids() {
-        assert_eq!(entries().len(), 12);
+        assert_eq!(entries().len(), 18);
         let ids: Vec<&str> = entries().iter().map(|e| e.id).collect();
         assert_eq!(
             ids,
@@ -962,6 +1169,12 @@ mod tests {
                 "exp-ah-check-20-80",
                 "exp-ah-hsq-60-60",
                 "exp-ah-hsq-60-90",
+                "exp-ah-oct-45",
+                "exp-ah-oct-60",
+                "exp-ah-oct-30",
+                "exp-ah-oct-70",
+                "exp-ah-oct-80",
+                "exp-ah-oct-50-70",
             ]
         );
     }
