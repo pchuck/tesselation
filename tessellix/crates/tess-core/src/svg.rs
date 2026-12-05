@@ -1,7 +1,7 @@
 //! SVG rendering of a tiling (shared by CLI export).
 
 use crate::geometry::{BBox, Polygon, Vec2};
-use crate::paint::{rgb, tile_rgb_guarded, PatternGuard, BORDER, BACKGROUND};
+use crate::paint::{rgb, tile_rgb_guarded, PatternGuard, BORDER, BACKGROUND, STRAP_LINE_STROKE_FACTOR};
 use crate::strapwork::{DecorationPlan, Wall};
 use crate::symmetry::overlay::SymmetryOverlay;
 use crate::tiling::Tile;
@@ -344,6 +344,7 @@ fn svg_body(
         highlight_supertiles,
         mirror,
         AperiodicToggles::default(),
+        false,
     )
 }
 
@@ -376,6 +377,7 @@ fn svg_body_aperiodic(
     highlight_supertiles: bool,
     mirror: bool,
     toggles: AperiodicToggles,
+    strap_lines: bool,
 ) -> String {
     let cx = bbox.center().x;
     let owned_tiles;
@@ -387,7 +389,17 @@ fn svg_body_aperiodic(
     };
     let w = bbox.size().x;
     let h = bbox.size().y;
-    let stroke = (0.004 * w.min(h)).max(0.001);
+    // Strap-line style (user ruling 2026-12-04): the face boundaries ride
+    // as THIN pen lines — the base border stroke scaled by
+    // [`STRAP_LINE_STROKE_FACTOR`] (the supertile-heavy and large-tile
+    // accents derive from `stroke` below, so the whole boundary network
+    // thins together, proportionally). Off: the base law untouched, byte
+    // for byte.
+    let stroke = if strap_lines {
+        (0.004 * w.min(h)).max(0.001) * STRAP_LINE_STROKE_FACTOR
+    } else {
+        (0.004 * w.min(h)).max(0.001)
+    };
     let heavy = stroke * SUPERTILE_STROKE_FACTOR;
     let (br, bg_, bb) = rgb(BORDER);
 
@@ -660,6 +672,9 @@ pub fn render_svg_with_walls_orbits_aperiodic(
 /// [`render_svg_with_walls_orbits_aperiodic_marks`] for every input, and
 /// `Some(&[])` is the same no-op (an empty inset list emits no group) —
 /// the off-state contract every entry in this file holds.
+///
+/// Delegates to [`render_svg_with_walls_orbits_aperiodic_marks_insets_strap_lines`]
+/// with the strap-line style off — byte-identical by construction.
 pub fn render_svg_with_walls_orbits_aperiodic_marks_insets(
     tiles: &[Tile],
     bbox: &BBox,
@@ -673,6 +688,44 @@ pub fn render_svg_with_walls_orbits_aperiodic_marks_insets(
     marks: Option<&[TileMark]>,
     insets: Option<&[InsetSpec]>,
 ) -> String {
+    render_svg_with_walls_orbits_aperiodic_marks_insets_strap_lines(
+        tiles, bbox, mode, walls, highlight_supertiles, mirror, overlay, orbits, toggles, marks,
+        insets, false,
+    )
+}
+
+/// Full single-tiling render entry (D4 + strap-line style), extending
+/// [`render_svg_with_walls_orbits_aperiodic_marks_insets`]: everything
+/// that entry takes, plus the `strap_lines` style switch (user ruling
+/// 2026-12-04).
+///
+/// `strap_lines = true` draws the face boundaries as THIN pen lines —
+/// the base border stroke scaled by
+/// [`crate::paint::STRAP_LINE_STROKE_FACTOR`], ink unchanged (`BORDER`) —
+/// instead of the heavy grout border, with the fills exactly as in the
+/// base render (the active color mode's own law, untouched). The
+/// supertile-heavy and large-tile-outline accents derive from the base
+/// stroke, so they thin proportionally with it.
+///
+/// `strap_lines = false` is byte-identical to
+/// [`render_svg_with_walls_orbits_aperiodic_marks_insets`] for every
+/// input — the same off-state contract every entry in this file holds,
+/// so every existing golden stays green.
+#[allow(clippy::too_many_arguments)]
+pub fn render_svg_with_walls_orbits_aperiodic_marks_insets_strap_lines(
+    tiles: &[Tile],
+    bbox: &BBox,
+    mode: ColorMode,
+    walls: &[Wall],
+    highlight_supertiles: bool,
+    mirror: bool,
+    overlay: Option<&SymmetryOverlay>,
+    orbits: Option<&[VertexOrbit]>,
+    toggles: AperiodicToggles,
+    marks: Option<&[TileMark]>,
+    insets: Option<&[InsetSpec]>,
+    strap_lines: bool,
+) -> String {
     let mut s = svg_scaffold(bbox);
     s.push_str(&svg_body_aperiodic(
         tiles,
@@ -681,6 +734,7 @@ pub fn render_svg_with_walls_orbits_aperiodic_marks_insets(
         highlight_supertiles,
         mirror,
         toggles,
+        strap_lines,
     ));
     s.push_str(&svg_walls(walls, bbox, mirror));
     if let Some(ms) = marks {
@@ -797,6 +851,7 @@ pub fn render_svg_dual_overlay_aperiodic(
         highlight_supertiles,
         mirror,
         toggles,
+        false,
     ));
     s.push_str("</g>");
     s.push_str(r#"<g id="dual">"#);
@@ -807,6 +862,7 @@ pub fn render_svg_dual_overlay_aperiodic(
         highlight_supertiles,
         mirror,
         toggles,
+        false,
     ));
     s.push_str("</g>");
     s.push_str(&svg_walls(walls, bbox, mirror));
@@ -3812,5 +3868,213 @@ mod tests {
         assert_eq!(face_paint_rgb(Palette::Classic.face_paint(), 0, paper), lapis);
         assert_eq!(face_paint_rgb(Palette::Invert.face_paint(), 0, paper), ochre);
         assert_eq!(face_paint_rgb(Palette::MonoOchre.face_paint(), 1, paper), ochre);
+    }
+
+    // ── Strap-line render style (user ruling 2026-12-04) ────────────────
+
+    /// The first `stroke-width="..."` value in the SVG — the boundary
+    /// pass group (the fixtures below carry no other stroked group:
+    /// empty walls, marks, insets, overlay and orbits).
+    fn first_stroke_width(svg: &str) -> String {
+        let marker = r#"stroke-width=""#;
+        let i = svg.find(marker).expect("svg carries no stroke-width group");
+        let rest = &svg[i + marker.len()..];
+        let end = rest.find('"').expect("stroke-width value truncated");
+        rest[..end].to_string()
+    }
+
+    /// The fill-pass colors in output order (`fill="rgb(...)"` on the
+    /// fill paths — the outline group carries `fill="none"` at the
+    /// group level, and the scaffold's background rect is not a path,
+    /// so only pass 1 matches).
+    fn fill_pass(svg: &str) -> Vec<String> {
+        let needle = r#"fill="rgb("#;
+        let mut out = Vec::new();
+        let mut rest = svg;
+        while let Some(i) = rest.find(needle) {
+            let after = &rest[i + needle.len()..];
+            let end = after.find(')').expect("fill value truncated");
+            // Only `<path>` elements: the scaffold's background `<rect>`
+            // also carries a fill, and must not enter the census.
+            let tag_start = rest[..i].rfind('<').expect("fill outside a tag");
+            if rest[tag_start..].starts_with("<path") {
+                out.push(after[..end].to_string());
+            }
+            rest = &after[end..];
+        }
+        out
+    }
+
+    #[test]
+    fn strap_lines_outline_stroke_follows_the_factor_law() {
+        let tiles = square_grid(3);
+        let bbox = BBox::new(pt(0.0, 0.0), pt(3.0, 3.0)); // min side 3
+        let render = |strap: bool| {
+            render_svg_with_walls_orbits_aperiodic_marks_insets_strap_lines(
+                &tiles,
+                &bbox,
+                ColorMode::Pattern,
+                &[],
+                false,
+                false,
+                None,
+                None,
+                AperiodicToggles::default(),
+                None,
+                None,
+                strap,
+            )
+        };
+        let off = render(false);
+        let on = render(true);
+        // Base law: 0.004·min(w,h) = 0.0120; strap: × 0.3 = 0.0036.
+        assert_eq!(first_stroke_width(&off), "0.0120");
+        assert_eq!(first_stroke_width(&on), "0.0036");
+        // The off-state is byte-identical to the D4 entry (the wall the
+        // landed pins stand on).
+        assert_eq!(
+            off,
+            render_svg_with_walls_orbits_aperiodic_marks_insets(
+                &tiles,
+                &bbox,
+                ColorMode::Pattern,
+                &[],
+                false,
+                false,
+                None,
+                None,
+                AperiodicToggles::default(),
+                None,
+                None,
+            ),
+            "strap_lines = false must be byte-identical to the D4 entry"
+        );
+        // Floor regime: min side 0.1 → the base floors at 0.0010, and
+        // the factor applies to the FLOORED base law: 0.3 × 0.0010 =
+        // 0.0003 (never below the ink's own floor).
+        let tiny = vec![tile(&[(0.0, 0.0), (0.1, 0.0), (0.1, 0.1), (0.0, 0.1)])];
+        let tbbox = BBox::new(pt(0.0, 0.0), pt(0.1, 0.1));
+        let tiny_off = render_svg_with_walls_orbits_aperiodic_marks_insets(
+            &tiny,
+            &tbbox,
+            ColorMode::Single,
+            &[],
+            false,
+            false,
+            None,
+            None,
+            AperiodicToggles::default(),
+            None,
+            None,
+        );
+        let tiny_on = render_svg_with_walls_orbits_aperiodic_marks_insets_strap_lines(
+            &tiny,
+            &tbbox,
+            ColorMode::Single,
+            &[],
+            false,
+            false,
+            None,
+            None,
+            AperiodicToggles::default(),
+            None,
+            None,
+            true,
+        );
+        assert_eq!(first_stroke_width(&tiny_off), "0.0010");
+        assert_eq!(first_stroke_width(&tiny_on), "0.0003");
+        // The style leaves the fills alone: only the stroke thins.
+        assert_eq!(fill_pass(&off), fill_pass(&on));
+    }
+
+    #[test]
+    fn strap_lines_composes_with_every_color_mode() {
+        // Varied seeds/protos so every mode's fill law actually fires
+        // (all-zero seed/proto would collapse Single onto Pattern).
+        let tiles: Vec<Tile> = (0..8u32)
+            .map(|i| {
+                let x = i as f64;
+                let mut t = tile(&[(x, 0.0), (x + 1.0, 0.0), (x + 1.0, 1.0), (x, 1.0)]);
+                t.seed = i;
+                t.proto = (i % 4) as u8;
+                t
+            })
+            .collect();
+        let bbox = BBox::new(pt(0.0, 0.0), pt(8.0, 1.0)); // min side 1
+        let render = |mode: ColorMode, strap: bool| {
+            render_svg_with_walls_orbits_aperiodic_marks_insets_strap_lines(
+                &tiles,
+                &bbox,
+                mode,
+                &[],
+                false,
+                false,
+                None,
+                None,
+                AperiodicToggles::default(),
+                None,
+                None,
+                strap,
+            )
+        };
+        let modes = [
+            ColorMode::Single,
+            ColorMode::Pattern,
+            ColorMode::Gray,
+            ColorMode::PatternGray,
+        ];
+        let mut fills: Vec<(ColorMode, Vec<String>)> = Vec::new();
+        for mode in modes {
+            let off = render(mode, false);
+            let on = render(mode, true);
+            // Stroke identical across modes and off/on pairs: the style
+            // keys on geometry only, never on the mode's classification.
+            let ow = first_stroke_width(&off);
+            let nw = first_stroke_width(&on);
+            assert_eq!(ow, "0.0040", "{mode:?}: the base stroke law drifted");
+            assert_eq!(nw, "0.0012", "{mode:?}: the strap stroke law drifted");
+            // Fills exactly as the mode picked them, style-invariant.
+            assert_eq!(
+                fill_pass(&off),
+                fill_pass(&on),
+                "{mode:?}: the style must not touch the fills"
+            );
+            fills.push((mode, fill_pass(&on)));
+        }
+        // Strokes identical across modes (both regimes) — re-checked
+        // here against every earlier mode's value.
+        let off_strokes: Vec<String> = modes
+            .iter()
+            .map(|m| first_stroke_width(&render(*m, false)))
+            .collect();
+        let on_strokes: Vec<String> = modes
+            .iter()
+            .map(|m| first_stroke_width(&render(*m, true)))
+            .collect();
+        assert!(
+            off_strokes.windows(2).all(|w| w[0] == w[1]),
+            "the off-state stroke must be identical across modes: {off_strokes:?}"
+        );
+        assert!(
+            on_strokes.windows(2).all(|w| w[0] == w[1]),
+            "the strap stroke must be identical across modes: {on_strokes:?}"
+        );
+        assert_ne!(off_strokes[0], on_strokes[0], "the style must thin the stroke");
+        // The per-mode fill laws differ (the composition is real, not a
+        // shared palette): Single is flat PALETTE[0], Pattern is the
+        // 8-hue seed ramp, Gray the 4-slot gray ramp, PatternGray the
+        // 8-slot pattern-gray ramp.
+        assert_eq!(fills.len(), modes.len());
+        assert_eq!(fills[0].1.len(), 8);
+        assert_ne!(fills[0].1, fills[1].1, "Single vs Pattern fills");
+        assert_ne!(fills[0].1, fills[2].1, "Single vs Gray fills");
+        assert_ne!(fills[1].1, fills[2].1, "Pattern vs Gray fills");
+        assert_ne!(fills[2].1, fills[3].1, "Gray vs PatternGray fills");
+        // The gray modes are genuinely gray; the pattern mode is not.
+        for f in &fills[2].1 {
+            let parts: Vec<u32> = f.split(',').map(|p| p.trim().parse().unwrap()).collect();
+            assert_eq!(parts[0], parts[1], "Gray fill {f} must be gray");
+            assert_eq!(parts[1], parts[2], "Gray fill {f} must be gray");
+        }
     }
 }

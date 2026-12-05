@@ -189,6 +189,21 @@
 //!                                  replaces the tiling render) and
 //!                                  --dual-overlay (the two-group overlay
 //!                                  render would silently drop the insets).
+//!     [--strap-lines]             the strap-line render style (user ruling
+//!                                  2026-12-04): the face boundaries are
+//!                                  stroked as THIN pen lines — the base
+//!                                  tile-border stroke × 0.3, ink unchanged —
+//!                                  instead of the heavy grout border, with
+//!                                  the fills exactly as --mode picks them
+//!                                  (classic-Hankin linework over the
+//!                                  color-mode polygons). Composes with
+//!                                  --tile-marks / --prototile-insets /
+//!                                  --symmetry-overlay / --vertex-orbits /
+//!                                  --mirror / --strapwork; mutually
+//!                                  exclusive with --decoration and
+//!                                  --strapwork-bands (both replace the
+//!                                  tiling render) and --dual-overlay.
+//!                                  Byte-identical when absent.
 //!   tess-tui explore --tiling ID  deterministic δ/θ sweep + leaderboard
 //!     (docs/briefs/pic-explorer.md). Emits a JSON leaderboard plus an
 //!     optional CSV and a top-K SVG gallery.
@@ -512,6 +527,21 @@ struct ExportArgs {
     /// path) after the marks group. Degenerate cards (no child table)
     /// emit nothing; byte-identical to the C4 render when off.
     prototile_insets: bool,
+    /// `--strap-lines`: the strap-line render style (user ruling
+    /// 2026-12-04, "pure strap lines, classic hankin"). The face
+    /// boundaries are stroked as THIN pen lines — the base tile-border
+    /// stroke scaled by `tess_core::paint::STRAP_LINE_STROKE_FACTOR`
+    /// (0.3×), ink unchanged — instead of the heavy grout border, with
+    /// the fills exactly as the active `--mode` picks them. Composes
+    /// with the overlay flags that ride the single-tiling render
+    /// (--tile-marks, --prototile-insets, --symmetry-overlay,
+    /// --vertex-orbits, --highlight-reflected, --large-tile-outline,
+    /// --mirror, --highlight-supertiles, --strapwork); mutually
+    /// exclusive with the renders that REPLACE the tiling render
+    /// (--decoration, --strapwork-bands) and with --dual-overlay (its
+    /// two-group body would silently drop the style). Byte-identical
+    /// to the base render when absent (off-state contract).
+    strap_lines: bool,
     /// `--strapwork-bands`: the islamic-scoped strapwork mode (M245). A
     /// self-contained decoration render that paints the wall map's faces
     /// with the restrained islamic 3-tone palette (star / petal /
@@ -742,6 +772,7 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
         large_tile_outline: false,
         tile_marks: false,
         prototile_insets: false,
+        strap_lines: false,
         strapwork_bands: false,
         palette: tess_core::svg::Palette::Classic,
         construction_lines: false,
@@ -858,6 +889,7 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
             "--vertex-orbits" => a.vertex_orbits = true,
             "--tile-marks" => a.tile_marks = true,
             "--prototile-insets" => a.prototile_insets = true,
+            "--strap-lines" => a.strap_lines = true,
             "--strapwork-bands" => a.strapwork_bands = true,
             "--palette" => {
                 // Palette taxonomy for the strapwork-bands render:
@@ -1203,6 +1235,18 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
                 .into(),
         );
     }
+    if a.strap_lines && a.decoration.is_some() {
+        return Err(
+            "--strap-lines is not applicable with --decoration (the decoration replaces the tiling render)"
+                .into(),
+        );
+    }
+    if a.strap_lines && a.dual_overlay {
+        return Err(
+            "--strap-lines is not applicable with --dual-overlay (the two-group overlay render would silently drop the strap-line borders: the style thins the single-tiling boundary pass)"
+                .into(),
+        );
+    }
     // ── --strapwork-bands (M245, islamic-scoped strapwork mode) ──
     // The mode replaces the tiling render with a decoration render of the
     // wall map (the 3-tone face paint), so it composes exactly like
@@ -1243,6 +1287,7 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
         ("--large-tile-outline", a.large_tile_outline),
         ("--tile-marks", a.tile_marks),
         ("--prototile-insets", a.prototile_insets),
+        ("--strap-lines", a.strap_lines),
     ] {
         if on && a.strapwork_bands {
             return Err(format!(
@@ -1755,19 +1800,41 @@ fn export(args: &[String]) -> Result<(), String> {
             render_dual_overlay(&a, &region, &result.tiles, &walls, &params)?
         }
         None => (
-            tess_core::svg::render_svg_with_walls_orbits_aperiodic_marks_insets(
-                &result.tiles,
-                &region,
-                a.mode,
-                &walls,
-                a.highlight_supertiles,
-                a.mirror,
-                overlay.as_ref(),
-                orbits.as_deref(),
-                aperiodic,
-                marks.as_deref(),
-                insets.as_deref(),
-            ),
+            if a.strap_lines {
+                // The strap-line style (user ruling 2026-12-04): thin
+                // boundary pen lines over the mode's own fills. Same
+                // entry point family, off-state byte-identical — the
+                // style switch is the only delta (see the tess-core
+                // entry's contract).
+                tess_core::svg::render_svg_with_walls_orbits_aperiodic_marks_insets_strap_lines(
+                    &result.tiles,
+                    &region,
+                    a.mode,
+                    &walls,
+                    a.highlight_supertiles,
+                    a.mirror,
+                    overlay.as_ref(),
+                    orbits.as_deref(),
+                    aperiodic,
+                    marks.as_deref(),
+                    insets.as_deref(),
+                    true,
+                )
+            } else {
+                tess_core::svg::render_svg_with_walls_orbits_aperiodic_marks_insets(
+                    &result.tiles,
+                    &region,
+                    a.mode,
+                    &walls,
+                    a.highlight_supertiles,
+                    a.mirror,
+                    overlay.as_ref(),
+                    orbits.as_deref(),
+                    aperiodic,
+                    marks.as_deref(),
+                    insets.as_deref(),
+                )
+            },
             0,
         ),
         }
@@ -3482,6 +3549,7 @@ mod tests_export_contract {
             ("large tile of an aperiodic family", "--large-tile-outline"),
             ("copy across that edge", "--tile-marks"),
             ("prototile-inset overlay for the 14 shaped", "--prototile-insets"),
+            ("strap-line render style", "--strap-lines"),
             ("restrained islamic 3-tone palette", "--strapwork-bands"),
             ("role→color taxonomy", "--palette"),
             ("θ_e contact-angle freedom on the two-point carriers", "--two-point-theta"),
@@ -3510,7 +3578,7 @@ mod tests_export_contract {
             "--prototile-insets", "--strapwork-bands", "--palette", "--interstitial-weave",
             "--construction-lines", "--construction-classes",
             "--two-point-theta", "--two-point-delta", "--motif-offset",
-            "--abs", "--out", "-o",
+            "--strap-lines", "--abs", "--out", "-o",
         ];
         for flag in expected {
             assert!(
@@ -3591,6 +3659,7 @@ mod tests_export_contract {
             (&["--tiling", "hat", "--large-tile-outline"], "--large-tile-outline"),
             (&["--tiling", "ih1-p1-hexagon", "--tile-marks"], "--tile-marks"),
             (&["--tiling", "hat", "--prototile-insets"], "--prototile-insets"),
+            (&["--tiling", "square", "--strap-lines"], "--strap-lines"),
             (
                 &[
                     "--tiling",
@@ -3673,6 +3742,7 @@ mod tests_export_contract {
             "--highlight-reflected",
             "--large-tile-outline",
             "--tile-marks",
+            "--strap-lines",
             "--strapwork-bands",
         ] {
             let err = parse_export(&args(&[
@@ -5507,6 +5577,78 @@ mod tests_export_contract {
         ]))
         .unwrap_err();
         assert!(err.contains("--motif-offset"), "got {err:?}");
+    }
+
+    // ---- --strap-lines gate row (user ruling 2026-12-04) -----------------
+
+    /// The doc row states the strap-line style's exclusions; parse_export
+    /// enforces them as named parse errors, and every composing flag
+    /// parses. Failures name the file + line + claim.
+    #[test]
+    fn usage_strap_lines_gates_match_doc() {
+        let doc = usage_doc();
+        let claim = "docs/USAGE.md: --strap-lines gate pin";
+
+        // Doc side: the claims live on the --strap-lines row.
+        let (line_no, _line, cells) =
+            export_table_row(&doc, "strap-line render style", claim);
+        assert!(
+            cells[1].contains("--strap-lines"),
+            "docs/USAGE.md line {line_no} (--strap-lines row): flag cell {:?} should name --strap-lines",
+            cells[1]
+        );
+        assert!(
+            cells[3].contains("mutually exclusive with the renders that replace the tiling render")
+                && cells[3].contains("--dual-overlay"),
+            "docs/USAGE.md line {line_no} (--strap-lines exclusions): meaning cell {:?} must name the --decoration/--strapwork-bands/--dual-overlay exclusions",
+            cells[3]
+        );
+
+        // Code side: every exclusion is a named parse error.
+        let err = parse_export(&args(&[
+            "--tiling", "square", "--strapwork", "45", "--decoration", "fill", "--strap-lines",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("--strap-lines") && err.contains("--decoration"),
+            "docs/USAGE.md line {line_no} (--strap-lines refused with --decoration): named parse error expected, got {err:?}"
+        );
+        let err = parse_export(&args(&[
+            "--tiling", "girih-star-cross", "--strapwork", "60", "--strapwork-bands", "--strap-lines",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("--strap-lines") && err.contains("--strapwork-bands"),
+            "docs/USAGE.md line {line_no} (--strap-lines refused with --strapwork-bands): named parse error expected, got {err:?}"
+        );
+        let err = parse_export(&args(&[
+            "--tiling", "square", "--dual-overlay", "--strap-lines",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.contains("--strap-lines") && err.contains("--dual-overlay"),
+            "docs/USAGE.md line {line_no} (--strap-lines refused with --dual-overlay): named parse error expected, got {err:?}"
+        );
+        // --abs carries only --out: the strap-line flag rides the audit.
+        let err = parse_export(&args(&["--abs", "sphere-33", "--strap-lines"])).unwrap_err();
+        assert!(
+            err.contains("--abs renders carry only --out"),
+            "docs/USAGE.md line {line_no} (--strap-lines with --abs): the carry audit must refuse it, got {err:?}"
+        );
+
+        // The composing flags parse.
+        parse_export(&args(&["--tiling", "square", "--strap-lines"]))
+            .unwrap_or_else(|e| panic!("docs/USAGE.md line {line_no} (--strap-lines): bare flag must parse: {e}"));
+        parse_export(&args(&[
+            "--tiling", "square", "--strap-lines", "--mirror", "--highlight-supertiles",
+            "--tile-marks", "--symmetry-overlay", "--vertex-orbits", "--highlight-reflected",
+            "--large-tile-outline",
+        ]))
+        .unwrap_or_else(|e| panic!("docs/USAGE.md line {line_no} (--strap-lines composition): the documented composing flags must parse: {e}"));
+        parse_export(&args(&[
+            "--tiling", "square", "--strapwork", "45", "--strap-lines",
+        ]))
+        .unwrap_or_else(|e| panic!("docs/USAGE.md line {line_no} (--strap-lines + --strapwork): must parse: {e}"));
     }
 }
 
@@ -8214,5 +8356,62 @@ mod tests {
         assert!(svg.contains(r#"<g id="primal">"#), "primal group present");
         assert!(svg.contains(r#"<g id="dual">"#), "dual group present");
         let _ = std::fs::remove_file(&out);
+    }
+
+    fn strap_tmp(tag: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("tess_tui_strap_{tag}_{}.svg", std::process::id()))
+    }
+
+    #[test]
+    fn strap_lines_double_export_byte_identical_and_pinned() {
+        // Determinism pin for the strap-line style (user ruling
+        // 2026-12-04): ah-oct-50-70, 480×480 @ scale 1.0, pattern mode
+        // (the export default), flag on — two exports byte-identical,
+        // and the bytes pinned (size + FNV-1a-64) so any accidental law
+        // change fails here before it reaches a report. The pin values
+        // are recorded in
+        // .scratch/pane-rebuild/strap-lines/REPORT.md.
+        let p1 = strap_tmp("pin_a");
+        let p2 = strap_tmp("pin_b");
+        for p in [&p1, &p2] {
+            let mut argv: Vec<String> = [
+                "--tiling", "ah-oct-50-70",
+                "--width", "480", "--height", "480",
+                "--scale", "1.0",
+                "--strap-lines",
+            ]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+            argv.extend(["--out".to_string(), p.to_string_lossy().to_string()]);
+            super::export(&argv).expect("strap-lines export");
+        }
+        let b1 = std::fs::read(&p1).expect("read pin_a");
+        let b2 = std::fs::read(&p2).expect("read pin_b");
+        assert_eq!(b1, b2, "the double export must be byte-identical");
+        let svg = String::from_utf8(b1.clone()).expect("utf8");
+        // The thinned law on the card's 20×20 view: base stroke
+        // 0.004·20 = 0.0800, × 0.3 = 0.0240 on the boundary group — and
+        // the heavy value gone.
+        assert!(
+            svg.contains(r#"stroke-width="0.0240""#),
+            "the boundary group must carry the thinned stroke law"
+        );
+        assert!(
+            !svg.contains(r#"stroke-width="0.0800""#),
+            "the heavy border stroke must not survive the style"
+        );
+        // The pin.
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in &b1 {
+            h ^= *b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        const EXPECTED_BYTES: usize = 247_103;
+        const EXPECTED_FNV: u64 = 0x7c676e45_80235810;
+        assert_eq!(b1.len(), EXPECTED_BYTES, "byte-size pin drifted");
+        assert_eq!(h, EXPECTED_FNV, "FNV-1a-64 pin drifted");
+        let _ = std::fs::remove_file(&p1);
+        let _ = std::fs::remove_file(&p2);
     }
 }

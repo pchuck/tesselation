@@ -212,6 +212,34 @@ pub fn raster(
     raster_reflected(tiles, bbox, w, h, mode, palette, None)
 }
 
+/// [`raster`] under the strap-line render style
+/// ([`crate::paint::STRAP_LINE_STROKE_FACTOR`], user ruling
+/// 2026-12-04): the style's raster surface.
+///
+/// The rasterizer draws tile boundaries as a TOPOLOGICAL grout network —
+/// one-cell hairlines, never a width-parameterized stroke (see the
+/// module docs and [`raster_aperiodic`]'s boundary pass) — so it is
+/// already the thin-line (strap-line) form of the boundary network:
+/// colored polygon fills (the mode's own classes, unchanged) under a
+/// fine dark boundary. This entry therefore is byte-identical to
+/// [`raster`] by construction. It exists as the named surface the
+/// GUI/TUI preview path keys a strap-line toggle against (the pane
+/// pass wires it), one law two surfaces: the vector path thins its
+/// stroke by [`crate::paint::STRAP_LINE_STROKE_FACTOR`], the raster
+/// path's hairline grout already IS the thinned form, and the
+/// byte-identity test pins the two readings together so they cannot
+/// drift.
+pub fn raster_strap_lines(
+    tiles: &[Tile],
+    bbox: &BBox,
+    w: u32,
+    h: u32,
+    mode: ColorMode,
+    palette: &[u8],
+) -> Raster {
+    raster(tiles, bbox, w, h, mode, palette)
+}
+
 /// [`raster`] with the reflected-tile highlight (`--highlight-reflected`).
 ///
 /// `reflected_palette` is the highlight twin of `palette` — same length,
@@ -736,6 +764,38 @@ mod tests {
             assert_eq!(
                 base.pixels, twin_but_flat.pixels,
                 "{mode:?}: an all-unreflected view must be byte-identical with a twin present"
+            );
+        }
+    }
+
+    #[test]
+    fn raster_strap_lines_is_byte_identical_to_raster() {
+        // The strap-line style's raster surface: the grout network is
+        // already the one-cell hairline (thin) form of the boundary, so
+        // the styled entry must be byte-identical to the base raster —
+        // the identity that pins the vector/raster readings of
+        // `paint::STRAP_LINE_STROKE_FACTOR` together (see the entry's
+        // docs). Same layout and mode sweep as the reflected off-state
+        // test above.
+        let left = tile(0, 1, &[[0.0, 0.0], [5.0, 0.0], [5.0, 10.0], [0.0, 10.0]]);
+        let right = tile(1, 3, &[[5.0, 0.0], [10.0, 0.0], [10.0, 10.0], [5.0, 10.0]]);
+        let tiles = [left, right];
+        let bbox = BBox::new(Vec2::new(0.0, 0.0), Vec2::new(10.0, 10.0));
+        for mode in [
+            ColorMode::Single,
+            ColorMode::Pattern,
+            ColorMode::Gray,
+            ColorMode::PatternGray,
+            ColorMode::Metatile,
+            ColorMode::Level,
+            ColorMode::Shape,
+            ColorMode::Orientation,
+        ] {
+            let base = raster(&tiles, &bbox, 20, 20, mode, &PAL);
+            let styled = raster_strap_lines(&tiles, &bbox, 20, 20, mode, &PAL);
+            assert_eq!(
+                base.pixels, styled.pixels,
+                "{mode:?}: the strap-line raster surface must be byte-identical to the base raster"
             );
         }
     }

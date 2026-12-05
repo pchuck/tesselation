@@ -49,7 +49,7 @@ All `export` flags (`--tiling`, `--width/--height`, `--scale`,
 `--motif`, `--highlight-supertiles`, `--mirror`, `--dual-overlay`,
 `--symmetry-overlay`, `--vertex-orbits`, `--highlight-reflected`,
 `--large-tile-outline`, `--tile-marks`, `--two-point-theta`,
-`--two-point-delta`, `--motif-offset`) are tabulated in
+`--two-point-delta`, `--motif-offset`, `--strap-lines`) are tabulated in
 [docs/USAGE.md](docs/USAGE.md), together with the full walkthrough of
 Browse mode, search, Render mode, keybindings, and mouse behavior.
 

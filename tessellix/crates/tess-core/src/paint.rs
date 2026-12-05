@@ -18,6 +18,31 @@ pub const PALETTE: [u32; 8] = [
 pub const BORDER: u32 = 0x1E1E2E;
 pub const BACKGROUND: u32 = 0x282A3A;
 
+/// Stroke-weight factor of the strap-line render style (user ruling
+/// 2026-12-04: "pure strap lines, classic hankin, but do color the
+/// resulting polygons per the different 'color mode' rules"). The
+/// classic-Hankin presentation draws the face boundaries as THIN pen
+/// lines instead of the heavy grout border: the boundary stroke is
+/// `STRAP_LINE_STROKE_FACTOR ×` the base tile-border stroke the vector
+/// path computes (`0.004·min(w, h)`, floored `0.001`, in
+/// [`crate::svg`]) — i.e. `0.0012·min(w, h)` floored `0.0003`, a fine
+/// line riding over the mode's own fills. The factor is deliberately
+/// below every annotation factor in the file (tile marks 0.75,
+/// prototile insets 0.6): the strap lines are the render's linework,
+/// not an annotation over it.
+///
+/// The ink stays [`BORDER`]: the house's darkest tone, already darker
+/// than the paper ([`BACKGROUND`]), so the strap lines read as pen
+/// lines over every color-mode ramp without a second color law. On the
+/// raster surfaces ([`crate::raster`], the preview store) the same
+/// boundary is drawn as the one-cell grout hairline network — already
+/// the thin-line form of the stroke, which is why the style's raster
+/// surface ([`crate::raster::raster_strap_lines`]) is byte-identical
+/// to the base raster: the thinness is the raster's native border
+/// treatment, and the vector path is where a heavy treatment exists
+/// to be thinned.
+pub const STRAP_LINE_STROKE_FACTOR: f64 = 0.3;
+
 /// Monochrome ramp for [`ColorMode::Gray`] (see `crate::view`): 8 even
 /// lightness steps (24 apart), indexed by prototile class exactly like
 /// the color palette so pattern/proto structure survives the palette
