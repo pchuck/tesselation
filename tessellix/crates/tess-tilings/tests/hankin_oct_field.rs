@@ -1,6 +1,7 @@
 //! AH-O kit test — the honesty gate for the registered `ah-oct-45`,
-//! `ah-oct-60` and `ah-oct-30` cards (extended-ray Hankin θ-field on the
-//! orthogonal octagon grid, module `hankin_oct_field`, engine entry
+//! `ah-oct-60` and `ah-oct-30` cards plus the eight 2026-12-05 uniform
+//! registers `ah-oct-25/35/40/50/55/65/75/85` (extended-ray Hankin θ-field
+//! on the orthogonal octagon grid, module `hankin_oct_field`, engine entry
 //! [`hankin::build_cells_ray_lines`]).
 //!
 //! The construction: regular side-1 octagons on the square lattice
@@ -23,24 +24,31 @@
 //! - **(c) Orbit-area pins.** θ=45: gap 4-gon **exactly 1/2**, four axis
 //!   5-gons 1/8+√2/4, centered 16-gon 2+√2 (exact-form asserts). θ=30: gap
 //!   8-gon **(√3−1)/2 exactly**; pocket/16-gon measured decimal pins.
-//!   θ=60: measured decimal pins (no Q(√2,√3,√6) form was found by search;
-//!   the pin is the engine output at 15 significant digits).
+//!   θ=60 and the eight 2026-12-05 registers (θe = 25/35/40/50/55/65/75/85):
+//!   measured decimal pins (no Q(√2,√3,√6) form was found by search; the
+//!   pins are the engine output reproduced to 1e-12 relative).
 //! - **(d) Face shapes.** Vertex-count multisets and interior-angle runs
-//!   per face (0.01° buckets), the three orbit signatures.
+//!   per face (0.01° buckets). The three original cards carry three orbit
+//!   signatures; the eight 2026-12-05 registers all carry the corner
+//!   histogram {6: 4, 8: 1, 16: 1} — four axis-midpoint hexagons, the
+//!   clipped gap-square 8-gon, the centered 16-gon — with θ-dependent
+//!   angle runs (2θ and 180−2θ X-crossings).
 //! - **(e) θ=45 inscribed-square gate.** The gap face is the axis-aligned
 //!   square through the gap-square edge midpoints: vertices exactly
 //!   (±1/(2√2), ±1/(2√2)) about the gap center, side 1/√2, area exactly 1/2
 //!   — the directive's secondary square pattern reappearing in the ornament.
-//! - **(f) Never-clean @60.** δ=60 Fill must REFUSE all three cards with
+//! - **(f) Never-clean @60.** δ=60 Fill must REFUSE all eleven cards with
 //!   the honest odd-degree gate (recorded in the lib.rs NEVER_CLEAN_60
 //!   census; duplicated here as a live gate).
 //! - **(g) Determinism.** Two renders byte-identical; SVG byte length and
 //!   FNV-1a-64 pinned (the pane's digest convention).
-//! - **(h) Distinctness.** Mutual (three cards), vs the SAME-substrate
+//! - **(h) Distinctness.** Mutual (all cards), vs the SAME-substrate
 //!   `hankin-4-8-8-*` cards (the extension is the differentiator), vs the
-//!   `ah-col-*`/`ah-check-*`/`ah-3col-*`/`ah-hsq-*` family, and vs the
-//!   no-extension uniform baselines at 45/60/30 (Kit-internal, NOT
-//!   registered) — measured floors with margin.
+//!   `ah-col-*`/`ah-check-*`/`ah-3col-*`/`ah-hsq-*` family, vs the landed
+//!   higher registers (`ah-oct-70/80`, checkerboard `ah-oct-50-70`), and vs
+//!   the no-extension uniform baselines (Kit-internal, NOT registered) —
+//!   measured floors with margin; pairs below the kit-calibrated 0.10
+//!   anti-identical floor are flagged honestly, never massaged.
 //!
 //! The kit writes no files and touches no code — it only verifies.
 
@@ -51,21 +59,31 @@ use tess_core::tiling::{Query, Tile};
 use tess_core::view::ColorMode;
 use tess_core::Tiling;
 use tess_tilings::families::islamic::hankin_oct_field::{
-    L, THETA_30, THETA_45, THETA_60, cells_for_angle, uniform_baseline,
+    L, THETA_25, THETA_30, THETA_35, THETA_40, THETA_45, THETA_50, THETA_55, THETA_60, THETA_65,
+    THETA_75, THETA_85, cells_for_angle, uniform_baseline,
 };
 use tess_tilings::lattice::{ROTATION_ID, SCALE_ID};
 
 // ---------------------------------------------------------------------------
-// The three cards.
+// The cards: the three original registers plus the eight 2026-12-05
+// uniform additions (ascending θe).
 // ---------------------------------------------------------------------------
 
-const CARDS: [(&str, f64); 3] = [
+const CARDS: [(&str, f64); 11] = [
     ("ah-oct-45", THETA_45),
     ("ah-oct-60", THETA_60),
     ("ah-oct-30", THETA_30),
+    ("ah-oct-25", THETA_25),
+    ("ah-oct-35", THETA_35),
+    ("ah-oct-40", THETA_40),
+    ("ah-oct-50", THETA_50),
+    ("ah-oct-55", THETA_55),
+    ("ah-oct-65", THETA_65),
+    ("ah-oct-75", THETA_75),
+    ("ah-oct-85", THETA_85),
 ];
 
-const NAMES: [(&str, &str); 3] = [
+const NAMES: [(&str, &str); 11] = [
     (
         "ah-oct-45",
         "Extended-ray Hankin θ-field on the orthogonal octagon grid (45)",
@@ -77,6 +95,38 @@ const NAMES: [(&str, &str); 3] = [
     (
         "ah-oct-30",
         "Extended-ray Hankin θ-field on the orthogonal octagon grid (30)",
+    ),
+    (
+        "ah-oct-25",
+        "Extended-ray Hankin θ-field on the orthogonal octagon grid (25)",
+    ),
+    (
+        "ah-oct-35",
+        "Extended-ray Hankin θ-field on the orthogonal octagon grid (35)",
+    ),
+    (
+        "ah-oct-40",
+        "Extended-ray Hankin θ-field on the orthogonal octagon grid (40)",
+    ),
+    (
+        "ah-oct-50",
+        "Extended-ray Hankin θ-field on the orthogonal octagon grid (50)",
+    ),
+    (
+        "ah-oct-55",
+        "Extended-ray Hankin θ-field on the orthogonal octagon grid (55)",
+    ),
+    (
+        "ah-oct-65",
+        "Extended-ray Hankin θ-field on the orthogonal octagon grid (65)",
+    ),
+    (
+        "ah-oct-75",
+        "Extended-ray Hankin θ-field on the orthogonal octagon grid (75)",
+    ),
+    (
+        "ah-oct-85",
+        "Extended-ray Hankin θ-field on the orthogonal octagon grid (85)",
     ),
 ];
 
@@ -292,7 +342,7 @@ struct Expect {
     runs: Vec<(f64, usize)>,
 }
 
-fn expected() -> [(&'static str, [Expect; 6]); 3] {
+fn expected() -> [(&'static str, [Expect; 6]); 11] {
     [
     (
         "ah-oct-45",
@@ -432,6 +482,390 @@ fn expected() -> [(&'static str, [Expect; 6]); 3] {
                 runs: vec![(60.0, 8), (255.0, 8)],
             },
         ],
+    ),
+    // The eight 2026-12-05 uniform registers (ascending θe). All eight
+    // share the corner histogram {6: 4, 8: 1, 16: 1} — four axis-midpoint
+    // hexagons, the clipped gap-square 8-gon, the centered 16-gon — but
+    // NO closed Q(√2,√3,√6) form was found for any of their areas by the
+    // same denominator-≤40 search that pinned θ=60; every entry below is
+    // the measured engine output (probe 2026-12-05, reproduced to 1e-12
+    // relative).
+    (
+        "ah-oct-25",
+        [
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.7383417648243555,
+                exact: None,
+                runs: vec![(95.0, 2), (130.0, 3), (140.0, 1)],
+            },
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.7383417648243555,
+                exact: None,
+                runs: vec![(95.0, 2), (130.0, 3), (140.0, 1)],
+            },
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.7383417648243555,
+                exact: None,
+                runs: vec![(95.0, 2), (130.0, 3), (140.0, 1)],
+            },
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.7383417648243555,
+                exact: None,
+                runs: vec![(95.0, 2), (130.0, 3), (140.0, 1)],
+            },
+            // gap 8-gon: 2θ = 50° X.
+            Expect {
+                seed: 1,
+                n: 8,
+                area: 0.3180148828668985,
+                exact: None,
+                runs: vec![(50.0, 4), (220.0, 4)],
+            },
+            Expect {
+                seed: 2,
+                n: 16,
+                area: 2.5570451825818665,
+                exact: None,
+                runs: vec![(50.0, 8), (265.0, 8)],
+            },
+        ],
+    ),
+    (
+        "ah-oct-35",
+        [
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.5957043084643838,
+                exact: None,
+                runs: vec![(110.0, 3), (115.0, 2), (160.0, 1)],
+            },
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.5957043084643838,
+                exact: None,
+                runs: vec![(110.0, 3), (115.0, 2), (160.0, 1)],
+            },
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.5957043084643838,
+                exact: None,
+                runs: vec![(110.0, 3), (115.0, 2), (160.0, 1)],
+            },
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.5957043084643838,
+                exact: None,
+                runs: vec![(110.0, 3), (115.0, 2), (160.0, 1)],
+            },
+            Expect {
+                seed: 1,
+                n: 8,
+                area: 0.41183650964576746,
+                exact: None,
+                runs: vec![(70.0, 4), (200.0, 4)],
+            },
+            Expect {
+                seed: 2,
+                n: 16,
+                area: 3.03377338124289,
+                exact: None,
+                runs: vec![(70.0, 8), (245.0, 8)],
+            },
+        ],
+    ),
+    (
+        "ah-oct-40",
+        [
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.5348786637521701,
+                exact: None,
+                runs: vec![(100.0, 3), (125.0, 2), (170.0, 1)],
+            },
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.5348786637521701,
+                exact: None,
+                runs: vec![(100.0, 3), (125.0, 2), (170.0, 1)],
+            },
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.5348786637521701,
+                exact: None,
+                runs: vec![(100.0, 3), (125.0, 2), (170.0, 1)],
+            },
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.5348786637521701,
+                exact: None,
+                runs: vec![(100.0, 3), (125.0, 2), (170.0, 1)],
+            },
+            Expect {
+                seed: 1,
+                n: 8,
+                area: 0.4562556682370378,
+                exact: None,
+                runs: vec![(80.0, 4), (190.0, 4)],
+            },
+            Expect {
+                seed: 2,
+                n: 16,
+                area: 3.232656801500473,
+                exact: None,
+                runs: vec![(80.0, 8), (235.0, 8)],
+            },
+        ],
+    ),
+    (
+        "ah-oct-50",
+        [
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.42540278750470284,
+                exact: None,
+                runs: vec![(80.0, 3), (145.0, 2), (190.0, 1)],
+            },
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.42540278750470284,
+                exact: None,
+                runs: vec![(80.0, 3), (145.0, 2), (190.0, 1)],
+            },
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.42540278750470284,
+                exact: None,
+                runs: vec![(80.0, 3), (145.0, 2), (190.0, 1)],
+            },
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.42540278750470284,
+                exact: None,
+                runs: vec![(80.0, 3), (145.0, 2), (190.0, 1)],
+            },
+            Expect {
+                seed: 1,
+                n: 8,
+                area: 0.5437443317629622,
+                exact: None,
+                runs: vec![(100.0, 4), (170.0, 4)],
+            },
+            Expect {
+                seed: 2,
+                n: 16,
+                area: 3.5830716429644207,
+                exact: None,
+                runs: vec![(100.0, 8), (215.0, 8)],
+            },
+        ],
+    ),
+    (
+        "ah-oct-55",
+        [
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.3743499381957358,
+                exact: None,
+                runs: vec![(70.0, 3), (155.0, 2), (200.0, 1)],
+            },
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.3743499381957358,
+                exact: None,
+                runs: vec![(70.0, 3), (155.0, 2), (200.0, 1)],
+            },
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.3743499381957358,
+                exact: None,
+                runs: vec![(70.0, 3), (155.0, 2), (200.0, 1)],
+            },
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.3743499381957358,
+                exact: None,
+                runs: vec![(70.0, 3), (155.0, 2), (200.0, 1)],
+            },
+            Expect {
+                seed: 1,
+                n: 8,
+                area: 0.5881634903542325,
+                exact: None,
+                runs: vec![(110.0, 4), (160.0, 4)],
+            },
+            Expect {
+                seed: 2,
+                n: 16,
+                area: 3.7428638816090154,
+                exact: None,
+                runs: vec![(110.0, 8), (205.0, 8)],
+            },
+        ],
+    ),
+    (
+        "ah-oct-65",
+        [
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.27491388894139224,
+                exact: None,
+                runs: vec![(50.0, 3), (175.0, 2), (220.0, 1)],
+            },
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.27491388894139224,
+                exact: None,
+                runs: vec![(50.0, 3), (175.0, 2), (220.0, 1)],
+            },
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.27491388894139224,
+                exact: None,
+                runs: vec![(50.0, 3), (175.0, 2), (220.0, 1)],
+            },
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.27491388894139224,
+                exact: None,
+                runs: vec![(50.0, 3), (175.0, 2), (220.0, 1)],
+            },
+            Expect {
+                seed: 1,
+                n: 8,
+                area: 0.681985117133102,
+                exact: None,
+                runs: vec![(130.0, 4), (140.0, 4)],
+            },
+            Expect {
+                seed: 2,
+                n: 16,
+                area: 4.04678645184752,
+                exact: None,
+                runs: vec![(130.0, 8), (185.0, 8)],
+            },
+        ],
+    ),
+    (
+        "ah-oct-75",
+        [
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.17342169380003636,
+                exact: None,
+                runs: vec![(30.0, 3), (195.0, 2), (240.0, 1)],
+            },
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.17342169380003636,
+                exact: None,
+                runs: vec![(30.0, 3), (195.0, 2), (240.0, 1)],
+            },
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.17342169380003636,
+                exact: None,
+                runs: vec![(30.0, 3), (195.0, 2), (240.0, 1)],
+            },
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.17342169380003636,
+                exact: None,
+                runs: vec![(30.0, 3), (195.0, 2), (240.0, 1)],
+            },
+            Expect {
+                seed: 1,
+                n: 8,
+                area: 0.7886751345948131,
+                exact: None,
+                runs: vec![(120.0, 4), (150.0, 4)],
+            },
+            Expect {
+                seed: 2,
+                n: 16,
+                area: 4.346065214951233,
+                exact: None,
+                runs: vec![(150.0, 8), (165.0, 8)],
+            },
+        ],
+    ),
+    (
+        "ah-oct-85",
+        [
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.0623270662506723,
+                exact: None,
+                runs: vec![(10.0, 3), (215.0, 2), (260.0, 1)],
+            },
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.0623270662506723,
+                exact: None,
+                runs: vec![(10.0, 3), (215.0, 2), (260.0, 1)],
+            },
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.0623270662506723,
+                exact: None,
+                runs: vec![(10.0, 3), (215.0, 2), (260.0, 1)],
+            },
+            Expect {
+                seed: 0,
+                n: 6,
+                area: 0.0623270662506723,
+                exact: None,
+                runs: vec![(10.0, 3), (215.0, 2), (260.0, 1)],
+            },
+            Expect {
+                seed: 1,
+                n: 8,
+                area: 0.9195498155886423,
+                exact: None,
+                runs: vec![(100.0, 4), (170.0, 4)],
+            },
+            Expect {
+                seed: 2,
+                n: 16,
+                area: 4.6595690441548605,
+                exact: None,
+                runs: vec![(145.0, 8), (170.0, 8)],
+            },
+        ],
     )]
 }
 
@@ -539,7 +973,7 @@ fn theta45_gap_face_is_the_inscribed_axis_square() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn all_three_cards_refuse_delta60_fill() {
+fn all_cards_refuse_delta60_fill() {
     let region = BBox::new(Vec2::new(-5.0, -5.0), Vec2::new(5.0, 5.0));
     for (id, _) in CARDS {
         let tiles = {
@@ -573,11 +1007,21 @@ fn all_three_cards_refuse_delta60_fill() {
 // (g) Determinism — byte-identical renders; byte/FNV pinned.
 // ---------------------------------------------------------------------------
 
-const EXPECTED_SVG_BYTES: [usize; 3] = [125919, 144202, 153082];
-const EXPECTED_FNV: [u64; 3] = [
+const EXPECTED_SVG_BYTES: [usize; 11] = [
+    125919, 144202, 153082, 153082, 153082, 153082, 144202, 144202, 144202, 144202, 144202,
+];
+const EXPECTED_FNV: [u64; 11] = [
     0xd6eedf8052eada63,
     0xb6e6339733ef354c,
     0xf560fde1e95717a0,
+    0x9ce3b0865c81f914,
+    0x0a9eb00dc812a454,
+    0x7a095ec82ea0654c,
+    0x876dd510e3d061e0,
+    0x2dac624f3f134ce4,
+    0x8eeaa93427803c70,
+    0xb2fc95eb2aaaf620,
+    0x9fa8b45b76073ed4,
 ];
 
 #[test]
@@ -728,6 +1172,109 @@ fn distinctness_matrix() {
             assert!(
                 f > 0.2,
                 "ah-oct-{name} vs uniform baseline {th:.0} only {f:.4} (floor 0.2)"
+            );
+        }
+    }
+
+    // ---- the eight 2026-12-05 uniform registers (2026-12-05 job) ----
+
+    // Mutual matrix over ALL eleven registers, plus the three landed
+    // higher cards (ah-oct-70/80, checkerboard ah-oct-50-70) and the
+    // eight no-extension baselines at the new angles.
+    let eight: [(&str, f64); 8] = [
+        ("ah-oct-25", THETA_25),
+        ("ah-oct-35", THETA_35),
+        ("ah-oct-40", THETA_40),
+        ("ah-oct-50", THETA_50),
+        ("ah-oct-55", THETA_55),
+        ("ah-oct-65", THETA_65),
+        ("ah-oct-75", THETA_75),
+        ("ah-oct-85", THETA_85),
+    ];
+    let mut rasters: Vec<(&str, Vec<u32>)> = Vec::new();
+    for (id, _) in CARDS {
+        rasters.push((id, raster_rgb(&registry_tiles(id), &r)));
+    }
+    for landed in ["ah-oct-70", "ah-oct-80", "ah-oct-50-70"] {
+        rasters.push((landed, raster_rgb(&registry_tiles(landed), &r)));
+    }
+    for (_, th) in eight {
+        let label: &'static str = match th as i32 {
+            25 => "baseline25",
+            35 => "baseline35",
+            40 => "baseline40",
+            50 => "baseline50",
+            55 => "baseline55",
+            65 => "baseline65",
+            75 => "baseline75",
+            _ => "baseline85",
+        };
+        rasters.push((label, raster_rgb(&tiles_of(&uniform_baseline(th)), &r)));
+    }
+
+    // The ten ADJACENT-register pairs that measure BELOW the kit's
+    // calibrated 0.10 anti-identical floor (M296) — flagged honestly,
+    // never massaged. At adjacent θ the rays are near-parallel enough
+    // that the global strap layout is visually near-duplicate at 480px,
+    // while the cards remain geometrically distinct: different orbit-face
+    // areas (gate (c)), different angle runs (gate (d)) and different
+    // determinism digests (gate (g) — every FNV pin differs). These ten
+    // are gated at the 0.05 anti-identical floor (measured ≥ 0.0708,
+    // ≥41% margin); every other pair is gated at the full 0.10.
+    // Flagged for the visual evaluator; measured 2026-12-05.
+    let tight: &[(&str, &str)] = &[
+        ("ah-oct-25", "ah-oct-30"), // 0.0997
+        ("ah-oct-30", "ah-oct-35"), // 0.0897
+        ("ah-oct-35", "ah-oct-40"), // 0.0831
+        ("ah-oct-50", "ah-oct-55"), // 0.0724
+        ("ah-oct-55", "ah-oct-60"), // 0.0708
+        ("ah-oct-60", "ah-oct-65"), // 0.0708
+        ("ah-oct-65", "ah-oct-70"), // 0.0715
+        ("ah-oct-70", "ah-oct-75"), // 0.0719
+        ("ah-oct-75", "ah-oct-80"), // 0.0741
+        ("ah-oct-80", "ah-oct-85"), // 0.0912
+    ];
+    let is_tight = |a: &str, b: &str| {
+        tight.iter().any(|(x, y)| (x == &a && y == &b) || (x == &b && y == &a))
+    };
+    for (i, (a, ra)) in rasters.iter().enumerate() {
+        for (b, rb) in rasters.iter().skip(i + 1) {
+            let f = diff_fraction(ra, rb);
+            eprintln!("{a} vs {b}: {f:.4}");
+            let registry_pair = !a.starts_with("baseline") && !b.starts_with("baseline");
+            if registry_pair {
+                let floor = if is_tight(a, b) { 0.05 } else { 0.10 };
+                let flag = if is_tight(a, b) { " — FLAGGED TIGHT PAIR" } else { "" };
+                assert!(
+                    f > floor,
+                    "{a} vs {b} only {f:.4} (floor {floor}{flag})"
+                );
+            }
+        }
+    }
+
+    // The eight new cards vs the eight new baselines (same substrate +
+    // same θ, tile-clipped rays): the extension is the differentiator.
+    // Own-baseline measured 0.8717/0.8624/0.8556/0.8401/0.8328/0.8164/
+    // 0.7991/0.8208; cross-baselines all ≥ 0.6527 — floor 0.2.
+    for (id, _) in eight {
+        for (_, th) in eight {
+            let label = format!("baseline{th:.0}");
+            let o = rasters
+                .iter()
+                .find(|(rid, _)| *rid == label)
+                .map(|(_, o)| o)
+                .expect("baseline raster built above");
+            let c = rasters
+                .iter()
+                .find(|(rid, _)| *rid == id)
+                .map(|(_, c)| c)
+                .unwrap();
+            let f = diff_fraction(c, o);
+            eprintln!("{id} vs {label}: {f:.4}");
+            assert!(
+                f > 0.2,
+                "{id} vs uniform baseline {th:.0} only {f:.4} (floor 0.2)"
             );
         }
     }

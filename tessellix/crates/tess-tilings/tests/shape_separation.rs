@@ -249,11 +249,16 @@ const OVER_CAPACITY: [(&str, usize); 1] = [("girih-star-cross", 536)];
 /// `ah-oct-70` measured clean (3/3); and `ah-oct-50-70` (2 shared): the
 /// checkerboard's default window carries seven merged orbit signatures
 /// over five vertex-count classes — the only new card that also collapses
-/// under the old key (matching its collapsed-census entry below). Closed
+/// under the old key (matching its collapsed-census entry below). The
+/// 2026-12-05 uniform-register follow-up (eight more θe registers 25..85,
+/// same ray-line presentation) adds `ah-oct-50`, `ah-oct-55`, `ah-oct-75`
+/// and `ah-oct-85` (each 1 shared); `ah-oct-25`, `ah-oct-35`, `ah-oct-40`
+/// and `ah-oct-65` measured clean (3/3); none of the eight collapses under
+/// the old key (old = classes = 3 everywhere). Closed
 /// list: any other card
 /// with a shared tone fails the sweep, and a drift of the shared count here
 /// fails too.
-const PALETTE_COLLISIONS: [(&str, usize); 10] = [
+const PALETTE_COLLISIONS: [(&str, usize); 14] = [
     ("ah-3col-30-45-60", 1),
     ("ah-col-35-60", 1),
     ("ah-col-45-60", 1),
@@ -268,6 +273,10 @@ const PALETTE_COLLISIONS: [(&str, usize); 10] = [
     // centred 16-gon land on the same orbit-parity tone (6- and 16-gon
     // classes, one shared color).
     ("ah-oct-k80", 1),
+    ("ah-oct-50", 1),
+    ("ah-oct-55", 1),
+    ("ah-oct-75", 1),
+    ("ah-oct-85", 1),
 ];
 
 #[test]
