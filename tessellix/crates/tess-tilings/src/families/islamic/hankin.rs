@@ -721,9 +721,10 @@ pub fn build_cells_ray_faces(
 /// candidate meetings are plain forward ray-ray intersections (plus the
 /// colinear head-on branch), a ray pairs once, cost-quantized greedy
 /// order exactly as [`infer_segments`]. Returns the paired segments, the
-/// pair count and whether every ray was used. Private helper of
-/// [`build_cells_ray_lines`]; the registered per-tile path
-/// ([`infer_segments`]) is untouched.
+/// pair count and the per-ray used flags (global completeness is
+/// `used.iter().all(|u| *u)`; callers that need it derive it here).
+/// Private helper of [`build_cells_ray_lines`]; the registered per-tile
+/// path ([`infer_segments`]) is untouched.
 ///
 /// MEASURED boundary of the colinear head-on branch (octagon-grid probe,
 /// M295+ job): the branch requires `d1·(b−a) > TOL` and `d2·(a−b) > TOL`,
@@ -734,7 +735,7 @@ pub fn build_cells_ray_faces(
 /// the eligibility table on [`build_cells_ray_lines`] records what that
 /// costs per field angle. The behavior is the M295 entry's own — left
 /// as-is, documented here.
-fn greedy_pair_lines(rays: &[Ray]) -> (Vec<(Vec2, Vec2)>, usize, bool) {
+fn greedy_pair_lines(rays: &[Ray]) -> (Vec<(Vec2, Vec2)>, usize, Vec<bool>) {
     let n = rays.len();
     struct Cand {
         cost: f64,
@@ -816,7 +817,7 @@ fn greedy_pair_lines(rays: &[Ray]) -> (Vec<(Vec2, Vec2)>, usize, bool) {
             }
         }
     }
-    (segs, npairs, used.into_iter().all(|u| u))
+    (segs, npairs, used)
 }
 
 /// Extended-ray (cross-boundary) presentation entry: rays are fired from
@@ -903,6 +904,75 @@ pub fn build_cells_ray_lines(
     delta: f64,
     lattice: [Vec2; 2],
 ) -> (Vec<Cell>, HankinReport) {
+    build_cells_ray_lines_with_budget(tiles, theta_e, delta, lattice, 6)
+}
+
+/// [`build_cells_ray_lines`] with the closing-patch budget exposed: the
+/// k-scan runs `3..=kmax` instead of the default `3..=6`. Added by the
+/// engine-rescue job (2026-12-04) so shallow-ray fields — whose first
+/// meetings stretch over larger patches — can be probed and closed
+/// beyond the default budget WITHOUT touching the default path: the
+/// registered entries call [`build_cells_ray_lines`] and keep the exact
+/// `3..=6` behavior (same closes, same refusal panic wording). Only the
+/// final refusal message interpolates `kmax`. Determinism is unchanged:
+/// the pipeline is the same loop, and a field that closes inside the
+/// default budget closes identically under either entry.
+pub fn build_cells_ray_lines_with_budget(
+    tiles: &[&[Vec2]],
+    theta_e: &[f64],
+    delta: f64,
+    lattice: [Vec2; 2],
+    kmax: i64,
+) -> (Vec<Cell>, HankinReport) {
+    build_cells_ray_lines_impl(tiles, theta_e, delta, lattice, kmax, false)
+}
+
+/// [`build_cells_ray_lines_with_budget`] with the closing gate measured
+/// on the **interior** of the closing patch instead of the whole finite
+/// box (engine-rescue job, 2026-12-04). Measured behavior on the
+/// uniform octagon-grid θ-field (this job's k-scan, k = 3..=8): the
+/// orbit census closes EXACTLY (Σ = |det| to ~1e-14 absolute, same six
+/// orbit faces at every patch) at shallow angles θe = 10/20/22.5, and
+/// the pairing's max used meeting cost is patch-independent — the
+/// interior pairing IS the periodic infinite construction. What never
+/// reaches global completeness there is a CONSTANT rim layer of 16 rays
+/// on the box boundary (measured ring = outermost two layers for every
+/// k, every one of them holding ~1000 in-box candidates — victims of
+/// greedy steal-chains at the sampling boundary, not of geometry: the
+/// infinite construction pairs every ray). Under the default gate those
+/// fields refuse although their censuses close.
+///
+/// The gate here is: at a patch whose orbit census passes the exact
+/// Σ = |det| witness, EVERY ray whose midpoint slot starts strictly
+/// inside the inner ±(k−1) box — the box the emitted face
+/// representatives live in — must be paired. Rim-layer rays (outside
+/// it) may strand: their meetings sample beyond the fired box, and by
+/// the witness identity no emitted face depends on them. If an INNER
+/// ray strands the refusal still panics loudly ("interior pairing
+/// incomplete"), never bypassed. For fields whose interior pairing is
+/// complete this gate is implied by global completeness, so every input
+/// that closes under the default entry closes identically here (same
+/// first k, same segments, same cells) — verified on all landed cards
+/// at the fingerprint level.
+pub fn build_cells_ray_lines_interior(
+    tiles: &[&[Vec2]],
+    theta_e: &[f64],
+    delta: f64,
+    lattice: [Vec2; 2],
+    kmax: i64,
+) -> (Vec<Cell>, HankinReport) {
+    build_cells_ray_lines_impl(tiles, theta_e, delta, lattice, kmax, true)
+}
+
+fn build_cells_ray_lines_impl(
+    tiles: &[&[Vec2]],
+    theta_e: &[f64],
+    delta: f64,
+    lattice: [Vec2; 2],
+    kmax: i64,
+    rim_tolerant: bool,
+) -> (Vec<Cell>, HankinReport) {
+    assert!(kmax >= 3, "hankin: closing patch must start at k = 3");
     assert_eq!(
         tiles.len(),
         theta_e.len(),
@@ -922,7 +992,7 @@ pub fn build_cells_ray_lines(
         per_tile.push(rep);
     }
 
-    for k in 3i64..=6 {
+    for k in 3i64..=kmax {
         // 1. Fire the rays: for every class tile at every lattice
         //    translate in the ±k box, the 2·n inward rays of
         //    `rays_for_tile` plus each one's outward continuation.
@@ -974,7 +1044,8 @@ pub fn build_cells_ray_lines(
         // 2. Global greedy pairing (no tile clipping): every ray runs
         //    until it meets a ray — inside its own tile, across a shared
         //    edge, or inside a gap cell.
-        let (segs, _pairs, complete) = greedy_pair_lines(&rays);
+        let (segs, _pairs, used) = greedy_pair_lines(&rays);
+        let complete = used.iter().all(|u| *u);
         // 3. Global arrangement of the segments alone (empty tile: no
         //    boundary curves), then one representative per lattice orbit.
         let faces = arrangement_faces(&[], &segs);
@@ -1010,19 +1081,41 @@ pub fn build_cells_ray_lines(
             reps.entry((n, best.unwrap()))
                 .or_insert((f.clone(), shoelace(&f).abs()));
         }
-        // 4. Exact plane-tilness witness + global pairing completeness.
+        // 4. Exact plane-tilness witness + pairing completeness (global
+        //    under the default gate; inner-box under `rim_tolerant`, see
+        //    [`build_cells_ray_lines_interior`] for the measured rim
+        //    anatomy that motivates it).
         let total: f64 = reps.values().map(|(_, a)| a).sum();
         if (total - det.abs()).abs() <= 1e-12 * det.abs() {
-            assert!(
-                complete,
-                "hankin: extended-ray pairing incomplete at closing patch k = {k}"
-            );
+            if rim_tolerant {
+                let lim = (k - 1) as f64;
+                let inner_stranded = rays
+                    .iter()
+                    .enumerate()
+                    .filter(|(ri, r)| {
+                        !used[*ri] && {
+                            let u = uof(slots[r.contact]);
+                            u.x.abs() < lim && u.y.abs() < lim
+                        }
+                    })
+                    .count();
+                assert!(
+                    inner_stranded == 0,
+                    "hankin: extended-ray interior pairing incomplete at closing \
+                     patch k = {k} ({inner_stranded} inner rays stranded)"
+                );
+            } else {
+                assert!(
+                    complete,
+                    "hankin: extended-ray pairing incomplete at closing patch k = {k}"
+                );
+            }
             let mut out: Vec<Vec<Vec2>> = reps.values().map(|(f, _)| f.clone()).collect();
             out.sort_by(|a, b| face_cmp(a, b));
             return assemble_cells(vec![out], per_tile);
         }
     }
-    panic!("hankin: ray-line orbits never closed to |det| within k = 6");
+    panic!("hankin: ray-line orbits never closed to |det| within k = {kmax}");
 }
 
 /// Faces of one tile under designer-supplied motif segments: the same
@@ -1409,5 +1502,135 @@ mod theta_field {
             off += r.faces;
         }
         assert_eq!(off, cells.len(), "class-contiguous assembly");
+    }
+}
+
+#[cfg(test)]
+mod interior_gate {
+    //! The interior-completeness entry
+    //! ([`build_cells_ray_lines_interior`], engine-rescue job
+    //! 2026-12-04). Three gates:
+    //!
+    //! * **zero drift** — on every field that closes under the default
+    //!   global gate, the interior entry reproduces the default output
+    //!   bit-for-bit (cell fingerprints and report bits) at the same
+    //!   first k; the registered cards' renders ride this equality.
+    //! * **shallow closure** — the uniform octagon-grid Kaplan registers
+    //!   θe = 20/10 close at patch k = 3 (six orbit faces, Σ = |det|
+    //!   exact, pinned fingerprints) — the measurement the default gate
+    //!   refuses on rim-layer strandings alone.
+    //! * **open channels stay refused** — the six refused checkerboard
+    //!   fields panic with the loud final budget message under the
+    //!   interior entry too: the gate never rescues a census that does
+    //!   not close.
+
+    use super::*;
+    use crate::families::islamic::hankin_4_8_8::TILE_0;
+    use crate::families::islamic::hankin_oct_field_cb::{LATTICE_CB, TILE_B};
+
+    const LF: f64 = 2.414213562373095;
+    const LATTICE_U: [Vec2; 2] = [Vec2::new(LF, 0.0), Vec2::new(0.0, LF)];
+
+    /// Quantized content fingerprint (seed + vertex count + 1e-7-quantized
+    /// coordinates), FNV-1a-64 reduced mod 2^61−1.
+    fn fp(cells: &[Cell]) -> u64 {
+        const MOD: u64 = (1 << 61) - 1;
+        let mut h: u64 = 0xcbf29ce484222325;
+        let mut mix = |v: u64| {
+            h ^= v;
+            h = h.wrapping_mul(0x100000001b3);
+        };
+        for c in cells {
+            mix(c.seed as u64);
+            mix(c.poly.pts.len() as u64);
+            for p in &c.poly.pts {
+                mix((p.x * 1e7).round() as i64 as u64);
+                mix((p.y * 1e7).round() as i64 as u64);
+            }
+        }
+        h & MOD
+    }
+
+    fn rep_bits(r: &HankinReport) -> Vec<u64> {
+        let mut out = vec![r.complete as u64];
+        for t in &r.per_tile {
+            out.extend_from_slice(&[
+                t.rays as u64,
+                t.pairs as u64,
+                t.complete as u64,
+                t.faces as u64,
+                t.area_sum.to_bits(),
+                t.tile_area.to_bits(),
+            ]);
+        }
+        out
+    }
+
+    #[test]
+    fn interior_entry_reproduces_default_closes_bit_for_bit() {
+        let t: &[&[Vec2]] = &[&TILE_0[..]];
+        for ang in [23.0f64, 30.0, 45.0, 60.0, 70.0, 80.0] {
+            let (a, ra) = build_cells_ray_lines(t, &[ang], 0.0, LATTICE_U);
+            let (b, rb) = build_cells_ray_lines_interior(t, &[ang], 0.0, LATTICE_U, 6);
+            assert_eq!(fp(&a), fp(&b), "uniform {ang}: interior drifted");
+            assert_eq!(rep_bits(&ra), rep_bits(&rb), "uniform {ang}: report drift");
+        }
+        let t2: &[&[Vec2]] = &[&TILE_0[..], &TILE_B[..]];
+        let (a, _) = build_cells_ray_lines(t2, &[50.0, 70.0], 0.0, LATTICE_CB);
+        let (b, _) = build_cells_ray_lines_interior(t2, &[50.0, 70.0], 0.0, LATTICE_CB, 6);
+        assert_eq!(fp(&a), fp(&b), "cb(50,70): interior drifted");
+    }
+
+    #[test]
+    fn interior_entry_closes_shallow_uniform_registers() {
+        let t: &[&[Vec2]] = &[&TILE_0[..]];
+        let det = LF * LF;
+        for (ang, fp_pin) in [(20.0f64, 830360209349399312u64), (10.0, 1180173396682506840)] {
+            let (cells, report) = build_cells_ray_lines_interior(t, &[ang], 0.0, LATTICE_U, 3);
+            assert!(report.complete, "thetae {ang}: scaffold pairing incomplete");
+            assert_eq!(cells.len(), 6, "thetae {ang}: orbit count");
+            let total: f64 = cells.iter().map(|c| c.poly.area()).sum();
+            assert!(
+                (total - det).abs() <= 1e-12 * det,
+                "thetae {ang}: Σ orbit areas {total} vs |det| {det}"
+            );
+            let again = build_cells_ray_lines_interior(t, &[ang], 0.0, LATTICE_U, 3);
+            assert_eq!(fp(&cells), fp(&again.0), "thetae {ang}: emission drifted");
+            assert_eq!(fp(&cells), fp_pin, "thetae {ang}: fingerprint pin");
+        }
+    }
+
+    #[test]
+    fn interior_entry_still_refuses_the_open_channels() {
+        let t2: &[&[Vec2]] = &[&TILE_0[..], &TILE_B[..]];
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let mut outcomes = Vec::new();
+        for (ta, tb) in [
+            (40.0, 20.0),
+            (20.0, 40.0),
+            (60.0, 20.0),
+            (20.0, 10.0),
+            (45.0, 25.0),
+            (25.0, 45.0),
+        ] {
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                build_cells_ray_lines_interior(t2, &[ta, tb], 0.0, LATTICE_CB, 3)
+            }));
+            outcomes.push(match r {
+                Ok(_) => panic!("cb({ta},{tb}): the interior gate rescued an open channel"),
+                Err(e) => e
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .unwrap_or_else(|| "<non-string>".to_string()),
+            });
+        }
+        std::panic::set_hook(prev);
+        for msg in outcomes {
+            assert!(
+                msg == "hankin: ray-line orbits never closed to |det| within k = 3",
+                "refusal drifted from the final budget panic: {msg}"
+            );
+        }
     }
 }

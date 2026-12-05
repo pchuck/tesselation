@@ -253,7 +253,7 @@ const OVER_CAPACITY: [(&str, usize); 1] = [("girih-star-cross", 536)];
 /// list: any other card
 /// with a shared tone fails the sweep, and a drift of the shared count here
 /// fails too.
-const PALETTE_COLLISIONS: [(&str, usize); 9] = [
+const PALETTE_COLLISIONS: [(&str, usize); 10] = [
     ("ah-3col-30-45-60", 1),
     ("ah-col-35-60", 1),
     ("ah-col-45-60", 1),
@@ -263,6 +263,11 @@ const PALETTE_COLLISIONS: [(&str, usize); 9] = [
     ("ah-oct-60", 1),
     ("ah-oct-80", 1),
     ("ah-oct-50-70", 2),
+    // ah-oct-k80 (Kaplan θK 80 = θe 10, engine-rescue 2026-12-04): in
+    // the preview window the four axis hexagons' representative and the
+    // centred 16-gon land on the same orbit-parity tone (6- and 16-gon
+    // classes, one shared color).
+    ("ah-oct-k80", 1),
 ];
 
 #[test]

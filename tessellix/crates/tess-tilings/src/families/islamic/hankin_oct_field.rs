@@ -6,7 +6,10 @@
 //! the directive's "(θe = 20°/10°)" parenthetical was the Kaplan θK =
 //! 90° − θe reading, which does NOT match this register's labels; under
 //! θe labels the two cards close, and the shallow θe = 20°/10° that the
-//! θK reading would imply do not — see the kit). The checkerboard cards
+//! θK reading would imply refuse the DEFAULT entry — but they DO close
+//! through the engine's interior-completeness gate and are registered
+//! as the Kaplan-register cards `ah-oct-k70`/`ah-oct-k80`, engine-rescue
+//! job 2026-12-04). The checkerboard cards
 //! built on this machinery live in [`super::hankin_oct_field_cb`].
 //!
 //! USER DIRECTIVE 2026-12-03: place regular octagons (side 1) in an
@@ -69,12 +72,21 @@
 //! | 30 | 16-gon                  | 4 × 6-gon (X at 60°/120°) | 8-gon, clipped |
 //! | 70 | 16-gon                  | 4 × 6-gon (X at 140°/40°) | 8-gon, clipped |
 //! | 80 | 16-gon                  | 4 × 6-gon (X at 160°/20°) | 8-gon, clipped |
+//! | 20 (`ah-oct-k70`, Kaplan θK 70) | 16-gon, area 2.25834 | 4 × 6-gon 0.82581 (X at 40°/140°) | 8-gon, area 0.26685 |
+//! | 10 (`ah-oct-k80`, Kaplan θK 80) | 16-gon, area 1.44170 | 4 × 6-gon 1.05921 (X at 20°/160°) | 8-gon, area 0.14990 |
 //!
-//! All five registers close: the global pairing is COMPLETE at every
-//! angle (every ray meets a ray), six orbit faces per lattice cell, and
-//! Σ orbit areas = |det| within 2 ulp at patch k = 3 (engine witness;
-//! the patch grows k = 3..=6 and an angle that never closes would panic
-//! loudly, never silently bypassed).
+//! All five θe-label registers close: the global pairing is COMPLETE at
+//! every angle (every ray meets a ray), six orbit faces per lattice
+//! cell, and Σ orbit areas = |det| within 2 ulp at patch k = 3 (engine
+//! witness; the patch grows k = 3..=6 and an angle that never closes
+//! would panic loudly, never silently bypassed). The two shallow
+//! Kaplan-register cards (θe = 20/10, engine-rescue job 2026-12-04)
+//! close under the engine's INTERIOR-completeness gate
+//! ([`hankin::build_cells_ray_lines_interior`]) pinned at k = 3: the
+//! orbit census is exact there (same six faces, Σ = |det| to ~1e-14)
+//! and the only strandings are a constant 16-ray rim layer two sampling
+//! layers outside the emitted-face box — a finite-box greedy artifact,
+//! never an interior ray; see the engine docs and the job report.
 //!
 //! ## Symmetry (p4m — argument, not a numerical probe)
 //!
@@ -119,14 +131,19 @@ pub const THETA_30: f64 = 30.0;
 /// Engine field angle of card `ah-oct-70` (label = θe, as for every
 /// card in this register). The follow-up directive's "70°" is read on
 /// this θe register; the directive's "(θe = 20°)" parenthetical is the
-/// Kaplan θK = 90° − θe reading, and that shallow angle does NOT close
-/// here (the two inward rays at a shared axis midpoint form a colinear
-/// pair of distance 0, which the greedy candidate filter never accepts,
-/// so the k = 3 witness never completes — job probe, see the kit).
+/// Kaplan θK = 90° − θe reading. CORRECTION (engine-rescue job,
+/// 2026-12-04): the earlier note here claimed that shallow angle "does
+/// NOT close" because the k = 3 witness never completes — the probe
+/// shows the witness closes EXACTLY at every patch (Σ = |det|); what
+/// the DEFAULT gate refuses on is pairing COMPLETENESS (a constant
+/// 16-ray rim-layer stranding at the finite sampling box). The shallow
+/// angle does close through the engine's interior-completeness entry
+/// and is registered as [`ah_oct_k70`].
 pub const THETA_70: f64 = 70.0;
 /// Engine field angle of card `ah-oct-80` (label = θe). As with
 /// [`THETA_70`], the shallow θe = 10° implied by the directive's Kaplan
-/// reading does not close; the θe = 80° register does.
+/// reading closes through the interior-completeness entry — see
+/// [`ah_oct_k80`] (engine-rescue correction 2026-12-04).
 pub const THETA_80: f64 = 80.0;
 
 /// Template tiles in canonical class order: the single octagon class at
@@ -137,7 +154,9 @@ pub(crate) fn tiles() -> Vec<&'static [Vec2]> {
 }
 
 /// Supercell lattice basis [(L, 0), (0, L)] (square, |det| = 3+2√2).
-const LATTICE: [Vec2; 2] = [Vec2::new(L, 0.0), Vec2::new(0.0, L)];
+/// The orthogonal octagon-grid lattice `[(L,0),(0,L)]`, exposed for
+/// engine-level composition (engine-rescue kit tests).
+pub const LATTICE: [Vec2; 2] = [Vec2::new(L, 0.0), Vec2::new(0.0, L)];
 
 /// Build the supercell cells from one engine field angle (degrees,
 /// uniform over all octagon edges) via the EXTENDED-ray entry: every
@@ -252,6 +271,94 @@ pub fn ah_oct_80() -> LatticeTiling {
         "ah-oct-80",
         "Extended-ray Hankin θ-field on the orthogonal octagon grid (80)",
         "Orthogonal octagon grid (4.8.8 substrate, side-1 octagons, square lattice basis [(1+√2,0),(0,1+√2)]) with every edge midpoint's Hankin rays EXTENDED across the substrate (global greedy pairing, no tile clipping, δ = 0, uniform engine field angle θ = 80°): narrow X crossings at every shared axis-edge midpoint (the ray lines meet at 160°/20°) and a strongly clipped gap square. Six orbit faces per cell; Σ orbit areas = |det| exactly.",
+    )
+}
+
+/// Engine field angle of card `ah-oct-k70`: Kaplan contact angle
+/// θK = 70° read on the KAPLAN register, i.e. engine θe = 90° − 70° =
+/// 20° (engine-rescue job 2026-12-04). The shallow angle refuses under
+/// the default global-completeness gate (a constant 16-ray rim layer
+/// strands at the finite sampling box at every patch while the orbit
+/// census closes EXACTLY); this card rides the engine's
+/// interior-completeness entry, see [`cells_for_angle_shallow`].
+pub const THETA_K70: f64 = 20.0;
+/// Engine field angle of card `ah-oct-k80`: Kaplan contact angle
+/// θK = 80° = engine θe = 10° (the complementary Kaplan register).
+/// Same interior-gate closure as [`THETA_K70`].
+pub const THETA_K80: f64 = 10.0;
+
+/// Shallow (Kaplan-register) construction: the SAME ray law through the
+/// engine's interior-completeness entry
+/// ([`hankin::build_cells_ray_lines_interior`]) pinned at patch k = 3.
+/// Measured behavior (engine-rescue k-scan, k = 3..=8): the orbit
+/// census closes EXACTLY at every patch (Σ = |det| to ~1e-14, six orbit
+/// faces, patch-independent max used meeting cost) and the only
+/// strandings are a constant 16-ray rim layer two sampling layers
+/// outside the emitted-face box — a finite-box greedy artifact, not a
+/// geometric open channel. At k = 3 the inner-box pairing is complete,
+/// so the gate reduces to the exact witness identity.
+pub fn cells_for_angle_shallow(theta_e_deg: f64) -> (Vec<Cell>, HankinReport) {
+    let tiles = tiles();
+    hankin::build_cells_ray_lines_interior(&tiles, &[theta_e_deg], 0.0, LATTICE, 3)
+}
+
+fn card_shallow(
+    theta_e: f64,
+    id: &'static str,
+    name: &'static str,
+    description: &'static str,
+) -> LatticeTiling {
+    let (cells, report) = cells_for_angle_shallow(theta_e);
+    debug_assert!(
+        report
+            .per_tile
+            .iter()
+            .all(|t| (t.area_sum - t.tile_area).abs() < 1e-9),
+        "hankin_oct_field: face partition inexact for {id}"
+    );
+    LatticeTiling {
+        id,
+        name,
+        description,
+        lattice: LATTICE,
+        cells,
+        offset: Vec2::ZERO,
+        group: WallpaperGroup::P4m,
+        lattice_kind: LatticeKind::Square,
+        category: TilingCategory::Islamic,
+        secondary: &[],
+        seed_pattern: SeedPattern::Uniform,
+        params: &SIMILARITY_PARAMS,
+        make_map: similarity_map,
+        color_mode: ColorMode::Pattern,
+    }
+}
+
+/// The AH-O card `ah-oct-k70`: KAPLAN-register contact angle θK = 70°
+/// (engine θe = 20°) on the orthogonal octagon grid — the shallow side
+/// of the [`ah_oct_70`](ah_oct_70) label. Wide X crossings at every
+/// shared axis midpoint (the ray lines meet at 2θ = 40°/140°). Six
+/// orbit faces per cell; closed through the engine's interior-
+/// completeness gate at patch k = 3 (see [`cells_for_angle_shallow`]).
+pub fn ah_oct_k70() -> LatticeTiling {
+    card_shallow(
+        THETA_K70,
+        "ah-oct-k70",
+        "Extended-ray Hankin θ-field on the orthogonal octagon grid, Kaplan register (θK 70)",
+        "Orthogonal octagon grid (4.8.8 substrate, side-1 octagons, square lattice basis [(1+√2,0),(0,1+√2)]) with every edge midpoint's Hankin rays EXTENDED across the substrate (global greedy pairing, no tile clipping, δ = 0) at the KAPLAN contact angle θK = 70° = engine field angle θe = 20°: wide X crossings at every shared axis-edge midpoint (the ray lines meet at 40°/140°) and the gap square clipped into an 8-gon. Six orbit faces per cell (centred 16-gon 2.25834, four axis hexagons 0.82581, gap 8-gon 0.26685); Σ orbit areas = |det| exactly. The default global-completeness gate refuses this shallow register (a constant 16-ray rim layer strands at the finite sampling box at every patch while the orbit census closes exactly); the card closes through the engine's interior-completeness entry at patch k = 3.",
+    )
+}
+
+/// The AH-O card `ah-oct-k80`: KAPLAN-register contact angle θK = 80°
+/// (engine θe = 10°). The shallowest closed register; wide-splayed X
+/// crossings (2θ = 20°/160°) at the shared midpoints. Six orbit faces
+/// per cell; interior-gate closure at k = 3.
+pub fn ah_oct_k80() -> LatticeTiling {
+    card_shallow(
+        THETA_K80,
+        "ah-oct-k80",
+        "Extended-ray Hankin θ-field on the orthogonal octagon grid, Kaplan register (θK 80)",
+        "Orthogonal octagon grid (4.8.8 substrate, side-1 octagons, square lattice basis [(1+√2,0),(0,1+√2)]) with every edge midpoint's Hankin rays EXTENDED across the substrate (global greedy pairing, no tile clipping, δ = 0) at the KAPLAN contact angle θK = 80° = engine field angle θe = 10°: the shallowest closed register, splayed X crossings at every shared axis-edge midpoint (the ray lines meet at 20°/160°) and a tightly clipped gap-square 8-gon. Six orbit faces per cell (centred 16-gon 1.44170, four axis hexagons 1.05921, gap 8-gon 0.14990); Σ orbit areas = |det| exactly. As with `ah-oct-k70`, the default global-completeness gate refuses the shallow register on rim-layer strandings while the orbit census closes exactly; the card closes through the engine's interior-completeness entry at patch k = 3.",
     )
 }
 

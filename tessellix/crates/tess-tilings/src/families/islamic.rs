@@ -110,6 +110,8 @@ pub fn register(mut r: Registry) -> Registry {
         r = r.register(hankin_oct_field::ah_oct_70());
         r = r.register(hankin_oct_field::ah_oct_80());
         r = r.register(hankin_oct_field_cb::ah_oct_50_70());
+        r = r.register(hankin_oct_field::ah_oct_k70());
+        r = r.register(hankin_oct_field::ah_oct_k80());
         r = r.register(najm::najm_63_2e_0_3e_ac());
         r = r.register(najm::najm_44_3e_0_0_a());
         r = r.register(najm::najm_44_2e_0_3e_ac());
@@ -399,6 +401,20 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             contact_angle: Some("θ 50°/70° by class, δ = 0 (extended rays)"),
             ..TilingClass::EMPTY
         },
+        "ah-oct-k70" => TilingClass {
+            families: &["Islamic"],
+            method: Some("Hankin θ-field (orthogonal octagon grid, extended rays)"),
+            base_tiling: Some("4.8.8"),
+            contact_angle: Some("θK 70° = θe 20°, δ = 0 (extended rays, Kaplan register)"),
+            ..TilingClass::EMPTY
+        },
+        "ah-oct-k80" => TilingClass {
+            families: &["Islamic"],
+            method: Some("Hankin θ-field (orthogonal octagon grid, extended rays)"),
+            base_tiling: Some("4.8.8"),
+            contact_angle: Some("θK 80° = θe 10°, δ = 0 (extended rays, Kaplan register)"),
+            ..TilingClass::EMPTY
+        },
         "khatam-girih" => TilingClass {
             families: &["Islamic"],
             method: Some("girih decomposition"),
@@ -538,6 +554,8 @@ pub(crate) fn lattice_tilings() -> Vec<(&'static str, crate::lattice::LatticeTil
             ("ah-oct-70", hankin_oct_field::ah_oct_70()),
             ("ah-oct-80", hankin_oct_field::ah_oct_80()),
             ("ah-oct-50-70", hankin_oct_field_cb::ah_oct_50_70()),
+            ("ah-oct-k70", hankin_oct_field::ah_oct_k70()),
+            ("ah-oct-k80", hankin_oct_field::ah_oct_k80()),
     ]
 }
 
@@ -608,6 +626,8 @@ mod census {
         "ah-oct-70",
         "ah-oct-80",
         "ah-oct-50-70",
+        "ah-oct-k70",
+        "ah-oct-k80",
     ];
 
     #[test]
@@ -615,7 +635,7 @@ mod census {
         let r = register(Registry::new());
         assert_eq!(
             r.len(),
-            56,
+            58,
             "islamic family census — update when adding a tiling to this family"
         );
         let have: BTreeSet<&str> = r.iter().map(|t| t.id()).collect();

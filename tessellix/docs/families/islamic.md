@@ -8,7 +8,7 @@ Adding a tiling here touches only this family: `families/islamic.rs`
 `lattice_tilings` entries) plus the new module and its doc row below.
 Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 
-## Implemented (56 tilings)
+## Implemented (58 tilings)
 
 ### 1. Classic compositions
 
@@ -74,6 +74,8 @@ Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 | `ah-oct-70` | Extended-ray Hankin θ-field on the orthogonal octagon grid (70) | p4m | same substrate and extended-ray law at θ = 70° (Kaplan θK = 20°): X-crossings at every shared axis midpoint (the ray lines meet at 2θ = 140°/40°) and gap-square crossings; six orbit faces per cell, Σ = |det| exactly; scaffold 16/8/9 COMPLETE; p4m; never clean at δ=60 |
 | `ah-oct-80` | Extended-ray Hankin θ-field on the orthogonal octagon grid (80) | p4m | same substrate and extended-ray law at θ = 80° (Kaplan θK = 10°): the near-normal register, narrow X-crossings at every shared axis midpoint (the ray lines meet at 2θ = 160°/20°) and a strongly clipped gap square; six orbit faces per cell, Σ = |det| exactly; scaffold 16/8/9 COMPLETE; p4m; never clean at δ=60 |
 | `ah-oct-50-70` | Extended-ray Hankin θ-field on the octagon checkerboard (50/70) | p4m | the 4.8.8 octagon grid two-colored by (m+n) mod 2 on its bipartite axis-edge adjacency, on the parity period cell ⟨(2L,0),(L,L)⟩ (L = 1+√2, det = 2(3+2√2)); class 0 octagons fire at engine field angle θ = 50°, class 1 at θ = 70° (δ = 0), gap squares carry no rays of their own; at a midpoint shared by opposite-class octagons the two inward rays are NOT colinear — eight directed arms cross, consecutive-gap multiset {2θa×2, (θb−θa)×4, (180°−2θb)×2} = {100°×2, 40°×2, 20°×4}, no continuous strap; twenty-eight orbit faces per parity cell, Σ = |det| exactly, global greedy pairing complete at the closing patch; p4m (the checkerboard keeps the octagon grid's p4m point symmetry) |
+| `ah-oct-k70` | Extended-ray Hankin θ-field on the orthogonal octagon grid, Kaplan register (θK 70) | p4m | the `ah-oct` extended-ray law at the KAPLAN contact angle θK = 70° = engine field angle θe = 20° (the shallow side of the `ah-oct-70` label — the `k` prefix keeps the two conventions from being conflated): wide X crossings at every shared axis midpoint (the ray lines meet at 2θ = 40°/140°) and a clipped gap-square 8-gon; six orbit faces per cell (16-gon 2.25834, 4 × hexagon 0.82581, 8-gon 0.26685), Σ = |det| exactly; the orbit census closes at every patch k while the DEFAULT global-completeness gate refuses on a constant 16-ray rim-layer stranding — the card closes through the engine's interior-completeness entry at k = 3; never clean at δ=60 |
+| `ah-oct-k80` | Extended-ray Hankin θ-field on the orthogonal octagon grid, Kaplan register (θK 80) | p4m | θK = 80° = θe = 10°, the shallowest closed register: splayed X crossings at every shared axis midpoint (2θ = 20°/160°) and a tightly clipped gap-square 8-gon; six orbit faces per cell (16-gon 1.44170, 4 × hexagon 1.05921, 8-gon 0.14990), Σ = |det| exactly; same interior-gate closure at k = 3 as `ah-oct-k70`; never clean at δ=60 |
 
 ### 4. Najm templates
 
@@ -1216,6 +1218,8 @@ Each member's full specification — algorithm, exact geometry, verification, so
 - [`ah-oct-70`](../tilings/ah-oct-70.md) — Extended-ray Hankin θ-field on the orthogonal octagon grid (70)
 - [`ah-oct-80`](../tilings/ah-oct-80.md) — Extended-ray Hankin θ-field on the orthogonal octagon grid (80)
 - [`ah-oct-50-70`](../tilings/ah-oct-50-70.md) — Extended-ray Hankin θ-field on the octagon checkerboard (50/70)
+- [`ah-oct-k70`](../tilings/ah-oct-k70.md) — Extended-ray Hankin θ-field on the orthogonal octagon grid, Kaplan register (θK 70)
+- [`ah-oct-k80`](../tilings/ah-oct-k80.md) — Extended-ray Hankin θ-field on the orthogonal octagon grid, Kaplan register (θK 80)
 - [`girih-decagon-patch`](../tilings/girih-decagon-patch.md) — Girih Decagon Patch (Darb-i Imam, two-level)
 
 ---

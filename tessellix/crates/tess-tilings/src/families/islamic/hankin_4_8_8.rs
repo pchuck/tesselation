@@ -58,7 +58,7 @@ pub(crate) const THETA_E_DEG: f64 = 22.5;
 pub(crate) const DELTA: f64 = 0.0;
 
 /// Substrate tile class 0 ('oct'), CCW, in-cell position.
-pub(crate) static TILE_0: [Vec2; 8] = [Vec2::new(RT2H, 0.0), Vec2::new(1.7071067811865475, 0.0), Vec2::new(2.414213562373095, RT2H), Vec2::new(2.414213562373095, 1.7071067811865475), Vec2::new(1.7071067811865475, 2.414213562373095), Vec2::new(RT2H, 2.414213562373095), Vec2::new(0.0, 1.7071067811865475), Vec2::new(0.0, RT2H)];
+pub static TILE_0: [Vec2; 8] = [Vec2::new(RT2H, 0.0), Vec2::new(1.7071067811865475, 0.0), Vec2::new(2.414213562373095, RT2H), Vec2::new(2.414213562373095, 1.7071067811865475), Vec2::new(1.7071067811865475, 2.414213562373095), Vec2::new(RT2H, 2.414213562373095), Vec2::new(0.0, 1.7071067811865475), Vec2::new(0.0, RT2H)];
 /// Substrate tile class 1 ('sq'), CCW, in-cell position.
 pub(crate) static TILE_1: [Vec2; 4] = [Vec2::new(RT2H, 0.0), Vec2::new(0.0, RT2H), Vec2::new(-RT2H, 0.0), Vec2::new(0.0, -RT2H)];
 

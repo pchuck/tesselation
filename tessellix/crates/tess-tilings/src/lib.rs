@@ -564,14 +564,23 @@ mod tests {
         //   built-ins 263 -> 266, memberships 358 -> 361, lattice
         //   123 -> 126 (the two requested checkerboards ah-oct-70-80 and
         //   ah-oct-30-70 genuinely refuse to close — see the job report).
+        //   engine-rescue landing (2026-12-04): the Kaplan-register
+        //   shallow cards ah-oct-k70 (θK 70 = θe 20) and ah-oct-k80
+        //   (θK 80 = θe 10), closed through the engine's new
+        //   interior-completeness entry — Islamic tab 49 -> 51 (family
+        //   56 -> 58), built-ins 266 -> 268, memberships 361 -> 363,
+        //   lattice 126 -> 128 (the four Kaplan-complement checkerboards
+        //   θe (40,20)/(60,20)/(45,25)/(20,10) stay refused: orbit
+        //   census structurally short of |det| at every patch k ≤ 8 —
+        //   see the engine-rescue job report).
         let sizes: Vec<usize> = tabs.iter().map(|t| t.cards.len()).collect();
         assert_eq!(
             sizes,
-            vec![11, 20, 112, 17, 15, 81, 49, 8, 23, 6, 18, 1],
+            vec![11, 20, 112, 17, 15, 81, 51, 8, 23, 6, 18, 1],
             "per-tab census (update when adding tilings)"
         );
-        assert_eq!(r.len(), 266, "built-in tiling count (update when adding tilings)");
-        assert_eq!(memberships, 361, "membership census (update when adding tilings)");
+        assert_eq!(r.len(), 268, "built-in tiling count (update when adding tilings)");
+        assert_eq!(memberships, 363, "membership census (update when adding tilings)");
 
         // The Wallpaper tab is the group catalog: exactly one card per
         // represented group, and the represented groups are precisely
@@ -993,10 +1002,10 @@ mod tests {
             "docs/INDEX.md (line {line_no}): eleven-families-with-doc-links word form"
         );
 
-        // "266 files" — the per-tiling-documents count.
+        // "268 files" — the per-tiling-documents count.
         let anchor_pos = unique_anchor(
             &index,
-            "266 files",
+            "268 files",
             "docs/INDEX.md: per-tiling-documents total pin",
         );
         let line_no = anchor_line(&index, anchor_pos);
@@ -1435,7 +1444,7 @@ mod tests {
     /// both tokens. Pinned against the registry, never against a
     /// hand-maintained table: a doc that loses a token, an extra token, or a
     /// stale token (or a registry symmetry change that no doc reflects)
-    /// fails here with the id and the mismatch. Covers all 266 registered
+    /// fails here with the id and the mismatch. Covers all 268 registered
     /// tilings.
     #[test]
     fn tiling_docs_metadata_tokens_match_registry() {
@@ -1444,7 +1453,7 @@ mod tests {
         let r = super::registry();
         assert_eq!(
             r.len(),
-            266,
+            268,
             "registry census (this tier covers all registered docs)"
         );
         let n_docs = std::fs::read_dir(&docs_dir)
@@ -2889,8 +2898,8 @@ mod lattice_culling_tests {
 
         assert_eq!(
             lattices.len(),
-            126,
-            "DESIGN.md claims \"All 126 lattice tilings\" — the lattice class enumerates {}",
+            128,
+            "DESIGN.md claims \"All 128 lattice tilings\" — the lattice class enumerates {}",
             lattices.len()
         );
         // Cross-check: the enumeration is a subset of the registry — every
@@ -3213,8 +3222,8 @@ mod strapwork_bands_on_state_census {
 
     /// The islamic family census — 53 ids, in registration order from
     /// `families/islamic.rs` (drift-guarded against
-    /// the live registry by `scope_gate_covers_exactly_the_56_islamic_ids`).
-    const ISLAMIC_IDS: [&str; 56] = [
+    /// the live registry by `scope_gate_covers_exactly_the_58_islamic_ids`).
+    const ISLAMIC_IDS: [&str; 58] = [
         "star-cross",
         "star-cross-8-2",
         "girih-shesh-band",
@@ -3271,6 +3280,8 @@ mod strapwork_bands_on_state_census {
         "ah-oct-70",
         "ah-oct-80",
         "ah-oct-50-70",
+        "ah-oct-k70",
+        "ah-oct-k80",
     ];
 
     /// The 4 ever-clean cards (TABLE.md §2) with every δ at which the
@@ -3343,8 +3354,11 @@ mod strapwork_bands_on_state_census {
     /// likewise odd-degree at 60° (measured 2026-12-03 in this worktree:
     /// 1088 / 1088 / 1248 odd vertices in the ±5 census region) — the
     /// extended field's ray-line crossings at the shared axis midpoints
-    /// open the strands exactly as a generic contact angle does.
-    const NEVER_CLEAN_60: [(&str, &str); 52] = [
+    /// open the strands exactly as a generic contact angle does. The
+    /// Kaplan-register shallow cards ah-oct-k70/ah-oct-k80 share the
+    /// same X-crossing topology (wide X at the shared midpoints) and sit
+    /// in this census too (measured by this test's live gate).
+    const NEVER_CLEAN_60: [(&str, &str); 54] = [
         ("star-cross", "odd"),
         ("star-cross-8-2", "odd"),
         ("girih-shesh-band", "odd"),
@@ -3397,6 +3411,8 @@ mod strapwork_bands_on_state_census {
         ("ah-oct-70", "odd"),
         ("ah-oct-80", "odd"),
         ("ah-oct-50-70", "odd"),
+        ("ah-oct-k70", "odd"),
+        ("ah-oct-k80", "odd"),
     ];
 
     const STYLES: [Decoration; 4] = [
@@ -3494,7 +3510,7 @@ mod strapwork_bands_on_state_census {
     /// exactly the 53-card census — no other registry card claims the
     /// "Islamic" family (the string appears only in islamic.rs's arms).
     #[test]
-    fn scope_gate_covers_exactly_the_56_islamic_ids() {
+    fn scope_gate_covers_exactly_the_58_islamic_ids() {
         let registry = crate::registry();
         for id in ISLAMIC_IDS {
             assert!(
@@ -3502,7 +3518,7 @@ mod strapwork_bands_on_state_census {
                 "census id missing from the live registry: {id}"
             );
         }
-        assert_eq!(ISLAMIC_IDS.len(), 56);
+        assert_eq!(ISLAMIC_IDS.len(), 58);
         let live: std::collections::BTreeSet<String> = registry
             .iter()
             .filter(|t| {
@@ -3516,7 +3532,7 @@ mod strapwork_bands_on_state_census {
             ISLAMIC_IDS.iter().map(|s| s.to_string()).collect();
         assert_eq!(
             live, census,
-            "the islamic-scope gate drifted from the 56-card census"
+            "the islamic-scope gate drifted from the 58-card census"
         );
     }
 
