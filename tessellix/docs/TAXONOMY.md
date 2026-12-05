@@ -5,10 +5,10 @@ M76 restructured the browse gallery into ten tabs
 tab was added for the Kaplan IH instances, twelve since 2026-11-29, when
 the Experimental staging tab joined —: **Uniform** (11) · **Two-Uniform** (20) ·
 **Duals & variants** (112) · **Wallpaper** (17) · **Pentagon
-Types** (15) · **Isohedral** (81) · **Islamic** (50) · **Bonds & dissections** (8) ·
+Types** (15) · **Isohedral** (81) · **Islamic** (55) · **Bonds & dissections** (8) ·
 **Quasiperiodic** (23) · **Aperiodic** (6) · **Nonperiodic** (18) ·
 **Experimental** (3) —
-364 memberships over the 269 implemented tilings; the 95 extra are
+369 memberships over the 274 implemented tilings; the 95 extra are
 secondary memberships. (Counts at this commit; the per-tab figures
 are pinned by `registry_groups_are_complete_and_canonically_ordered`.)
 

@@ -21,7 +21,7 @@
 //!   merged orbit classes; CARD-11's spaced tricolor register, 12; and
 //!   the four DOD-RESCUE multi-class dodecagon fields, 11-16) share
 //!   tones by construction;
-//! * the 60 tilings that collapsed under the old key are enumerated with
+//! * the 63 tilings that collapsed under the old key are enumerated with
 //!   their old vertex-count class count and their new geometric class
 //!   count, which the sweep must reproduce exactly.
 //!
@@ -164,7 +164,7 @@ fn shape_class_is_invariant_under_similarity_of_real_tiles() {
     }
 }
 
-/// The collapsed census: the 60 tilings whose distinct shapes the old
+/// The collapsed census: the 63 tilings whose distinct shapes the old
 /// vertex-count key merged, with the old key's class count and the new
 /// key's geometric class count in the default preview window (the
 /// derived pin list; re-derive with this file's sweep if the registry
@@ -176,8 +176,12 @@ fn shape_class_is_invariant_under_similarity_of_real_tiles() {
 /// `ah-oct-sp-cb-50-70` (3 → 5) and `ah-oct-sp-tri-50-70-50p0001`
 /// (3 → 12); the DOD-RESCUE rescue cards add `ah-dod-5` (2 → 3) plus
 /// the four collapsing supercells (the parity and tricolor fields
-/// carry 11-16 similarity classes over 5-6 vertex-count classes).
-const COLLAPSED: [(&str, usize, usize); 60] = [
+/// carry 11-16 similarity classes over 5-6 vertex-count classes). The
+/// AH-DOD follow-up (dodecagon θ-field, extended rays) adds the three
+/// (A) cards ah-dod-16/45/72 (2 → 3 each): the two distinct hexagon
+/// orbits share the old key's vertex count 6; the (B) cards measured
+/// clean (4/4) and do not collapse.
+const COLLAPSED: [(&str, usize, usize); 63] = [
         ("ah-3col-30-45-60", 3, 4),
         // DOD-RESCUE (interior-gated multi-class dodecagon fields, measured
         // 2026-12-05 in this file's preview pipeline): the shallow (A)
@@ -206,6 +210,9 @@ const COLLAPSED: [(&str, usize, usize); 60] = [
         ("ah-col-20-80", 2, 4),
         ("ah-col-35-60", 2, 4),
         ("ah-col-45-60", 2, 4),
+        ("ah-dod-16", 2, 3),
+        ("ah-dod-45", 2, 3),
+        ("ah-dod-72", 2, 3),
         ("alcove-cut-grid", 1, 3),
         ("ammann-beenker", 2, 3),
         ("andritz-bowtie-hexagon", 1, 2),
@@ -312,14 +319,24 @@ const OVER_CAPACITY: [(&str, usize, usize); 7] = [
 /// `ah-hsq-60-90`) from this list together with their registry ids;
 /// the five retained parametric defaults measure exactly as their
 /// landed registers did.
+/// The AH-DOD follow-up (dodecagon θ-field, both substrates, same
+/// ray-line presentation) adds `ah-dod-16`: its window's three merged
+/// orbit classes (central 24-gon + two DISTINCT hexagon orbits) land
+/// two of them on one tone; `ah-dod-45` and `ah-dod-72` measured
+/// clean (3/3). All three (A) cards collapse under the old key,
+/// though — the two hexagon orbits share vertex count 6, so old = 2 <
+/// classes = 3 (matching their collapsed-census entries below); the
+/// (B) cards measured clean (4/4) and do not collapse (old = classes
+/// = 4).
 /// Closed list: any other card
 /// with a shared tone fails the sweep, and a drift of the shared count here
 /// fails too.
-const PALETTE_COLLISIONS: [(&str, usize); 7] = [
+const PALETTE_COLLISIONS: [(&str, usize); 8] = [
     ("ah-3col-30-45-60", 1),
     ("ah-col-35-60", 1),
     ("ah-col-45-60", 1),
     ("ah-check-45-60", 1),
+    ("ah-dod-16", 1),
     ("ah-hsq-60-60", 1),
     ("ah-oct-50-70", 2),
     // CARD-11 spaced follow-up (extended rays over the SPACED octagon

@@ -58,6 +58,7 @@ pub mod hankin_oct_field;
 pub mod hankin_oct_field_cb;
 pub mod hankin_oct_field_col;
 pub mod hankin_oct_field_sp;
+pub mod hankin_dod_field;
 pub mod hankin_dod_rescue;
 pub mod khatam_girih;
 pub mod dodecagon_hexagram_honeycomb;
@@ -140,6 +141,16 @@ pub fn register(mut r: Registry) -> Registry {
         r = r.register(hankin_dod_rescue::ah_dod_b_25_45());
         r = r.register(hankin_dod_rescue::ah_dod_tri_25_45_65());
         r = r.register(hankin_dod_rescue::ah_dod_b_tri_20_30_45());
+        // The extended-ray dodecagon θ-field cards (hankin_dod_field:
+        // ah-dod-16/45/72 on 3.12.12, ah-dod-b-16/b-45 on 4.6.12,
+        // DOD-ONLY midpoint policy through build_cells_ray_lines)
+        // continue the §3 run after the interior-gated rescue block,
+        // before the §4 najm block.
+        r = r.register(hankin_dod_field::ah_dod_16());
+        r = r.register(hankin_dod_field::ah_dod_45());
+        r = r.register(hankin_dod_field::ah_dod_72());
+        r = r.register(hankin_dod_field::ah_dod_b_16());
+        r = r.register(hankin_dod_field::ah_dod_b_45());
         r = r.register(najm::najm_63_2e_0_3e_ac());
         r = r.register(najm::najm_44_3e_0_0_a());
         r = r.register(najm::najm_44_2e_0_3e_ac());
@@ -450,6 +461,41 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             contact_angle: Some("θe 20°/30°/45° by tricolor class, δ = 0 (extended rays, interior gate; θK = 70°/60°/45°)"),
             ..TilingClass::EMPTY
         },
+        "ah-dod-16" => TilingClass {
+            families: &["Islamic"],
+            method: Some("Hankin θ-field (truncated-hexagonal 3.12.12 dodecagon substrate, extended rays)"),
+            base_tiling: Some("3.12.12"),
+            contact_angle: Some("θ 16°, δ = 0 (extended rays; θK = 74°)"),
+            ..TilingClass::EMPTY
+        },
+        "ah-dod-45" => TilingClass {
+            families: &["Islamic"],
+            method: Some("Hankin θ-field (truncated-hexagonal 3.12.12 dodecagon substrate, extended rays)"),
+            base_tiling: Some("3.12.12"),
+            contact_angle: Some("θ 45°, δ = 0 (extended rays; θK = 45°)"),
+            ..TilingClass::EMPTY
+        },
+        "ah-dod-72" => TilingClass {
+            families: &["Islamic"],
+            method: Some("Hankin θ-field (truncated-hexagonal 3.12.12 dodecagon substrate, extended rays)"),
+            base_tiling: Some("3.12.12"),
+            contact_angle: Some("θ 72°, δ = 0 (extended rays; θK = 18°)"),
+            ..TilingClass::EMPTY
+        },
+        "ah-dod-b-16" => TilingClass {
+            families: &["Islamic"],
+            method: Some("Hankin θ-field (great-rhombitrihexagonal 4.6.12 dodecagon substrate, extended rays)"),
+            base_tiling: Some("4.6.12"),
+            contact_angle: Some("θ 16°, δ = 0 (extended rays; θK = 74°)"),
+            ..TilingClass::EMPTY
+        },
+        "ah-dod-b-45" => TilingClass {
+            families: &["Islamic"],
+            method: Some("Hankin θ-field (great-rhombitrihexagonal 4.6.12 dodecagon substrate, extended rays)"),
+            base_tiling: Some("4.6.12"),
+            contact_angle: Some("θ 45°, δ = 0 (extended rays; θK = 45°)"),
+            ..TilingClass::EMPTY
+        },
         "khatam-girih" => TilingClass {
             families: &["Islamic"],
             method: Some("girih decomposition"),
@@ -589,6 +635,11 @@ pub(crate) fn lattice_tilings() -> Vec<(&'static str, crate::lattice::LatticeTil
             ("ah-dod-b-25-45", hankin_dod_rescue::ah_dod_b_25_45()),
             ("ah-dod-tri-25-45-65", hankin_dod_rescue::ah_dod_tri_25_45_65()),
             ("ah-dod-b-tri-20-30-45", hankin_dod_rescue::ah_dod_b_tri_20_30_45()),
+            ("ah-dod-16", hankin_dod_field::ah_dod_16()),
+            ("ah-dod-45", hankin_dod_field::ah_dod_45()),
+            ("ah-dod-72", hankin_dod_field::ah_dod_72()),
+            ("ah-dod-b-16", hankin_dod_field::ah_dod_b_16()),
+            ("ah-dod-b-45", hankin_dod_field::ah_dod_b_45()),
     ]
 }
 
@@ -662,6 +713,11 @@ mod census {
         "ah-dod-b-25-45",
         "ah-dod-tri-25-45-65",
         "ah-dod-b-tri-20-30-45",
+        "ah-dod-16",
+        "ah-dod-45",
+        "ah-dod-72",
+        "ah-dod-b-16",
+        "ah-dod-b-45",
     ];
 
     #[test]
@@ -669,7 +725,7 @@ mod census {
         let r = register(Registry::new());
         assert_eq!(
             r.len(),
-            59,
+            64,
             "islamic family census — update when adding a tiling to this family"
         );
         let have: BTreeSet<&str> = r.iter().map(|t| t.id()).collect();

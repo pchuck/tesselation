@@ -358,7 +358,12 @@ pub fn islamic_section_key(card: &CardMeta) -> &'static str {
         // and the two class-resolved supercell fields, three method keys.
         | Some("Hankin θ-field (dodecagon substrate, interior-gated extended rays)")
         | Some("Hankin θ-field (dodecagon parity supercell, two classes)")
-        | Some("Hankin θ-field (dodecagon tricolor supercell, three classes)") => HANKIN,
+        | Some("Hankin θ-field (dodecagon tricolor supercell, three classes)")
+        // The extended-ray dodecagon θ-field cards (hankin_dod_field:
+        // uniform-angle DOD-ONLY fields on the two uniform dodecagon
+        // substrates), two method keys.
+        | Some("Hankin θ-field (truncated-hexagonal 3.12.12 dodecagon substrate, extended rays)")
+        | Some("Hankin θ-field (great-rhombitrihexagonal 4.6.12 dodecagon substrate, extended rays)") => HANKIN,
         // §4 Najm — the named najm templates (the [p,q]-substrate motif
         // variant is caught by the guard above).
         Some("Najm template") => NAJM,

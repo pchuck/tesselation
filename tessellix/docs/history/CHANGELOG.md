@@ -3262,3 +3262,40 @@ TUI SVG export sanity-checked (43 tilings, 271 tests).
   against the live 269 (`tagged_cards` 123 unchanged; AH cards carry `FamilyTag::None`);
   fixed 286→269 and re-gated. Report:
   `.scratch/param-consolidation/ah-census/FINAL.md`.
+- 2026-12-08 — **M308: dodecagon θ-field — five extended-ray Hankin registers on the two uniform dodecagon substrates (`ah-dod-16/45/72` on 3.12.12; `ah-dod-b-16/b-45` on 4.6.12; registry 269→274, memberships 364→369, Islamic tab 50→55).**
+  The first DODECAGON θ-field cards: a regular side-1 dodecagon template on each
+  uniform substrate fires its Hankin rays through the PUBLIC
+  `hankin::build_cells_ray_lines` entry (extended rays, DOD-ONLY midpoint policy —
+  one template class per call, gap tiles carry no rays). New module
+  `families/islamic/hankin_dod_field.rs` (317 lines, `THETA_16/45/72`, the two
+  landed substrate lattices, five constructors) and kit `tests/hankin_dod_field.rs`.
+  Measured closure windows: (A) 3.12.12 θe ∈ [16,55] ∪ [65,85] with a genuine 60°
+  hole and a degenerate 30° register; (B) 4.6.12 closes on [16,50] only (the full
+  gap-firing policy is structurally dead). θe=16 is the most acute register
+  program-wide (boundary (15°,16°]; A@15 and B@15 refuse pairing-incomplete at
+  k=3); δ=60 fill refuses with odd-degree vertices on all five cards. Kit 10
+  gates: bit-exact substrate tables, orbit census Σ=|det| ≤2 ulp, complete
+  pairing, TRUE-interior angle runs re-pinned from measurement (reflex >180° on
+  star-shaped faces), exact-½ squares at (B) θe=45, cross-substrate central-face
+  congruence (2.7e-15/5.0e-15), byte+FNV determinism pins at 480×480
+  (98585/98625/98577/88047/88023 bytes), δ=60 refusals, and the distinctness
+  matrix at floor 0.2 with the honestly-flagged 45-72 pair 0.1936 @ 0.15. The
+  kit's five M306-removed uniform comparators (`ah-oct-30/45/60/70/80`) are
+  restored through the retained parametric carrier `ah-oct-25` at their former
+  theta values (M306's own byte-identity basis), reproducing ALL 105 build-tip
+  matrix pairs with zero missing pairs and zero value mismatches. Census
+  re-derived from the LIVE registry at the consolidated tip: Islamic family
+  59→64, §3 Hankin 35→40 full / 33→38 on-tab, `NEVER_CLEAN_60` 55→60, lattice
+  124→129, docs 269→274, `COLLAPSED` 60→63 (the three (A) cards collapse — two
+  distinct hexagon orbits share vertex count 6), `PALETTE_COLLISIONS` 7→8
+  (`ah-dod-16`, shared 1), `OVER_CAPACITY` 7 unchanged; scope gate renamed
+  `scope_gate_covers_exactly_the_64_islamic_ids`. VERIFICATION: rebase of
+  `06690d5` (build base `41234ef`) onto the M306+M307 tip `1869ac7` preserved the
+  consolidated register block, the five retained parametric defaults, the pane
+  `--param` machinery, and the landed `hankin_dod_rescue` six; `cargo check
+  --workspace --all-targets` 0 warnings; kit 10/10 with every byte/FNV pin exact;
+  `tess-tilings --lib` 2183/0 (5,925 s); `tess-core --lib` 248/0; GUI targeted
+  2/2; TUI targeted 4/4; `FAST_DOCS=1 make fast-gate` exit 0 in 811 s; `hankin.rs`
+  md5 `e88a7030e7ef732e19b23403420de286` frozen. Report:
+  `.scratch/pane-rebuild/dec-chain/dod-rebase/REPORT.md`; chain brief
+  `.scratch/pane-rebuild/dec-chain/BRIEF.md`.
