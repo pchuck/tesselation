@@ -60,6 +60,7 @@ pub mod hankin_oct_field_col;
 pub mod hankin_oct_field_sp;
 pub mod hankin_dod_field;
 pub mod hankin_dod_rescue;
+pub mod hankin_dec_field;
 pub mod khatam_girih;
 pub mod dodecagon_hexagram_honeycomb;
 pub mod najm;
@@ -151,6 +152,14 @@ pub fn register(mut r: Registry) -> Registry {
         r = r.register(hankin_dod_field::ah_dod_72());
         r = r.register(hankin_dod_field::ah_dod_b_16());
         r = r.register(hankin_dod_field::ah_dod_b_45());
+        // The AH-DEC girih-decagon θ-field cards (module hankin_dec_field)
+        // continue the §3 run after the extended-ray dodecagon block,
+        // before the §4 najm block (the original build anchored after
+        // ah-oct-50-70; the consolidated §3 tail has grown since).
+        r = r.register(hankin_dec_field::ah_dec_20());
+        r = r.register(hankin_dec_field::ah_dec_45());
+        r = r.register(hankin_dec_field::ah_dec_72());
+        r = r.register(hankin_dec_field::ah_dec_85());
         r = r.register(najm::najm_63_2e_0_3e_ac());
         r = r.register(najm::najm_44_3e_0_0_a());
         r = r.register(najm::najm_44_2e_0_3e_ac());
@@ -496,6 +505,34 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             contact_angle: Some("θ 45°, δ = 0 (extended rays; θK = 45°)"),
             ..TilingClass::EMPTY
         },
+        "ah-dec-20" => TilingClass {
+            families: &["Islamic"],
+            method: Some("Hankin θ-field (girih decagon 10.6.10 substrate, extended rays)"),
+            base_tiling: Some("10.6.10"),
+            contact_angle: Some("θ 20°, δ = 0 (extended rays)"),
+            ..TilingClass::EMPTY
+        },
+        "ah-dec-45" => TilingClass {
+            families: &["Islamic"],
+            method: Some("Hankin θ-field (girih decagon 10.6.10 substrate, extended rays)"),
+            base_tiling: Some("10.6.10"),
+            contact_angle: Some("θ 45°, δ = 0 (extended rays)"),
+            ..TilingClass::EMPTY
+        },
+        "ah-dec-72" => TilingClass {
+            families: &["Islamic"],
+            method: Some("Hankin θ-field (girih decagon 10.6.10 substrate, extended rays)"),
+            base_tiling: Some("10.6.10"),
+            contact_angle: Some("θ 72°, δ = 0 (extended rays)"),
+            ..TilingClass::EMPTY
+        },
+        "ah-dec-85" => TilingClass {
+            families: &["Islamic"],
+            method: Some("Hankin θ-field (girih decagon 10.6.10 substrate, extended rays)"),
+            base_tiling: Some("10.6.10"),
+            contact_angle: Some("θ 85°, δ = 0 (extended rays)"),
+            ..TilingClass::EMPTY
+        },
         "khatam-girih" => TilingClass {
             families: &["Islamic"],
             method: Some("girih decomposition"),
@@ -640,6 +677,10 @@ pub(crate) fn lattice_tilings() -> Vec<(&'static str, crate::lattice::LatticeTil
             ("ah-dod-72", hankin_dod_field::ah_dod_72()),
             ("ah-dod-b-16", hankin_dod_field::ah_dod_b_16()),
             ("ah-dod-b-45", hankin_dod_field::ah_dod_b_45()),
+            ("ah-dec-20", hankin_dec_field::ah_dec_20()),
+            ("ah-dec-45", hankin_dec_field::ah_dec_45()),
+            ("ah-dec-72", hankin_dec_field::ah_dec_72()),
+            ("ah-dec-85", hankin_dec_field::ah_dec_85()),
     ]
 }
 
@@ -718,6 +759,10 @@ mod census {
         "ah-dod-72",
         "ah-dod-b-16",
         "ah-dod-b-45",
+        "ah-dec-20",
+        "ah-dec-45",
+        "ah-dec-72",
+        "ah-dec-85",
     ];
 
     #[test]
@@ -725,7 +770,7 @@ mod census {
         let r = register(Registry::new());
         assert_eq!(
             r.len(),
-            64,
+            68,
             "islamic family census — update when adding a tiling to this family"
         );
         let have: BTreeSet<&str> = r.iter().map(|t| t.id()).collect();

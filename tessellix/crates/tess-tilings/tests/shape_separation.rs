@@ -21,9 +21,11 @@
 //!   merged orbit classes; CARD-11's spaced tricolor register, 12; and
 //!   the four DOD-RESCUE multi-class dodecagon fields, 11-16) share
 //!   tones by construction;
-//! * the 63 tilings that collapsed under the old key are enumerated with
+//! * the 66 tilings that collapsed under the old key are enumerated with
 //!   their old vertex-count class count and their new geometric class
-//!   count, which the sweep must reproduce exactly.
+//!   count, which the sweep must reproduce exactly (the AH-DEC
+//!   girih-decagon θ-field cards join the census: ah-dec-20/45/85
+//!   collapse 3 → 4, ah-dec-72 does not).
 //!
 //! The heavy sweep reuses the GUI/TUI preview-window derivation
 //! (two-pass probe + shrink retry) so it pins the colors the user
@@ -181,7 +183,11 @@ fn shape_class_is_invariant_under_similarity_of_real_tiles() {
 /// (A) cards ah-dod-16/45/72 (2 → 3 each): the two distinct hexagon
 /// orbits share the old key's vertex count 6; the (B) cards measured
 /// clean (4/4) and do not collapse.
-const COLLAPSED: [(&str, usize, usize); 63] = [
+/// The AH-DEC follow-up (girih decagon 10.6.10 substrate, extended rays,
+/// same ray-line presentation) adds ah-dec-20/45/85 (3 → 4 each): each
+/// window's two distinct hexagon orbits share the old key's vertex count
+/// 6; ah-dec-72 measured clean (4/4) and does not collapse.
+const COLLAPSED: [(&str, usize, usize); 66] = [
         ("ah-3col-30-45-60", 3, 4),
         // DOD-RESCUE (interior-gated multi-class dodecagon fields, measured
         // 2026-12-05 in this file's preview pipeline): the shallow (A)
@@ -210,6 +216,14 @@ const COLLAPSED: [(&str, usize, usize); 63] = [
         ("ah-col-20-80", 2, 4),
         ("ah-col-35-60", 2, 4),
         ("ah-col-45-60", 2, 4),
+        // AH-DEC follow-up (girih-decagon θ-field, extended rays): each
+        // window's two distinct hexagon orbits (four {76,140,148} + two
+        // {40,176,212} at θ = 20, etc.) share the old key's vertex count
+        // 6 — measured 3 old classes over 4 geometric classes; ah-dec-72
+        // measured clean and is absent.
+        ("ah-dec-20", 3, 4),
+        ("ah-dec-45", 3, 4),
+        ("ah-dec-85", 3, 4),
         ("ah-dod-16", 2, 3),
         ("ah-dod-45", 2, 3),
         ("ah-dod-72", 2, 3),
@@ -328,10 +342,16 @@ const OVER_CAPACITY: [(&str, usize, usize); 7] = [
 /// classes = 3 (matching their collapsed-census entries below); the
 /// (B) cards measured clean (4/4) and do not collapse (old = classes
 /// = 4).
+/// The AH-DEC follow-up (girih decagon θ-field, 10.6.10 substrate, same
+/// ray-line presentation) adds `ah-dec-20` (1 shared), `ah-dec-72`
+/// (2 shared) and `ah-dec-85` (1 shared), measured on this tip;
+/// `ah-dec-45` measured clean (4/4), and `ah-dec-20`/`ah-dec-45`/
+/// `ah-dec-85` also collapse under the old key (matching their
+/// collapsed-census entries above).
 /// Closed list: any other card
 /// with a shared tone fails the sweep, and a drift of the shared count here
 /// fails too.
-const PALETTE_COLLISIONS: [(&str, usize); 8] = [
+const PALETTE_COLLISIONS: [(&str, usize); 11] = [
     ("ah-3col-30-45-60", 1),
     ("ah-col-35-60", 1),
     ("ah-col-45-60", 1),
@@ -344,6 +364,11 @@ const PALETTE_COLLISIONS: [(&str, usize); 8] = [
     // 5 merged orbit signatures over 3 tones (2 shared — measured,
     // within the 8-slot palette, not forced).
     ("ah-oct-sp-cb-50-70", 2),
+    // The AH-DEC girih-decagon θ-field cards (10.6.10 substrate,
+    // extended rays) — measured shared tones on this tip.
+    ("ah-dec-20", 1),
+    ("ah-dec-72", 2),
+    ("ah-dec-85", 1),
 ];
 
 #[test]

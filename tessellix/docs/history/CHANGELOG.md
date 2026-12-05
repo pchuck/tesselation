@@ -3339,3 +3339,55 @@ TUI SVG export sanity-checked (43 tilings, 271 tests).
   figures included 14 stale binaries no longer built by `cargo test --workspace`;
   corrected honestly at the M308 subject amend). Report: `.scratch/perf-opt/REPORT.md`;
   runtime plan `.scratch/perf-opt/RUNTIME-PLAN.md`.
+- 2026-12-09 — **M310: AH-DEC girih-decagon θ-field — four extended-ray Hankin registers `ah-dec-20/45/72/85` on the 10.6.10 girih-decagon substrate (registry 274→278, memberships 369→373, Islamic tab 55→59, suite 2934→2942 / 41 cargo-scheduled binaries).**
+  The first DECAGON θ-field cards: a registered girih-decagon 10.6.10 substrate
+  (regular side-1 decagons + forced bowtie infill, cmm, centered rectangular
+  lattice, |det| = 2a³ − 5a/2 with a = 2cos 18°) fires every decagon edge
+  midpoint's Hankin rays extended across the substrate through the PUBLIC
+  `hankin::build_cells_ray_lines` entry (decagon-only emission; the bowtie class
+  stays silent). New module `families/islamic/hankin_dec_field.rs` (317 lines;
+  substrate table + lattice borrowed bit-identically from `girih_decagon()`,
+  pinned at the bit level) and kit `tests/hankin_dec_field.rs`. Cards (engine θe
+  from the edge normal, δ = 0): `ah-dec-20` θK 70 (8 orbits/cell, Σ = |det|
+  within 1 ulp), `ah-dec-45` θK 45 self-conjugate (8 orbits, within 2 ulp),
+  `ah-dec-72` θK 18 FLAGSHIP (central face closes into a REGULAR decagon — 10 ×
+  144°, sides sin 72, area (5/2)cot18·sin²72 — ringed by its {10/3} girih
+  rosette companions: 2 gnomons + 4 kites + 2 hexagons; 9 orbits, within 1 ulp),
+  `ah-dec-85` θK 5 (8 orbits, Σ = |det| exactly). The cb supercell probe ladder
+  cb(72,45)/cb(45,72)/cb(20,72)/cb(72,20)/cb(85,20) ALL FIVE genuinely refuse at
+  "extended-ray pairing incomplete at closing patch k = 3" — reported honestly,
+  nothing built. Registration at the END of the §3 run after `ah-dod-b-45` and
+  before the §4 najm block, method `Hankin θ-field (girih decagon 10.6.10
+  substrate, extended rays)`. Kit 8 gates: bit-exact substrate tables, orbit
+  census per-card ulp budgets with scaffold 20/10/11 COMPLETE, full area/angle-run
+  tables, flagship exact-arithmetic pins, δ=60 fill refusal (odd-degree vertices
+  1425/1265/1040/1478 → `NEVER_CLEAN_60` 60→64), byte+FNV determinism pins per
+  card, registry-name pins, and the distinctness matrix (floor 0.2 everywhere
+  except the mutual ah-dec-72 vs ah-dec-85 pair at 0.1193 @ 0.05, 2.4× margin;
+  ah-oct set min 0.7933, rosette min 0.8265, girih comparators min 0.6756). The
+  kit's five M306-removed uniform comparators (`ah-oct-30/45/60/70/80`) are
+  restored through the retained parametric carrier `ah-oct-25` at their former
+  theta values (node-1 settled pattern); all minima reproduce EXACTLY. Census
+  re-derived from the LIVE registry at the post-M308 tip: Islamic family 64→68,
+  §3 Hankin 40→44 full / 38→42 on-tab, `NEVER_CLEAN_60` 60→64, lattice 129→133,
+  docs 274→278, INDEX `68 | 28`, scope gate renamed
+  `scope_gate_covers_exactly_the_68_islamic_ids`; `COLLAPSED` 63→66 (ah-dec-20/
+  45/85 collapse 3→4 each — two distinct six-orbit classes share vertex count 6;
+  ah-dec-72 clean), `PALETTE_COLLISIONS` 8→11 (dec-20 1, dec-72 2, dec-85 1;
+  dec-45 clean), `OVER_CAPACITY` 7 unchanged. The tess-core browse fixture stays
+  frozen at 54/48/33 per M307 + node-1 precedent (only the new method key joins
+  the classify arm). HONEST CORRECTIONS folded at integration: the rebase body's
+  stale "COLLAPSED and OVER_CAPACITY unchanged" clause rewritten to the measured
+  `COLLAPSED 63→66 / OVER_CAPACITY unchanged`, and the `browse.rs` test-glyph
+  commentary restored from the accidental 57/51 to the frozen fixture's 54/48
+  (the live registry is 68/59; the fixture deliberately stays 54/48/33).
+  VERIFICATION: cherry-pick of `36a8dd8` (build base 41234ef) onto `bb7a9f4`,
+  re-based onto the post-M309 tip `2da7905`, preserved the M306 consolidation,
+  M307 pane/census machinery, M308 dod-field block, and the M309 runtime
+  machinery untouched; module + four per-card docs byte-identical to `36a8dd8`;
+  `cargo check --workspace --all-targets` 0 warnings; kit 8/8 with every
+  byte/FNV pin and routed minimum exact; `tess-tilings --lib` 2183/0; `tess-core`
+  251/0 (lib 248 + medallion_offstate 3); GUI 94/0; TUI 182/0;
+  `FAST_DOCS=1 make fast-gate` exit 0 in 708 s at the original base;
+  `hankin.rs` md5 `e88a7030e7ef732e19b23403420de286` frozen. Report:
+  `.scratch/pane-rebuild/dec-chain/dec-rebase/REPORT.md`.

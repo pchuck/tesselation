@@ -8,7 +8,7 @@ Adding a tiling here touches only this family: `families/islamic.rs`
 `lattice_tilings` entries) plus the new module and its doc row below.
 Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 
-## Implemented (64 tilings)
+## Implemented (68 tilings)
 
 ### 1. Classic compositions
 
@@ -82,6 +82,10 @@ Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 | `ah-dod-72` | Extended-ray Hankin θ-field on the truncated-hexagonal dodecagon grid (72) | p6m | same substrate and extended-ray law at θ = 72° (Kaplan θK = 18°) — the high register, inside the (A) closing band [65°, 85°] past the genuine θe = 60 parallel-family hole (the (A) closing set is [16°, 55°] ∪ [65°, 85°] over the probed angles); nine orbit faces per cell (central 24-gon 10.299461 {144,186} + 6 hexagons 0.201426 {36,174,264} + 2 hexagons 0.277079 {96,144}), Σ = |det|; scaffold 24/12/13 COMPLETE; p6m; never clean at δ=60 |
 | `ah-dod-b-16` | Extended-ray Hankin θ-field on the great-rhombitrihexagonal dodecagon grid (16) | p6m | great-rhombitrihexagonal 4.6.12 substrate (side-1 dodecagons on the lattice ⟨(3+√3, 0), ((3+√3)/2, (3+√3)√3/2)⟩, |det| = 9+6√3), the gap squares and hexagons carrying NO rays; same extended-ray law at θ = 16° (Kaplan θK = 74°) — the same acute edge as (A); (B)'s closing window is the FINITE [16°, 50°] (θ > 50° refuses — orbits never close; FULL policy structurally dead); twelve orbit faces per cell (central 24-gon 5.787771 — congruent to the (A) θ = 16° central face — + 3 quads 0.143373 {32,148} + 2 hexagons 0.553538 {32,208} + 6 octagons 2.011223 {62,148,152,212}), Σ = |det|; scaffold 24/12/13 COMPLETE; p6m; never clean at δ=60 |
 | `ah-dod-b-45` | Extended-ray Hankin θ-field on the great-rhombitrihexagonal dodecagon grid (45) | p6m | same (B) substrate and extended-ray law at θ = 45° (Kaplan θK = 45°) — the landmark register: THREE orbit faces of area exactly 1/2 (the gap-square diagonal bisection); twelve orbit faces per cell (3 squares 1/2 {90} + 2 hexagons 1.426443 {90,150} + 6 octagons 1.034882 {90,120,210,270} + central 24-gon 8.830127 — congruent to the (A) θ = 45° central face), Σ = |det|; scaffold 24/12/13 COMPLETE; p6m; never clean at δ=60 |
+| `ah-dec-20` | Extended-ray Hankin θ-field on the girih decagon grid (20) | cmm | girih decagon grid (10.6.10 substrate: regular side-1 decagons with forced bowtie infill, centered rectangular lattice ⟨(0, −2(S72+S36)), (1/2+3C36, S72+2S36)⟩, |det| = 2a³ − 5a/2 with a = 2cos 18°; decagon + bowtie = |det| exactly, vertex figure 144°+72°+144°) with every DECAGON edge midpoint firing its Hankin rays **extended across the substrate** (the bowtie cells fire no rays): each ray runs until it meets a ray of an adjacent decagon — engine entry `build_cells_ray_lines`, global greedy pairing, no tile clipping, δ = 0; uniform engine field angle θ = 20° (Kaplan θK = 70°); eight orbit faces per lattice cell (four {76,140,148} hexagons 0.869454 + two {40,176,212} hexagons 0.118925 + one {76,140,184} octagon 1.227686 + one 20-gon cog {40°×10, 284°×10} 4.065182), Σ = |det| within 1 ulp; scaffold on the in-cell decagon 20 rays / 10 pairs / 11 faces COMPLETE; cmm by the substrate-mirror argument; never clean at δ=60 (odd: 1425 odd vertices at ±5) |
+| `ah-dec-45` | Extended-ray Hankin θ-field on the girih decagon grid (45) | cmm | same substrate and extended-ray law at θ = 45° (θK = 45°, the self-conjugate register); eight orbit faces per cell (four {90,126,198} hexagons 0.482583 + two {90,126,162} hexagons 0.252470 + one {90,126,234} octagon 0.765961 + one 20-gon cog {90°×10, 234°×10} 5.807302), Σ = |det| within 2 ulp; scaffold 20/10/11 COMPLETE; cmm; never clean at δ=60 (odd: 1265) |
+| `ah-dec-72` | Extended-ray Hankin θ-field on the girih decagon grid (72) | cmm | FLAGSHIP register at θ = 72° (θK = 18°): the central face closes into a REGULAR DECAGON (ten 144° angles, every side sin 72° = 0.9510565162951535, area (5/2)·cot 18°·sin² 72° = 6.959477277572542) ringed by its {10/3} girih rosette companions — 2× gnomon triangle {36,36,108} + 4× kite {36,36,36,252} + 2× hexagon {72,108,108,144,144,144} — nine orbit faces per lattice cell, Σ = |det| within 1 ulp; scaffold 20/10/11 COMPLETE; cmm; never clean at δ=60 (odd: 1040) |
+| `ah-dec-85` | Extended-ray Hankin θ-field on the girih decagon grid (85) | cmm | near-normal register at θ = 85° (θK = 5°); eight orbit faces per cell (two {10,134,206} quadrilaterals 0.043780 + four {10,206,278} hexagons 0.062057 + one {82,170,226} 12-gon 1.191218 + one 20-gon cog {154°×10, 170°×10} 7.481533), Σ = |det| exactly; scaffold 20/10/11 COMPLETE; cmm; never clean at δ=60 (odd: 1478) |
 
 ### 4. Najm templates
 
@@ -1232,6 +1236,10 @@ Each member's full specification — algorithm, exact geometry, verification, so
 - [`ah-dod-72`](../tilings/ah-dod-72.md) — Extended-ray Hankin θ-field on the truncated-hexagonal dodecagon grid (72)
 - [`ah-dod-b-16`](../tilings/ah-dod-b-16.md) — Extended-ray Hankin θ-field on the great-rhombitrihexagonal dodecagon grid (16)
 - [`ah-dod-b-45`](../tilings/ah-dod-b-45.md) — Extended-ray Hankin θ-field on the great-rhombitrihexagonal dodecagon grid (45)
+- [`ah-dec-20`](../tilings/ah-dec-20.md) — Extended-ray Hankin θ-field on the girih decagon grid (20)
+- [`ah-dec-45`](../tilings/ah-dec-45.md) — Extended-ray Hankin θ-field on the girih decagon grid (45)
+- [`ah-dec-72`](../tilings/ah-dec-72.md) — Extended-ray Hankin θ-field on the girih decagon grid (72)
+- [`ah-dec-85`](../tilings/ah-dec-85.md) — Extended-ray Hankin θ-field on the girih decagon grid (85)
 - [`girih-decagon-patch`](../tilings/girih-decagon-patch.md) — Girih Decagon Patch (Darb-i Imam, two-level)
 
 ---
