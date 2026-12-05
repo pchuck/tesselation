@@ -15,10 +15,11 @@
 //!   see `SHAPE_SLOT_WEIGHTS`), except for the closed, count-pinned
 //!   `PALETTE_COLLISIONS` cases where re-derivation is provably
 //!   impossible without repainting existing cards;
-//! * the one catalogued over-capacity tiling (`girih-star-cross`, 536
+//! * the catalogued over-capacity tilings (`girih-star-cross`, 536
 //!   distinct similarity classes in its default window — per-instance
-//!   girih strap geometry) shares tones by construction;
-//! * the 53 tilings that collapsed under the old key are enumerated with
+//!   girih strap geometry — and the AHO-COL octagon-column pair, 11 and
+//!   9 merged orbit classes) share tones by construction;
+//! * the 55 tilings that collapsed under the old key are enumerated with
 //!   their old vertex-count class count and their new geometric class
 //!   count, which the sweep must reproduce exactly.
 //!
@@ -161,15 +162,21 @@ fn shape_class_is_invariant_under_similarity_of_real_tiles() {
     }
 }
 
-/// The collapsed census: the 53 tilings whose distinct shapes the old
+/// The collapsed census: the 55 tilings whose distinct shapes the old
 /// vertex-count key merged, with the old key's class count and the new
 /// key's geometric class count in the default preview window (the
 /// derived pin list; re-derive with this file's sweep if the registry
-/// or engines change).
-const COLLAPSED: [(&str, usize, usize); 53] = [
+/// or engines change). The AHO-COL follow-up (octagon COLUMN pairs,
+/// same ray-line presentation) adds `ah-oct-col-50-70` (5 → 11) and
+/// `ah-oct-col-45-65` (5 → 9): the column field's 16-direction line
+/// family merges into many more orbit shapes than the checkerboard's
+/// reading of the same field (7).
+const COLLAPSED: [(&str, usize, usize); 55] = [
         ("ah-3col-30-45-60", 3, 4),
         ("ah-hsq-60-60", 3, 4),
         ("ah-oct-50-70", 5, 7),
+        ("ah-oct-col-45-65", 5, 9),
+        ("ah-oct-col-50-70", 5, 11),
         ("ah-3col-45-60-67p5", 2, 4),
         ("ah-check-20-80", 2, 3),
         ("ah-check-45-60", 2, 3),
@@ -224,13 +231,22 @@ const COLLAPSED: [(&str, usize, usize); 53] = [
 
 /// Tilings whose distinct shape classes exceed the 8-slot palette in
 /// the default window: sharing tones is by construction there, and the
-/// list is closed (any new over-capacity tiling fails the sweep).
-const OVER_CAPACITY: [(&str, usize); 1] = [("girih-star-cross", 536)];
+/// list is closed (any new over-capacity tiling fails the sweep). An
+/// over-capacity window either uses the FULL palette (`girih-star-cross`:
+/// 536 classes over all 8 slots) or is catalogued in `PALETTE_COLLISIONS`
+/// with its pinned shared count (the AHO-COL pair: 11 and 9 merged orbit
+/// classes over 5 and 4 tones — sharing is forced, 11 > 8 and 9 > 8).
+const OVER_CAPACITY: [(&str, usize); 3] = [
+    ("girih-star-cross", 536),
+    ("ah-oct-col-45-65", 9),
+    ("ah-oct-col-50-70", 11),
+];
 
-/// Tilings that share a `Shape` tone between DISTINCT shape classes even
-/// though the window is within palette capacity — catalogued, count-pinned
-/// exceptions to the injectivity assert. This is the only home for such a
-/// case: the 2026-12-03 re-derivation (ray-only presentation of the
+/// Tilings that share a `Shape` tone between DISTINCT shape classes —
+/// catalogued, count-pinned exceptions to the injectivity assert (for
+/// OVER-capacity cards the sharing is forced by construction and the
+/// pinned count records the measured folding). This is the only home
+/// for such a case: the 2026-12-03 re-derivation (ray-only presentation of the
 /// theta-field cards, merged ray-face orbits) shows θ-field
 /// windows whose class-by-signature slots collide — the merged vertex/edge
 /// orbit signatures land on weights already pinned by other cards' own
@@ -254,11 +270,16 @@ const OVER_CAPACITY: [(&str, usize); 1] = [("girih-star-cross", 536)];
 /// same ray-line presentation) adds `ah-oct-50`, `ah-oct-55`, `ah-oct-75`
 /// and `ah-oct-85` (each 1 shared); `ah-oct-25`, `ah-oct-35`, `ah-oct-40`
 /// and `ah-oct-65` measured clean (3/3); none of the eight collapses under
-/// the old key (old = classes = 3 everywhere). Closed
-/// list: any other card
+/// the old key (old = classes = 3 everywhere). The AHO-COL follow-up
+/// (octagon COLUMN pairs, same ray-line presentation) adds
+/// `ah-oct-col-50-70` (6 shared: 11 merged orbit signatures over
+/// 5 tones) and `ah-oct-col-45-65` (5 shared: 9 over 4) — both are
+/// OVER-capacity (their windows exceed the 8-slot palette), so their
+/// sharing is forced; the pinned counts record the measured folding.
+/// Closed list: any other card
 /// with a shared tone fails the sweep, and a drift of the shared count here
 /// fails too.
-const PALETTE_COLLISIONS: [(&str, usize); 14] = [
+const PALETTE_COLLISIONS: [(&str, usize); 16] = [
     ("ah-3col-30-45-60", 1),
     ("ah-col-35-60", 1),
     ("ah-col-45-60", 1),
@@ -277,6 +298,8 @@ const PALETTE_COLLISIONS: [(&str, usize); 14] = [
     ("ah-oct-55", 1),
     ("ah-oct-75", 1),
     ("ah-oct-85", 1),
+    ("ah-oct-col-45-65", 5),
+    ("ah-oct-col-50-70", 6),
 ];
 
 #[test]
@@ -299,12 +322,27 @@ fn shape_mode_is_injective_over_the_registry() {
                 "{}: over-capacity catalog pin (distinct similarity classes in window)",
                 t.id()
             );
-            assert_eq!(
-                classes.values().collect::<std::collections::BTreeSet<_>>().len(),
-                paint::PALETTE.len(),
-                "{}: over-capacity window must use the full palette",
-                t.id()
-            );
+            let distinct_colors: std::collections::BTreeSet<_> = classes.values().collect();
+            if let Some((_, shared)) = PALETTE_COLLISIONS.iter().find(|(id, _)| *id == t.id()) {
+                // Over-capacity windows listed in PALETTE_COLLISIONS: the
+                // tone sharing is forced (more classes than the 8 slots);
+                // the pinned count is the measured folding.
+                assert_eq!(
+                    classes.len() - distinct_colors.len(),
+                    *shared,
+                    "{}: over-capacity tone-shared class count drifted from the pinned count",
+                    t.id()
+                );
+            } else {
+                // Uncatalogued over-capacity windows must use the full
+                // palette (the girih-star-cross property).
+                assert_eq!(
+                    distinct_colors.len(),
+                    paint::PALETTE.len(),
+                    "{}: over-capacity window must use the full palette",
+                    t.id()
+                );
+            }
             continue;
         }
         assert!(

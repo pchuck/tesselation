@@ -52,6 +52,7 @@ pub mod hankin_hex_field_ah7;
 pub mod hankin_hex_field_ah8;
 pub mod hankin_oct_field;
 pub mod hankin_oct_field_cb;
+pub mod hankin_oct_field_col;
 pub mod khatam_girih;
 pub mod dodecagon_hexagram_honeycomb;
 pub mod najm;
@@ -126,6 +127,12 @@ pub fn register(mut r: Registry) -> Registry {
         r = r.register(hankin_oct_field::ah_oct_65());
         r = r.register(hankin_oct_field::ah_oct_75());
         r = r.register(hankin_oct_field::ah_oct_85());
+        // The two octagon COLUMN-pair cards (octagon grid two-colored by
+        // the vertical-column parity m mod 2) — the §3 run's last two
+        // members, after the uniform block and before the §4 najm block,
+        // keeping the section runs contiguous.
+        r = r.register(hankin_oct_field_col::ah_oct_col_50_70());
+        r = r.register(hankin_oct_field_col::ah_oct_col_45_65());
         r = r.register(najm::najm_63_2e_0_3e_ac());
         r = r.register(najm::najm_44_3e_0_0_a());
         r = r.register(najm::najm_44_2e_0_3e_ac());
@@ -485,6 +492,20 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             contact_angle: Some("θ 85°, δ = 0 (extended rays)"),
             ..TilingClass::EMPTY
         },
+        "ah-oct-col-50-70" => TilingClass {
+            families: &["Islamic"],
+            method: Some("Hankin θ-field (octagon column pairs, extended rays)"),
+            base_tiling: Some("4.8.8"),
+            contact_angle: Some("θe 50°/70° by class (θK 40°/20° = 90° − θe); δ = 0 (extended rays)"),
+            ..TilingClass::EMPTY
+        },
+        "ah-oct-col-45-65" => TilingClass {
+            families: &["Islamic"],
+            method: Some("Hankin θ-field (octagon column pairs, extended rays)"),
+            base_tiling: Some("4.8.8"),
+            contact_angle: Some("θe 45°/65° by class (θK 45°/25° = 90° − θe); δ = 0 (extended rays)"),
+            ..TilingClass::EMPTY
+        },
         "khatam-girih" => TilingClass {
             families: &["Islamic"],
             method: Some("girih decomposition"),
@@ -634,6 +655,8 @@ pub(crate) fn lattice_tilings() -> Vec<(&'static str, crate::lattice::LatticeTil
             ("ah-oct-65", hankin_oct_field::ah_oct_65()),
             ("ah-oct-75", hankin_oct_field::ah_oct_75()),
             ("ah-oct-85", hankin_oct_field::ah_oct_85()),
+            ("ah-oct-col-50-70", hankin_oct_field_col::ah_oct_col_50_70()),
+            ("ah-oct-col-45-65", hankin_oct_field_col::ah_oct_col_45_65()),
     ]
 }
 
@@ -714,6 +737,8 @@ mod census {
         "ah-oct-65",
         "ah-oct-75",
         "ah-oct-85",
+        "ah-oct-col-50-70",
+        "ah-oct-col-45-65",
     ];
 
     #[test]
@@ -721,7 +746,7 @@ mod census {
         let r = register(Registry::new());
         assert_eq!(
             r.len(),
-            66,
+            68,
             "islamic family census — update when adding a tiling to this family"
         );
         let have: BTreeSet<&str> = r.iter().map(|t| t.id()).collect();

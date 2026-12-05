@@ -346,7 +346,8 @@ pub fn islamic_section_key(card: &CardMeta) -> &'static str {
         | Some("Hankin theta-field columns (stitch)")
         | Some("Hankin θ-field (hexagon + complementary square)")
         | Some("Hankin θ-field (orthogonal octagon grid, extended rays)")
-        | Some("Hankin θ-field (octagon checkerboard, extended rays)") => HANKIN,
+        | Some("Hankin θ-field (octagon checkerboard, extended rays)")
+        | Some("Hankin θ-field (octagon column pairs, extended rays)") => HANKIN,
         // §4 Najm — the named najm templates (the [p,q]-substrate motif
         // variant is caught by the guard above).
         Some("Najm template") => NAJM,
@@ -1295,6 +1296,10 @@ mod tests {
         s.push(("ah-oct-65", C::Islamic, islamic_class(isl, Some("Hankin θ-field (orthogonal octagon grid, extended rays)"), Some("4.8.8"))));
         s.push(("ah-oct-75", C::Islamic, islamic_class(isl, Some("Hankin θ-field (orthogonal octagon grid, extended rays)"), Some("4.8.8"))));
         s.push(("ah-oct-85", C::Islamic, islamic_class(isl, Some("Hankin θ-field (orthogonal octagon grid, extended rays)"), Some("4.8.8"))));
+        // The ah-oct column-pair cards (a new method key) join at the END
+        // of the §3 run, mirroring islamic.rs.
+        s.push(("ah-oct-col-50-70", C::Islamic, islamic_class(isl, Some("Hankin θ-field (octagon column pairs, extended rays)"), Some("4.8.8"))));
+        s.push(("ah-oct-col-45-65", C::Islamic, islamic_class(isl, Some("Hankin θ-field (octagon column pairs, extended rays)"), Some("4.8.8"))));
         // §4 Najm templates (3, on-tab) — register block 4.
         s.push(("najm-63-2e-0-3e-ac", C::Islamic, islamic_class(isl, Some("Najm template"), Some("[6,3]; 2e, 0, 3e (AC)"))));
         s.push(("najm-44-3e-0-0-a", C::Islamic, islamic_class(isl, Some("Najm template"), Some("[4,4]; 3e, 0, 0 (A)"))));
@@ -1307,7 +1312,7 @@ mod tests {
         s
     }
 
-    /// A registry holding all 63 islamic cards (in register order), plus
+    /// A registry holding all 65 islamic cards (in register order), plus
     /// the `(id, category, class)` facts keyed by id.
     fn islamic_fixture() -> (Registry, Vec<(&'static str, TilingCategory, TilingClass)>) {
         let mut r = Registry::new();
@@ -1358,13 +1363,13 @@ mod tests {
     #[test]
     fn section_keys_follow_islamic_declared_facts() {
         // The derivation is id-free and total over the full family:
-        // walk all 63 `Islamic`-family cards and pin the edge cases that
+        // walk all 65 `Islamic`-family cards and pin the edge cases that
         // make the mapping non-trivial (the method-less fallback and the
         // `[p,q]`-substrate guard that outranks a borrowed method).
         let (r, facts) = islamic_fixture();
         let tabs = islamic_tabs(&r, &facts);
         let cards = all_islamic_cards(&tabs);
-        assert_eq!(cards.len(), 63, "the islamic family is 63 cards");
+        assert_eq!(cards.len(), 65, "the islamic family is 65 cards");
         let key_of = |id: &str| -> Option<&'static str> {
             cards.iter().find(|c| c.id == id).map(|c| islamic_section_key(*c))
         };
@@ -1401,9 +1406,9 @@ mod tests {
 
     #[test]
     fn islamic_family_partition_counts() {
-        // Full family (63): classic 6 / girih 8 / hankin 42 / najm 3 /
-        // andritz 4. On the Islamic tab (57): the 6 off-tab family
-        // members drop out → classic 6 / girih 6 / hankin 42 / najm 3.
+        // Full family (65): classic 6 / girih 8 / hankin 44 / najm 3 /
+        // andritz 4. On the Islamic tab (59): the 6 off-tab family
+        // members drop out → classic 6 / girih 6 / hankin 44 / najm 3.
         let (r, facts) = islamic_fixture();
         let tabs = islamic_tabs(&r, &facts);
 
@@ -1423,13 +1428,13 @@ mod tests {
         }
         assert_eq!(classic, 6, "classic compositions");
         assert_eq!(girih, 8, "girih tiles (6 on-tab + 2 off-tab Darb-i-Imam)");
-        assert_eq!(hankin, 42, "hankin constructions");
+        assert_eq!(hankin, 44, "hankin constructions");
         assert_eq!(najm, 3, "najm templates");
         assert_eq!(andritz, 4, "andritz σ-frame walks (off-tab only)");
 
         // On-tab partition over the Islamic tab alone.
         let isl = tabs.iter().find(|t| t.category == TilingCategory::Islamic).unwrap();
-        assert_eq!(isl.cards.len(), 57, "the Islamic tab holds the 57 primary-Islamic cards");
+        assert_eq!(isl.cards.len(), 59, "the Islamic tab holds the 59 primary-Islamic cards");
         let (mut o_classic, mut o_girih, mut o_hankin, mut o_najm) =
             (0usize, 0usize, 0usize, 0usize);
         for c in &isl.cards {
@@ -1443,7 +1448,7 @@ mod tests {
         }
         assert_eq!(o_classic, 6, "on-tab classic");
         assert_eq!(o_girih, 6, "on-tab girih (the 2 off-tab Darb-i-Imam drop out)");
-        assert_eq!(o_hankin, 42, "on-tab hankin");
+        assert_eq!(o_hankin, 44, "on-tab hankin");
         assert_eq!(o_najm, 3, "on-tab najm");
     }
 
@@ -1489,7 +1494,7 @@ mod tests {
             vec![
                 ("§1 — Classic compositions", 6),
                 ("§2 — Girih tiles", 6),
-                ("§3 — Hankin constructions", 42),
+                ("§3 — Hankin constructions", 44),
                 ("§4 — Najm templates", 3),
             ],
             "exactly four contiguous runs in first-appearance order"

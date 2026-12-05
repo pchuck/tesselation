@@ -8,7 +8,7 @@ Adding a tiling here touches only this family: `families/islamic.rs`
 `lattice_tilings` entries) plus the new module and its doc row below.
 Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 
-## Implemented (66 tilings)
+## Implemented (68 tilings)
 
 ### 1. Classic compositions
 
@@ -84,6 +84,8 @@ Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 | `ah-oct-65` | Extended-ray Hankin θ-field on the orthogonal octagon grid (65) | p4m | same substrate and extended-ray law at θ = 65° (Kaplan θK = 25°): X-crossings at every shared axis midpoint (the ray lines meet at 2θ = 130°/50°) and gap-square crossings; six orbit faces per cell, Σ = |det| exactly (oct-sweep witness 1.524e-16); p4m; never clean at δ=60 (odd: 1696) |
 | `ah-oct-75` | Extended-ray Hankin θ-field on the orthogonal octagon grid (75) | p4m | same substrate and extended-ray law at θ = 75° (Kaplan θK = 15°) — the deep-contact standout: narrow X-crossings at every shared axis midpoint (the ray lines meet at 2θ = 150°/30°) and a strongly clipped gap square; six orbit faces per cell (centered 16-gon 4.34607 + four axis hexagons 0.17342 + clipped gap octagon 0.78868, Σ = |det|; interior-angle census {30°×12, 120°×4, 150°×12, 165°×8, 195°×8, 240°×4}; oct-sweep witness 3.048e-16); p4m; never clean at δ=60 (odd: 1312) |
 | `ah-oct-85` | Extended-ray Hankin θ-field on the orthogonal octagon grid (85) | p4m | same substrate and extended-ray law at θ = 85° (Kaplan θK = 5°) — the extreme deep-star register, the sharpest uniform in the family: near-parallel X-crossings at every shared axis midpoint (the ray lines meet at 2θ = 170°/10°) and a strongly clipped gap square; six orbit faces per cell (centered 16-gon 4.65957 + four axis hexagons 0.06233 + clipped gap octagon 0.91955, Σ = |det|; interior-angle census {10°×12, 100°×4, 145°×8, 170°×12, 215°×8, 260°×4}; oct-sweep witness 3.048e-16); p4m; never clean at δ=60 (odd: 1760) |
+| `ah-oct-col-50-70` | Extended-ray Hankin θ-field on the octagon columns (50/70) | pmm | the 4.8.8 octagon grid two-colored by the vertical-column parity m mod 2 (x-neighbours opposite class, y-neighbours SAME class), on the index-2 column period cell ⟨(2L,0),(0,L)⟩ (det = 2(3+2√2)); class 0 octagons fire at engine field angle θe = 50° (θK = 40°), class 1 at θe = 70° (θK = 20°), δ = 0; the vertical-axis (x-neighbour) midpoints are mixed-class — eight directed arms cross at each, line directions {±50°, ±70°} = {50°, 70°, 110°, 130°}, consecutive-gap multiset {20°×4, 40°×2, 100°×2} — while the horizontal-axis (y-neighbour) midpoints are same-class: the two owners fire identical ray sets {90±θ}, only two lines pass through, continuous straps with no kink (unique to the column coloring; the checkerboard has none); twenty-eight orbit faces per column cell, Σ = |det| exactly, global greedy pairing complete at the closing patch; pmm (probed: horizontal mirrors y = kL/2, vertical mirrors x = (2j+1)L/2, R180 at their intersections; no diagonal mirrors, no 4-fold — the column coloring breaks p4m); rectangular lattice; never clean at δ=60 |
+| `ah-oct-col-45-65` | Extended-ray Hankin θ-field on the octagon columns (45/65) | pmm | the same column substrate and index-2 column period cell; class 0 octagons fire at engine field angle θe = 45° (θK = 45°), class 1 at θe = 65° (θK = 25°), δ = 0; the vertical-axis midpoints are mixed-class — eight directed arms, line directions {±45°, ±65°} = {45°, 65°, 115°, 135°}, consecutive-gap multiset {20°×4, 50°×2, 90°×2} — the horizontal-axis midpoints same-class: identical ray sets {90±θ}, continuous straps; class 0's θe = 45° makes its diagonal-edge rays exactly axis-parallel ({0°, 90°}), so class 0 fires the full diamond lattice {0°, 45°, 90°, 135°} and the census carries 90°×24 right angles; twenty-four orbit faces per column cell, Σ = |det| exactly, global greedy pairing complete at the closing patch; pmm; rectangular lattice; never clean at δ=60 |
 
 ### 4. Najm templates
 
@@ -1236,6 +1238,8 @@ Each member's full specification — algorithm, exact geometry, verification, so
 - [`ah-oct-65`](../tilings/ah-oct-65.md) — Extended-ray Hankin θ-field on the orthogonal octagon grid (65)
 - [`ah-oct-75`](../tilings/ah-oct-75.md) — Extended-ray Hankin θ-field on the orthogonal octagon grid (75)
 - [`ah-oct-85`](../tilings/ah-oct-85.md) — Extended-ray Hankin θ-field on the orthogonal octagon grid (85)
+- [`ah-oct-col-50-70`](../tilings/ah-oct-col-50-70.md) — Extended-ray Hankin θ-field on the octagon columns (50/70)
+- [`ah-oct-col-45-65`](../tilings/ah-oct-col-45-65.md) — Extended-ray Hankin θ-field on the octagon columns (45/65)
 - [`girih-decagon-patch`](../tilings/girih-decagon-patch.md) — Girih Decagon Patch (Darb-i Imam, two-level)
 
 ---
