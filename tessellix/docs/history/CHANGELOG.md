@@ -3166,3 +3166,27 @@ TUI SVG export sanity-checked (43 tilings, 271 tests).
   unchanged: off/on differ only by the marks group, stripping the group restores off bytes
   exactly; `cargo check --workspace --all-targets` EXIT 0, zero warnings. Scope = tess-tui
   main.rs only; no geometry, registry census, docs or kit change.
+- 2026-12-07 — **M305: fast merge-cycle gate — sub-5-minute regression smoke (tooling; registry unchanged).** **LANDING VERDICT (merged tip 2026-12-07):** cold-worktree gate EXIT 0 in 240 s (41.22 s cold compile); merged-tip default tier EXIT 0 — 244/0 tess-core and 7/0 tess-tilings guards, 136.27 s fast-tier / 2:18.04 total wall / 235.42 s user at loadavg 25.9; cargo check --workspace --all-targets zero warnings.
+  Branch commit `87983fe` rebased onto the M304 tip `21283c0`, 2 files: new
+  `tessellix/scripts/fast_gate.sh` and `tessellix/Makefile` (+4/−1 `fast-gate` target).
+  Iterative development could not pay the full-suite wall cost: at steady loadavg 26–50 the
+  workspace gate measured 24,260 s over 26 targets, tess-tilings lib 4,049 s, and tess-tui's
+  180-test binary exceeded 4 h before the harness window killed it. Per-test attribution
+  against the prebuilt lib binary showed the cost is structural: each registry-wide guard
+  calls `Registry::new()` and pays ~110–120 s CPU at the dod tip; doc-text/anchor guards cost
+  milliseconds; raster/byte/distinctness/shape-separation/census suites dominate the rest.
+  **Default tier** = compile bar (`cargo check --workspace --all-targets`) + `tess-core --lib`
+  (244 tests incl. browse fixture pins) + one filtered tess-tilings lib invocation
+  (`registry_groups_are_complete_and_canonically_ordered` + `registry_params_well_formed`
+  concurrently, plus census ledger, tiling/kuniform constructor-claim guards and the
+  DESIGN/README/AGENTS anchor guards). **FAST_DOCS=1** adds the registry-wide doc/range/census
+  guards for cycles that move membership or census numbers. **Family smoke**
+  (`scripts/fast_gate.sh <kit>`) runs a kit skipping distinctness/byte/fnv/raster/render/
+  export/shape/sweep batteries.
+  **Measured**: 16.35 s wall / 25.26 s user on the pre-dod main tip (loadavg 15); 129 s wall /
+  218 s user for the fast tier at the dod tip (loadavg 27); merged-tip full default tier
+  **175.93 s wall / 290.18 s user** (loadavg 26; fast tier 136.57 s / 2,161 filtered).
+  **Honest boundary recorded in the script header:** fast gate is a regression smoke, NOT the
+  landing insurance; every excluded suite is named there. Protocol: workers run `make check`
+  + `make fast-gate` (+ family smoke when geometry is touched) before reporting; the
+  orchestrator runs the same on each rebased tip; full insurance remains per landing batch.
