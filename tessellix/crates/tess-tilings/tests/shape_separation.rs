@@ -17,9 +17,11 @@
 //!   impossible without repainting existing cards;
 //! * the catalogued over-capacity tilings (`girih-star-cross`, 536
 //!   distinct similarity classes in its default window — per-instance
-//!   girih strap geometry — and the AHO-COL octagon-column pair, 11 and
-//!   9 merged orbit classes) share tones by construction;
-//! * the 55 tilings that collapsed under the old key are enumerated with
+//!   girih strap geometry; the AHO-COL octagon-column pair, 9 and 11
+//!   merged orbit classes; CARD-11's spaced tricolor register, 12; and
+//!   the four DOD-RESCUE multi-class dodecagon fields, 11-16) share
+//!   tones by construction;
+//! * the 62 tilings that collapsed under the old key are enumerated with
 //!   their old vertex-count class count and their new geometric class
 //!   count, which the sweep must reproduce exactly.
 //!
@@ -162,7 +164,7 @@ fn shape_class_is_invariant_under_similarity_of_real_tiles() {
     }
 }
 
-/// The collapsed census: the 55 tilings whose distinct shapes the old
+/// The collapsed census: the 62 tilings whose distinct shapes the old
 /// vertex-count key merged, with the old key's class count and the new
 /// key's geometric class count in the default preview window (the
 /// derived pin list; re-derive with this file's sweep if the registry
@@ -170,9 +172,26 @@ fn shape_class_is_invariant_under_similarity_of_real_tiles() {
 /// same ray-line presentation) adds `ah-oct-col-50-70` (5 → 11) and
 /// `ah-oct-col-45-65` (5 → 9): the column field's 16-direction line
 /// family merges into many more orbit shapes than the checkerboard's
-/// reading of the same field (7).
-const COLLAPSED: [(&str, usize, usize); 57] = [
+/// reading of the same field (7). The CARD-11 spaced follow-up adds
+/// `ah-oct-sp-cb-50-70` (3 → 5) and `ah-oct-sp-tri-50-70-50p0001`
+/// (3 → 12); the DOD-RESCUE rescue cards add `ah-dod-5` (2 → 3) plus
+/// the four collapsing supercells (the parity and tricolor fields
+/// carry 11-16 similarity classes over 5-6 vertex-count classes).
+const COLLAPSED: [(&str, usize, usize); 62] = [
         ("ah-3col-30-45-60", 3, 4),
+        // DOD-RESCUE (interior-gated multi-class dodecagon fields, measured
+        // 2026-12-05 in this file's preview pipeline): the shallow (A)
+        // uniform's 6- and 24-gon faces share the old key's 6-gon slot, and
+        // every multi-class supercell window collapses further (the parity
+        // and tricolor fields carry 11-16 similarity classes over 5-6
+        // vertex-count classes). The four supercell cards are also
+        // over-capacity; `ah-dod-b-5` measured clean (4 shapes, 4 colors,
+        // no collapse) and appears in neither list.
+        ("ah-dod-5", 2, 3),
+        ("ah-dod-25-45", 6, 14),
+        ("ah-dod-b-25-45", 5, 16),
+        ("ah-dod-tri-25-45-65", 6, 13),
+        ("ah-dod-b-tri-20-30-45", 5, 11),
         ("ah-hsq-60-60", 3, 4),
         ("ah-oct-50-70", 5, 7),
         ("ah-oct-col-45-65", 5, 9),
@@ -237,25 +256,39 @@ const COLLAPSED: [(&str, usize, usize); 57] = [
 
 /// Tilings whose distinct shape classes exceed the 8-slot palette in
 /// the default window: sharing tones is by construction there, and the
-/// list is closed (any new over-capacity tiling fails the sweep). An
-/// over-capacity window either uses the FULL palette (`girih-star-cross`:
-/// 536 classes over all 8 slots) or is catalogued in `PALETTE_COLLISIONS`
-/// with its pinned shared count (the AHO-COL pair: 11 and 9 merged orbit
-/// classes over 5 and 4 tones — sharing is forced, 11 > 8 and 9 > 8).
-const OVER_CAPACITY: [(&str, usize); 4] = [
-    ("girih-star-cross", 536),
-    ("ah-oct-col-45-65", 9),
-    ("ah-oct-col-50-70", 11),
-    // CARD-11 spaced tricolor register: 12 merged orbit signatures in
-    // the preview window, over the 8-slot palette (measured; the
-    // checkerboard sibling is within capacity at 5).
-    ("ah-oct-sp-tri-50-70-50p0001", 12),
+/// list is closed (any new over-capacity tiling fails the sweep). Each
+/// entry pins BOTH the signature count and the number of palette slots
+/// the measured window actually reaches —
+/// `girih-star-cross` saturates all eight; the AHO-COL pair folds 11
+/// signatures onto 5 slots and 9 onto 4; CARD-11's spaced tricolor
+/// register lands 12 signatures on 6; and the DOD-RESCUE multi-class
+/// dodecagon fields reach 7-8 slots from 11-16 signatures (measured
+/// 2026-12-05 in this file's preview pipeline). Both pins are exact, so
+/// drift in either direction still fails the sweep.
+const OVER_CAPACITY: [(&str, usize, usize); 8] = [
+    ("girih-star-cross", 536, 8),
+    // AHO-COL octagon column-pair registers (9 and 11 merged orbit
+    // classes over capacity, measured folding 4 and 5 slots).
+    ("ah-oct-col-45-65", 9, 4),
+    ("ah-oct-col-50-70", 11, 5),
+    // CARD-11 spaced tricolor register: 12 merged orbit signatures
+    // over 6 engaged palette slots (the checkerboard sibling is
+    // within capacity at 5 classes / 3 tones).
+    ("ah-oct-sp-tri-50-70-50p0001", 12, 6),
+    // DOD-RESCUE (interior-gated multi-class dodecagon fields): the
+    // parity and tricolor supercells multiply the orbit-face inventory,
+    // so the preview window holds more similarity classes than the
+    // palette has slots. Counts measured in this file's preview pipeline.
+    ("ah-dod-25-45", 14, 8),
+    ("ah-dod-b-25-45", 16, 8),
+    ("ah-dod-tri-25-45-65", 13, 7),
+    ("ah-dod-b-tri-20-30-45", 11, 8),
 ];
 
 /// Tilings that share a `Shape` tone between DISTINCT shape classes —
-/// catalogued, count-pinned exceptions to the injectivity assert (for
-/// OVER-capacity cards the sharing is forced by construction and the
-/// pinned count records the measured folding). This is the only home
+/// catalogued, count-pinned exceptions to the injectivity assert (within-
+/// capacity windows only; forced over-capacity folding is pinned in
+/// `OVER_CAPACITY`). This is the only home
 /// for such a case: the 2026-12-03 re-derivation (ray-only presentation of the
 /// theta-field cards, merged ray-face orbits) shows θ-field
 /// windows whose class-by-signature slots collide — the merged vertex/edge
@@ -281,15 +314,17 @@ const OVER_CAPACITY: [(&str, usize); 4] = [
 /// and `ah-oct-85` (each 1 shared); `ah-oct-25`, `ah-oct-35`, `ah-oct-40`
 /// and `ah-oct-65` measured clean (3/3); none of the eight collapses under
 /// the old key (old = classes = 3 everywhere). The AHO-COL follow-up
-/// (octagon COLUMN pairs, same ray-line presentation) adds
-/// `ah-oct-col-50-70` (6 shared: 11 merged orbit signatures over
-/// 5 tones) and `ah-oct-col-45-65` (5 shared: 9 over 4) — both are
-/// OVER-capacity (their windows exceed the 8-slot palette), so their
-/// sharing is forced; the pinned counts record the measured folding.
+/// (octagon COLUMN pairs, same ray-line presentation) exceeds capacity
+/// at 11 and 9 merged orbit signatures: their forced folding (5 and 4
+/// engaged slots) is pinned in `OVER_CAPACITY`, not here. The CARD-11
+/// spaced follow-up adds the within-capacity checkerboard register
+/// `ah-oct-sp-cb-50-70` (5 signatures over 3 tones, 2 shared — measured,
+/// not forced); its over-capacity tricolor sibling folds to 6 engaged
+/// slots (pinned in `OVER_CAPACITY`).
 /// Closed list: any other card
 /// with a shared tone fails the sweep, and a drift of the shared count here
 /// fails too.
-const PALETTE_COLLISIONS: [(&str, usize); 18] = [
+const PALETTE_COLLISIONS: [(&str, usize); 15] = [
     ("ah-3col-30-45-60", 1),
     ("ah-col-35-60", 1),
     ("ah-col-45-60", 1),
@@ -308,16 +343,11 @@ const PALETTE_COLLISIONS: [(&str, usize); 18] = [
     ("ah-oct-55", 1),
     ("ah-oct-75", 1),
     ("ah-oct-85", 1),
-    ("ah-oct-col-45-65", 5),
-    ("ah-oct-col-50-70", 6),
     // CARD-11 spaced follow-up (extended rays over the SPACED octagon
     // grid, same ray-line presentation): `ah-oct-sp-cb-50-70` measures
-    // 5 merged orbit signatures over 3 tones (2 shared, within the
-    // 8-slot palette — measured, not forced); the over-capacity
-    // tricolor sibling `ah-oct-sp-tri-50-70-50p0001` (12 signatures)
-    // folds to 6 tones (6 shared, forced by capacity and measured).
+    // 5 merged orbit signatures over 3 tones (2 shared — measured,
+    // within the 8-slot palette, not forced).
     ("ah-oct-sp-cb-50-70", 2),
-    ("ah-oct-sp-tri-50-70-50p0001", 6),
 ];
 
 #[test]
@@ -330,37 +360,22 @@ fn shape_mode_is_injective_over_the_registry() {
         let classes = class_by_signature(&tiles);
         let old_count: std::collections::BTreeSet<_> =
             tiles.iter().map(|tile| old_vertex_class(&tile.poly)).collect();
-        let over = OVER_CAPACITY.iter().find(|(id, _)| *id == t.id());
+        let over = OVER_CAPACITY.iter().find(|(id, _, _)| *id == t.id());
         if classes.len() > old_count.len() {
             collapsed_seen += 1;
         }
-        if let Some((_, n_sigs)) = over {
+        if let Some((_, n_sigs, n_colors)) = over {
             assert_eq!(
                 classes.len(), *n_sigs,
                 "{}: over-capacity catalog pin (distinct similarity classes in window)",
                 t.id()
             );
-            let distinct_colors: std::collections::BTreeSet<_> = classes.values().collect();
-            if let Some((_, shared)) = PALETTE_COLLISIONS.iter().find(|(id, _)| *id == t.id()) {
-                // Over-capacity windows listed in PALETTE_COLLISIONS: the
-                // tone sharing is forced (more classes than the 8 slots);
-                // the pinned count is the measured folding.
-                assert_eq!(
-                    classes.len() - distinct_colors.len(),
-                    *shared,
-                    "{}: over-capacity tone-shared class count drifted from the pinned count",
-                    t.id()
-                );
-            } else {
-                // Uncatalogued over-capacity windows must use the full
-                // palette (the girih-star-cross property).
-                assert_eq!(
-                    distinct_colors.len(),
-                    paint::PALETTE.len(),
-                    "{}: over-capacity window must use the full palette",
-                    t.id()
-                );
-            }
+            assert_eq!(
+                classes.values().collect::<std::collections::BTreeSet<_>>().len(),
+                *n_colors,
+                "{}: over-capacity window's palette-slot pin drifted",
+                t.id()
+            );
             continue;
         }
         assert!(
