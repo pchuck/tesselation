@@ -1965,11 +1965,11 @@ mod tests {
         assert_eq!(tui.tabs.len(), 12, "one tab per TilingCategory::ALL entry");
         // Multi-tab membership (M76): a tiling appears in its primary
         // tab plus every secondary tab, so the tab sizes sum to the
-        // 373 memberships of the 278 registered tilings, not to 278.
+        // 375 memberships of the 280 registered tilings, not to 280.
         let total: usize = tui.tabs.iter().map(|t| t.cards.len()).sum();
-        assert_eq!(total, 373, "278 tilings carry 373 tab memberships");
+        assert_eq!(total, 375, "280 tilings carry 375 tab memberships");
         let counts: Vec<usize> = tui.tabs.iter().map(|t| t.cards.len()).collect();
-        assert_eq!(counts, vec![11, 20, 112, 17, 15, 81, 61, 8, 23, 6, 18, 1]);
+        assert_eq!(counts, vec![11, 20, 112, 17, 15, 81, 61, 8, 23, 6, 18, 3]);
     }
 
     /// Gate (a) of the M254 re-home, at the registry level: the card's
@@ -2018,8 +2018,9 @@ mod tests {
     }
 
     /// Gate (b): the new tab's contents and the tab the card left —
-    /// `Experimental` is exactly `[rosette-transform-penrose]`, the
-    /// Quasiperiodic tab no longer lists it and drops to 23.
+    /// `Experimental` is exactly the two CARD-11 spaced cards plus the
+    /// re-homed rosette (registry order), the Quasiperiodic tab no
+    /// longer lists the rosette and drops to 23.
     #[test]
     fn experimental_tab_houses_the_rehomed_rosette_card() {
         let tui = Tui::new();
@@ -2027,7 +2028,14 @@ mod tests {
         let exp = &tui.tabs[11];
         assert_eq!(exp.category, TilingCategory::Experimental);
         let ids: Vec<&str> = exp.cards.iter().map(|c| c.id).collect();
-        assert_eq!(ids, vec!["rosette-transform-penrose"]);
+        assert_eq!(
+            ids,
+            vec![
+                "ah-oct-sp-cb-50-70",
+                "ah-oct-sp-tri-50-70-50p0001",
+                "rosette-transform-penrose",
+            ]
+        );
         let qp = &tui.tabs[TilingCategory::ALL
             .iter()
             .position(|c| *c == TilingCategory::Quasiperiodic)
@@ -2156,7 +2164,7 @@ mod tests {
             ("Quasiperiodic", 23),
             ("Aperiodic", 6),
             ("Nonperiodic", 18),
-            ("Experimental", 1),
+            ("Experimental", 3),
         ] {
             assert!(
                 row0.contains(&format!("{} ({n})", label)),
@@ -3653,10 +3661,10 @@ mod tests {
         assert!(row0.contains("Uniform (11)"), "registry tabs intact: {row0}");
         assert!(row0.contains("Nonperiodic (18)"), "registry tabs intact: {row0}");
         assert!(
-            row0.contains("Experimental (1)"),
+            row0.contains("Experimental (3)"),
             "the staging registry tab must sit before the pane: {row0}"
         );
-        let exp_tab_at = row0.find("Experimental (1)").unwrap();
+        let exp_tab_at = row0.find("Experimental (3)").unwrap();
         let pane_at = row0.find("EXPERIMENTAL PANE (18)").unwrap();
         assert!(
             exp_tab_at < pane_at,

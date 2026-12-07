@@ -347,7 +347,12 @@ pub fn islamic_section_key(card: &CardMeta) -> &'static str {
         | Some("Hankin θ-field (hexagon + complementary square)")
         | Some("Hankin θ-field (orthogonal octagon grid, extended rays)")
         | Some("Hankin θ-field (octagon checkerboard, extended rays)")
-        | Some("Hankin θ-field (octagon column pairs, extended rays)") => HANKIN,
+        | Some("Hankin θ-field (octagon column pairs, extended rays)")
+        // The CARD-11 spaced-grid cards (extended rays crossing the
+        // interstitial gap bands of the spaced 4.8.8 grid): the
+        // checkerboard register and the tricolor-kernel register.
+        | Some("Hankin θ-field (spaced octagon checkerboard, extended rays)")
+        | Some("Hankin θ-field (spaced octagon tricolor kernel, extended rays)") => HANKIN,
         // §4 Najm — the named najm templates (the [p,q]-substrate motif
         // variant is caught by the guard above).
         Some("Najm template") => NAJM,
@@ -542,7 +547,9 @@ fn description_fragment(c: &CardMeta) -> String {
 /// category whose cards are wallpaper tilings); they are `None` for the
 /// nonperiodic world (quasiperiodic / aperiodic / nonperiodic), whose
 /// generators report `P1` / `None` as a "not a wallpaper tiling"
-/// placeholder, not as a claim of p1 symmetry.
+/// placeholder, not as a claim of p1 symmetry. The Experimental staging
+/// tab is decided per card: a real reported wallpaper group is
+/// surfaced, the P1 placeholder is not (see [`card_meta_with`]).
 pub fn card_meta(t: &dyn Tiling) -> CardMeta {
     card_meta_with(t, TilingClass::EMPTY)
 }
@@ -564,7 +571,14 @@ pub fn card_meta_with(t: &dyn Tiling, class: TilingClass) -> CardMeta {
             | TilingCategory::Isohedral
             | TilingCategory::Islamic
             | TilingCategory::Arrangements
-    );
+    ) || (t.category() == TilingCategory::Experimental
+        // The Experimental staging tab is heterogeneous (wallpaper and
+        // nonperiodic works share it), so the category alone cannot
+        // decide: surface the group only when the generator reports a
+        // real wallpaper group, never the P1 "not a wallpaper tiling"
+        // placeholder (the M254 rosette reports P1 and keeps its
+        // class-based symmetry line).
+        && result.symmetry.group != WallpaperGroup::P1);
     CardMeta {
         id: t.id(),
         name: t.name(),

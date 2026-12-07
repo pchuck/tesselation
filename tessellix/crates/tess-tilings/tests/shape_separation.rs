@@ -171,12 +171,18 @@ fn shape_class_is_invariant_under_similarity_of_real_tiles() {
 /// `ah-oct-col-45-65` (5 → 9): the column field's 16-direction line
 /// family merges into many more orbit shapes than the checkerboard's
 /// reading of the same field (7).
-const COLLAPSED: [(&str, usize, usize); 55] = [
+const COLLAPSED: [(&str, usize, usize); 57] = [
         ("ah-3col-30-45-60", 3, 4),
         ("ah-hsq-60-60", 3, 4),
         ("ah-oct-50-70", 5, 7),
         ("ah-oct-col-45-65", 5, 9),
         ("ah-oct-col-50-70", 5, 11),
+        // CARD-11 spaced follow-up: the ray-only presentation over the
+        // spaced grid merges the vertex-count classes to 3 (same
+        // collapse the θ-field family shows); geometric classes 5 (cb,
+        // within capacity) and 12 (tri, over capacity) — measured.
+        ("ah-oct-sp-cb-50-70", 3, 5),
+        ("ah-oct-sp-tri-50-70-50p0001", 3, 12),
         ("ah-3col-45-60-67p5", 2, 4),
         ("ah-check-20-80", 2, 3),
         ("ah-check-45-60", 2, 3),
@@ -236,10 +242,14 @@ const COLLAPSED: [(&str, usize, usize); 55] = [
 /// 536 classes over all 8 slots) or is catalogued in `PALETTE_COLLISIONS`
 /// with its pinned shared count (the AHO-COL pair: 11 and 9 merged orbit
 /// classes over 5 and 4 tones — sharing is forced, 11 > 8 and 9 > 8).
-const OVER_CAPACITY: [(&str, usize); 3] = [
+const OVER_CAPACITY: [(&str, usize); 4] = [
     ("girih-star-cross", 536),
     ("ah-oct-col-45-65", 9),
     ("ah-oct-col-50-70", 11),
+    // CARD-11 spaced tricolor register: 12 merged orbit signatures in
+    // the preview window, over the 8-slot palette (measured; the
+    // checkerboard sibling is within capacity at 5).
+    ("ah-oct-sp-tri-50-70-50p0001", 12),
 ];
 
 /// Tilings that share a `Shape` tone between DISTINCT shape classes —
@@ -279,7 +289,7 @@ const OVER_CAPACITY: [(&str, usize); 3] = [
 /// Closed list: any other card
 /// with a shared tone fails the sweep, and a drift of the shared count here
 /// fails too.
-const PALETTE_COLLISIONS: [(&str, usize); 16] = [
+const PALETTE_COLLISIONS: [(&str, usize); 18] = [
     ("ah-3col-30-45-60", 1),
     ("ah-col-35-60", 1),
     ("ah-col-45-60", 1),
@@ -300,6 +310,14 @@ const PALETTE_COLLISIONS: [(&str, usize); 16] = [
     ("ah-oct-85", 1),
     ("ah-oct-col-45-65", 5),
     ("ah-oct-col-50-70", 6),
+    // CARD-11 spaced follow-up (extended rays over the SPACED octagon
+    // grid, same ray-line presentation): `ah-oct-sp-cb-50-70` measures
+    // 5 merged orbit signatures over 3 tones (2 shared, within the
+    // 8-slot palette — measured, not forced); the over-capacity
+    // tricolor sibling `ah-oct-sp-tri-50-70-50p0001` (12 signatures)
+    // folds to 6 tones (6 shared, forced by capacity and measured).
+    ("ah-oct-sp-cb-50-70", 2),
+    ("ah-oct-sp-tri-50-70-50p0001", 6),
 ];
 
 #[test]

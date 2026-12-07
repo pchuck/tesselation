@@ -5,10 +5,10 @@ M76 restructured the browse gallery into ten tabs
 tab was added for the Kaplan IH instances, twelve since 2026-11-29, when
 the Experimental staging tab joined —: **Uniform** (11) · **Two-Uniform** (20) ·
 **Duals & variants** (112) · **Wallpaper** (17) · **Pentagon
-Types** (15) · **Isohedral** (81) · **Islamic** (59) · **Bonds & dissections** (8) ·
+Types** (15) · **Isohedral** (81) · **Islamic** (61) · **Bonds & dissections** (8) ·
 **Quasiperiodic** (23) · **Aperiodic** (6) · **Nonperiodic** (18) ·
-**Experimental** (1) —
-373 memberships over the 278 implemented tilings; the 95 extra are
+**Experimental** (3) —
+375 memberships over the 280 implemented tilings; the 95 extra are
 secondary memberships. (Counts at this commit; the per-tab figures
 are pinned by `registry_groups_are_complete_and_canonically_ordered`.)
 
@@ -17,7 +17,10 @@ are pinned by `registry_groups_are_complete_and_canonically_ordered`.)
   placement is under review — currently `rosette-transform-penrose`
   (moved from Quasiperiodic; its `Islamic` + `Quasiperiodic` *family*
   tag and its module location are unchanged, so the family docs and the
-  islamic-family census still count it). A registry category, listed in
+  islamic-family census still count it) plus the two CARD-11 spaced
+  cards `ah-oct-sp-cb-50-70` / `ah-oct-sp-tri-50-70-50p0001`
+  (Experimental-primary from birth, Islamic-*family* members via
+  classify, unproven pending user evaluation). A registry category, listed in
   `TilingCategory::ALL` after `Nonperiodic` and rendered as any other
   tab; **not** the TUI's trailing `EXPERIMENTAL` pane (M253), which is a
   curated table of unregistered design configurations and adds no card.
