@@ -1376,6 +1376,17 @@ fn render_dual_overlay(
     Ok((svg, dual_result.tiles.len()))
 }
 
+/// Process-level export registry cache (M304): export helpers in tests call the
+/// export route hundreds of times. `Registry::new()` materializes every card
+/// factory (~110 s user at the dod tip) while the export geometry itself costs
+/// ~1 s, so rebuilding the registry per call dominates test wall. The registry
+/// is immutable after construction; one shared instance is safe (all `Tiling`
+/// impls are `Send + Sync`).
+fn export_registry() -> &'static tess_core::Registry {
+    static EXPORT_REGISTRY: std::sync::OnceLock<tess_core::Registry> = std::sync::OnceLock::new();
+    EXPORT_REGISTRY.get_or_init(tess_tilings::registry)
+}
+
 fn export(args: &[String]) -> Result<(), String> {
     let a = parse_export(args)?;
 
@@ -1415,7 +1426,7 @@ fn export(args: &[String]) -> Result<(), String> {
         return Ok(());
     }
 
-    let registry = tess_tilings::registry();
+    let registry = export_registry();
     let tiling = registry
         .get(&a.tiling)
         .ok_or_else(|| format!("unknown tiling: {}", a.tiling))?;
