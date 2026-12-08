@@ -3190,3 +3190,38 @@ TUI SVG export sanity-checked (43 tilings, 271 tests).
   landing insurance; every excluded suite is named there. Protocol: workers run `make check`
   + `make fast-gate` (+ family smoke when geometry is touched) before reporting; the
   orchestrator runs the same on each rebased tip; full insurance remains per landing batch.
+- 2026-12-07 — **M306: θ-field register consolidation — 22 baked angle registers into 5 parametric cards (strong tier; registry 286→269, memberships 381→364, Islamic tab 67→50, docs 286→269).**
+  USER DIRECTIVE 2026-12-06: the θ-field families' baked-in angle registers become five
+  parametric cards whose contact/field angles are editable Float parameters. New
+  `families/islamic/ah_param.rs`: `AhParamCard` carries an angle builder, a per-angle cell cache
+  (cap 32, key = angle bit patterns, refusal sentinels cached too) and a `Tiling` impl that
+  delegates to a `LatticeTiling` carrying exactly the cells the register card baked — retained
+  defaults render byte-identically. Merged cards (params after the scale/rotation pair):
+  `ah-oct-25` θ 25..85 step 5 default 25 (absorbs `ah-oct-30..85`), `ah-oct-k70` θK 70..80 step 10
+  (absorbs `ah-oct-k80`), `ah-oct-col-50-70` θa/θb 0..90 step 5 default 50/70 (absorbs
+  `ah-oct-col-45-65`), `ah-hsq-60-60` θK_hex/θK_sq 0..90 default 60/60 (absorbs `ah-hsq-60-90`),
+  `ah-check-45-60` θK_island/θK_ring 0..90 default 45/60 (absorbs `ah-check-30-60`,
+  `ah-check-20-80`). 17 ids removed; the builders call the SAME measured engine entries
+  (`cells_for_angle` / `cells_for_angle_shallow` / `col::cells` / `cells_for_angles`), so every
+  removed register's geometry stays reachable at grid angles — proved by 480×480 byte+FNV
+  reproduction of all 17 registers and byte-identical retained defaults. Refusal contract: a
+  non-closing angle answers `tiles=[]`, `periodic=Some(lattice)`, message `"θ-field register
+  refused closure at this angle — measured registers only; see doc"`; engine `assert!` panics
+  are caught under the build serialiser; values are read-clamped and non-finite input falls back
+  to the default. MEASURED REFUSAL SURFACE (2026-12-07): oct and Kaplan close across their whole
+  declared range; the column card closes only at (50,70) (45,65) (55,70) (30,80) and refuses at
+  (0,0) (15,45) (20,80) (50,65) (60,60) (70,70) (90,0) (90,90); the orthogonal-hexagon card
+  closes iff θK_hex ≤ 70° at any square angle (full 361-pair grid); the checkerboard closes
+  everywhere — the earlier "(90,90) refuses" claim was measured FALSE, and the doc/code wording
+  is corrected to that. Docs: 5 retained per-card docs rewritten (H1 == registered name,
+  Parameters section, reproduction claims, measured coverage), 17 docs deleted, family doc
+  re-counted to 59. VERIFICATION: 8 kits green, 90 tests (12/12/14/10/11/10/11/10, exit 0 —
+  judge by exit, not wall; log `.scratch/ah-param/kit-runs.txt`); 15 new lib coverage-trio tests
+  green; `cargo check --workspace --all-targets` 0 warnings, 0 errors; `hankin.rs` md5
+  `e88a7030e7ef732e19b23403420de286` unchanged; `tess-core --lib` 244 green. `make fast-gate`
+  and `FAST_DOCS=1` failures were ALL census-owned pins (registry tab 67→50, memberships
+  381→364, README census, docs metadata 286→269, scope gate's removed `ah-check-30-60`,
+  NEVER_CLEAN 72→55) and remain follow-ups of the census/pane landing (shape_separation closed
+  lists drop the 2 removed COLLAPSED rows and 8 inert PALETTE_COLLISIONS + 1 OVER_CAPACITY row;
+  8 pane entries render removed registers and need `--param` re-pointing). Full report:
+  `.scratch/ah-param/REPORT.md`.

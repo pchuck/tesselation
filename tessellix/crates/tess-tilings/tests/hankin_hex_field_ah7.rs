@@ -1,7 +1,16 @@
-//! AH-7 kit test — the "accuracy" / honesty gate for the three registered
-//! checkerboard cards (`ah-check-30-60`, `ah-check-45-60`, `ah-check-20-80`)
-//! (Hankin theta-field tricolor two-tone checkerboard, 6³, the (m+2n) mod 3
-//! tricoloring with class 0 → θa islands, classes 1,2 → θb, δ = 0).
+//! AH-7 kit test — the "accuracy" / honesty gate for the merged parametric
+//! checkerboard card `ah-check-45-60` (defaults θK 45°/60°; module
+//! `ah_param` over the measured builders of `hankin_hex_field_ah7`) —
+//! Hankin theta-field tricolor two-tone checkerboard, 6³, the (m+2n) mod 3
+//! tricoloring with class 0 → θa islands, classes 1,2 → θb, δ = 0.
+//!
+//! The 2026-12-06 consolidation merged the three checkerboard registers
+//! (`ah-check-30-60`, `ah-check-45-60`, `ah-check-20-80`) into ONE card with
+//! editable island/ring Kaplan angles (`theta_k_island`, `theta_k_ring`).
+//! Every removed register stays reachable at its parameter pair: the id →
+//! angle table below is the former register set and gate (d) pins each
+//! register's landed bytes/FNV **through the card's parameters** (measured
+//! 2026-12-07: all three reproduce exactly).
 //!
 //! What this pins (all gates are live; none is optional). The presentation is
 //! the RAY-ONLY one (substrate suppression, user directive 2026-12-02): the
@@ -31,11 +40,17 @@
 //!   island-involving same-θ adjacencies). Structural facts + the merged
 //!   cell census (faces per card, min area/angle, core-face vertex counts)
 //!   are recorded.
-//! - **(d) Determinism.** Two renders through the exact CLI plain-export
-//!   route (`main.rs`
+//! - **(d) Determinism + register reachability.** Two renders through the
+//!   exact CLI plain-export route (`main.rs`
 //!   `render_svg_with_walls_orbits_aperiodic_marks_insets`, region 480×480 @
 //!   scale 1.0) are byte-identical, and the byte length and FNV-1a-64 (the
-//!   pane's digest convention) are pinned.
+//!   pane's digest convention) are pinned to all three landed registers,
+//!   produced through the merged card's `theta_k_*` parameters.
+//! - **(f) Registration + parameter surface.** Exact id and name, the
+//!   `theta_k_island`/`theta_k_ring` specs (bounds/step/defaults/labels,
+//!   declared after scale and rotation), sensitivity across the angle
+//!   square, bound clamping and non-finite fallback, the honest refusal
+//!   contract, and cache behavior.
 //! - **(e) Distinctness matrix.** Biggest-pairwise-difference of the 480×480
 //!   engine rasters: the 3 checkerboard cards mutually (3 pairs), vs the
 //!   `ah-col-*` column cards (ah-col-20-80, ah-col-35-60, ah-col-45-60,
@@ -46,14 +61,24 @@
 
 use tess_core::Tiling;
 use tess_core::geometry::{BBox, Vec2};
-use tess_core::params::{ParamSet, ParamValue};
+use tess_core::params::{ParamKind, ParamSet, ParamValue};
 use tess_core::tiling::{Query, Tile};
 use tess_core::view::ColorMode;
 use tess_tilings::lattice::{ROTATION_ID, SCALE_ID};
+use tess_tilings::families::islamic::ah_param::{
+    self, REFUSAL_MESSAGE, THETA_K_ISLAND_ID, THETA_K_RING_ID,
+};
 use tess_tilings::families::islamic::hankin_hex_field_ah7::{
     cells_for_angles, uniform_baseline, SQ3, THETA_K_20_80, THETA_K_30_60, THETA_K_45_60, LATTICE,
 };
 
+/// The merged card (2026-12-06 consolidation) that serves every route in
+/// this kit.
+const MERGED_CARD: &str = "ah-check-45-60";
+
+/// The former register ids and their (island θK, ring θK) pairs — the grid
+/// values of the merged card's two angle parameters. The ids are kept as
+/// labels/routes: `tiles_480` serves each through the card at its pair.
 const CARRIER_IDS: [&str; 3] = ["ah-check-30-60", "ah-check-45-60", "ah-check-20-80"];
 const THETA_K_OF_CARD: [(&str, [f64; 2]); 3] = [
     ("ah-check-30-60", THETA_K_30_60),
@@ -79,20 +104,35 @@ fn region_480() -> BBox {
     BBox::new(Vec2::new(-10.0, -10.0), Vec2::new(10.0, 10.0))
 }
 
-fn params_default(id: &str) -> ParamSet {
-    let registry = tess_tilings::registry();
-    let tiling = registry.get(id).expect("checkerboard card registered");
+fn base_params(tiling: &dyn Tiling) -> ParamSet {
     let mut params = ParamSet::default_for(tiling.params());
     params.set(SCALE_ID, ParamValue::Float(1.0));
     params.set(ROTATION_ID, ParamValue::Angle(0.0));
     params
 }
 
+/// The route for one id: a former checkerboard register goes through the
+/// merged parametric card at its (island θK, ring θK) pair (digest-identical
+/// to the removed register — gate (d)); any other id (a comparator card)
+/// goes through the registry at its own defaults.
 fn tiles_480(id: &str) -> tess_core::TilingResult {
     let registry = tess_tilings::registry();
-    let tiling = registry.get(id).expect("checkerboard card registered");
-    let params = params_default(id);
     let r = region_480();
+    let (tiling, params) = match THETA_K_OF_CARD.iter().find(|(c, _)| *c == id) {
+        Some((_, [island, ring])) => {
+            let t = registry
+                .get(MERGED_CARD)
+                .expect("merged parametric checkerboard card registered");
+            let mut p = base_params(t);
+            p.set(THETA_K_ISLAND_ID, ParamValue::Float(*island));
+            p.set(THETA_K_RING_ID, ParamValue::Float(*ring));
+            (t, p)
+        }
+        None => {
+            let t = registry.get(id).expect("card registered");
+            (t, base_params(t))
+        }
+    };
     let res = tiling.generate(&params, &Query { region: r });
     assert!(
         res.message.is_none(),
@@ -599,4 +639,218 @@ fn distinctness_matrix() {
         }
     }
     eprintln!("uniform-pair min {uni_min:.4} ({uni_min_cmp})");
+}
+
+// ---------------------------------------------------------------------------
+// (f) Parameter surface of the merged checkerboard card (2026-12-06
+//     consolidation).
+// ---------------------------------------------------------------------------
+
+/// A small window: the arrangement is a full-plane build, an 8×8 view
+/// exercises the same cells at a fraction of the render cost (a check
+/// build is ~0.2-0.3 s at this size — probe `tmp_ah_timing`, 2026-12-07).
+fn region_small() -> BBox {
+    BBox::new(Vec2::new(-4.0, -4.0), Vec2::new(4.0, 4.0))
+}
+
+/// One card-level query (direct card construction — no registry, so the
+/// parameter gates stay cheap).
+fn query_check(
+    t: &ah_param::AhParamCard,
+    island: f64,
+    ring: f64,
+) -> tess_core::TilingResult {
+    let mut params = ParamSet::default_for(t.params());
+    params.set(SCALE_ID, ParamValue::Float(1.0));
+    params.set(ROTATION_ID, ParamValue::Angle(0.0));
+    params.set(THETA_K_ISLAND_ID, ParamValue::Float(island));
+    params.set(THETA_K_RING_ID, ParamValue::Float(ring));
+    t.generate(&params, &Query { region: region_small() })
+}
+
+/// Geometry digest of a tile set (quantized vertices, FNV-1a-64).
+fn tiles_digest(tiles: &[Tile]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for t in tiles {
+        h ^= tiles.len() as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        for p in &t.poly.pts {
+            for v in [p.x, p.y] {
+                h ^= (v * 1e9).round() as i64 as u64;
+                h = h.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        }
+    }
+    h
+}
+
+#[test]
+fn card_registered_with_exact_name() {
+    let registry = tess_tilings::registry();
+    let t = registry
+        .get(MERGED_CARD)
+        .expect("ah-check-45-60 not registered");
+    assert_eq!(
+        t.name(),
+        "Hankin θ-field tricolor two-tone checkerboard (6³, parametric θK pair, defaults 45°/60°)",
+        "ah-check-45-60: registry name drifted"
+    );
+    // The 2026-12-06 consolidation removed the other two checkerboard
+    // registers; their geometry is this card at (30, 60) and (20, 80),
+    // digest-pinned in gate (d).
+    for id in ["ah-check-30-60", "ah-check-20-80"] {
+        assert!(
+            registry.get(id).is_none(),
+            "{id}: removed register must not be registered"
+        );
+    }
+}
+
+#[test]
+fn theta_k_pair_spec_is_declared_after_scale_and_rotation() {
+    let card = ah_param::ah_check_45_60();
+    let ids: Vec<&str> = card.params().iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        ["scale", "rotation", "theta_k_island", "theta_k_ring"],
+        "spec order: scale, rotation, then the two angle parameters"
+    );
+    for (id, label, default) in [
+        (THETA_K_ISLAND_ID, "island θK (deg)", 45.0f64),
+        (THETA_K_RING_ID, "ring θK (deg)", 60.0),
+    ] {
+        let spec = card.params().iter().find(|s| s.id == id).expect("spec");
+        assert_eq!(spec.label, label, "{id}: label drifted");
+        match spec.kind {
+            ParamKind::Float {
+                min,
+                max,
+                step,
+                default: d,
+            } => {
+                assert!(
+                    (min - 0.0).abs() < 1e-12 && (max - 90.0).abs() < 1e-12,
+                    "{id}: range {min}..{max} ≠ 0..90"
+                );
+                assert!((step - 5.0).abs() < 1e-12, "{id}: step {step} ≠ 5");
+                assert!(
+                    (d - default).abs() < 1e-12,
+                    "{id}: default {d} ≠ {default} (the landed register)"
+                );
+            }
+            other => panic!("{id} spec is {other:?}, not Float"),
+        }
+    }
+}
+
+#[test]
+fn param_sensitivity_and_refusal() {
+    let card = ah_param::ah_check_45_60();
+
+    // The three landed register pairs close with distinct geometry (the
+    // consolidation did not collapse them onto one ornament).
+    let mut seen: Vec<([f64; 2], u64)> = Vec::new();
+    for (label, pair) in [
+        ("ah-check-30-60", THETA_K_30_60),
+        ("ah-check-45-60", THETA_K_45_60),
+        ("ah-check-20-80", THETA_K_20_80),
+    ] {
+        let res = query_check(&card, pair[0], pair[1]);
+        assert!(
+            res.message.is_none(),
+            "{label} ({pair:?}): the landed register must close, got {:?}",
+            res.message
+        );
+        let d = tiles_digest(&res.tiles);
+        if let Some((prev, _)) = seen.iter().find(|(_, p)| *p == d) {
+            panic!("{label} ({pair:?}) reproduces the digest of {prev:?}");
+        }
+        seen.push((pair, d));
+    }
+
+    // The surface is genuinely editable: an off-register pair also closes,
+    // with its own digest (measured 2026-12-07: (60, 60)).
+    let off = query_check(&card, 60.0, 60.0);
+    assert!(off.message.is_none(), "(60, 60): {:?}", off.message);
+    let d = tiles_digest(&off.tiles);
+    for (pair, prev) in &seen {
+        assert_ne!(d, *prev, "(60, 60) collapses onto {pair:?}");
+    }
+
+    // Bound clamping (`ParamSet::float` does not clamp; the card does) and
+    // the non-finite fallback to the spec defaults (45°/60°).
+    let d_def = tiles_digest(&query_check(&card, 45.0, 60.0).tiles);
+    assert_eq!(
+        tiles_digest(&query_check(&card, -30.0, -30.0).tiles),
+        tiles_digest(&query_check(&card, 0.0, 0.0).tiles),
+        "out-of-range low values must clamp to the 0° edge"
+    );
+    assert_eq!(
+        tiles_digest(&query_check(&card, 400.0, 400.0).tiles),
+        tiles_digest(&query_check(&card, 90.0, 90.0).tiles),
+        "out-of-range high values must clamp to the 90° edge"
+    );
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert_eq!(
+            tiles_digest(&query_check(&card, bad, bad).tiles),
+            d_def,
+            "non-finite θK = {bad} must fall back to the spec defaults 45°/60°"
+        );
+    }
+
+    // Refusal message constant (the honest text the card answers with where
+    // the closure gate trips — pinned live on the column card, kit
+    // `hankin_oct_field_col`).
+    assert_eq!(
+        REFUSAL_MESSAGE,
+        "θ-field register refused closure at this angle — measured registers only; see doc",
+        "the named refusal message drifted"
+    );
+}
+
+#[test]
+fn never_panics_over_a_coarse_angle_grid() {
+    // A coarse sweep of the angle square, including the edges, the
+    // diagonals and non-finite input: every query answers (tiles, no
+    // message) or (zero tiles, the named message, the lattice) — the
+    // engine's closure panic never escapes the card.
+    let card = ah_param::ah_check_45_60();
+    let mut pairs: Vec<(f64, f64)> = Vec::new();
+    for a in [0.0f64, 15.0, 20.0, 30.0, 45.0, 60.0, 75.0, 90.0] {
+        for b in [0.0f64, 20.0, 45.0, 60.0, 90.0] {
+            pairs.push((a, b));
+        }
+    }
+    pairs.push((f64::NAN, 45.0));
+    pairs.push((30.0, f64::NEG_INFINITY));
+    for (a, b) in pairs {
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            query_check(&card, a, b)
+        }))
+        .unwrap_or_else(|_| panic!("({a}, {b}): the card let a panic escape"));
+        match &res.message {
+            None => assert!(!res.tiles.is_empty(), "({a}, {b}): closed with no tiles"),
+            Some(m) => {
+                assert_eq!(*m, REFUSAL_MESSAGE, "({a}, {b}): unnamed refusal");
+                assert!(res.tiles.is_empty(), "({a}, {b}): refusal with tiles");
+                assert!(res.periodic.is_some(), "({a}, {b}): lattice lost");
+            }
+        }
+    }
+}
+
+#[test]
+fn angle_cache_builds_once_per_pair() {
+    let card = ah_param::ah_check_45_60();
+    assert_eq!(card.cache_len(), 0, "fresh card has an empty cache");
+    query_check(&card, 30.0, 60.0);
+    assert_eq!(card.cache_len(), 1, "first build caches one angle pair");
+    query_check(&card, 30.0, 60.0);
+    assert_eq!(card.cache_len(), 1, "a repeated pair must not rebuild");
+    query_check(&card, 20.0, 80.0);
+    assert_eq!(card.cache_len(), 2, "a new pair adds one entry");
+    let a = tiles_digest(&query_check(&card, 20.0, 80.0).tiles);
+    let fresh = ah_param::ah_check_45_60();
+    let b = tiles_digest(&query_check(&fresh, 20.0, 80.0).tiles);
+    assert_eq!(a, b, "the cached render differs from a fresh build");
 }

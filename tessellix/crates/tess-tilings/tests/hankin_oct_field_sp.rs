@@ -63,7 +63,7 @@
 //!     candidate scans miss.
 
 use tess_core::geometry::{BBox, Vec2};
-use tess_core::params::{ParamSet, ParamValue};
+use tess_core::params::{ParamId, ParamSet, ParamValue};
 use tess_core::strapwork::{Decoration, plan_decoration, walls};
 use tess_core::tiling::{Query, Tile};
 use tess_core::view::ColorMode;
@@ -99,6 +99,25 @@ fn registry_tiles(id: &str) -> Vec<Tile> {
     let registry = registry();
     let tiling = registry.get(id).expect("card registered");
     tiles_of(tiling)
+}
+
+/// The former register `ah-oct-col-45-65` (removed 2026-12-06) is now
+/// reachable on the merged parametric column card: tiles of
+/// `ah-oct-col-50-70` at θa = 45°, θb = 65° — identical geometry.
+fn col_tiles_at(theta_a: f64, theta_b: f64) -> Vec<Tile> {
+    let registry = registry();
+    let tiling = registry
+        .get("ah-oct-col-50-70")
+        .expect("merged parametric column card registered");
+    let mut params = ParamSet::default_for(tiling.params());
+    params.set(SCALE_ID, ParamValue::Float(1.0));
+    params.set(ROTATION_ID, ParamValue::Angle(0.0));
+    params.set(ParamId::new("theta_a"), ParamValue::Float(theta_a));
+    params.set(ParamId::new("theta_b"), ParamValue::Float(theta_b));
+    let r = region_480();
+    let res = tiling.generate(&params, &Query { region: r });
+    assert!(res.message.is_none(), "refused at (θa, θb) = ({theta_a}, {theta_b})");
+    res.tiles
 }
 
 /// The pane's render through the EXACT CLI plain-export route.
@@ -568,22 +587,25 @@ fn spaced_distinctness_matrix() {
     let spcb = raster_rgb(&registry_tiles("ah-oct-sp-cb-50-70"), &r);
     let sptri = raster_rgb(&registry_tiles("ah-oct-sp-tri-50-70-50p0001"), &r);
     let landed = raster_rgb(&registry_tiles("ah-oct-50-70"), &r);
-    let col = raster_rgb(&registry_tiles("ah-oct-col-45-65"), &r);
+    let col = raster_rgb(&col_tiles_at(45.0, 65.0), &r);
 
     let f_pair = diff_fraction(&spcb, &sptri);
     let f_cb = diff_fraction(&spcb, &landed);
     let f_tri = diff_fraction(&sptri, &landed);
     let f_col = diff_fraction(&spcb, &col);
     eprintln!(
-        "spcb vs sptri {f_pair:.4}  spcb vs landed {f_cb:.4}  sptri vs landed {f_tri:.4}  spcb vs col45-65 {f_col:.4}"
+        "spcb vs sptri {f_pair:.4}  spcb vs landed {f_cb:.4}  sptri vs landed {f_tri:.4}  spcb vs col@45/65 {f_col:.4}"
     );
     // Measured (run-3): 0.8551 / 0.9308 / 0.9254 / 0.9-ish — the spaced
-    // cards are genuine new ornaments, not re-basings. Floor 0.2.
+    // cards are genuine new ornaments, not re-basings. Floor 0.2. The
+    // col comparison renders the merged parametric column card at
+    // (θa, θb) = (45°, 65°) — the removed `ah-oct-col-45-65` register's
+    // exact geometry, so the measured floor carries over unchanged.
     for (name, f) in [
         ("sp-cb vs sp-tri", f_pair),
         ("sp-cb vs landed cb(50,70)", f_cb),
         ("sp-tri vs landed cb(50,70)", f_tri),
-        ("sp-cb vs ah-oct-col-45-65", f_col),
+        ("sp-cb vs column card @45/65 (old ah-oct-col-45-65)", f_col),
     ] {
         assert!(f > 0.2, "{name} only {f:.4} (floor 0.2)");
     }

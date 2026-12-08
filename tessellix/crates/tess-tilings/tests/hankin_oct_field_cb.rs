@@ -2,7 +2,10 @@
 //! card (extended-ray Hankin θ-field on the octagon CHECKERBOARD, module
 //! `hankin_oct_field_cb`, engine entry [`hankin::build_cells_ray_lines`]),
 //! plus closure + determinism coverage for the two higher uniform
-//! registers `ah-oct-70` / `ah-oct-80` (module `hankin_oct_field`).
+//! the two former higher uniform registers `ah-oct-70` / `ah-oct-80`,
+//! reachable (2026-12-06 consolidation) as the parametric card
+//! `ah-oct-25` at θ = 70°/80° (`theta` parameter, module `ah_param` over
+//! the measured builders of `hankin_oct_field`).
 //!
 //! The checkerboard: the 4.8.8 octagon grid two-colored by `(m + n) mod 2`
 //! on its bipartite axis-edge adjacency, on the parity period cell
@@ -36,7 +39,7 @@
 //! - **(h) Registration.** exact ids and names.
 
 use tess_core::geometry::{BBox, Vec2};
-use tess_core::params::{ParamSet, ParamValue};
+use tess_core::params::{ParamId, ParamSet, ParamValue};
 use tess_core::strapwork::{Decoration, plan_decoration, walls};
 use tess_core::tiling::{Query, Tile};
 use tess_core::view::ColorMode;
@@ -71,12 +74,28 @@ fn registry_tiles(id: &str) -> Vec<Tile> {
     tiles_of(tiling)
 }
 
-/// The pane's render through the EXACT CLI plain-export route.
-fn bare_render(id: &str) -> String {
-    let tiles = registry_tiles(id);
+/// The merged parametric uniform card (2026-12-06 consolidation of the
+/// 13 uniform registers): tiles of `ah-oct-25` at engine field angle
+/// `theta` — geometry bit-identical to the removed register of that θe.
+fn tiles_at_theta(theta_e: f64) -> Vec<Tile> {
+    let registry = tess_tilings::registry();
+    let tiling = registry
+        .get("ah-oct-25")
+        .expect("merged parametric card registered");
+    let mut params = ParamSet::default_for(tiling.params());
+    params.set(SCALE_ID, ParamValue::Float(1.0));
+    params.set(ROTATION_ID, ParamValue::Angle(0.0));
+    params.set(ParamId::new("theta"), ParamValue::Float(theta_e));
+    let r = region_480();
+    let res = tiling.generate(&params, &Query { region: r });
+    assert!(res.message.is_none(), "refused at θ = {theta_e}");
+    res.tiles
+}
+
+fn render_plain(tiles: &[Tile]) -> String {
     let r = region_480();
     tess_core::svg::render_svg_with_walls_orbits_aperiodic_marks_insets(
-        &tiles,
+        tiles,
         &r,
         ColorMode::Pattern,
         &[],
@@ -91,6 +110,16 @@ fn bare_render(id: &str) -> String {
         None,
         None,
     )
+}
+
+/// The pane's render through the EXACT CLI plain-export route.
+fn bare_render(id: &str) -> String {
+    render_plain(&registry_tiles(id))
+}
+
+/// The plain-export route on the merged uniform card at `theta`.
+fn bare_render_theta(theta_e: f64) -> String {
+    render_plain(&tiles_at_theta(theta_e))
 }
 
 /// The pane's FNV-1a-64 convention.
@@ -320,21 +349,22 @@ fn checkerboard_interior_angle_census_carries_the_arm_gaps() {
 }
 
 // ---------------------------------------------------------------------------
-// Uniform sisters: the two higher registers close with a complete pairing
-// (six orbit faces, Σ = |det|) on the PRIMITIVE lattice.
+// Uniform sisters: the two former higher registers (now the merged
+// parametric card's grid angles θe = 70°/80°) close with a complete
+// pairing (six orbit faces, Σ = |det|) on the PRIMITIVE lattice.
 // ---------------------------------------------------------------------------
 
 #[test]
 fn uniform_sisters_close_completely() {
     let det = L * L;
-    for (id, th) in [("ah-oct-70", 70.0f64), ("ah-oct-80", 80.0)] {
+    for (label, th) in [("θe 70° (old ah-oct-70)", 70.0f64), ("θe 80° (old ah-oct-80)", 80.0)] {
         let (cells, report) = cells_for_angle(th);
-        assert!(report.complete, "{id}: pairing not COMPLETE");
-        assert_eq!(cells.len(), 6, "{id}: expected 6 orbit faces");
+        assert!(report.complete, "{label}: pairing not COMPLETE");
+        assert_eq!(cells.len(), 6, "{label}: expected 6 orbit faces");
         let sum: f64 = cells.iter().map(|c| shoelace(&c.poly.pts)).sum();
         assert!(
             (sum - det).abs() <= 1e-12 * det,
-            "{id}: Σ {sum} ≠ |det| {det}"
+            "{label}: Σ {sum} ≠ |det| {det}"
         );
     }
 }
@@ -346,28 +376,36 @@ fn uniform_sisters_close_completely() {
 #[test]
 fn cards_refuse_delta60_fill() {
     let region = BBox::new(Vec2::new(-5.0, -5.0), Vec2::new(5.0, 5.0));
-    for id in ["ah-oct-70", "ah-oct-80", "ah-oct-50-70"] {
+    let cases = [
+        ("ah-oct-25@θ70", "ah-oct-25", Some(70.0f64)),
+        ("ah-oct-25@θ80", "ah-oct-25", Some(80.0)),
+        ("ah-oct-50-70", "ah-oct-50-70", None),
+    ];
+    for (label, id, theta_e) in cases {
         let tiles = {
             let registry = tess_tilings::registry();
             let tiling = registry.get(id).unwrap();
-            let params = ParamSet::default_for(tiling.params());
+            let mut params = ParamSet::default_for(tiling.params());
+            if let Some(th) = theta_e {
+                params.set(ParamId::new("theta"), ParamValue::Float(th));
+            }
             tiling.generate(&params, &Query { region }).tiles
         };
         let wv = walls(&tiles, 60.0);
         let err = match plan_decoration(&wv, 0.1, Decoration::Fill, &region.padding(-1e-9)) {
             Err(e) => e,
             Ok(_) => panic!(
-                "{id}@60: the never-clean census says Fill must refuse, not paint a silent 2-tone"
+                "{label}@60: the never-clean census says Fill must refuse, not paint a silent 2-tone"
             ),
         };
         let msg = err.to_string();
         assert!(
             msg.starts_with("decoration 'fill' precondition failed: "),
-            "{id}@60: not the named DecorationError: {msg}"
+            "{label}@60: not the named DecorationError: {msg}"
         );
         assert!(
             msg.contains("odd-degree vertex/vertices inside the view"),
-            "{id}@60: wrong gate kind (expected odd-degree): {msg}"
+            "{label}@60: wrong gate kind (expected odd-degree): {msg}"
         );
     }
 }
@@ -376,18 +414,27 @@ fn cards_refuse_delta60_fill() {
 // (f) Determinism — byte-identical renders; byte/FNV pinned.
 // ---------------------------------------------------------------------------
 
-/// (id, byte length, FNV-1a-64) for the plain-export route, 480×480.
-const RENDER_PINS: [(&str, usize, u64); 3] = [
-    ("ah-oct-70", 144202, 0xff07ac262189e42c),
-    ("ah-oct-80", 144202, 0x120ebe0ddd0703c0),
-    ("ah-oct-50-70", 247103, 0xf3efcc6e0981dece),
+/// (id, θe (`None` = the card's own defaults), byte length, FNV-1a-64)
+/// for the plain-export route, 480×480. The two uniform pins are the
+/// removed registers `ah-oct-70`/`ah-oct-80`'s landed digests, now
+/// reproduced on the merged parametric card at their grid angles.
+const RENDER_PINS: [(&str, Option<f64>, usize, u64); 3] = [
+    ("ah-oct-25", Some(70.0), 144202, 0xff07ac262189e42c),
+    ("ah-oct-25", Some(80.0), 144202, 0x120ebe0ddd0703c0),
+    ("ah-oct-50-70", None, 247103, 0xf3efcc6e0981dece),
 ];
 
 #[test]
 fn determinism_byte_and_fnv_pins() {
-    for (id, bytes, fnv) in RENDER_PINS {
-        let svg_a = bare_render(id);
-        let svg_b = bare_render(id);
+    for (id, theta, bytes, fnv) in RENDER_PINS {
+        let svg_a = match theta {
+            Some(th) => bare_render_theta(th),
+            None => bare_render(id),
+        };
+        let svg_b = match theta {
+            Some(th) => bare_render_theta(th),
+            None => bare_render(id),
+        };
         assert_eq!(svg_a, svg_b, "{id}: two renders diverge");
         assert_eq!(
             svg_a.len(),
@@ -414,12 +461,22 @@ fn determinism_byte_and_fnv_pins() {
 fn cards_registered_with_exact_names() {
     let registry = tess_tilings::registry();
     for (id, name) in [
-        ("ah-oct-70", "Extended-ray Hankin θ-field on the orthogonal octagon grid (70)"),
-        ("ah-oct-80", "Extended-ray Hankin θ-field on the orthogonal octagon grid (80)"),
+        (
+            "ah-oct-25",
+            "Extended-ray Hankin θ-field on the orthogonal octagon grid (parametric θ, default 25°)",
+        ),
         ("ah-oct-50-70", "Extended-ray Hankin θ-field on the octagon checkerboard (50/70)"),
     ] {
         let t = registry.get(id).unwrap_or_else(|| panic!("{id} not registered"));
         assert_eq!(t.name(), name, "{id}: registry name drifted");
+    }
+    // The 2026-12-06 consolidation removed the uniform registers whose
+    // geometry the merged card now reproduces above — they must stay gone.
+    for id in ["ah-oct-70", "ah-oct-80", "ah-oct-45"] {
+        assert!(
+            registry.get(id).is_none(),
+            "{id}: removed register must not be registered"
+        );
     }
 }
 
@@ -471,9 +528,11 @@ fn diff_fraction(a: &[u32], b: &[u32]) -> f64 {
 fn distinctness_matrix() {
     let r = region_480();
     let cb = raster_rgb(&registry_tiles("ah-oct-50-70"), &r);
-    let u70 = raster_rgb(&registry_tiles("ah-oct-70"), &r);
-    let u80 = raster_rgb(&registry_tiles("ah-oct-80"), &r);
-    let u45 = raster_rgb(&registry_tiles("ah-oct-45"), &r);
+    // The uniform sisters on the merged parametric card at their grid
+    // angles — identical geometry to the removed registers.
+    let u70 = raster_rgb(&tiles_at_theta(70.0), &r);
+    let u80 = raster_rgb(&tiles_at_theta(80.0), &r);
+    let u45 = raster_rgb(&tiles_at_theta(45.0), &r);
 
     let f_cb70 = diff_fraction(&cb, &u70);
     let f_cb80 = diff_fraction(&cb, &u80);

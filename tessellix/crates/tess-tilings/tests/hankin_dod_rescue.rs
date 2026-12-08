@@ -957,13 +957,16 @@ fn cards_registered_with_exact_names() {
 // ---------------------------------------------------------------------------
 
 /// (a, b, floor, MEASURED 2026-12-05) — floor = measured truncated to
-/// two decimals, so every floor sits at or below the measurement.
-const DISTINCT_PAIRS: [(&str, &str, f64, f64); 45] = [
+/// two decimals, so every floor sits at or below the measurement. The
+/// `ah-oct-k80` rows (6) were dropped 2026-12-06 when the register
+/// merged into the parametric `ah-oct-k70` card; the `ah-oct-k70` rows
+/// stand unchanged (the merged card's default θK = 70° renders the
+/// landed register's exact geometry).
+const DISTINCT_PAIRS: [(&str, &str, f64, f64); 39] = [
     ("ah-dod-25-45", "ah-dod-b-25-45", 0.92, 0.9222),
     ("ah-dod-25-45", "ah-dod-b-tri-20-30-45", 0.91, 0.9190),
     ("ah-dod-25-45", "ah-dod-tri-25-45-65", 0.72, 0.7234),
     ("ah-dod-25-45", "ah-oct-k70", 0.91, 0.9161),
-    ("ah-dod-25-45", "ah-oct-k80", 0.91, 0.9161),
     ("ah-dod-25-45", "dodecagon-hexagram-honeycomb", 0.88, 0.8863),
     ("ah-dod-25-45", "hankin-3-12-12", 0.72, 0.7290),
     ("ah-dod-25-45", "hankin-4-6-12", 0.82, 0.8295),
@@ -973,14 +976,12 @@ const DISTINCT_PAIRS: [(&str, &str, f64, f64); 45] = [
     ("ah-dod-5", "ah-dod-b-tri-20-30-45", 0.84, 0.8479),
     ("ah-dod-5", "ah-dod-tri-25-45-65", 0.96, 0.9607),
     ("ah-dod-5", "ah-oct-k70", 0.57, 0.5751),
-    ("ah-dod-5", "ah-oct-k80", 0.49, 0.4938),
     ("ah-dod-5", "dodecagon-hexagram-honeycomb", 0.75, 0.7535),
     ("ah-dod-5", "hankin-3-12-12", 0.84, 0.8493),
     ("ah-dod-5", "hankin-4-6-12", 0.86, 0.8634),
     ("ah-dod-b-25-45", "ah-dod-b-tri-20-30-45", 0.89, 0.8911),
     ("ah-dod-b-25-45", "ah-dod-tri-25-45-65", 0.91, 0.9117),
     ("ah-dod-b-25-45", "ah-oct-k70", 0.93, 0.9349),
-    ("ah-dod-b-25-45", "ah-oct-k80", 0.94, 0.9483),
     ("ah-dod-b-25-45", "dodecagon-hexagram-honeycomb", 0.93, 0.9361),
     ("ah-dod-b-25-45", "hankin-3-12-12", 0.94, 0.9473),
     ("ah-dod-b-25-45", "hankin-4-6-12", 0.92, 0.9278),
@@ -989,18 +990,15 @@ const DISTINCT_PAIRS: [(&str, &str, f64, f64); 45] = [
     ("ah-dod-b-5", "ah-dod-b-tri-20-30-45", 0.90, 0.9060),
     ("ah-dod-b-5", "ah-dod-tri-25-45-65", 0.92, 0.9221),
     ("ah-dod-b-5", "ah-oct-k70", 0.72, 0.7244),
-    ("ah-dod-b-5", "ah-oct-k80", 0.83, 0.8337),
     ("ah-dod-b-5", "dodecagon-hexagram-honeycomb", 0.74, 0.7486),
     ("ah-dod-b-5", "hankin-3-12-12", 0.95, 0.9545),
     ("ah-dod-b-5", "hankin-4-6-12", 0.92, 0.9254),
     ("ah-dod-b-tri-20-30-45", "ah-oct-k70", 0.86, 0.8656),
-    ("ah-dod-b-tri-20-30-45", "ah-oct-k80", 0.86, 0.8682),
     ("ah-dod-b-tri-20-30-45", "dodecagon-hexagram-honeycomb", 0.86, 0.8614),
     ("ah-dod-b-tri-20-30-45", "hankin-3-12-12", 0.85, 0.8581),
     ("ah-dod-b-tri-20-30-45", "hankin-4-6-12", 0.82, 0.8206),
     ("ah-dod-tri-25-45-65", "ah-dod-b-tri-20-30-45", 0.93, 0.9307),
     ("ah-dod-tri-25-45-65", "ah-oct-k70", 0.91, 0.9100),
-    ("ah-dod-tri-25-45-65", "ah-oct-k80", 0.90, 0.9092),
     ("ah-dod-tri-25-45-65", "dodecagon-hexagram-honeycomb", 0.91, 0.9113),
     ("ah-dod-tri-25-45-65", "hankin-3-12-12", 0.92, 0.9282),
     ("ah-dod-tri-25-45-65", "hankin-4-6-12", 0.88, 0.8872),

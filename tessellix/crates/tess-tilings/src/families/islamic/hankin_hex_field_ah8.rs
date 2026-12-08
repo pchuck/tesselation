@@ -131,8 +131,10 @@ pub(crate) fn tiles() -> Vec<&'static [Vec2]> {
     vec![&TILE_HEX, &TILE_SQ]
 }
 
-/// Supercell lattice basis [(3, 0), (0, √3)] (det 3√3).
-const LATTICE: [Vec2; 2] = [Vec2::new(3.0, 0.0), Vec2::new(0.0, SQ3)];
+/// Supercell lattice basis [(3, 0), (0, √3)] (det 3√3). Public so the
+/// parametric consolidation card ([`super::ah_param`]) can declare the
+/// same lattice; geometry unchanged.
+pub const LATTICE: [Vec2; 2] = [Vec2::new(3.0, 0.0), Vec2::new(0.0, SQ3)];
 
 /// Build the supercell cells from two Kaplan contact angles (degrees), one
 /// per class (hexagon, square). In the ray-only presentation the paired
@@ -159,72 +161,6 @@ pub fn cells_for_angles(angles: [f64; 2]) -> (Vec<Cell>, [HankinReport; 2]) {
         },
     ];
     (cells, reports)
-}
-
-/// The AH-8 card `ah-hsq-60-60`: one continuous strap system — both classes at
-/// θK = 60°, δ = 0 (one-point construction), supercell basis [(3, 0), (0, √3)]
-/// (1 hexagon + 1 square per cell, 3√3 area), seeds = congruence cluster.
-pub fn ah_hsq_60_60() -> LatticeTiling {
-    let (cells, reports) = cells_for_angles([THETA_K_HEX, THETA_K_HEX]);
-    for (class, report) in reports.iter().enumerate() {
-        debug_assert!(
-            report.complete,
-            "hankin_hex_field_ah8: pairing incomplete for class {class}"
-        );
-        debug_assert!(
-            report.per_tile.iter().all(|t| (t.area_sum - t.tile_area).abs() < 1e-9),
-            "hankin_hex_field_ah8: face partition inexact for class {class}"
-        );
-    }
-    LatticeTiling {
-        id: "ah-hsq-60-60",
-        name: "Hankin theta-field orthogonal hexagons (60/60)",
-        description: "Orthogonal-grid Hankin theta field: stretched hexagons in a rectangular grid with complementary rotated-45° squares in the corners, both classes at Kaplan contact angle θK = 60° (δ = 0), supercell basis [(3,0),(0,√3)] (1 hexagon + 1 square per cell, 3√3 area), seeds = congruence cluster; one continuous strap system flowing through hexagons and squares alike.",
-        lattice: LATTICE,
-        cells,
-        offset: Vec2::ZERO,
-        group: WallpaperGroup::Pmm,
-        lattice_kind: LatticeKind::Rectangular,
-        category: TilingCategory::Islamic,
-        secondary: &[],
-        seed_pattern: SeedPattern::Uniform,
-        params: &SIMILARITY_PARAMS,
-        make_map: similarity_map,
-        color_mode: ColorMode::Pattern,
-    }
-}
-
-/// The AH-8 card `ah-hsq-60-90`: hexagons θK = 60°, squares θK = 90°
-/// (perpendicular side bisection — each square quarters into 4 mini-diamonds),
-/// δ = 0, supercell basis [(3, 0), (0, √3)].
-pub fn ah_hsq_60_90() -> LatticeTiling {
-    let (cells, reports) = cells_for_angles([THETA_K_HEX, THETA_K_SQ]);
-    for (class, report) in reports.iter().enumerate() {
-        debug_assert!(
-            report.complete,
-            "hankin_hex_field_ah8: pairing incomplete for class {class}"
-        );
-        debug_assert!(
-            report.per_tile.iter().all(|t| (t.area_sum - t.tile_area).abs() < 1e-9),
-            "hankin_hex_field_ah8: face partition inexact for class {class}"
-        );
-    }
-    LatticeTiling {
-        id: "ah-hsq-60-90",
-        name: "Hankin theta-field orthogonal hexagons (60/90)",
-        description: "Orthogonal-grid Hankin theta field: stretched hexagons in a rectangular grid with complementary rotated-45° squares in the corners — hexagons at Kaplan contact angle θK = 60°, squares at θK = 90° (perpendicular side bisection, quartering each square into 4 mini-diamonds, kinks at the slant-edge contacts), δ = 0, supercell basis [(3,0),(0,√3)] (1 hexagon + 1 square per cell, 3√3 area), seeds = congruence cluster.",
-        lattice: LATTICE,
-        cells,
-        offset: Vec2::ZERO,
-        group: WallpaperGroup::Pmm,
-        lattice_kind: LatticeKind::Rectangular,
-        category: TilingCategory::Islamic,
-        secondary: &[],
-        seed_pattern: SeedPattern::Uniform,
-        params: &SIMILARITY_PARAMS,
-        make_map: similarity_map,
-        color_mode: ColorMode::Pattern,
-    }
 }
 
 /// Uniform-angle baseline (NOT a registered card): the same substrate stitch with

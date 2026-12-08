@@ -1,8 +1,12 @@
-//! AH-O-COL kit test — the honesty gate for the two registered
-//! COLUMN-arrangement cards `ah-oct-col-50-70` (θe 50°/70°, Kaplan
-//! contact θK 40°/20°) and `ah-oct-col-45-65` (θe 45°/65°, θK 45°/25°),
-//! module `hankin_oct_field_col`, engine entry
-//! [`hankin::build_cells_ray_lines`].
+//! AH-O-COL kit test — the honesty gate for the merged parametric
+//! COLUMN-arrangement card `ah-oct-col-50-70` (defaults θe 50°/70°, Kaplan
+//! contact θK 40°/20°), module `ah_param` over the measured builders of
+//! `hankin_oct_field_col`, engine entry [`hankin::build_cells_ray_lines`].
+//!
+//! The 2026-12-06 consolidation merged the two column registers into ONE
+//! card with both per-class field angles editable (`theta_a`, `theta_b`):
+//! the removed `ah-oct-col-45-65` (θe 45°/65°, θK 45°/25°) is this card at
+//! (45°, 65°) — gate (f) pins its landed digest through the parameters.
 //!
 //! The column coloring: the 4.8.8 octagon grid two-colored by the
 //! VERTICAL-COLUMN parity `m mod 2` — x-neighbours are opposite-class,
@@ -34,18 +38,23 @@
 //!   y-neighbour) midpoints — unique to the column coloring: identical
 //!   ray sets {90±θ} from both owners ⇒ exactly TWO lines, a continuous
 //!   strap with no kink.
-//! - **(e) Never-clean @60 gate** (odd-degree Fill refusal, mirroring
-//!   the lib.rs NEVER_CLEAN_60 entries: 2832 / 2200 odd-degree vertices,
-//!   every one degree-1, in the ±5 census region).
-//! - **(f) Determinism** — double plain-export renders byte-identical;
-//!   byte length + FNV-1a-64 pinned (measured 2026-12-05).
-//! - **(g) Registration** with exact names.
+//! - **(e) Never-clean @60 gate** (odd-degree Fill refusal at both landed
+//!   angle pairs, mirroring the lib.rs NEVER_CLEAN_60 entries: 2832 / 2200
+//!   odd-degree vertices, every one degree-1, in the ±5 census region).
+//! - **(f) Determinism + register reachability** — double plain-export
+//!   renders byte-identical; byte length + FNV-1a-64 pinned to BOTH former
+//!   registers' landed digests, produced through the card's parameters
+//!   (measured 2026-12-07: both reproduce exactly).
+//! - **(g) Registration + parameter surface** — exact id and name, the
+//!   `theta_a`/`theta_b` specs (bounds/step/defaults/labels, declared after
+//!   scale and rotation), sensitivity, the honest refusal contract LIVE on
+//!   angle pairs the closure gate rejects, and refusal-sentinel caching.
 //! - **(h) Distinctness** vs the checkerboard sibling `ah-oct-50-70`,
 //!   vs each other, and vs `hankin-4-8-8-rosette` — 480×480 raster
 //!   per-pixel channel diff; measured 0.85–0.94, floor 0.5.
 
 use tess_core::geometry::{BBox, Vec2};
-use tess_core::params::{ParamSet, ParamValue};
+use tess_core::params::{ParamKind, ParamSet, ParamValue};
 use tess_core::strapwork::{Decoration, plan_decoration, walls};
 use tess_core::tiling::{Query, Tile};
 use tess_core::view::ColorMode;
@@ -54,6 +63,9 @@ use tess_tilings::families::islamic::hankin_oct_field::L;
 use tess_tilings::families::islamic::hankin_oct_field_cb::TILE_B;
 use tess_tilings::families::islamic::hankin_oct_field_col::{
     LATTICE_COL, THETA_COL_45_65, THETA_COL_50_70, cells,
+};
+use tess_tilings::families::islamic::ah_param::{
+    self, REFUSAL_MESSAGE, THETA_A_ID, THETA_B_ID,
 };
 use tess_tilings::lattice::{ROTATION_ID, SCALE_ID};
 
@@ -82,8 +94,29 @@ fn registry_tiles(id: &str) -> Vec<Tile> {
 }
 
 /// The pane's render through the EXACT CLI plain-export route.
-fn bare_render(id: &str) -> String {
-    let tiles = registry_tiles(id);
+/// Tiles of the merged parametric column card at the engine field angles
+/// `(theta_a, theta_b)` — the geometry of the removed register of that
+/// pair. Gate (f) pins both landed digests through this route.
+fn tiles_at(theta_a: f64, theta_b: f64) -> Vec<Tile> {
+    let registry = tess_tilings::registry();
+    let tiling = registry
+        .get("ah-oct-col-50-70")
+        .expect("merged parametric column card registered");
+    let mut params = ParamSet::default_for(tiling.params());
+    params.set(SCALE_ID, ParamValue::Float(1.0));
+    params.set(ROTATION_ID, ParamValue::Angle(0.0));
+    params.set(THETA_A_ID, ParamValue::Float(theta_a));
+    params.set(THETA_B_ID, ParamValue::Float(theta_b));
+    let res = tiling.generate(&params, &Query { region: region_480() });
+    assert!(
+        res.message.is_none(),
+        "refused at (θa, θb) = ({theta_a}, {theta_b})"
+    );
+    res.tiles
+}
+
+/// The EXACT CLI plain-export route on an explicit tile set.
+fn render_plain(tiles: &[Tile]) -> String {
     let r = region_480();
     tess_core::svg::render_svg_with_walls_orbits_aperiodic_marks_insets(
         &tiles,
@@ -101,6 +134,27 @@ fn bare_render(id: &str) -> String {
         None,
         None,
     )
+}
+
+/// The plain-export route of the merged card at `(theta_a, theta_b)`.
+fn bare_render_col(theta_a: f64, theta_b: f64) -> String {
+    render_plain(&tiles_at(theta_a, theta_b))
+}
+
+/// Geometry digest of a tile set (quantized vertices, FNV-1a-64).
+fn tiles_digest(tiles: &[Tile]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for t in tiles {
+        h ^= tiles.len() as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        for p in &t.poly.pts {
+            for v in [p.x, p.y] {
+                h ^= (v * 1e9).round() as i64 as u64;
+                h = h.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        }
+    }
+    h
 }
 
 /// The pane's FNV-1a-64 convention.
@@ -444,11 +498,18 @@ fn same_class_midpoints_are_continuous_two_line_straps() {
 #[test]
 fn cards_refuse_delta60_fill() {
     let region = BBox::new(Vec2::new(-5.0, -5.0), Vec2::new(5.0, 5.0));
-    for id in ["ah-oct-col-50-70", "ah-oct-col-45-65"] {
+    let registry = tess_tilings::registry();
+    let tiling = registry
+        .get("ah-oct-col-50-70")
+        .expect("merged parametric column card registered");
+    for (id, th_a, th_b) in [
+        ("ah-oct-col-50-70", 50.0f64, 70.0),
+        ("ah-oct-col-45-65 (θa/θb = 45/65)", 45.0, 65.0),
+    ] {
         let tiles = {
-            let registry = tess_tilings::registry();
-            let tiling = registry.get(id).unwrap();
-            let params = ParamSet::default_for(tiling.params());
+            let mut params = ParamSet::default_for(tiling.params());
+            params.set(THETA_A_ID, ParamValue::Float(th_a));
+            params.set(THETA_B_ID, ParamValue::Float(th_b));
             tiling.generate(&params, &Query { region }).tiles
         };
         let wv = walls(&tiles, 60.0);
@@ -474,19 +535,21 @@ fn cards_refuse_delta60_fill() {
 // (f) Determinism — byte-identical renders; byte/FNV pinned.
 // ---------------------------------------------------------------------------
 
-/// (id, byte length, FNV-1a-64) for the plain-export route, 480×480.
-/// MEASURED 2026-12-05 (probe `oct_col_render_probe`, deleted before
-/// commit): two renders byte-identical, lengths + digests as pinned.
-const RENDER_PINS: [(&str, usize, u64); 2] = [
-    ("ah-oct-col-50-70", 245176, 0x98bcbdeb77e8ac94),
-    ("ah-oct-col-45-65", 207583, 0xfda5b1ea8e1165b2),
+/// (label, θa, θb, byte length, FNV-1a-64) for the plain-export route,
+/// 480×480: the landed digests of BOTH former column registers (the removed
+/// `ah-oct-col-45-65` included), reproduced on the merged card through its
+/// `theta_a`/`theta_b` parameters (measured 2026-12-07: exact; originally
+/// measured 2026-12-05 in probe `oct_col_render_probe`).
+const RENDER_PINS: [(&str, f64, f64, usize, u64); 2] = [
+    ("ah-oct-col-50-70", 50.0, 70.0, 245176, 0x98bcbdeb77e8ac94),
+    ("ah-oct-col-45-65 (θa/θb = 45/65)", 45.0, 65.0, 207583, 0xfda5b1ea8e1165b2),
 ];
 
 #[test]
 fn determinism_byte_and_fnv_pins() {
-    for (id, bytes, fnv) in RENDER_PINS {
-        let svg_a = bare_render(id);
-        let svg_b = bare_render(id);
+    for (id, th_a, th_b, bytes, fnv) in RENDER_PINS {
+        let svg_a = bare_render_col(th_a, th_b);
+        let svg_b = bare_render_col(th_a, th_b);
         assert_eq!(svg_a, svg_b, "{id}: two renders diverge");
         assert_eq!(
             svg_a.len(),
@@ -509,16 +572,23 @@ fn determinism_byte_and_fnv_pins() {
 // (g) Registration pins.
 // ---------------------------------------------------------------------------
 
+/// The merged card's registry name (docs H1 pins the same string).
+const COL_CARD_NAME: &str =
+    "Extended-ray Hankin θ-field on the octagon columns (parametric θa/θb, defaults 50°/70°)";
+
 #[test]
 fn cards_registered_with_exact_names() {
     let registry = tess_tilings::registry();
-    for (id, name) in [
-        ("ah-oct-col-50-70", "Extended-ray Hankin θ-field on the octagon columns (50/70)"),
-        ("ah-oct-col-45-65", "Extended-ray Hankin θ-field on the octagon columns (45/65)"),
-    ] {
-        let t = registry.get(id).unwrap_or_else(|| panic!("{id} not registered"));
-        assert_eq!(t.name(), name, "{id}: registry name drifted");
-    }
+    let t = registry
+        .get("ah-oct-col-50-70")
+        .expect("ah-oct-col-50-70 not registered");
+    assert_eq!(t.name(), COL_CARD_NAME, "ah-oct-col-50-70: name drifted");
+    // The 2026-12-06 consolidation removed `ah-oct-col-45-65`; its geometry
+    // is this card at (θa, θb) = (45°, 65°) (digest pinned in gate (f)).
+    assert!(
+        registry.get("ah-oct-col-45-65").is_none(),
+        "ah-oct-col-45-65: removed register must not be registered"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -568,8 +638,9 @@ fn diff_fraction(a: &[u32], b: &[u32]) -> f64 {
 #[test]
 fn distinctness_matrix() {
     let r = region_480();
-    let col50 = raster_rgb(&registry_tiles("ah-oct-col-50-70"), &r);
-    let col45 = raster_rgb(&registry_tiles("ah-oct-col-45-65"), &r);
+    let col50 = raster_rgb(&tiles_at(50.0, 70.0), &r);
+    // The removed `ah-oct-col-45-65`, reproduced at its parameter pair.
+    let col45 = raster_rgb(&tiles_at(45.0, 65.0), &r);
     let cb = raster_rgb(&registry_tiles("ah-oct-50-70"), &r);
     let ros = raster_rgb(&registry_tiles("hankin-4-8-8-rosette"), &r);
 
@@ -599,4 +670,177 @@ fn distinctness_matrix() {
     ] {
         assert!(f > 0.5, "{name} only {f:.4} (floor 0.5)");
     }
+}
+
+// ---------------------------------------------------------------------------
+// (i) Parameter surface of the merged column card (2026-12-06 consolidation).
+// ---------------------------------------------------------------------------
+
+/// A small window: the arrangement is a full-plane build, an 8×8 view
+/// exercises the same cells at a fraction of the render cost (the column
+/// build is the expensive one: ~3 s closing, ~12 s refusing at 5° grid
+/// angles — measured 2026-12-07 with the probe `tmp_ah_timing`).
+fn region_small() -> BBox {
+    BBox::new(Vec2::new(-4.0, -4.0), Vec2::new(4.0, 4.0))
+}
+
+/// One card-level query at `(theta_a, theta_b)` — direct card construction,
+/// no registry, so the parameter gates stay cheap.
+fn query_col(
+    t: &ah_param::AhParamCard,
+    theta_a: f64,
+    theta_b: f64,
+) -> tess_core::TilingResult {
+    let mut params = ParamSet::default_for(t.params());
+    params.set(SCALE_ID, ParamValue::Float(1.0));
+    params.set(ROTATION_ID, ParamValue::Angle(0.0));
+    params.set(THETA_A_ID, ParamValue::Float(theta_a));
+    params.set(THETA_B_ID, ParamValue::Float(theta_b));
+    t.generate(&params, &Query { region: region_small() })
+}
+
+/// The honest refusal shape: zero tiles, the named message, the lattice
+/// still reported (the UIs need it to frame the empty view).
+fn assert_honest_refusal(res: &tess_core::TilingResult, label: &str) {
+    assert_eq!(
+        res.message,
+        Some(REFUSAL_MESSAGE),
+        "{label}: refusal message drifted"
+    );
+    assert!(res.tiles.is_empty(), "{label}: refusal with tiles");
+    let l = res.periodic.expect("{label}: refusal lost the lattice");
+    let det = l[0].cross(l[1]).abs();
+    assert!(det > 1.0, "{label}: refusal lattice degenerate (det {det})");
+}
+
+#[test]
+fn theta_pair_spec_is_declared_after_scale_and_rotation() {
+    let card = ah_param::ah_oct_col_50_70();
+    let ids: Vec<&str> = card.params().iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        ["scale", "rotation", "theta_a", "theta_b"],
+        "spec order: scale, rotation, then the two angle parameters"
+    );
+    for (id, label, default) in [
+        (THETA_A_ID, "θa (engine field angle, deg)", 50.0f64),
+        (THETA_B_ID, "θb (engine field angle, deg)", 70.0),
+    ] {
+        let spec = card.params().iter().find(|s| s.id == id).expect("spec");
+        assert_eq!(spec.label, label, "{id}: label drifted");
+        match spec.kind {
+            ParamKind::Float {
+                min,
+                max,
+                step,
+                default: d,
+            } => {
+                assert!(
+                    (min - 0.0).abs() < 1e-12 && (max - 90.0).abs() < 1e-12,
+                    "{id}: range {min}..{max} ≠ 0..90"
+                );
+                assert!((step - 5.0).abs() < 1e-12, "{id}: step {step} ≠ 5");
+                assert!(
+                    (d - default).abs() < 1e-12,
+                    "{id}: default {d} ≠ {default} (the landed register)"
+                );
+            }
+            other => panic!("{id} spec is {other:?}, not Float"),
+        }
+    }
+}
+
+#[test]
+fn param_sensitivity_and_refusal() {
+    let card = ah_param::ah_oct_col_50_70();
+
+    // The two landed pairs close, with distinct geometry (the removed
+    // `ah-oct-col-45-65` is not a re-labelled copy of the default).
+    let a = query_col(&card, 50.0, 70.0);
+    let b = query_col(&card, 45.0, 65.0);
+    assert!(a.message.is_none(), "(50,70): {:?}", a.message);
+    assert!(b.message.is_none(), "(45,65): {:?}", b.message);
+    assert_ne!(
+        tiles_digest(&a.tiles),
+        tiles_digest(&b.tiles),
+        "the two landed pairs collapse onto the same geometry"
+    );
+
+    // The surface is genuinely editable: an off-register pair the original
+    // 16-pair probe never tried also closes (measured 2026-12-07:
+    // (55°, 70°)), with its own digest.
+    let c = query_col(&card, 55.0, 70.0);
+    assert!(c.message.is_none(), "(55,70): {:?}", c.message);
+    let dc = tiles_digest(&c.tiles);
+    assert_ne!(dc, tiles_digest(&a.tiles), "(55,70) = (50,70)?");
+    assert_ne!(dc, tiles_digest(&b.tiles), "(55,70) = (45,65)?");
+
+    // And the closure gate rejects the pairs that do not close — measured
+    // refusals, pinned live with the honest shape (this is the card where
+    // the refusal path is reachable inside the declared range).
+    for (ta, tb) in [(50.0f64, 65.0), (0.0, 0.0), (90.0, 90.0)] {
+        let res = query_col(&card, ta, tb);
+        assert_honest_refusal(&res, &format!("({ta}, {tb})"));
+    }
+}
+
+#[test]
+fn never_panics_over_a_coarse_angle_grid() {
+    // A coarse sweep across the declared square, mixing closers and
+    // refusers: every query answers (tiles, no message) or (zero tiles, the
+    // named message, the lattice) — the engine's closure panic never
+    // escapes the card.
+    let card = ah_param::ah_oct_col_50_70();
+    let pairs = [
+        (0.0f64, 0.0f64),
+        (15.0, 45.0),
+        (20.0, 80.0),
+        (30.0, 80.0),
+        (45.0, 65.0),
+        (50.0, 65.0),
+        (50.0, 70.0),
+        (55.0, 70.0),
+        (60.0, 60.0),
+        (70.0, 70.0),
+        (90.0, 0.0),
+        (90.0, 90.0),
+    ];
+    for (ta, tb) in pairs {
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            query_col(&card, ta, tb)
+        }))
+        .unwrap_or_else(|_| panic!("({ta}, {tb}): the card let a panic escape"));
+        match &res.message {
+            None => assert!(
+                !res.tiles.is_empty(),
+                "({ta}, {tb}): closed with no tiles"
+            ),
+            Some(m) => {
+                assert_eq!(*m, REFUSAL_MESSAGE, "({ta}, {tb}): unnamed refusal");
+                assert!(res.tiles.is_empty(), "({ta}, {tb}): refusal with tiles");
+            }
+        }
+    }
+}
+
+#[test]
+fn refusal_is_cached_like_any_other_angle() {
+    // Fresh card: a refused pair builds once, its sentinel answers every
+    // later query — the refusal is a measured answer, not a retry.
+    let card = ah_param::ah_oct_col_50_70();
+    assert_eq!(card.cache_len(), 0, "fresh card has an empty cache");
+    let first = query_col(&card, 50.0, 65.0);
+    assert_honest_refusal(&first, "cold (50, 65)");
+    assert_eq!(card.cache_len(), 1, "the refusal must cache one sentinel");
+    let second = query_col(&card, 50.0, 65.0);
+    assert_honest_refusal(&second, "warm (50, 65)");
+    assert_eq!(
+        card.cache_len(),
+        1,
+        "a repeated refusal must not rebuild (cache grew)"
+    );
+    // A closing pair after a refusal still builds normally.
+    let ok = query_col(&card, 50.0, 70.0);
+    assert!(ok.message.is_none(), "(50,70) after refusal: {:?}", ok.message);
+    assert_eq!(card.cache_len(), 2, "one entry per queried angle pair");
 }

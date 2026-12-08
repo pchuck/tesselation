@@ -32,6 +32,10 @@ pub mod pic_4_8_8;
 pub mod pic_3_6_3_6;
 pub mod pic_3_12_12;
 pub mod hankin;
+/// Parametric θ-field cards: the five θ-field register families with
+/// their contact angles exposed as editable parameters (2026-12-06
+/// directive); the wrapper reuses the field modules' measured builders.
+pub mod ah_param;
 pub mod hankin_motifs;
 pub mod hankin_4_8_8;
 pub mod hankin_4_6_12;
@@ -102,39 +106,24 @@ pub fn register(mut r: Registry) -> Registry {
         r = r.register(hankin_hex_field::ah_3col_45_60_67p5());
         r = r.register(hankin_hex_field::ah_col_45_60());
         r = r.register(hankin_hex_field::ah_col_30_60());
-        r = r.register(hankin_hex_field_ah7::ah_check_30_60());
-        r = r.register(hankin_hex_field_ah7::ah_check_45_60());
-        r = r.register(hankin_hex_field_ah7::ah_check_20_80());
-        r = r.register(hankin_hex_field_ah8::ah_hsq_60_60());
-        r = r.register(hankin_hex_field_ah8::ah_hsq_60_90());
-        r = r.register(hankin_oct_field::ah_oct_45());
-        r = r.register(hankin_oct_field::ah_oct_60());
-        r = r.register(hankin_oct_field::ah_oct_30());
-        r = r.register(hankin_oct_field::ah_oct_70());
-        r = r.register(hankin_oct_field::ah_oct_80());
+        r = r.register(ah_param::ah_check_45_60());
+        r = r.register(ah_param::ah_hsq_60_60());
         r = r.register(hankin_oct_field_cb::ah_oct_50_70());
-        r = r.register(hankin_oct_field::ah_oct_k70());
-        r = r.register(hankin_oct_field::ah_oct_k80());
-        // The eight 2026-12-05 uniform registers ("non-checkerboard
-        // with new angle combinations"), appended in ASCENDING θe order
-        // after the checkerboard card — still inside the §3 run, before
-        // the §4 najm block. All eight measured CLOSE on the base engine
-        // (oct-sweep battery); the extreme deep-contact standouts are
-        // θe 75 (contact 15°) and θe 85 (contact 5°).
-        r = r.register(hankin_oct_field::ah_oct_25());
-        r = r.register(hankin_oct_field::ah_oct_35());
-        r = r.register(hankin_oct_field::ah_oct_40());
-        r = r.register(hankin_oct_field::ah_oct_50());
-        r = r.register(hankin_oct_field::ah_oct_55());
-        r = r.register(hankin_oct_field::ah_oct_65());
-        r = r.register(hankin_oct_field::ah_oct_75());
-        r = r.register(hankin_oct_field::ah_oct_85());
-        // The two octagon COLUMN-pair cards (octagon grid two-colored by
-        // the vertical-column parity m mod 2) — the §3 run's last two
-        // members, after the uniform block and before the §4 najm block,
-        // keeping the section runs contiguous.
-        r = r.register(hankin_oct_field_col::ah_oct_col_50_70());
-        r = r.register(hankin_oct_field_col::ah_oct_col_45_65());
+        // The uniform θ ladder (13 registers) and the two Kaplan-register
+        // cards were consolidated (2026-12-06 directive) into the two
+        // parametric cards below — θ/θK are editable parameters and the
+        // removed register geometries (ah-oct-30..85, ah-oct-k80) stay
+        // reachable at the merged cards' grid angles. The retained
+        // positions keep the tab order of the §3 run.
+        r = r.register(ah_param::ah_oct_k70());
+        r = r.register(ah_param::ah_oct_25());
+        // The octagon COLUMN-pair cards (octagon grid two-colored by
+        // the vertical-column parity m mod 2) — consolidated 2026-12-06
+        // into one parametric card (θa/θb editable; the removed
+        // ah-oct-col-45-65 geometry is reachable at θa = 45°, θb = 65°)
+        // — the §3 run's last member, after the uniform block and
+        // before the §4 najm block, keeping the section runs contiguous.
+        r = r.register(ah_param::ah_oct_col_50_70());
         // The two SPACED octagon-field cards (interstitial gap width
         // g = 0.25; USER DIRECTIVE #3 interstitial-program closers) —
         // the §3 run's final two members, after the column-pair block
@@ -363,74 +352,18 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             contact_angle: Some("θK 35°/60°, δ = 0"),
             ..TilingClass::EMPTY
         },
-        "ah-check-30-60" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (tricolor two-tone checkerboard)"),
-            base_tiling: Some("6.6.6"),
-            contact_angle: Some("θK 30°/60°, δ = 0 (tricolor two-tone)"),
-            ..TilingClass::EMPTY
-        },
         "ah-check-45-60" => TilingClass {
             families: &["Islamic"],
             method: Some("Hankin θ-field (tricolor two-tone checkerboard)"),
             base_tiling: Some("6.6.6"),
-            contact_angle: Some("θK 45°/60°, δ = 0 (tricolor two-tone)"),
-            ..TilingClass::EMPTY
-        },
-        "ah-check-20-80" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (tricolor two-tone checkerboard)"),
-            base_tiling: Some("6.6.6"),
-            contact_angle: Some("θK 20°/80°, δ = 0 (tricolor two-tone)"),
+            contact_angle: Some("θK island/ring editable 0..90 (5° grid), defaults 45°/60°, δ = 0 (tricolor two-tone)"),
             ..TilingClass::EMPTY
         },
         "ah-hsq-60-60" => TilingClass {
             families: &["Islamic"],
             method: Some("Hankin θ-field (hexagon + complementary square)"),
             base_tiling: Some("6.6.6"),
-            contact_angle: Some("θK 60° for both classes, δ = 0"),
-            ..TilingClass::EMPTY
-        },
-        "ah-hsq-60-90" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (hexagon + complementary square)"),
-            base_tiling: Some("6.6.6"),
-            contact_angle: Some("θK 60° (hexagons) / 90° (squares), δ = 0"),
-            ..TilingClass::EMPTY
-        },
-        "ah-oct-45" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (orthogonal octagon grid, extended rays)"),
-            base_tiling: Some("4.8.8"),
-            contact_angle: Some("θ 45°, δ = 0 (extended rays)"),
-            ..TilingClass::EMPTY
-        },
-        "ah-oct-60" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (orthogonal octagon grid, extended rays)"),
-            base_tiling: Some("4.8.8"),
-            contact_angle: Some("θ 60°, δ = 0 (extended rays)"),
-            ..TilingClass::EMPTY
-        },
-        "ah-oct-30" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (orthogonal octagon grid, extended rays)"),
-            base_tiling: Some("4.8.8"),
-            contact_angle: Some("θ 30°, δ = 0 (extended rays)"),
-            ..TilingClass::EMPTY
-        },
-        "ah-oct-70" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (orthogonal octagon grid, extended rays)"),
-            base_tiling: Some("4.8.8"),
-            contact_angle: Some("θ 70°, δ = 0 (extended rays)"),
-            ..TilingClass::EMPTY
-        },
-        "ah-oct-80" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (orthogonal octagon grid, extended rays)"),
-            base_tiling: Some("4.8.8"),
-            contact_angle: Some("θ 80°, δ = 0 (extended rays)"),
+            contact_angle: Some("θK hexagon/square editable 0..90 (5° grid), defaults 60°/60°, δ = 0"),
             ..TilingClass::EMPTY
         },
         "ah-oct-50-70" => TilingClass {
@@ -444,84 +377,21 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             families: &["Islamic"],
             method: Some("Hankin θ-field (orthogonal octagon grid, extended rays)"),
             base_tiling: Some("4.8.8"),
-            contact_angle: Some("θK 70° = θe 20°, δ = 0 (extended rays, Kaplan register)"),
-            ..TilingClass::EMPTY
-        },
-        "ah-oct-k80" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (orthogonal octagon grid, extended rays)"),
-            base_tiling: Some("4.8.8"),
-            contact_angle: Some("θK 80° = θe 10°, δ = 0 (extended rays, Kaplan register)"),
+            contact_angle: Some("θK editable 70..80 (θe = 90° − θK), default θK 70° = θe 20°, δ = 0 (extended rays, Kaplan register)"),
             ..TilingClass::EMPTY
         },
         "ah-oct-25" => TilingClass {
             families: &["Islamic"],
             method: Some("Hankin θ-field (orthogonal octagon grid, extended rays)"),
             base_tiling: Some("4.8.8"),
-            contact_angle: Some("θ 25°, δ = 0 (extended rays)"),
-            ..TilingClass::EMPTY
-        },
-        "ah-oct-35" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (orthogonal octagon grid, extended rays)"),
-            base_tiling: Some("4.8.8"),
-            contact_angle: Some("θ 35°, δ = 0 (extended rays)"),
-            ..TilingClass::EMPTY
-        },
-        "ah-oct-40" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (orthogonal octagon grid, extended rays)"),
-            base_tiling: Some("4.8.8"),
-            contact_angle: Some("θ 40°, δ = 0 (extended rays)"),
-            ..TilingClass::EMPTY
-        },
-        "ah-oct-50" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (orthogonal octagon grid, extended rays)"),
-            base_tiling: Some("4.8.8"),
-            contact_angle: Some("θ 50°, δ = 0 (extended rays)"),
-            ..TilingClass::EMPTY
-        },
-        "ah-oct-55" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (orthogonal octagon grid, extended rays)"),
-            base_tiling: Some("4.8.8"),
-            contact_angle: Some("θ 55°, δ = 0 (extended rays)"),
-            ..TilingClass::EMPTY
-        },
-        "ah-oct-65" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (orthogonal octagon grid, extended rays)"),
-            base_tiling: Some("4.8.8"),
-            contact_angle: Some("θ 65°, δ = 0 (extended rays)"),
-            ..TilingClass::EMPTY
-        },
-        "ah-oct-75" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (orthogonal octagon grid, extended rays)"),
-            base_tiling: Some("4.8.8"),
-            contact_angle: Some("θ 75°, δ = 0 (extended rays)"),
-            ..TilingClass::EMPTY
-        },
-        "ah-oct-85" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (orthogonal octagon grid, extended rays)"),
-            base_tiling: Some("4.8.8"),
-            contact_angle: Some("θ 85°, δ = 0 (extended rays)"),
+            contact_angle: Some("θ editable 25..85 (5° grid), default θ 25°, δ = 0 (extended rays)"),
             ..TilingClass::EMPTY
         },
         "ah-oct-col-50-70" => TilingClass {
             families: &["Islamic"],
             method: Some("Hankin θ-field (octagon column pairs, extended rays)"),
             base_tiling: Some("4.8.8"),
-            contact_angle: Some("θe 50°/70° by class (θK 40°/20° = 90° − θe); δ = 0 (extended rays)"),
-            ..TilingClass::EMPTY
-        },
-        "ah-oct-col-45-65" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (octagon column pairs, extended rays)"),
-            base_tiling: Some("4.8.8"),
-            contact_angle: Some("θe 45°/65° by class (θK 45°/25° = 90° − θe); δ = 0 (extended rays)"),
+            contact_angle: Some("θe_a/θe_b editable 0..90 (5° grid), defaults 50°/70° (θK = 90° − θe); δ = 0 (extended rays)"),
             ..TilingClass::EMPTY
         },
         "ah-oct-sp-cb-50-70" => TilingClass {
@@ -665,8 +535,10 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
 /// that carries a `LatticeTiling` table. Dedicated tiling types with no
 /// table (e.g. hexagram, zellige star-cross, star-cross-8-2,
 /// girih-quasiperiodic,
-/// girih-decagon-patch, the andritz bowtie-hexagon set) are out
-/// of scope by construction.
+/// girih-decagon-patch, the andritz bowtie-hexagon set, the five
+/// parametric θ-field cards of [`ah_param`] — their generate delegates
+/// to a temporary `LatticeTiling`, coverage proven in the field kits)
+/// are out of scope by construction.
 #[cfg(test)]
 pub(crate) fn lattice_tilings() -> Vec<(&'static str, crate::lattice::LatticeTiling)> {
     vec![
@@ -708,29 +580,7 @@ pub(crate) fn lattice_tilings() -> Vec<(&'static str, crate::lattice::LatticeTil
             ("ah-3col-45-60-67p5", hankin_hex_field::ah_3col_45_60_67p5()),
             ("ah-col-45-60", hankin_hex_field::ah_col_45_60()),
             ("ah-col-30-60", hankin_hex_field::ah_col_30_60()),
-            ("ah-check-30-60", hankin_hex_field_ah7::ah_check_30_60()),
-            ("ah-check-45-60", hankin_hex_field_ah7::ah_check_45_60()),
-            ("ah-check-20-80", hankin_hex_field_ah7::ah_check_20_80()),
-            ("ah-hsq-60-60", hankin_hex_field_ah8::ah_hsq_60_60()),
-            ("ah-hsq-60-90", hankin_hex_field_ah8::ah_hsq_60_90()),
-            ("ah-oct-45", hankin_oct_field::ah_oct_45()),
-            ("ah-oct-60", hankin_oct_field::ah_oct_60()),
-            ("ah-oct-30", hankin_oct_field::ah_oct_30()),
-            ("ah-oct-70", hankin_oct_field::ah_oct_70()),
-            ("ah-oct-80", hankin_oct_field::ah_oct_80()),
             ("ah-oct-50-70", hankin_oct_field_cb::ah_oct_50_70()),
-            ("ah-oct-k70", hankin_oct_field::ah_oct_k70()),
-            ("ah-oct-k80", hankin_oct_field::ah_oct_k80()),
-            ("ah-oct-25", hankin_oct_field::ah_oct_25()),
-            ("ah-oct-35", hankin_oct_field::ah_oct_35()),
-            ("ah-oct-40", hankin_oct_field::ah_oct_40()),
-            ("ah-oct-50", hankin_oct_field::ah_oct_50()),
-            ("ah-oct-55", hankin_oct_field::ah_oct_55()),
-            ("ah-oct-65", hankin_oct_field::ah_oct_65()),
-            ("ah-oct-75", hankin_oct_field::ah_oct_75()),
-            ("ah-oct-85", hankin_oct_field::ah_oct_85()),
-            ("ah-oct-col-50-70", hankin_oct_field_col::ah_oct_col_50_70()),
-            ("ah-oct-col-45-65", hankin_oct_field_col::ah_oct_col_45_65()),
             ("ah-oct-sp-cb-50-70", hankin_oct_field_sp::ah_oct_sp_cb_50_70()),
             ("ah-oct-sp-tri-50-70-50p0001", hankin_oct_field_sp::ah_oct_sp_tri_50_70_50p0001()),
             ("ah-dod-5", hankin_dod_rescue::ah_dod_5()),
@@ -798,29 +648,12 @@ mod census {
         "ah-3col-45-60-67p5",
         "ah-col-45-60",
         "ah-col-30-60",
-        "ah-check-30-60",
         "ah-check-45-60",
-        "ah-check-20-80",
         "ah-hsq-60-60",
-        "ah-hsq-60-90",
-        "ah-oct-45",
-        "ah-oct-60",
-        "ah-oct-30",
-        "ah-oct-70",
-        "ah-oct-80",
         "ah-oct-50-70",
         "ah-oct-k70",
-        "ah-oct-k80",
         "ah-oct-25",
-        "ah-oct-35",
-        "ah-oct-40",
-        "ah-oct-50",
-        "ah-oct-55",
-        "ah-oct-65",
-        "ah-oct-75",
-        "ah-oct-85",
         "ah-oct-col-50-70",
-        "ah-oct-col-45-65",
         "ah-oct-sp-cb-50-70",
         "ah-oct-sp-tri-50-70-50p0001",
         "ah-dod-5",
@@ -836,7 +669,7 @@ mod census {
         let r = register(Registry::new());
         assert_eq!(
             r.len(),
-            76,
+            59,
             "islamic family census — update when adding a tiling to this family"
         );
         let have: BTreeSet<&str> = r.iter().map(|t| t.id()).collect();

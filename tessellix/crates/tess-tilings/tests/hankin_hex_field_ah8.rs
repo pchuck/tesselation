@@ -1,7 +1,13 @@
-//! AH-8 kit test — the "accuracy" / honesty gate for the registered
-//! `ah-hsq-60-60` and `ah-hsq-60-90` cards (Hankin theta-field orthogonal
-//! hexagons + complementary squares, STITCH composition over the
-//! `hankin_hex_field_ah8` module).
+//! AH-8 kit test — the "accuracy" / honesty gate for the merged parametric
+//! card `ah-hsq-60-60` (defaults θK 60°/60°; module `ah_param` over the
+//! measured builders of `hankin_hex_field_ah8`) — Hankin theta-field
+//! orthogonal hexagons + complementary squares, STITCH composition.
+//!
+//! The 2026-12-06 consolidation merged the two orthogonal-hexagon registers
+//! (`ah-hsq-60-60`, `ah-hsq-60-90`) into ONE card with editable hexagon and
+//! square Kaplan angles (`theta_k_hex`, `theta_k_sq`). The removed
+//! `ah-hsq-60-90` stays reachable at (60°, 90°): gate (d) pins its landed
+//! digest **through the card's parameters** (measured 2026-12-07: exact).
 //!
 //! What this pins (all gates are live; none is optional). The presentation is
 //! the RAY-ONLY one (substrate suppression, AH-7 pattern, user directive
@@ -27,10 +33,18 @@
 //! - **(c) Fine-grid coverage.** 0.04-step grid over [0,3)×[0,√3), 9 supercell
 //!   translates: every sample covered by exactly one substrate cell — 0 wrong,
 //!   0 gaps.
-//! - **(d) Determinism.** Two renders through the exact CLI plain-export
-//!   route (`main.rs` `render_svg_with_walls_orbits_aperiodic_marks_insets`,
-//!   region 480×480 @ scale 1.0) are byte-identical, and the byte length and
-//!   FNV-1a-64 (the pane's digest convention) are pinned.
+//! - **(d) Determinism + register reachability.** Two renders through the
+//!   exact CLI plain-export route (`main.rs`
+//!   `render_svg_with_walls_orbits_aperiodic_marks_insets`, region 480×480 @
+//!   scale 1.0) are byte-identical, and the byte length and FNV-1a-64 (the
+//!   pane's digest convention) are pinned to both landed registers, produced
+//!   through the merged card's `theta_k_*` parameters.
+//! - **(f) Registration + parameter surface.** Exact id and name, the
+//!   `theta_k_hex`/`theta_k_sq` specs (bounds/step/defaults/labels, declared
+//!   after scale and rotation), sensitivity across the angle square, the
+//!   honest refusal contract LIVE on the pair the closure gate rejects
+//!   ((90°, 90°) — the engine's orbit-closure witness never closes there),
+//!   refusal-sentinel caching, and the cache behavior.
 //! - **(e) Distinctness rasters.** The card's 480×480 raster (the engine's
 //!   own `tess_core::raster::raster`, identity palette → `paint::PALETTE`,
 //!   mirroring the GUI mapping) is compared against the raster of the
@@ -49,11 +63,14 @@
 //! and touches no code — it only verifies and records.
 
 use tess_core::geometry::{BBox, Vec2};
-use tess_core::params::{ParamSet, ParamValue};
+use tess_core::params::{ParamKind, ParamSet, ParamValue};
 use tess_core::tiling::{Query, Tile};
 use tess_core::view::ColorMode;
 use tess_core::Tiling;
 use tess_tilings::lattice::{ROTATION_ID, SCALE_ID};
+use tess_tilings::families::islamic::ah_param::{
+    self, REFUSAL_MESSAGE, THETA_K_HEX_ID, THETA_K_ISLAND_ID, THETA_K_RING_ID, THETA_K_SQ_ID,
+};
 use tess_tilings::families::islamic::hankin_hex_field_ah8::{
     cells_for_angles, uniform_baseline, SQ3, THETA_K_HEX, THETA_K_SQ,
 };
@@ -102,20 +119,51 @@ fn region_480() -> BBox {
     BBox::new(Vec2::new(-10.0, -10.0), Vec2::new(10.0, 10.0))
 }
 
-fn params_default(id: &str) -> ParamSet {
-    let registry = tess_tilings::registry();
-    let tiling = registry.get(id).expect("card registered");
+fn base_params(tiling: &dyn Tiling) -> ParamSet {
     let mut params = ParamSet::default_for(tiling.params());
     params.set(SCALE_ID, ParamValue::Float(1.0));
     params.set(ROTATION_ID, ParamValue::Angle(0.0));
     params
 }
 
+/// The former checkerboard registers (this kit's family comparators) and
+/// their (island θK, ring θK) pairs on the merged checkerboard card.
+const CHECK_PAIRS: [(&str, [f64; 2]); 3] = [
+    ("ah-check-30-60", [30.0, 60.0]),
+    ("ah-check-45-60", [45.0, 60.0]),
+    ("ah-check-20-80", [20.0, 80.0]),
+];
+
+/// The route for one id: a former orthogonal-hexagon register goes through
+/// the merged parametric card at its (hexagon θK, square θK) pair, a former
+/// checkerboard comparator through the merged checkerboard card at its pair
+/// (both digest-identical to the removed registers — gate (d)); any other id
+/// goes through the registry at its own defaults.
 fn tiles_480(id: &str) -> Vec<Tile> {
     let registry = tess_tilings::registry();
-    let tiling = registry.get(id).expect("card registered");
-    let params = params_default(id);
     let r = region_480();
+    let (tiling, params) = {
+        if let Some((_, [hex_k, sq_k])) = CARDS.iter().find(|(c, _)| *c == id) {
+            let t = registry
+                .get("ah-hsq-60-60")
+                .expect("merged parametric hexagon card registered");
+            let mut p = base_params(t);
+            p.set(THETA_K_HEX_ID, ParamValue::Float(*hex_k));
+            p.set(THETA_K_SQ_ID, ParamValue::Float(*sq_k));
+            (t, p)
+        } else if let Some((_, [island, ring])) = CHECK_PAIRS.iter().find(|(c, _)| *c == id) {
+            let t = registry
+                .get("ah-check-45-60")
+                .expect("merged parametric checkerboard card registered");
+            let mut p = base_params(t);
+            p.set(THETA_K_ISLAND_ID, ParamValue::Float(*island));
+            p.set(THETA_K_RING_ID, ParamValue::Float(*ring));
+            (t, p)
+        } else {
+            let t = registry.get(id).expect("card registered");
+            (t, base_params(t))
+        }
+    };
     let res = tiling.generate(&params, &Query { region: r });
     assert!(
         res.message.is_none(),
@@ -713,5 +761,210 @@ fn distinctness_against_baselines_and_family() {
             f_90 > floor,
             "60-90 vs {other_id} only {f_90:.4} (floor {floor})"
         );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// (f) Parameter surface of the merged orthogonal-hexagon card (2026-12-06
+//     consolidation).
+// ---------------------------------------------------------------------------
+
+/// A small window: the arrangement is a full-plane build, an 8×8 view
+/// exercises the same cells at a fraction of the render cost (an hsq build
+/// is ~0.1 s at this size — probe `tmp_ah_timing`, 2026-12-07).
+fn region_small() -> BBox {
+    BBox::new(Vec2::new(-4.0, -4.0), Vec2::new(4.0, 4.0))
+}
+
+/// One card-level query (direct card construction — no registry, so the
+/// parameter gates stay cheap).
+fn query_hsq(
+    t: &ah_param::AhParamCard,
+    theta_hex: f64,
+    theta_sq: f64,
+) -> tess_core::TilingResult {
+    let mut params = ParamSet::default_for(t.params());
+    params.set(SCALE_ID, ParamValue::Float(1.0));
+    params.set(ROTATION_ID, ParamValue::Angle(0.0));
+    params.set(THETA_K_HEX_ID, ParamValue::Float(theta_hex));
+    params.set(THETA_K_SQ_ID, ParamValue::Float(theta_sq));
+    t.generate(&params, &Query { region: region_small() })
+}
+
+/// Geometry digest of a tile set (quantized vertices, FNV-1a-64).
+fn tiles_digest(tiles: &[Tile]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for t in tiles {
+        h ^= tiles.len() as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        for p in &t.poly.pts {
+            for v in [p.x, p.y] {
+                h ^= (v * 1e9).round() as i64 as u64;
+                h = h.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        }
+    }
+    h
+}
+
+#[test]
+fn card_registered_with_exact_name() {
+    let registry = tess_tilings::registry();
+    let t = registry
+        .get("ah-hsq-60-60")
+        .expect("ah-hsq-60-60 not registered");
+    assert_eq!(
+        t.name(),
+        "Hankin θ-field orthogonal hexagons + complementary squares (parametric θK pair, defaults 60°/60°)",
+        "ah-hsq-60-60: registry name drifted"
+    );
+    // The 2026-12-06 consolidation removed `ah-hsq-60-90`; its geometry is
+    // this card at (60°, 90°) (digest pinned in gate (d)).
+    assert!(
+        registry.get("ah-hsq-60-90").is_none(),
+        "ah-hsq-60-90: removed register must not be registered"
+    );
+}
+
+#[test]
+fn theta_k_pair_spec_is_declared_after_scale_and_rotation() {
+    let card = ah_param::ah_hsq_60_60();
+    let ids: Vec<&str> = card.params().iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        ["scale", "rotation", "theta_k_hex", "theta_k_sq"],
+        "spec order: scale, rotation, then the two angle parameters"
+    );
+    for (id, label, default) in [
+        (THETA_K_HEX_ID, "hexagon θK (deg)", 60.0f64),
+        (THETA_K_SQ_ID, "square θK (deg)", 60.0),
+    ] {
+        let spec = card.params().iter().find(|s| s.id == id).expect("spec");
+        assert_eq!(spec.label, label, "{id}: label drifted");
+        match spec.kind {
+            ParamKind::Float {
+                min,
+                max,
+                step,
+                default: d,
+            } => {
+                assert!(
+                    (min - 0.0).abs() < 1e-12 && (max - 90.0).abs() < 1e-12,
+                    "{id}: range {min}..{max} ≠ 0..90"
+                );
+                assert!((step - 5.0).abs() < 1e-12, "{id}: step {step} ≠ 5");
+                assert!(
+                    (d - default).abs() < 1e-12,
+                    "{id}: default {d} ≠ {default} (the landed register)"
+                );
+            }
+            other => panic!("{id} spec is {other:?}, not Float"),
+        }
+    }
+}
+
+#[test]
+fn param_sensitivity_and_refusal() {
+    let card = ah_param::ah_hsq_60_60();
+
+    // The two landed pairs close with distinct geometry, and an
+    // off-register pair closes with a third digest.
+    let mut seen: Vec<([f64; 2], u64)> = Vec::new();
+    for pair in [[60.0f64, 60.0], [60.0, 90.0], [45.0, 60.0]] {
+        let res = query_hsq(&card, pair[0], pair[1]);
+        assert!(
+            res.message.is_none(),
+            "({pair:?}): the measured pair must close, got {:?}",
+            res.message
+        );
+        let d = tiles_digest(&res.tiles);
+        if let Some((prev, _)) = seen.iter().find(|(_, p)| *p == d) {
+            panic!("({pair:?}) reproduces the digest of {prev:?}");
+        }
+        seen.push((pair, d));
+    }
+
+    // Bound clamping (`ParamSet::float` does not clamp; the card does) and
+    // the non-finite fallback to the spec defaults (60°/60°).
+    let d_def = tiles_digest(&query_hsq(&card, 60.0, 60.0).tiles);
+    assert_eq!(
+        tiles_digest(&query_hsq(&card, -25.0, -25.0).tiles),
+        tiles_digest(&query_hsq(&card, 0.0, 0.0).tiles),
+        "out-of-range low values must clamp to the 0° edge"
+    );
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert_eq!(
+            tiles_digest(&query_hsq(&card, bad, bad).tiles),
+            d_def,
+            "non-finite θK = {bad} must fall back to the spec defaults 60°/60°"
+        );
+    }
+
+    // The refusal path, live: (90°, 90°) is the measured engine refusal of
+    // this construction (both classes at θe = 0° — the orbit-closure witness
+    // never closes, `hankin.rs` panic, caught by the card). The answer is
+    // honest: zero tiles, the named message, the lattice still reported.
+    let res = query_hsq(&card, 90.0, 90.0);
+    assert_eq!(res.message, Some(REFUSAL_MESSAGE), "(90,90): must refuse with the named message — got {:?} / {} tiles", res.message, res.tiles.len());
+    assert!(res.tiles.is_empty(), "(90,90): refusal with tiles");
+    let l = res.periodic.expect("(90,90): refusal lost the lattice");
+    assert!(
+        l[0].cross(l[1]).abs() > 1.0,
+        "(90,90): refusal lattice degenerate"
+    );
+}
+
+#[test]
+fn refusal_is_cached_like_any_other_pair() {
+    // Fresh card: the refused pair builds once, its sentinel answers every
+    // later query — the refusal is a measured answer, not a retry.
+    let card = ah_param::ah_hsq_60_60();
+    assert_eq!(card.cache_len(), 0, "fresh card has an empty cache");
+    let first = query_hsq(&card, 90.0, 90.0);
+    assert_eq!(first.message, Some(REFUSAL_MESSAGE), "cold (90,90)");
+    assert_eq!(card.cache_len(), 1, "the refusal must cache one sentinel");
+    let second = query_hsq(&card, 90.0, 90.0);
+    assert_eq!(second.message, Some(REFUSAL_MESSAGE), "warm (90,90)");
+    assert!(second.tiles.is_empty(), "warm (90,90): refusal with tiles");
+    assert_eq!(
+        card.cache_len(),
+        1,
+        "a repeated refusal must not rebuild (cache grew)"
+    );
+    // A closing pair after a refusal still builds normally.
+    let ok = query_hsq(&card, 60.0, 60.0);
+    assert!(ok.message.is_none(), "(60,60) after refusal: {:?}", ok.message);
+    assert_eq!(card.cache_len(), 2, "one entry per queried angle pair");
+}
+
+#[test]
+fn never_panics_over_a_coarse_angle_grid() {
+    // A coarse sweep of the angle square — edges, diagonals, the measured
+    // refusal corner and non-finite input: every query answers (tiles, no
+    // message) or (zero tiles, the named message, the lattice). The engine's
+    // closure panic never escapes the card (an hsq build is ~0.1 s at this
+    // window, so the sweep is cheap).
+    let card = ah_param::ah_hsq_60_60();
+    let mut pairs: Vec<(f64, f64)> = Vec::new();
+    for a in [0.0f64, 15.0, 30.0, 45.0, 60.0, 75.0, 90.0] {
+        for b in [0.0f64, 30.0, 60.0, 75.0, 90.0] {
+            pairs.push((a, b));
+        }
+    }
+    pairs.push((f64::NAN, 60.0));
+    pairs.push((45.0, f64::INFINITY));
+    for (a, b) in pairs {
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            query_hsq(&card, a, b)
+        }))
+        .unwrap_or_else(|_| panic!("({a}, {b}): the card let a panic escape"));
+        match &res.message {
+            None => assert!(!res.tiles.is_empty(), "({a}, {b}): closed with no tiles"),
+            Some(m) => {
+                assert_eq!(*m, REFUSAL_MESSAGE, "({a}, {b}): unnamed refusal");
+                assert!(res.tiles.is_empty(), "({a}, {b}): refusal with tiles");
+                assert!(res.periodic.is_some(), "({a}, {b}): lattice lost");
+            }
+        }
     }
 }

@@ -1,18 +1,22 @@
-//! AH-O-K kit test — the honesty gate for the two KAPLAN-register
-//! shallow cards `ah-oct-k70` (θK 70° = engine θe 20°) and `ah-oct-k80`
-//! (θK 80° = engine θe 10°), the extended-ray Hankin θ-field on the
-//! orthogonal octagon grid closed through the engine's
-//! interior-completeness entry [`hankin::build_cells_ray_lines_interior`]
-//! (engine-rescue job 2026-12-04), plus the measured refusals that define
-//! the boundary of what that gate rescues.
+//! AH-O-K kit test — the honesty gate for the merged parametric
+//! KAPLAN-register card `ah-oct-k70` (θK 70° = engine θe 20°), the
+//! extended-ray Hankin θ-field on the orthogonal octagon grid closed
+//! through the engine's interior-completeness entry
+//! [`hankin::build_cells_ray_lines_interior`] (engine-rescue job
+//! 2026-12-04), plus the measured refusals that define the boundary of what
+//! that gate rescues.
+//!
+//! The 2026-12-06 consolidation merged the two shallow registers into ONE
+//! card: `ah-oct-k70`'s Kaplan contact angle `theta_k` is editable over
+//! 70..80 in 10° steps, so the removed `ah-oct-k80` (θK 80° = engine θe
+//! 10°) is this card at θK = 80° — gate (f) pins its landed digest through
+//! the parameter.
 //!
 //! The naming convention: the ENGINE labels in this family are field
 //! angles θe; the Kaplan books label the same construction by the contact
-//! angle θK = 90° − θe. `ah-oct-70`/`ah-oct-80` are θe 70/80 (narrow
-//! ray-pair fans); `ah-oct-k70`/`ah-oct-k80` are θK 70/80 = θe 20/10 —
-//! the shallow registers, splayed X crossings at every shared axis-edge
-//! midpoint. The `k` prefix is what keeps the two registers from ever
-//! being conflated on an id.
+//! angle θK = 90° − θe. The former `ah-oct-70`/`ah-oct-80` were θe 70/80
+//! (narrow ray-pair fans, now grid angles of the `ah-oct-25` card); the
+//! `k` prefix is what keeps the two conventions from ever being conflated.
 //!
 //! What this pins (all gates live; none optional):
 //!
@@ -40,20 +44,28 @@
 //!   DEFAULT gate (θe 30/45/60/70/80), the interior entry reproduces the
 //!   default cell emission bit-for-bit — the landed cards' renders ride
 //!   this equality.
-//! - **(e) Never-clean @60.** δ = 60 Fill REFUSES both cards with the
-//!   honest odd-degree gate (lib.rs NEVER_CLEAN_60; duplicated live).
-//! - **(f) Determinism.** two renders byte-identical; SVG byte length and
-//!   FNV-1a-64 pinned.
-//! - **(g) Distinctness.** k70/k80 vs their θe-70/80 namesakes (the two
-//!   registers are complements, not near-duplicates: θe-label X crossings
-//!   are narrow, Kaplan-label ones wide) and k70 vs k80.
-//! - **(h) Registration.** exact ids and names.
+//! - **(e) Never-clean @60.** δ = 60 Fill REFUSES the card at both grid
+//!   angles with the honest odd-degree gate (lib.rs NEVER_CLEAN_60;
+//!   duplicated live).
+//! - **(f) Determinism + register reachability.** two renders
+//!   byte-identical; SVG byte length and FNV-1a-64 pinned to BOTH former
+//!   registers' landed digests, produced through the card's `theta_k`
+//!   parameter (measured 2026-12-07: both reproduce exactly).
+//! - **(g) Distinctness.** the card at θK 70/80 vs their θe-70/80
+//!   namesakes on the uniform card (the two registers are complements, not
+//!   near-duplicates: θe-label X crossings are narrow, Kaplan-label ones
+//!   wide) and θK 70 vs 80.
+//! - **(h) Registration + parameter surface.** exact id and name, the
+//!   `theta_k` spec (bounds/step/default/label, declared after scale and
+//!   rotation), sensitivity, bound clamping and non-finite fallback, the
+//!   honest refusal contract and cache behavior.
 
 use tess_core::geometry::{BBox, Vec2};
-use tess_core::params::{ParamSet, ParamValue};
+use tess_core::params::{ParamKind, ParamSet, ParamValue};
 use tess_core::strapwork::{Decoration, plan_decoration, walls};
 use tess_core::tiling::{Query, Tile};
 use tess_core::view::ColorMode;
+use tess_core::Tiling;
 use tess_tilings::families::islamic::hankin::{
     build_cells_ray_lines_interior, build_cells_ray_lines_with_budget,
 };
@@ -63,6 +75,7 @@ use tess_tilings::families::islamic::hankin_oct_field::{
     L, LATTICE, THETA_K70, THETA_K80, cells_for_angle, cells_for_angle_shallow,
 };
 use tess_tilings::families::islamic::hankin_oct_field_cb::{LATTICE_CB, TILE_B};
+use tess_tilings::families::islamic::ah_param::{self, REFUSAL_MESSAGE, THETA_K_ID};
 use tess_tilings::lattice::{ROTATION_ID, SCALE_ID};
 
 // ---------------------------------------------------------------------------
@@ -73,13 +86,40 @@ fn region_480() -> BBox {
     BBox::new(Vec2::new(-10.0, -10.0), Vec2::new(10.0, 10.0))
 }
 
-fn registry_tiles(id: &str) -> Vec<Tile> {
+/// Tiles of the merged parametric Kaplan card at contact angle `theta_k` —
+/// the geometry of the removed register of that θK (70 or 80). Gate (f)
+/// pins both landed digests through this route.
+fn tiles_at_theta_k(theta_k: f64) -> Vec<Tile> {
     let registry = tess_tilings::registry();
-    let tiling = registry.get(id).expect("card registered");
+    let tiling = registry
+        .get("ah-oct-k70")
+        .expect("merged parametric Kaplan card registered");
     let mut params = ParamSet::default_for(tiling.params());
     params.set(SCALE_ID, ParamValue::Float(1.0));
     params.set(ROTATION_ID, ParamValue::Float(0.0));
-    tiling.generate(&params, &Query { region: region_480() }).tiles
+    params.set(THETA_K_ID, ParamValue::Float(theta_k));
+    let res = tiling.generate(&params, &Query { region: region_480() });
+    assert!(res.message.is_none(), "refused at θK = {theta_k}");
+    res.tiles
+}
+
+/// Tiles of the merged UNIFORM card at engine field angle `theta_e` (the
+/// former `ah-oct-*` θe registers, for the complement comparison in (g)).
+fn tiles_uniform_at(theta_e: f64) -> Vec<Tile> {
+    let registry = tess_tilings::registry();
+    let tiling = registry
+        .get("ah-oct-25")
+        .expect("merged parametric uniform card registered");
+    let mut params = ParamSet::default_for(tiling.params());
+    params.set(SCALE_ID, ParamValue::Float(1.0));
+    params.set(ROTATION_ID, ParamValue::Float(0.0));
+    params.set(
+        tess_tilings::families::islamic::ah_param::THETA_ID,
+        ParamValue::Float(theta_e),
+    );
+    let res = tiling.generate(&params, &Query { region: region_480() });
+    assert!(res.message.is_none(), "refused at θe = {theta_e}");
+    res.tiles
 }
 
 fn shoelace(pts: &[Vec2]) -> f64 {
@@ -285,11 +325,14 @@ fn interior_entry_reproduces_landed_uniform_closes() {
 #[test]
 fn cards_refuse_delta60_fill() {
     let region = BBox::new(Vec2::new(-5.0, -5.0), Vec2::new(5.0, 5.0));
-    for id in ["ah-oct-k70", "ah-oct-k80"] {
+    let registry = tess_tilings::registry();
+    let tiling = registry
+        .get("ah-oct-k70")
+        .expect("merged parametric Kaplan card registered");
+    for (id, theta_k) in [("ah-oct-k70", 70.0f64), ("ah-oct-k80 (θK = 80)", 80.0)] {
         let tiles = {
-            let registry = tess_tilings::registry();
-            let tiling = registry.get(id).unwrap();
-            let params = ParamSet::default_for(tiling.params());
+            let mut params = ParamSet::default_for(tiling.params());
+            params.set(THETA_K_ID, ParamValue::Float(theta_k));
             tiling.generate(&params, &Query { region }).tiles
         };
         let wv = walls(&tiles, 60.0);
@@ -315,17 +358,20 @@ fn cards_refuse_delta60_fill() {
 // (f) Determinism — byte-identical renders; byte/FNV pinned.
 // ---------------------------------------------------------------------------
 
-/// (id, byte length, FNV-1a-64) for the plain-export route, 480×480.
-const RENDER_PINS: [(&str, usize, u64); 2] = [
-    ("ah-oct-k70", 153082, 0x5dee641c579c7e44),
-    ("ah-oct-k80", 153082, 0x99ea64f9afa7621c),
+/// (label, θK, byte length, FNV-1a-64) for the plain-export route,
+/// 480×480: the landed digests of BOTH former Kaplan registers (the
+/// removed `ah-oct-k80` included), reproduced on the merged card through
+/// its `theta_k` parameter (measured 2026-12-07: exact).
+const RENDER_PINS: [(&str, f64, usize, u64); 2] = [
+    ("ah-oct-k70", 70.0, 153082, 0x5dee641c579c7e44),
+    ("ah-oct-k80 (θK = 80)", 80.0, 153082, 0x99ea64f9afa7621c),
 ];
 
 #[test]
 fn determinism_byte_and_fnv_pins() {
-    for (id, bytes, fnv) in RENDER_PINS {
-        let svg_a = bare_render(id);
-        let svg_b = bare_render(id);
+    for (id, theta_k, bytes, fnv) in RENDER_PINS {
+        let svg_a = bare_render_k(theta_k);
+        let svg_b = bare_render_k(theta_k);
         assert_eq!(svg_a, svg_b, "{id}: two renders diverge");
         eprintln!("{id}: measured {} / {:#018x}", svg_a.len(), fnv1a64(svg_a.as_bytes()));
         assert_eq!(
@@ -345,8 +391,8 @@ fn determinism_byte_and_fnv_pins() {
     }
 }
 
-fn bare_render(id: &str) -> String {
-    let tiles = registry_tiles(id);
+/// The EXACT CLI plain-export route on an explicit tile set.
+fn render_plain(tiles: &[Tile]) -> String {
     let r = region_480();
     tess_core::svg::render_svg_with_walls_orbits_aperiodic_marks_insets(
         &tiles,
@@ -366,6 +412,28 @@ fn bare_render(id: &str) -> String {
     )
 }
 
+/// The plain-export route of the merged Kaplan card at `theta_k`.
+fn bare_render_k(theta_k: f64) -> String {
+    render_plain(&tiles_at_theta_k(theta_k))
+}
+
+/// Geometry digest of a tile set (quantized vertices, FNV-1a-64) — the
+/// cheap sensitivity check for the parameter gates.
+fn tiles_digest(tiles: &[Tile]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for t in tiles {
+        h ^= tiles.len() as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        for p in &t.poly.pts {
+            for v in [p.x, p.y] {
+                h ^= (v * 1e9).round() as i64 as u64;
+                h = h.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        }
+    }
+    h
+}
+
 fn fnv1a64(data: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
     for b in data {
@@ -379,22 +447,22 @@ fn fnv1a64(data: &[u8]) -> u64 {
 // (h) Registration pins.
 // ---------------------------------------------------------------------------
 
+/// The merged card's registry name (docs H1 pins the same string).
+const K_CARD_NAME: &str = "Extended-ray Hankin θ-field on the orthogonal octagon grid, Kaplan register (parametric θK, default 70°)";
+
 #[test]
 fn cards_registered_with_exact_names() {
     let registry = tess_tilings::registry();
-    for (id, name) in [
-        (
-            "ah-oct-k70",
-            "Extended-ray Hankin θ-field on the orthogonal octagon grid, Kaplan register (θK 70)",
-        ),
-        (
-            "ah-oct-k80",
-            "Extended-ray Hankin θ-field on the orthogonal octagon grid, Kaplan register (θK 80)",
-        ),
-    ] {
-        let t = registry.get(id).unwrap_or_else(|| panic!("{id} not registered"));
-        assert_eq!(t.name(), name, "{id}: registry name drifted");
-    }
+    let t = registry
+        .get("ah-oct-k70")
+        .expect("ah-oct-k70 not registered");
+    assert_eq!(t.name(), K_CARD_NAME, "ah-oct-k70: registry name drifted");
+    // The 2026-12-06 consolidation removed `ah-oct-k80`; its geometry is
+    // this card at θK = 80° (digest pinned in gate (f)).
+    assert!(
+        registry.get("ah-oct-k80").is_none(),
+        "ah-oct-k80: removed register must not be registered"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -438,11 +506,13 @@ fn diff_fraction(a: &[u32], b: &[u32]) -> f64 {
 #[test]
 fn distinctness_matrix() {
     let r = region_480();
-    let k70 = raster_rgb(&registry_tiles("ah-oct-k70"), &r);
-    let k80 = raster_rgb(&registry_tiles("ah-oct-k80"), &r);
-    let u70 = raster_rgb(&registry_tiles("ah-oct-70"), &r);
-    let u80 = raster_rgb(&registry_tiles("ah-oct-80"), &r);
-    let u45 = raster_rgb(&registry_tiles("ah-oct-45"), &r);
+    let k70 = raster_rgb(&tiles_at_theta_k(70.0), &r);
+    let k80 = raster_rgb(&tiles_at_theta_k(80.0), &r);
+    // The θe-label namesakes: former registers, now angles of the uniform
+    // card (measured identical to the removed registers' rasters).
+    let u70 = raster_rgb(&tiles_uniform_at(70.0), &r);
+    let u80 = raster_rgb(&tiles_uniform_at(80.0), &r);
+    let u45 = raster_rgb(&tiles_uniform_at(45.0), &r);
 
     let f_k70_k80 = diff_fraction(&k70, &k80);
     let f_k70_u70 = diff_fraction(&k70, &u70);
@@ -469,4 +539,160 @@ fn distinctness_matrix() {
     ] {
         assert!(f > floor, "{name} only {f:.4} (floor {floor:.4})");
     }
+}
+
+// ---------------------------------------------------------------------------
+// (i) Parameter surface of the merged Kaplan card (2026-12-06 consolidation).
+// ---------------------------------------------------------------------------
+
+/// A small window: the arrangement is a full-plane build, an 8×8 view
+/// exercises the same cells at a fraction of the render cost.
+fn region_small() -> BBox {
+    BBox::new(Vec2::new(-4.0, -4.0), Vec2::new(4.0, 4.0))
+}
+
+/// One card-level query at contact angle `theta_k` (direct card
+/// construction — no registry, so the parameter gates stay cheap).
+fn query_theta_k(t: &ah_param::AhParamCard, theta_k: f64) -> tess_core::TilingResult {
+    let mut params = ParamSet::default_for(t.params());
+    params.set(SCALE_ID, ParamValue::Float(1.0));
+    params.set(ROTATION_ID, ParamValue::Float(0.0));
+    params.set(THETA_K_ID, ParamValue::Float(theta_k));
+    t.generate(&params, &Query { region: region_small() })
+}
+
+#[test]
+fn theta_k_spec_is_declared_after_scale_and_rotation() {
+    let card = ah_param::ah_oct_k70();
+    let ids: Vec<&str> = card.params().iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        ["scale", "rotation", "theta_k"],
+        "spec order: scale, rotation, then the angle parameter"
+    );
+    let spec = card
+        .params()
+        .iter()
+        .find(|s| s.id == THETA_K_ID)
+        .expect("theta_k spec");
+    assert_eq!(spec.label, "θK (Kaplan contact angle, deg)");
+    match spec.kind {
+        ParamKind::Float {
+            min,
+            max,
+            step,
+            default,
+        } => {
+            assert!(
+                (min - 70.0).abs() < 1e-12 && (max - 80.0).abs() < 1e-12,
+                "theta_k range {min}..{max} ≠ 70..80 (the two landed registers)"
+            );
+            assert!(
+                (step - 10.0).abs() < 1e-12,
+                "theta_k step {step} ≠ 10"
+            );
+            assert!(
+                (default - 70.0).abs() < 1e-12,
+                "theta_k default {default} ≠ 70 (the landed register)"
+            );
+        }
+        other => panic!("theta_k spec is {other:?}, not Float"),
+    }
+}
+
+#[test]
+fn param_sensitivity_and_refusal() {
+    let card = ah_param::ah_oct_k70();
+
+    // Sensitivity: the two grid angles (the landed registers) and the
+    // off-grid midpoint all give distinct geometry.
+    let mut seen: Vec<(f64, u64)> = Vec::new();
+    for tk in [70.0f64, 75.0, 80.0] {
+        let res = query_theta_k(&card, tk);
+        assert!(
+            res.message.is_none(),
+            "θK = {tk}: the measured register grid must close, got {:?}",
+            res.message
+        );
+        let d = tiles_digest(&res.tiles);
+        if let Some((prev, _)) = seen.iter().find(|(_, p)| *p == d) {
+            panic!("θK = {tk} reproduces the geometry digest of θK = {prev}");
+        }
+        seen.push((tk, d));
+    }
+
+    // Bound clamping and the non-finite fallback (`ParamSet::float` does
+    // not clamp; the card does, against the spec bounds).
+    let d70 = tiles_digest(&query_theta_k(&card, 70.0).tiles);
+    let d80 = tiles_digest(&query_theta_k(&card, 80.0).tiles);
+    assert_eq!(
+        tiles_digest(&query_theta_k(&card, 40.0).tiles),
+        d70,
+        "θK = 40 must clamp to the 70° edge"
+    );
+    assert_eq!(
+        tiles_digest(&query_theta_k(&card, 120.0).tiles),
+        d80,
+        "θK = 120 must clamp to the 80° edge"
+    );
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert_eq!(
+            tiles_digest(&query_theta_k(&card, bad).tiles),
+            d70,
+            "non-finite θK = {bad} must fall back to the spec default 70°"
+        );
+    }
+
+    // Refusal contract: the shallow family closes at every θK in the
+    // declared range (measured 2026-12-07), so no in-range refusal is
+    // reachable at THIS card; where the engine's interior gate does trip
+    // the card answers with zero tiles, the named message and the lattice
+    // — pinned live on the column and orthogonal-hexagon cards (kits
+    // `hankin_oct_field_col`, `hankin_hex_field_ah8`).
+    assert_eq!(
+        REFUSAL_MESSAGE,
+        "θ-field register refused closure at this angle — measured registers only; see doc",
+        "the named refusal message drifted"
+    );
+}
+
+#[test]
+fn never_panics_over_a_coarse_angle_grid() {
+    // The declared range at 2.5° steps plus out-of-range probes: every
+    // query returns (tiles, no message) or (zero tiles, the named message)
+    // — the engine's closure panic never escapes the card.
+    let card = ah_param::ah_oct_k70();
+    let angles = [
+        60.0f64, 65.0, 70.0, 72.5, 75.0, 77.5, 80.0, 85.0, 95.0, f64::NAN,
+    ];
+    for tk in angles {
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            query_theta_k(&card, tk)
+        }))
+        .unwrap_or_else(|_| panic!("θK = {tk}: the card let a panic escape"));
+        match &res.message {
+            None => assert!(!res.tiles.is_empty(), "θK = {tk}: closed with no tiles"),
+            Some(m) => {
+                assert!(res.tiles.is_empty(), "θK = {tk}: refusal with tiles");
+                assert_eq!(*m, REFUSAL_MESSAGE, "θK = {tk}: unnamed refusal");
+                assert!(res.periodic.is_some(), "θK = {tk}: lattice lost");
+            }
+        }
+    }
+}
+
+#[test]
+fn angle_cache_builds_once_per_angle() {
+    let card = ah_param::ah_oct_k70();
+    assert_eq!(card.cache_len(), 0, "fresh card has an empty cache");
+    query_theta_k(&card, 75.0);
+    assert_eq!(card.cache_len(), 1, "first build caches one angle");
+    query_theta_k(&card, 75.0);
+    assert_eq!(card.cache_len(), 1, "a repeated angle must not rebuild");
+    query_theta_k(&card, 80.0);
+    assert_eq!(card.cache_len(), 2, "a new angle adds one entry");
+    let a = tiles_digest(&query_theta_k(&card, 80.0).tiles);
+    let fresh = ah_param::ah_oct_k70();
+    let b = tiles_digest(&query_theta_k(&fresh, 80.0).tiles);
+    assert_eq!(a, b, "the cached render differs from a fresh build");
 }

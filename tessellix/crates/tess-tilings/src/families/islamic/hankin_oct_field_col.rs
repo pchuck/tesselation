@@ -100,14 +100,11 @@
 //! Plain θe naming (no k-prefix on the ids): the ids carry the engine
 //! convention `ah-oct-col-<θe_a>-<θe_b>`.
 
-use tess_core::TilingCategory;
 use tess_core::geometry::Vec2;
-use tess_core::symmetry::{LatticeKind, WallpaperGroup};
-use tess_core::view::ColorMode;
 
 use crate::hankin;
 use crate::hankin::HankinReport;
-use crate::lattice::{similarity_map, Cell, LatticeTiling, SeedPattern, SIMILARITY_PARAMS};
+use crate::lattice::Cell;
 
 use super::hankin_oct_field::L;
 use super::hankin_oct_field_cb;
@@ -140,66 +137,4 @@ pub fn tiles() -> Vec<&'static [Vec2]> {
 pub fn cells(theta_a_deg: f64, theta_b_deg: f64) -> (Vec<Cell>, HankinReport) {
     let tiles = tiles();
     hankin::build_cells_ray_lines(&tiles, &[theta_a_deg, theta_b_deg], 0.0, LATTICE_COL)
-}
-
-/// Shared shape of the column cards: built cells with construction-time
-/// closure + per-class partition gates, rectangular lattice kind (the
-/// column basis is orthogonal with unequal lengths — measured fact),
-/// pmm point group (probed: axis mirrors + R180, no diagonals, no
-/// 4-fold), no seed, similarity params.
-fn card(
-    theta_a_deg: f64,
-    theta_b_deg: f64,
-    id: &'static str,
-    name: &'static str,
-    description: &'static str,
-) -> LatticeTiling {
-    let (cells, report) = cells(theta_a_deg, theta_b_deg);
-    assert!(report.complete, "{id}: extended-ray pairing incomplete");
-    for t in &report.per_tile {
-        assert!(
-            (t.area_sum - t.tile_area).abs() < 1e-9,
-            "{id}: class face partition inexact"
-        );
-    }
-    LatticeTiling {
-        id,
-        name,
-        description,
-        lattice: LATTICE_COL,
-        cells,
-        offset: Vec2::ZERO,
-        group: WallpaperGroup::Pmm,
-        lattice_kind: LatticeKind::Rectangular,
-        category: TilingCategory::Islamic,
-        secondary: &[],
-        seed_pattern: SeedPattern::Uniform,
-        params: &SIMILARITY_PARAMS,
-        make_map: similarity_map,
-        color_mode: ColorMode::Pattern,
-    }
-}
-
-/// The AH-O-COL card `ah-oct-col-50-70`: column field (θe_a, θe_b) =
-/// (50°, 70°) — Kaplan contacts θK 40°/20°.
-pub fn ah_oct_col_50_70() -> LatticeTiling {
-    card(
-        THETA_COL_50_70[0],
-        THETA_COL_50_70[1],
-        "ah-oct-col-50-70",
-        "Extended-ray Hankin θ-field on the octagon columns (50/70)",
-        "Octagon COLUMN field (the 4.8.8 octagon grid two-colored by the vertical-column parity m mod 2 — x-neighbors opposite class, y-neighbors same class; rectangular period cell ⟨(2L,0),(0,L)⟩, L = 1+√2, det = 2(3+2√2)): octagons of class 0 (even columns) fire at engine field angle θe = 50° (Kaplan contact θK = 40°) and class 1 (odd columns) at θe = 70° (θK = 20°); the gap squares carry NO rays of their own (crossed only). The vertical-axis (x-neighbor) midpoints are MIXED-class: eight directed arms cross at each, consecutive-gap multiset {20°×4, 40°×2, 100°×2} (line directions {±50°, ±70°} = {50°, 70°, 110°, 130°}); the horizontal-axis (y-neighbor) midpoints are SAME-class: the two owners fire identical ray sets {90±θ} — only two lines pass through the midpoint, continuous straps with no kink, unique to the column coloring. Twenty-eight orbit faces per column cell; Σ orbit areas = |det| = 2(3+2√2) exactly (rel 4.6e-16); global greedy pairing complete at the closing patch, no tile clipping, δ = 0. Wallpaper group pmm (probed: horizontal mirrors y = kL/2, vertical mirrors x = (2j+1)L/2, 180° rotations at their intersections; no diagonal mirrors, no 4-fold — the column coloring breaks p4m); rectangular lattice (orthogonal basis 2L × L, |2L| ≠ |L|).",
-    )
-}
-
-/// The AH-O-COL card `ah-oct-col-45-65`: column field (θe_a, θe_b) =
-/// (45°, 65°) — Kaplan contacts θK 45°/25°.
-pub fn ah_oct_col_45_65() -> LatticeTiling {
-    card(
-        THETA_COL_45_65[0],
-        THETA_COL_45_65[1],
-        "ah-oct-col-45-65",
-        "Extended-ray Hankin θ-field on the octagon columns (45/65)",
-        "Octagon COLUMN field (the 4.8.8 octagon grid two-colored by the vertical-column parity m mod 2 — x-neighbors opposite class, y-neighbors same class; rectangular period cell ⟨(2L,0),(0,L)⟩, L = 1+√2, det = 2(3+2√2)): octagons of class 0 (even columns) fire at engine field angle θe = 45° (Kaplan contact θK = 45°) and class 1 (odd columns) at θe = 65° (θK = 25°); the gap squares carry NO rays of their own (crossed only). The vertical-axis (x-neighbor) midpoints are MIXED-class: eight directed arms cross at each, consecutive-gap multiset {20°×4, 50°×2, 90°×2} (line directions {±45°, ±65°} = {45°, 65°, 115°, 135°}); the horizontal-axis (y-neighbor) midpoints are SAME-class: the two owners fire identical ray sets {90±θ} — only two lines pass through the midpoint, continuous straps with no kink, unique to the column coloring. Twenty-four orbit faces per column cell; Σ orbit areas = |det| = 2(3+2√2) exactly (rel 1.5e-16); global greedy pairing complete at the closing patch, no tile clipping, δ = 0. Wallpaper group pmm (probed: horizontal mirrors y = kL/2, vertical mirrors x = (2j+1)L/2, 180° rotations at their intersections; no diagonal mirrors, no 4-fold — the column coloring breaks p4m); rectangular lattice (orthogonal basis 2L × L, |2L| ≠ |L|).",
-    )
 }
