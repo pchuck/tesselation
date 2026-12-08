@@ -17,11 +17,11 @@
 //!   impossible without repainting existing cards;
 //! * the catalogued over-capacity tilings (`girih-star-cross`, 536
 //!   distinct similarity classes in its default window — per-instance
-//!   girih strap geometry; the AHO-COL octagon-column pair, 9 and 11
+//!   girih strap geometry; the AHO-COL octagon-column pair, 11
 //!   merged orbit classes; CARD-11's spaced tricolor register, 12; and
 //!   the four DOD-RESCUE multi-class dodecagon fields, 11-16) share
 //!   tones by construction;
-//! * the 62 tilings that collapsed under the old key are enumerated with
+//! * the 60 tilings that collapsed under the old key are enumerated with
 //!   their old vertex-count class count and their new geometric class
 //!   count, which the sweep must reproduce exactly.
 //!
@@ -164,20 +164,20 @@ fn shape_class_is_invariant_under_similarity_of_real_tiles() {
     }
 }
 
-/// The collapsed census: the 62 tilings whose distinct shapes the old
+/// The collapsed census: the 60 tilings whose distinct shapes the old
 /// vertex-count key merged, with the old key's class count and the new
 /// key's geometric class count in the default preview window (the
 /// derived pin list; re-derive with this file's sweep if the registry
 /// or engines change). The AHO-COL follow-up (octagon COLUMN pairs,
-/// same ray-line presentation) adds `ah-oct-col-50-70` (5 → 11) and
-/// `ah-oct-col-45-65` (5 → 9): the column field's 16-direction line
-/// family merges into many more orbit shapes than the checkerboard's
-/// reading of the same field (7). The CARD-11 spaced follow-up adds
+/// same ray-line presentation) adds `ah-oct-col-50-70` (5 → 11): the
+/// column field's 16-direction line family merges into many more orbit
+/// shapes than the checkerboard's reading of the same field (7). The
+/// CARD-11 spaced follow-up adds
 /// `ah-oct-sp-cb-50-70` (3 → 5) and `ah-oct-sp-tri-50-70-50p0001`
 /// (3 → 12); the DOD-RESCUE rescue cards add `ah-dod-5` (2 → 3) plus
 /// the four collapsing supercells (the parity and tricolor fields
 /// carry 11-16 similarity classes over 5-6 vertex-count classes).
-const COLLAPSED: [(&str, usize, usize); 62] = [
+const COLLAPSED: [(&str, usize, usize); 60] = [
         ("ah-3col-30-45-60", 3, 4),
         // DOD-RESCUE (interior-gated multi-class dodecagon fields, measured
         // 2026-12-05 in this file's preview pipeline): the shallow (A)
@@ -194,7 +194,6 @@ const COLLAPSED: [(&str, usize, usize); 62] = [
         ("ah-dod-b-tri-20-30-45", 5, 11),
         ("ah-hsq-60-60", 3, 4),
         ("ah-oct-50-70", 5, 7),
-        ("ah-oct-col-45-65", 5, 9),
         ("ah-oct-col-50-70", 5, 11),
         // CARD-11 spaced follow-up: the ray-only presentation over the
         // spaced grid merges the vertex-count classes to 3 (same
@@ -203,7 +202,6 @@ const COLLAPSED: [(&str, usize, usize); 62] = [
         ("ah-oct-sp-cb-50-70", 3, 5),
         ("ah-oct-sp-tri-50-70-50p0001", 3, 12),
         ("ah-3col-45-60-67p5", 2, 4),
-        ("ah-check-20-80", 2, 3),
         ("ah-check-45-60", 2, 3),
         ("ah-col-20-80", 2, 4),
         ("ah-col-35-60", 2, 4),
@@ -259,17 +257,16 @@ const COLLAPSED: [(&str, usize, usize); 62] = [
 /// list is closed (any new over-capacity tiling fails the sweep). Each
 /// entry pins BOTH the signature count and the number of palette slots
 /// the measured window actually reaches —
-/// `girih-star-cross` saturates all eight; the AHO-COL pair folds 11
-/// signatures onto 5 slots and 9 onto 4; CARD-11's spaced tricolor
-/// register lands 12 signatures on 6; and the DOD-RESCUE multi-class
-/// dodecagon fields reach 7-8 slots from 11-16 signatures (measured
-/// 2026-12-05 in this file's preview pipeline). Both pins are exact, so
-/// drift in either direction still fails the sweep.
-const OVER_CAPACITY: [(&str, usize, usize); 8] = [
+/// `girih-star-cross` saturates all eight; the AHO-COL column-pair
+/// register folds 11 signatures onto 5 slots; CARD-11's spaced
+/// tricolor register lands 12 signatures on 6; and the DOD-RESCUE
+/// multi-class dodecagon fields reach 7-8 slots from 11-16 signatures
+/// (measured 2026-12-05 in this file's preview pipeline). Both pins are
+/// exact, so drift in either direction still fails the sweep.
+const OVER_CAPACITY: [(&str, usize, usize); 7] = [
     ("girih-star-cross", 536, 8),
-    // AHO-COL octagon column-pair registers (9 and 11 merged orbit
-    // classes over capacity, measured folding 4 and 5 slots).
-    ("ah-oct-col-45-65", 9, 4),
+    // AHO-COL octagon column-pair register (11 merged orbit classes
+    // over capacity, measured folding 5 slots).
     ("ah-oct-col-50-70", 11, 5),
     // CARD-11 spaced tricolor register: 12 merged orbit signatures
     // over 6 engaged palette slots (the checkerboard sibling is
@@ -295,54 +292,36 @@ const OVER_CAPACITY: [(&str, usize, usize); 8] = [
 /// orbit signatures land on weights already pinned by other cards' own
 /// injectivity, and re-coloring the other cards' parity was ruled out
 /// (2026-12-02 orchestrator constraint), so these windows share tones
-/// instead. The AH-8 follow-up (AH-8 hsq pair, same ray-only presentation)
-/// adds `ah-hsq-60-60` and `ah-hsq-60-90` to this closed list, matching the
-/// collapsed census entry `ah-hsq-60-60` below. The AHO follow-up (orthogonal
-/// octagon grid, extended rays — same ray-line presentation) adds `ah-oct-60`:
-/// its window's three merged orbit classes (6/8/16-gon faces) land two of them
-/// on one tone; `ah-oct-45` and `ah-oct-30` measured clean (3/3) and none of
-/// the three collapses (old = classes = 3). The AHO2 follow-up (higher
-/// uniform registers + the octagon checkerboard, same ray-line
-/// presentation) adds `ah-oct-80`: like `ah-oct-60` its window's three
-/// merged orbit classes (6/8/16-gon faces) land two on one tone, while
-/// `ah-oct-70` measured clean (3/3); and `ah-oct-50-70` (2 shared): the
-/// checkerboard's default window carries seven merged orbit signatures
-/// over five vertex-count classes — the only new card that also collapses
+/// instead. The AH-8 follow-up (AH-8 hsq card, same ray-only
+/// presentation) adds `ah-hsq-60-60` to this closed list, matching the
+/// collapsed census entry `ah-hsq-60-60` below. The AHO2 follow-up
+/// (the octagon checkerboard, same ray-line presentation) adds
+/// `ah-oct-50-70` (2 shared): the checkerboard's default window
+/// carries seven merged orbit signatures over five vertex-count
+/// classes — the only θ-field card of that run that also collapses
 /// under the old key (matching its collapsed-census entry below). The
-/// 2026-12-05 uniform-register follow-up (eight more θe registers 25..85,
-/// same ray-line presentation) adds `ah-oct-50`, `ah-oct-55`, `ah-oct-75`
-/// and `ah-oct-85` (each 1 shared); `ah-oct-25`, `ah-oct-35`, `ah-oct-40`
-/// and `ah-oct-65` measured clean (3/3); none of the eight collapses under
-/// the old key (old = classes = 3 everywhere). The AHO-COL follow-up
-/// (octagon COLUMN pairs, same ray-line presentation) exceeds capacity
-/// at 11 and 9 merged orbit signatures: their forced folding (5 and 4
-/// engaged slots) is pinned in `OVER_CAPACITY`, not here. The CARD-11
-/// spaced follow-up adds the within-capacity checkerboard register
-/// `ah-oct-sp-cb-50-70` (5 signatures over 3 tones, 2 shared — measured,
-/// not forced); its over-capacity tricolor sibling folds to 6 engaged
-/// slots (pinned in `OVER_CAPACITY`).
+/// AHO-COL follow-up (octagon COLUMN pairs, same ray-line
+/// presentation) exceeds capacity at 11 merged orbit signatures: its
+/// forced folding (5 engaged slots) is pinned in `OVER_CAPACITY`, not
+/// here. The CARD-11 spaced follow-up adds the within-capacity
+/// checkerboard register `ah-oct-sp-cb-50-70` (5 signatures over 3
+/// tones, 2 shared — measured, not forced); its over-capacity tricolor
+/// sibling folds to 6 engaged slots (pinned in `OVER_CAPACITY`). The
+/// 2026-12-07 parametric consolidation retires the removed θ-field
+/// registers (`ah-oct-50/55/60/75/80/85`, `ah-oct-k80`,
+/// `ah-hsq-60-90`) from this list together with their registry ids;
+/// the five retained parametric defaults measure exactly as their
+/// landed registers did.
 /// Closed list: any other card
 /// with a shared tone fails the sweep, and a drift of the shared count here
 /// fails too.
-const PALETTE_COLLISIONS: [(&str, usize); 15] = [
+const PALETTE_COLLISIONS: [(&str, usize); 7] = [
     ("ah-3col-30-45-60", 1),
     ("ah-col-35-60", 1),
     ("ah-col-45-60", 1),
     ("ah-check-45-60", 1),
     ("ah-hsq-60-60", 1),
-    ("ah-hsq-60-90", 1),
-    ("ah-oct-60", 1),
-    ("ah-oct-80", 1),
     ("ah-oct-50-70", 2),
-    // ah-oct-k80 (Kaplan θK 80 = θe 10, engine-rescue 2026-12-04): in
-    // the preview window the four axis hexagons' representative and the
-    // centred 16-gon land on the same orbit-parity tone (6- and 16-gon
-    // classes, one shared color).
-    ("ah-oct-k80", 1),
-    ("ah-oct-50", 1),
-    ("ah-oct-55", 1),
-    ("ah-oct-75", 1),
-    ("ah-oct-85", 1),
     // CARD-11 spaced follow-up (extended rays over the SPACED octagon
     // grid, same ray-line presentation): `ah-oct-sp-cb-50-70` measures
     // 5 merged orbit signatures over 3 tones (2 shared — measured,

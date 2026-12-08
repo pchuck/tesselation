@@ -16,7 +16,7 @@ The orthogonal octagon grid (the truncated-square tiling 4.8.8) **two-colored by
 - Orbit census: **28 orbit faces per parity cell** with a COMPLETE global pairing; Σ face areas = 11.656854… = |det| = 2(3+2√2) to ratio 1.000000 (measured ≤ 2 ulp). Corner-count histogram `{4:12, 5:8, 6:4, 8:1, 12:2, 16:1}`.
 - Mixed-midpoint arm structure pinned two ways: analytically (the eight-arm gap multiset above) and by the interior-angle census of the emitted faces, in which **20°, 40° and 100° each occur** (the fundamental midpoint is not a vertex of any orbit-merged representative, so the arm structure is read off the angle census).
 - Determinism: two renders through the plain-export route byte-identical (kit `determinism_byte_and_fnv_pins`).
-- Distinctness vs `ah-oct-70` (its nearest uniform neighbour — the checkerboard is a genuine two-angle refinement, not a re-basing artifact) and the rest of the series (kit `distinctness_matrix`).
+- Distinctness vs the uniform register at θ = 70 — [`ah-oct-25`](ah-oct-25.md) at `--param theta=70` (its nearest uniform neighbour — the checkerboard is a genuine two-angle refinement, not a re-basing artifact) — and the rest of the series (kit `distinctness_matrix`; measured against the then-separate `ah-oct-*` registers, which the 2026-12-06 parametric consolidation folded into `ah-oct-25` at those θ values).
 - Coverage contract: standard 3-test trio + `lattice_culling_matches_brute_force` via the `lattice_tilings()` roster.
 
 ## Origin
@@ -26,7 +26,7 @@ Pillar-3(b) creative composition on the user directive 2026-12-03 and the M295 e
 ## See also
 
 - Family doc (catalog table + build arcs): [docs/families/islamic.md](../families/islamic.md)
-- Uniform siblings (one field angle): [`ah-oct-45`](ah-oct-45.md) · [`ah-oct-60`](ah-oct-60.md) · [`ah-oct-30`](ah-oct-30.md) · [`ah-oct-70`](ah-oct-70.md) · [`ah-oct-80`](ah-oct-80.md)
+- Uniform siblings (one field angle): [`ah-oct-25`](ah-oct-25.md) at θ = 30°/45°/60°/70°/80° (`--param theta=30` … `--param theta=80`; the 2026-12-06 parametric consolidation folded the separate θ registers into this one card)
 - Two-coloring precedent: the AH-7 hexagon checkerboard trio
 - Render it: `cargo run -p tess-tui -- export --tiling ah-oct-50-70 --mode pattern --out ah-oct-50-70.svg`
 

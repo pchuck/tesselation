@@ -18,7 +18,7 @@ The 4.8.8 octagon grid **laid out at pitch p = L + g** (L = 1+√2, interstitial
 - **Measured symmetry** (kit `measured_symmetry_sp_cb_is_p4m`): exact analytic mirror/rotation/translation candidates re-verified live against the orbit-face set with the calibrated face-set matcher (16/16 calibration on a synthetic p4m ornament and on the landed checkerboard); negative controls include the landed card's unshifted axis coset (off by g/2 — FALSE) and the +g diagonal coset (FALSE).
 - Never-clean @60: δ=60 Fill **refuses** at the honest odd-degree gate (1744 odd-degree vertices in the 10×10 view; kit `spaced_cards_refuse_delta60_fill`).
 - Determinism: two renders byte-identical; SVG byte length 137185 and FNV-1a-64 0x7b258f4bfc91251a pinned (kit `spaced_determinism_byte_and_fnv_pins`).
-- Distinctness: vs the tri sibling 0.8551, vs the landed checkerboard 0.9308, vs `ah-oct-col-45-65` 0.9+ (480 px raster; kit `spaced_distinctness_matrix`).
+- Distinctness: vs the tri sibling 0.8551, vs the landed checkerboard 0.9308, vs the column register at θa = 45°/θb = 65° — [`ah-oct-col-50-70`](ah-oct-col-50-70.md) at `--param theta_a=45 --param theta_b=65` (the 2026-12-06 parametric consolidation folded the column pair into that card) — 0.9+ (480 px raster; kit `spaced_distinctness_matrix`).
 - Coverage contract: standard 3-test trio + `lattice_culling_matches_brute_force` via the `lattice_tilings()` roster.
 
 ## Origin

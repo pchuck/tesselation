@@ -18,7 +18,7 @@ The 3.12.12 dodecagon grid — regular side-1 dodecagons edge-sharing around uni
 - Face table: the (n, area, signed-angle-run) multiset pinned to 9 decimal places, every angle an exact multiple of 5°, every face summing to (n−2)·180° (kit `face_tables_match_measured_anatomy`, table `A_U5_FACES`).
 - Symmetry declaration `p6m` / Hexagonal, measured: origin generators R60, R120, R180 and all six mirrors through the dodecagon centre hold at zero mismatch; a 7.5° mirror and an off-centre R60 do not (generator battery log, 2026-12-05).
 - Determinism: two renders byte-identical; SVG pinned 105265 B / FNV-1a-64 0x0047b611f060d54a through the CLI plain-export route, `Pattern` mode (kit `determinism_byte_and_fnv_pins`).
-- Distinctness at 480×480: min **0.8435** against the five siblings (`ah-dod-b-5`) and **0.4938** against other registered cards (`ah-oct-k80`), floors recorded beside measured values (kit `distinctness_matrix`). Cross-batch separation from the sibling batch's `ah-dod-16/45/72/b-16/b-45` cards is a landing-rebase item — those cards are not registered on this tip.
+- Distinctness at 480×480: min **0.8435** against the five siblings (`ah-dod-b-5`) and **0.4938** against other registered cards (the θK 80 register — now [`ah-oct-k70`](ah-oct-k70.md) at `--param theta_k=80`; the 2026-12-06 parametric consolidation folded the separate θK registers into that card), floors recorded beside measured values (kit `distinctness_matrix`). Cross-batch separation from the sibling batch's `ah-dod-16/45/72/b-16/b-45` cards is a landing-rebase item — those cards are not registered on this tip.
 - Never clean at δ = 60: Fill refuses with the odd-degree gate at the measured **1180** odd vertices (±5 census region; kit `all_six_cards_refuse_delta60_fill_with_measured_counts`).
 - Coverage contract: standard 3-test trio + `lattice_culling_matches_brute_force` via the `lattice_tilings()` roster.
 - Shape-mode palette note: 3 similarity classes in the measured window (347 tiles) — within the 8-slot palette, but the old vertex-count key collapsed the 6- and 24-gon faces into one slot; recorded in `shape_separation` COLLAPSED (2 old classes vs 3 shapes).
@@ -33,7 +33,7 @@ Pillar-3 original construction (dod-rescue job, 2026-12-05): the dodecagon-grid 
 - Substrate sibling: [`ah-dod-b-5`](ah-dod-b-5.md) · parity sisters: [`ah-dod-25-45`](ah-dod-25-45.md) · [`ah-dod-b-25-45`](ah-dod-b-25-45.md)
 - Tricolor sisters: [`ah-dod-tri-25-45-65`](ah-dod-tri-25-45-65.md) · [`ah-dod-b-tri-20-30-45`](ah-dod-b-tri-20-30-45.md)
 - Substrates: [`truncated-hexagonal`](truncated-hexagonal.md) · [`hankin-3-12-12`](hankin-3-12-12.md)
-- Octagon-grid sisters (same rescue pattern): [`ah-oct-k70`](ah-oct-k70.md) · [`ah-oct-k80`](ah-oct-k80.md)
+- Octagon-grid sisters (same rescue pattern): [`ah-oct-k70`](ah-oct-k70.md) (the θK 80 sister is now `--param theta_k=80` on that parametric card — the 2026-12-06 consolidation folded the separate θK registers into it)
 - Render it: `cargo run -p tess-tui -- export --tiling ah-dod-5 --mode pattern --out ah-dod-5.svg`
 
 ---

@@ -217,6 +217,14 @@ pub struct GuiApp {
     /// pane-opened render returns to the pane, a registry-opened one
     /// was never in the pane (the TUI's `exp_render` pairing).
     exp_render: Option<usize>,
+    /// The last pane open/walk's `--param` failure (the named error
+    /// from `tess_core::experimental::apply_pane_params`): `None`
+    /// while every override resolved. Set on open/walk (select →
+    /// flags → params order), cleared on pane exit and on cursor
+    /// moves (a stale error must never caption a different entry),
+    /// and rendered in the pane's detail card — the pane captions the
+    /// failure, never renders a silent subset.
+    exp_param_err: Option<String>,
     /// The search text the active tab was last auto-jumped for. A
     /// different text re-jumps the active tab to the first tab with a
     /// match (the TUI's search behavior); clearing does not jump.
@@ -978,8 +986,27 @@ fn preview_image(
     w: u32,
     h: u32,
 ) -> egui::ColorImage {
+    preview_image_with_params(registry, id, None, mode, w, h)
+}
+
+/// [`preview_image`] with an optional param-set override: the pane's
+/// detail thumbnail renders its entry's `--param` overrides (the
+/// 2026-12-06 consolidation carriers) instead of the card defaults;
+/// `None` keeps the plain-defaults path byte-identical for every
+/// card-grid preview and worker job.
+fn preview_image_with_params(
+    registry: &tess_core::Registry,
+    id: &str,
+    override_params: Option<&ParamSet>,
+    mode: ColorMode,
+    w: u32,
+    h: u32,
+) -> egui::ColorImage {
     let tiling = registry.get(id).expect("card id must be registered");
-    let params = ParamSet::default_for(tiling.params());
+    let params = match override_params {
+        Some(p) => p.clone(),
+        None => ParamSet::default_for(tiling.params()),
+    };
     let preview_params = preview_params(&params, tiling.id());
     let aspect = f64::from(w) / f64::from(h.max(1));
     let probe = tiling.generate(&params, &tess_core::Query {
@@ -1373,6 +1400,7 @@ impl GuiApp {
             exp_tab: false,
             exp_cursor: 0,
             exp_render: None,
+            exp_param_err: None,
             search_at_jump: String::new(),
             last_highlighted: (0, selected),
             card_textures: HashMap::new(),
@@ -1711,6 +1739,10 @@ impl GuiApp {
             return;
         }
         self.exp_cursor = ((self.exp_cursor as i32 + step).rem_euclid(n)) as usize;
+        // A cursor move retires the previous open/walk's param caption
+        // with it — a stale `--param` error must never caption the
+        // entry the detail card now shows (the next open recomputes).
+        self.exp_param_err = None;
     }
 
     /// Tab/BackTab wrap over the band's domain: the registry tabs
@@ -1751,6 +1783,17 @@ impl GuiApp {
         // their toggles (and the bands twin's δ/palette); the rest is
         // named by the detail card's per-entry captions.
         self.apply_exp_flags(e);
+        // The `--param` overrides (the 2026-12-06 consolidation): the
+        // THIRD step of the open order (select → flags → params) —
+        // `select_id_synced` resets the App params to `default_for`,
+        // the flags set the toggles, and only now do the entry's
+        // parametric overrides land on the live App (the canvas
+        // renders through them). A named failure (unknown id / bad
+        // value) is captured for the detail card — never a silent
+        // subset.
+        self.exp_param_err =
+            tess_core::experimental::apply_pane_params(&mut self.app, e.flags)
+                .err();
         self.exp_render = Some(self.exp_cursor);
         self.mode = GuiMode::Render;
         self.params_open = true;
@@ -1813,8 +1856,11 @@ impl GuiApp {
 
     /// Reset every flag-derived render state to the off/default the
     /// toggle-only path pins — used on pane exit (the derived state
-    /// never leaks into a registry render) and on parse failure.
+    /// never leaks into a registry render) and on parse failure. The
+    /// param failure caption resets with it: a stale `--param` error
+    /// must never outlive the open/walk that produced it.
     fn clear_exp_flags(&mut self) {
+        self.exp_param_err = None;
         self.highlight_reflected = false;
         self.large_tile_outline = false;
         self.tile_marks = false;
@@ -1959,6 +2005,10 @@ impl GuiApp {
                                 .clicked()
                             {
                                 self.exp_cursor = i;
+                                // Same retirement as `move_exp_cursor`:
+                                // clicking a different entry drops the
+                                // previous open/walk's param caption.
+                                self.exp_param_err = None;
                             }
                         }
                     });
@@ -1970,8 +2020,28 @@ impl GuiApp {
                         // the pane's OWN size — the size is in the cache
                         // key, so this never re-keys a card-grid texture
                         // (and the grid never rasterizes a pane entry).
-                        let tex =
-                            self.preview_texture(ctx, sel.tiling, EXP_PREVIEW_W, EXP_PREVIEW_H);
+                        // The entry's `--param` overrides ride along
+                        // (the 2026-12-06 consolidation): the thumbnail
+                        // renders the entry's ACTUAL configuration; a
+                        // named param error falls back to the card
+                        // defaults HERE (the open/walk path captions the
+                        // error — the thumbnail never blocks on it).
+                        let pane_pp = {
+                            let carrier = self
+                                .app
+                                .registry()
+                                .get(sel.tiling)
+                                .expect("pane carrier must be registered");
+                            tess_core::experimental::pane_params(carrier, sel.flags)
+                                .unwrap_or_else(|_| ParamSet::default_for(carrier.params()))
+                        };
+                        let tex = self.preview_texture_with_params(
+                            ctx,
+                            sel.tiling,
+                            Some(pane_pp),
+                            EXP_PREVIEW_W,
+                            EXP_PREVIEW_H,
+                        );
                         ui.add(
                             egui::Image::from_texture(&tex).fit_to_exact_size(egui::vec2(
                                 EXP_PREVIEW_W as f32,
@@ -2004,6 +2074,18 @@ impl GuiApp {
                         );
                         if let Some(omitted) = omitted {
                             ui.label(egui::RichText::new(omitted).italics().weak());
+                        }
+                        // The `--param` failure caption: the last
+                        // open/walk's named error (unknown id / bad
+                        // value). The pane captions it, never renders a
+                        // silent subset; cleared on pane exit and on
+                        // cursor moves (see `exp_param_err`).
+                        if let Some(err) = &self.exp_param_err {
+                            ui.label(
+                                egui::RichText::new(format!("param error: {err}"))
+                                    .color(egui::Color32::from_rgb(230, 80, 80))
+                                    .strong(),
+                            );
                         }
                     });
             });
@@ -2473,6 +2555,18 @@ impl GuiApp {
                                     .color(egui::Color32::from_rgb(255, 200, 60))
                                     .strong(),
                             );
+                            // The `--param` failure rides the marker
+                            // (this bar is the GUI's status line — the
+                            // pane's detail card is hidden while the
+                            // render is open): a named param error is
+                            // never a silent subset.
+                            if let Some(err) = &self.exp_param_err {
+                                ui.label(
+                                    egui::RichText::new(format!("param error: {err}"))
+                                        .color(egui::Color32::from_rgb(230, 80, 80))
+                                        .strong(),
+                                );
+                            }
                         }
                     }
                 });
@@ -2695,8 +2789,13 @@ impl GuiApp {
             let entry = &tess_core::experimental::entries()[next];
             self.select_id_synced(entry.tiling);
             // The walk re-applies the NEXT entry's flags (same contract
-            // as `open_exp_entry`).
+            // as `open_exp_entry`), then its `--param` overrides (the
+            // open order select → flags → params); a named param
+            // failure captions the detail card like on open.
             self.apply_exp_flags(entry);
+            self.exp_param_err =
+                tess_core::experimental::apply_pane_params(&mut self.app, entry.flags)
+                    .err();
             return;
         }
         let ci = self
@@ -3431,12 +3530,36 @@ impl GuiApp {
         w: u32,
         h: u32,
     ) -> egui::TextureHandle {
+        self.preview_texture_with_params(ctx, id, None, w, h)
+    }
+
+    /// [`GuiApp::preview_texture`] with an optional param-set override:
+    /// the pane's detail card passes its entry's `--param`-resolved set
+    /// (`tess_core::experimental::pane_params`, falling back to the
+    /// card defaults on a named error), so the pane thumbnail renders
+    /// the entry's ACTUAL configuration (the 2026-12-06 consolidation
+    /// carriers). The override rides the cache key's params segment —
+    /// it never collides with a card-grid default-keyed texture — and
+    /// the L2 store's key (a warmed `--param` render can hit). `None`
+    /// is the plain-defaults path: every card-grid caller and the
+    /// worker pool stay untouched.
+    fn preview_texture_with_params(
+        &mut self,
+        ctx: &egui::Context,
+        id: &'static str,
+        override_params: Option<ParamSet>,
+        w: u32,
+        h: u32,
+    ) -> egui::TextureHandle {
         let tiling = self
             .app
             .registry()
             .get(id)
             .expect("card id must be registered");
-        let params = ParamSet::default_for(tiling.params());
+        let params = match override_params {
+            Some(p) => p,
+            None => ParamSet::default_for(tiling.params()),
+        };
         let preview_params = preview_params(&params, tiling.id());
         let params_str = preview_params_str(tiling.params(), &preview_params);
         let mode = self.card_preview_mode(tiling).preview_mode();
@@ -3448,7 +3571,9 @@ impl GuiApp {
             .preview_store
             .as_ref()
             .and_then(|store| preview_image_from_store(store, id, &params_str, mode, w, h))
-            .unwrap_or_else(|| preview_image(self.app.registry(), id, mode, w, h));
+            .unwrap_or_else(|| {
+                preview_image_with_params(self.app.registry(), id, Some(&params), mode, w, h)
+            });
         let handle = ctx.load_texture(key.clone(), img, egui::TextureOptions::LINEAR);
         self.card_textures.insert(key, handle.clone());
         handle
@@ -4890,6 +5015,7 @@ mod tests {
             exp_tab: false,
             exp_cursor: 0,
             exp_render: None,
+            exp_param_err: None,
             search_at_jump: String::new(),
             last_highlighted: (active_tab, selected),
             card_textures: HashMap::new(),
@@ -5929,15 +6055,15 @@ mod tests {
     /// (120x90): probe → shrink-retry window → raster → texture
     /// handle. Generation must not panic, and exactly one texture
     /// handle must be cached per registry id. The count assert is
-    /// pinned to 286, so a registry change fails loudly right here.
+    /// pinned to 269, so a registry change fails loudly right here.
     #[test]
     fn card_generation_sweep_covers_full_registry() {
         let registry = tess_tilings::registry();
         let ids: Vec<&'static str> = registry.iter().map(|t| t.id()).collect();
         assert_eq!(
             ids.len(),
-            286,
-            "sweep must enumerate the full registry — {} ids, expected 286",
+            269,
+            "sweep must enumerate the full registry — {} ids, expected 269",
             ids.len()
         );
 
@@ -7327,6 +7453,86 @@ mod tests {
         assert_eq!(gui.exp_render, None);
     }
 
+    /// The 2026-12-06 parametric consolidation on the GUI: opening a
+    /// redirected pane entry (exp-ah-oct-70 → carrier ah-oct-25 with
+    /// `--param theta=70`) lands the override on the LIVE App — the
+    /// open order select → flags → params — walking re-applies the
+    /// next entry's overrides, and the param-failure caption contract
+    /// holds (a valid entry never captions; a named failure does; the
+    /// exit clears it).
+    #[test]
+    fn pane_open_applies_entry_params_to_app() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let id_pos = |s: &str| {
+            tess_core::experimental::entries()
+                .iter()
+                .position(|e| e.id == s)
+                .unwrap_or_else(|| panic!("{s} posted"))
+        };
+        let mut gui = fresh_gui();
+        gui.exp_tab = true;
+        // exp-ah-oct-70: the carrier ah-oct-25 at --param theta=70.
+        gui.exp_cursor = id_pos("exp-ah-oct-70");
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Enter, egui::Modifiers::NONE)]);
+        assert_eq!(gui.mode, super::GuiMode::Render);
+        assert_eq!(gui.exp_render, Some(id_pos("exp-ah-oct-70")));
+        assert_eq!(
+            gui.app.selected_id(),
+            "ah-oct-25",
+            "the parametric carrier is the selection"
+        );
+        assert_eq!(
+            gui.app
+                .param_value(tess_core::params::ParamId::new("theta")),
+            Some(tess_core::params::ParamValue::Float(70.0)),
+            "the --param theta=70 override lands on the live App"
+        );
+        assert_eq!(gui.exp_param_err, None, "a valid override never captions an error");
+        // Walk to the NEXT entry (exp-ah-oct-80): the same carrier,
+        // the override moves to theta=80 (walk re-applies, the open
+        // order holds).
+        pane_out(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)],
+        );
+        assert_eq!(gui.exp_render, Some(id_pos("exp-ah-oct-80")));
+        assert_eq!(
+            gui.app
+                .param_value(tess_core::params::ParamId::new("theta")),
+            Some(tess_core::params::ParamValue::Float(80.0)),
+            "the walk re-applies the next entry's override"
+        );
+        // The failure path (test-only fixture — the live table carries
+        // valid ids only): an unknown param id on the carrier captions
+        // the NAMED error, and the exit clears it.
+        let bad_fix = tess_core::experimental::ExpEntry {
+            id: "exp-test-bad-param",
+            title: "test fixture",
+            tiling: "ah-oct-25",
+            flags: "--param theta_nope=1",
+            provenance: "test fixture",
+            origin: "test fixture",
+            note: "test fixture",
+            status: tess_core::experimental::EXPERIMENTAL_STATUS,
+        };
+        gui.select_id_synced(bad_fix.tiling);
+        gui.apply_exp_flags(&bad_fix);
+        gui.exp_param_err =
+            tess_core::experimental::apply_pane_params(&mut gui.app, bad_fix.flags).err();
+        let err = gui.exp_param_err
+            .as_deref()
+            .expect("the unknown id captions a named error");
+        assert!(err.contains("unknown parameter 'theta_nope'"), "{err}");
+        assert!(err.contains("ah-oct-25"), "the error names the carrier: {err}");
+        // The exit path clears the caption (clear_exp_flags is the
+        // shared exit reset — Escape, back and select_card all run it).
+        gui.clear_exp_flags();
+        assert_eq!(gui.exp_param_err, None);
+    }
+
     /// The bands twin's δ/palette parameterization (the pane render
     /// fix, class (b)): the pane-carried angle RE-PLANS the wall map
     /// (δ is geometry — it enters the RenderKey), and the palette
@@ -8176,10 +8382,10 @@ mod tests {
     #[test]
     fn islamic_section_keys_partition_the_registry() {
         // The tess-core derivation must partition the live islamic-family
-        // cards exactly — the full 76-card family across the five
-        // sections (classic 7 / girih 8 / hankin 52 / najm 5 / andritz
-        // 4), and the 67 primary-Islamic cards on the Islamic tab across
-        // the four on-tab sections (classic 6 / girih 6 / hankin 50 /
+        // cards exactly — the full 59-card family across the five
+        // sections (classic 7 / girih 8 / hankin 35 / najm 5 / andritz
+        // 4), and the 50 primary-Islamic cards on the Islamic tab across
+        // the four on-tab sections (classic 6 / girih 6 / hankin 33 /
         // najm 5). Live-registry counterpart of the tess-core fixture
         // tests; the label the F3 block prints can never drift from the
         // section the browse grid sorts under.
@@ -8190,7 +8396,7 @@ mod tests {
             .copied()
             .filter(|id| tess_tilings::classification(id).families.contains(&"Islamic"))
             .collect();
-        assert_eq!(islamic.len(), 76, "expected 76 islamic-family tilings");
+        assert_eq!(islamic.len(), 59, "expected 59 islamic-family tilings");
 
         // Full-family partition over the live browse model: every
         // Islamic-family card, wherever its primary tab is (the 9
@@ -8204,7 +8410,7 @@ mod tests {
             .flat_map(|t| t.cards.iter())
             .filter(|c| c.class.families.contains(&"Islamic"))
             .collect();
-        assert_eq!(islamic_cards.len(), 76, "the browse model carries all 76 islamic cards");
+        assert_eq!(islamic_cards.len(), 59, "the browse model carries all 59 islamic cards");
         let mut browse_ids: Vec<&'static str> = islamic_cards.iter().map(|c| c.id).collect();
         let mut sorted_live = islamic.clone();
         sorted_live.sort_unstable();
@@ -8219,10 +8425,10 @@ mod tests {
         }
         assert_eq!(counts.get("§1 — Classic compositions"), Some(&7), "§1 must hold 7 ids");
         assert_eq!(counts.get("§2 — Girih tiles"), Some(&8), "§2 must hold 8 ids");
-        assert_eq!(counts.get("§3 — Hankin constructions"), Some(&52), "§3 must hold 52 ids");
+        assert_eq!(counts.get("§3 — Hankin constructions"), Some(&35), "§3 must hold 35 ids");
         assert_eq!(counts.get("§4 — Najm templates"), Some(&5), "§4 must hold 5 ids");
         assert_eq!(counts.get("Andritz σ-frame walks"), Some(&4), "Andritz must hold 4 ids");
-        assert_eq!(counts.values().sum::<usize>(), 76, "full family partitions to 76");
+        assert_eq!(counts.values().sum::<usize>(), 59, "full family partitions to 59");
 
         // On-tab partition over the Islamic tab alone: the 9 off-tab
         // family members (incl. rosette-transform-penrose and the two
@@ -8233,17 +8439,17 @@ mod tests {
             .iter()
             .find(|t| t.category == tess_core::TilingCategory::Islamic)
             .expect("Islamic tab exists");
-        assert_eq!(isl.cards.len(), 67, "the Islamic tab holds the 67 primary-Islamic cards");
+        assert_eq!(isl.cards.len(), 50, "the Islamic tab holds the 50 primary-Islamic cards");
         let mut on_counts: std::collections::BTreeMap<&'static str, usize> = std::collections::BTreeMap::new();
         for c in &isl.cards {
             *on_counts.entry(tess_core::section_key(tess_core::TilingCategory::Islamic, c)).or_insert(0) += 1;
         }
         assert_eq!(on_counts.get("§1 — Classic compositions"), Some(&6), "on-tab §1");
         assert_eq!(on_counts.get("§2 — Girih tiles"), Some(&6), "on-tab §2");
-        assert_eq!(on_counts.get("§3 — Hankin constructions"), Some(&50), "on-tab §3");
+        assert_eq!(on_counts.get("§3 — Hankin constructions"), Some(&33), "on-tab §3");
         assert_eq!(on_counts.get("§4 — Najm templates"), Some(&5), "on-tab §4");
         assert_eq!(on_counts.len(), 4, "on-tab has exactly four sections (Andritz is off-tab only)");
-        assert_eq!(on_counts.values().sum::<usize>(), 67, "on-tab partitions to 67");
+        assert_eq!(on_counts.values().sum::<usize>(), 50, "on-tab partitions to 50");
     }
 
     // ---- E13: citations move to the detail view -------------------------

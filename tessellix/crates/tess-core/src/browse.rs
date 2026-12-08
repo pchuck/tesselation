@@ -1251,7 +1251,7 @@ mod tests {
         s.push(("girih-rhombus", C::Islamic, islamic_class(isl, Some("girih prototile tiling"), None)));
         s.push(("girih-quasiperiodic", C::Quasiperiodic, islamic_class(isl_q, Some("Darb-i Imam"), None)));
         s.push(("girih-decagon-patch", C::Nonperiodic, islamic_class(isl_n, Some("Darb-i Imam substitution (finite patch)"), None)));
-        // §3 Hankin constructions (16, on-tab) — register block 3.
+        // §3 Hankin constructions (33, on-tab) — register block 3.
         s.push(("pic-4-8-8", C::Islamic, islamic_class(isl, Some("Hankin polygons-in-contact"), Some("4.8.8"))));
         s.push(("pic-3-6-3-6", C::Islamic, islamic_class(isl, Some("Hankin polygons-in-contact"), Some("3.6.3.6"))));
         s.push(("pic-3-12-12", C::Islamic, islamic_class(isl, Some("Hankin polygons-in-contact"), Some("3.12.12"))));
@@ -1280,46 +1280,30 @@ mod tests {
         // two-tone checkerboard method) also register at the END of the
         // §3 run (before the §4 najm block), mirroring islamic.rs's
         // registration order.
-        s.push(("ah-check-30-60", C::Islamic, islamic_class(isl, Some("Hankin θ-field (tricolor two-tone checkerboard)"), Some("6.6.6"))));
         s.push(("ah-check-45-60", C::Islamic, islamic_class(isl, Some("Hankin θ-field (tricolor two-tone checkerboard)"), Some("6.6.6"))));
-        s.push(("ah-check-20-80", C::Islamic, islamic_class(isl, Some("Hankin θ-field (tricolor two-tone checkerboard)"), Some("6.6.6"))));
         // The AH-8 orthogonal hexagon + complementary square cards
         // (§3 via the hexagon + complementary square method) also register
         // at the END of the §3 run (before the §4 najm block), mirroring
         // islamic.rs's registration order.
         s.push(("ah-hsq-60-60", C::Islamic, islamic_class(isl, Some("Hankin θ-field (hexagon + complementary square)"), Some("6.6.6"))));
-        s.push(("ah-hsq-60-90", C::Islamic, islamic_class(isl, Some("Hankin θ-field (hexagon + complementary square)"), Some("6.6.6"))));
         // The ah-oct extended-ray octagon-grid cards (§3 via the
         // orthogonal-octagon-grid extended-rays method) also register at
         // the END of the §3 run (before the §4 najm block), mirroring
         // islamic.rs's registration order.
-        s.push(("ah-oct-45", C::Islamic, islamic_class(isl, Some("Hankin θ-field (orthogonal octagon grid, extended rays)"), Some("4.8.8"))));
-        s.push(("ah-oct-60", C::Islamic, islamic_class(isl, Some("Hankin θ-field (orthogonal octagon grid, extended rays)"), Some("4.8.8"))));
-        s.push(("ah-oct-30", C::Islamic, islamic_class(isl, Some("Hankin θ-field (orthogonal octagon grid, extended rays)"), Some("4.8.8"))));
-        // The ah-oct uniform additions (θ 70/80) and the octagon
-        // checkerboard card (a new method key) join at the END of the
-        // §3 run, mirroring islamic.rs.
-        s.push(("ah-oct-70", C::Islamic, islamic_class(isl, Some("Hankin θ-field (orthogonal octagon grid, extended rays)"), Some("4.8.8"))));
-        s.push(("ah-oct-80", C::Islamic, islamic_class(isl, Some("Hankin θ-field (orthogonal octagon grid, extended rays)"), Some("4.8.8"))));
+        // The ah-oct uniform additions and the octagon checkerboard card
+        // (a new method key) join at the END of the §3 run, mirroring
+        // islamic.rs.
         s.push(("ah-oct-50-70", C::Islamic, islamic_class(isl, Some("Hankin θ-field (octagon checkerboard, extended rays)"), Some("4.8.8"))));
-        // The engine-rescue Kaplan-register shallow cards (θK 70/80 =
-        // θe 20/10) join at the END of the §3 run, mirroring islamic.rs.
+        // The engine-rescue Kaplan-register shallow card (θK 70 = θe 20)
+        // joins at the END of the §3 run, mirroring islamic.rs.
         s.push(("ah-oct-k70", C::Islamic, islamic_class(isl, Some("Hankin θ-field (orthogonal octagon grid, extended rays)"), Some("4.8.8"))));
-        s.push(("ah-oct-k80", C::Islamic, islamic_class(isl, Some("Hankin θ-field (orthogonal octagon grid, extended rays)"), Some("4.8.8"))));
-        // The eight 2026-12-05 uniform additions (θe 25..85, ascending)
-        // join at the END of the §3 run, mirroring islamic.rs.
+        // The 2026-12-05 uniform register's θe 25 card (the whole
+        // θe 25..85 register now rides the one parametric ah-oct-25
+        // card) joins at the END of the §3 run, mirroring islamic.rs.
         s.push(("ah-oct-25", C::Islamic, islamic_class(isl, Some("Hankin θ-field (orthogonal octagon grid, extended rays)"), Some("4.8.8"))));
-        s.push(("ah-oct-35", C::Islamic, islamic_class(isl, Some("Hankin θ-field (orthogonal octagon grid, extended rays)"), Some("4.8.8"))));
-        s.push(("ah-oct-40", C::Islamic, islamic_class(isl, Some("Hankin θ-field (orthogonal octagon grid, extended rays)"), Some("4.8.8"))));
-        s.push(("ah-oct-50", C::Islamic, islamic_class(isl, Some("Hankin θ-field (orthogonal octagon grid, extended rays)"), Some("4.8.8"))));
-        s.push(("ah-oct-55", C::Islamic, islamic_class(isl, Some("Hankin θ-field (orthogonal octagon grid, extended rays)"), Some("4.8.8"))));
-        s.push(("ah-oct-65", C::Islamic, islamic_class(isl, Some("Hankin θ-field (orthogonal octagon grid, extended rays)"), Some("4.8.8"))));
-        s.push(("ah-oct-75", C::Islamic, islamic_class(isl, Some("Hankin θ-field (orthogonal octagon grid, extended rays)"), Some("4.8.8"))));
-        s.push(("ah-oct-85", C::Islamic, islamic_class(isl, Some("Hankin θ-field (orthogonal octagon grid, extended rays)"), Some("4.8.8"))));
-        // The ah-oct column-pair cards (a new method key) join at the END
-        // of the §3 run, mirroring islamic.rs.
+        // The ah-oct column-pair card (a new method key) joins at the
+        // END of the §3 run, mirroring islamic.rs.
         s.push(("ah-oct-col-50-70", C::Islamic, islamic_class(isl, Some("Hankin θ-field (octagon column pairs, extended rays)"), Some("4.8.8"))));
-        s.push(("ah-oct-col-45-65", C::Islamic, islamic_class(isl, Some("Hankin θ-field (octagon column pairs, extended rays)"), Some("4.8.8"))));
         // The interior-gated dodecagon rescue cards (two shallow uniforms,
         // the parity two-class field, the proper-tricolor three-class
         // field) join at the END of the §3 run, mirroring islamic.rs.
@@ -1341,7 +1325,7 @@ mod tests {
         s
     }
 
-    /// A registry holding all 71 islamic cards (in register order), plus
+    /// A registry holding all 54 islamic cards (in register order), plus
     /// the `(id, category, class)` facts keyed by id.
     fn islamic_fixture() -> (Registry, Vec<(&'static str, TilingCategory, TilingClass)>) {
         let mut r = Registry::new();
@@ -1392,13 +1376,13 @@ mod tests {
     #[test]
     fn section_keys_follow_islamic_declared_facts() {
         // The derivation is id-free and total over the full family:
-        // walk all 71 `Islamic`-family cards and pin the edge cases that
+        // walk all 54 `Islamic`-family cards and pin the edge cases that
         // make the mapping non-trivial (the method-less fallback and the
         // `[p,q]`-substrate guard that outranks a borrowed method).
         let (r, facts) = islamic_fixture();
         let tabs = islamic_tabs(&r, &facts);
         let cards = all_islamic_cards(&tabs);
-        assert_eq!(cards.len(), 71, "the islamic family is 71 cards");
+        assert_eq!(cards.len(), 54, "the islamic family is 54 cards");
         let key_of = |id: &str| -> Option<&'static str> {
             cards.iter().find(|c| c.id == id).map(|c| islamic_section_key(*c))
         };
@@ -1435,9 +1419,9 @@ mod tests {
 
     #[test]
     fn islamic_family_partition_counts() {
-        // Full family (71): classic 6 / girih 8 / hankin 50 / najm 3 /
-        // andritz 4. On the Islamic tab (65): the 6 off-tab family
-        // members drop out → classic 6 / girih 6 / hankin 50 / najm 3.
+        // Full family (54): classic 6 / girih 8 / hankin 33 / najm 3 /
+        // andritz 4. On the Islamic tab (48): the 6 off-tab family
+        // members drop out → classic 6 / girih 6 / hankin 33 / najm 3.
         let (r, facts) = islamic_fixture();
         let tabs = islamic_tabs(&r, &facts);
 
@@ -1457,13 +1441,13 @@ mod tests {
         }
         assert_eq!(classic, 6, "classic compositions");
         assert_eq!(girih, 8, "girih tiles (6 on-tab + 2 off-tab Darb-i-Imam)");
-        assert_eq!(hankin, 50, "hankin constructions");
+        assert_eq!(hankin, 33, "hankin constructions");
         assert_eq!(najm, 3, "najm templates");
         assert_eq!(andritz, 4, "andritz σ-frame walks (off-tab only)");
 
         // On-tab partition over the Islamic tab alone.
         let isl = tabs.iter().find(|t| t.category == TilingCategory::Islamic).unwrap();
-        assert_eq!(isl.cards.len(), 65, "the Islamic tab holds the 65 primary-Islamic cards");
+        assert_eq!(isl.cards.len(), 48, "the Islamic tab holds the 48 primary-Islamic cards");
         let (mut o_classic, mut o_girih, mut o_hankin, mut o_najm) =
             (0usize, 0usize, 0usize, 0usize);
         for c in &isl.cards {
@@ -1477,7 +1461,7 @@ mod tests {
         }
         assert_eq!(o_classic, 6, "on-tab classic");
         assert_eq!(o_girih, 6, "on-tab girih (the 2 off-tab Darb-i-Imam drop out)");
-        assert_eq!(o_hankin, 50, "on-tab hankin");
+        assert_eq!(o_hankin, 33, "on-tab hankin");
         assert_eq!(o_najm, 3, "on-tab najm");
     }
 
@@ -1523,7 +1507,7 @@ mod tests {
             vec![
                 ("§1 — Classic compositions", 6),
                 ("§2 — Girih tiles", 6),
-                ("§3 — Hankin constructions", 50),
+                ("§3 — Hankin constructions", 33),
                 ("§4 — Najm templates", 3),
             ],
             "exactly four contiguous runs in first-appearance order"

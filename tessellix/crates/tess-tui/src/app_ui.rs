@@ -114,6 +114,14 @@ struct Tui {
     /// `←`/`→` then walk the entry list instead of the tiling's own
     /// category tab ([`Tui::walk`]).
     exp_render: Option<usize>,
+    /// The last pane open/walk's `--param` failure (the named error
+    /// from `tess_core::experimental::apply_pane_params`): `None`
+    /// while every override resolved. Set on open/walk (select →
+    /// flags → params order), cleared on pane exit and on cursor
+    /// moves (a stale error must never caption a different entry),
+    /// and rendered in the pane's detail card — the pane captions the
+    /// failure, never renders a silent subset.
+    exp_param_err: Option<String>,
     /// Per-tab card cursor, indexed by [`TilingCategory::ALL`] position.
     cursors: [usize; TilingCategory::ALL.len()],
     /// Per-tab grid scroll: index of the topmost grid row, same
@@ -278,6 +286,7 @@ impl Tui {
             exp_cursor: 0,
             exp_scroll: 0,
             exp_render: None,
+            exp_param_err: None,
             cursors: [0; TilingCategory::ALL.len()],
             scroll: [0; TilingCategory::ALL.len()],
             mode: Mode::Browse,
@@ -378,6 +387,10 @@ impl Tui {
             return;
         }
         self.exp_cursor = ((self.exp_cursor as i32 + step).rem_euclid(n)) as usize;
+        // A cursor move retires the previous open/walk's param caption
+        // with it — a stale `--param` error must never caption the
+        // entry the detail card now shows (the next open recomputes).
+        self.exp_param_err = None;
         self.dirty = true;
     }
 
@@ -566,6 +579,15 @@ impl Tui {
         // entry; everything else is named by the detail card's
         // per-entry captions. A parse failure applies nothing.
         self.apply_exp_flags(e);
+        // The `--param` overrides (the 2026-12-06 consolidation): the
+        // THIRD step of the open order (select → flags → params) —
+        // `select_id_synced` seeds the App params, the flags set the
+        // raster toggles, and only now do the entry's parametric
+        // overrides land on the live App (the raster canvas renders
+        // through them). A named failure (unknown id / bad value) is
+        // captured for the detail card — never a silent subset.
+        self.exp_param_err =
+            crate::experimental::apply_pane_params(&mut self.app, e.flags).err();
         self.exp_render = Some(i);
         self.mode = Mode::Render;
         self.params_open = false;
@@ -592,8 +614,11 @@ impl Tui {
 
     /// Reset the flag-derived render state to the off default — used on
     /// pane exit and parse failure (the derived state never leaks into
-    /// a registry render).
+    /// a registry render). The param failure caption resets with it: a
+    /// stale `--param` error must never outlive the open/walk that
+    /// produced it.
     fn clear_exp_flags(&mut self) {
+        self.exp_param_err = None;
         self.highlight_reflected = false;
         self.large_tile_outline = false;
     }
@@ -615,8 +640,13 @@ impl Tui {
             self.exp_render = Some(next);
             self.select_id_synced(entries[next].tiling);
             // The walk re-applies the NEXT entry's flags (same contract
-            // as `open_exp_entry`).
+            // as `open_exp_entry`), then its `--param` overrides (the
+            // open order select → flags → params); a named param
+            // failure captions the detail card like on open.
             self.apply_exp_flags(&entries[next]);
+            self.exp_param_err =
+                crate::experimental::apply_pane_params(&mut self.app, entries[next].flags)
+                    .err();
             self.dirty = true;
             return;
         }
@@ -1548,7 +1578,14 @@ fn render_exp_pane(frame: &mut Frame, tui: &mut Tui, rect: Rect) {
         .registry()
         .get(e.tiling)
         .expect("entry tiling is registered");
-    let params = ParamSet::default_for(t.params());
+    // The thumbnail renders the entry's ACTUAL configuration (the
+    // 2026-12-06 consolidation): the `--param` overrides resolved
+    // against the carrier's specs; a named error falls back to the
+    // card defaults HERE (the open/walk path captions the error — the
+    // thumbnail never blocks on it). The params ride the thumb cache
+    // key, so an override never collides with a default-keyed entry.
+    let params = crate::experimental::pane_params(t, e.flags)
+        .unwrap_or_else(|_| ParamSet::default_for(t.params()));
     let mode = tui
         .preview_mode
         .unwrap_or_else(|| t.default_color_mode())
@@ -1619,6 +1656,16 @@ fn render_exp_pane(frame: &mut Frame, tui: &mut Tui, rect: Rect) {
     lines.push(Line::from(Span::styled(applied, yellow)));
     if let Some(omitted) = omitted {
         lines.push(Line::from(Span::raw(omitted)).style(dimmer));
+    }
+    // The `--param` failure caption: the last open/walk's named error
+    // (unknown id / bad value). The pane captions it, never renders a
+    // silent subset; cleared on pane exit and on cursor moves (see
+    // `exp_param_err`).
+    if let Some(err) = &tui.exp_param_err {
+        lines.push(Line::from(Span::styled(
+            format!("param error: {err}"),
+            Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+        )));
     }
     let text = Text::from(lines);
     frame.render_widget(
@@ -1736,10 +1783,20 @@ fn render_render_view(frame: &mut Frame, tui: &mut Tui, area: Rect) {
         aperiodic_flags.push_str(" · i:prototile-insets");
     }
     let exp_prefix = match tui.exp_render {
-        Some(i) => format!(
-            "[EXPERIMENTAL {}] ",
-            crate::experimental::entries()[i].id
-        ),
+        Some(i) => {
+            let mut s = format!(
+                "[EXPERIMENTAL {}] ",
+                crate::experimental::entries()[i].id
+            );
+            // The `--param` failure rides the marker: this status line
+            // is the TUI's only surface while Render is open (the pane
+            // detail card is hidden), and a named param error is never
+            // a silent subset.
+            if let Some(err) = &tui.exp_param_err {
+                s.push_str(&format!("param error: {err} · "));
+            }
+            s
+        }
         None => String::new(),
     };
     let walk_hint = if tui.exp_render.is_some() {
@@ -1894,6 +1951,7 @@ mod tests {
             exp_cursor: 0,
             exp_scroll: 0,
             exp_render: None,
+            exp_param_err: None,
             cursors: [0; TilingCategory::ALL.len()],
             scroll: [0; TilingCategory::ALL.len()],
             mode: Mode::Browse,
@@ -1965,11 +2023,11 @@ mod tests {
         assert_eq!(tui.tabs.len(), 12, "one tab per TilingCategory::ALL entry");
         // Multi-tab membership (M76): a tiling appears in its primary
         // tab plus every secondary tab, so the tab sizes sum to the
-        // 381 memberships of the 286 registered tilings, not to 286.
+        // 364 memberships of the 269 registered tilings, not to 269.
         let total: usize = tui.tabs.iter().map(|t| t.cards.len()).sum();
-        assert_eq!(total, 381, "286 tilings carry 381 tab memberships");
+        assert_eq!(total, 364, "269 tilings carry 364 tab memberships");
         let counts: Vec<usize> = tui.tabs.iter().map(|t| t.cards.len()).collect();
-        assert_eq!(counts, vec![11, 20, 112, 17, 15, 81, 67, 8, 23, 6, 18, 3]);
+        assert_eq!(counts, vec![11, 20, 112, 17, 15, 81, 50, 8, 23, 6, 18, 3]);
     }
 
     /// Gate (a) of the M254 re-home, at the registry level: the card's
@@ -2159,7 +2217,7 @@ mod tests {
             ("Wallpaper", 17),
 ("Pentagon Types", 15),
 ("Isohedral", 81),
-("Islamic", 67),
+("Islamic", 50),
             ("Bonds & dissections", 8),
             ("Quasiperiodic", 23),
             ("Aperiodic", 6),
@@ -3623,7 +3681,7 @@ mod tests {
         // extended-ray octagon postings (pane 12 → 18).
         // Deliberately separate
         // from the built-ins census: the registry keeps its 12 tabs
-        // and 381 memberships (see
+        // and 364 memberships (see
         // registry_tabs_classify_every_tiling_once — the pane pin and
         // the membership census are distinct surfaces).
         let ids: Vec<&str> = crate::experimental::entries()
@@ -3800,6 +3858,11 @@ mod tests {
                 assert_eq!(l, r, "{}: {}", e.id, name);
             }
             assert_eq!(pf.palette, a.palette, "{}: palette", e.id);
+            // The `--param` overrides (the 2026-12-06 consolidation):
+            // the pane parser and the CLI collect the SAME raw
+            // (id, value) pairs in the SAME order (the repeatable
+            // arm) — field-for-field agreement on every entry.
+            assert_eq!(pf.params, a.params, "{}: param", e.id);
             // The θ-freedom pair is pinned field-for-field: absent on
             // every entry (the θ-search posting that carried the
             // engine's winning coordinates was removed by the 2026-12-02
@@ -3970,6 +4033,136 @@ mod tests {
                 "the fused-weave caption must name {needle:?}: {line}"
             );
         }
+    }
+
+    /// The 2026-12-06 parametric consolidation on the TUI: opening a
+    /// redirected pane entry (exp-ah-oct-70 → carrier ah-oct-25 with
+    /// `--param theta=70`) lands the override on the LIVE App — the
+    /// open order select → flags → params — walking re-applies the
+    /// next entry's overrides, the render status line captions a named
+    /// failure (the pane detail card is hidden while Render is open),
+    /// and Escape clears the caption (never leaking into a registry
+    /// render).
+    #[test]
+    fn pane_open_applies_entry_params_to_app() {
+        let id_pos = |s: &str| {
+            crate::experimental::entries()
+                .iter()
+                .position(|e| e.id == s)
+                .unwrap_or_else(|| panic!("{s} posted"))
+        };
+        let theta = |tui: &Tui| {
+            tui.app
+                .param_value(tess_core::params::ParamId::new("theta"))
+        };
+        let mut tui = fresh_tui();
+        tui.exp_tab = true;
+        // exp-ah-oct-70: the carrier ah-oct-25 at --param theta=70.
+        tui.exp_cursor = id_pos("exp-ah-oct-70");
+        key(&mut tui, KeyCode::Enter);
+        assert_eq!(tui.mode, Mode::Render);
+        assert_eq!(tui.exp_render, Some(id_pos("exp-ah-oct-70")));
+        assert_eq!(
+            tui.app.selected_id(),
+            "ah-oct-25",
+            "the parametric carrier is the selection"
+        );
+        assert_eq!(
+            theta(&tui),
+            Some(tess_core::params::ParamValue::Float(70.0)),
+            "the --param theta=70 override lands on the live App"
+        );
+        assert_eq!(tui.exp_param_err, None, "a valid override never captions an error");
+        // Walk to the NEXT entry (exp-ah-oct-80): the same carrier,
+        // the override moves to theta=80 (the walk re-applies, the
+        // open order holds).
+        key(&mut tui, KeyCode::Right);
+        assert_eq!(tui.exp_render, Some(id_pos("exp-ah-oct-80")));
+        assert_eq!(
+            theta(&tui),
+            Some(tess_core::params::ParamValue::Float(80.0)),
+            "the walk re-applies the next entry's override"
+        );
+        // The failure path (test-only fixture — the live table carries
+        // valid ids only): an unknown param id on the carrier captions
+        // the NAMED error, and the render status line carries it (the
+        // pane detail card is hidden while Render is open).
+        let bad_fix = crate::experimental::ExpEntry {
+            id: "exp-test-bad-param",
+            title: "test fixture",
+            tiling: "ah-oct-25",
+            flags: "--param theta_nope=1",
+            provenance: "test fixture",
+            origin: "test fixture",
+            note: "test fixture",
+            status: crate::experimental::EXPERIMENTAL_STATUS,
+        };
+        tui.select_id_synced(bad_fix.tiling);
+        tui.apply_exp_flags(&bad_fix);
+        tui.exp_param_err =
+            crate::experimental::apply_pane_params(&mut tui.app, bad_fix.flags).err();
+        let err = tui
+            .exp_param_err
+            .clone()
+            .expect("the unknown id captions a named error");
+        assert!(err.contains("unknown parameter 'theta_nope'"), "{err}");
+        assert!(err.contains("ah-oct-25"), "the error names the carrier: {err}");
+        let mut term = Terminal::new(TestBackend::new(200, 60)).unwrap();
+        term.draw(|f| render(f, &mut tui)).unwrap();
+        let text = buffer_text(&term);
+        assert!(
+            text.contains("param error: unknown parameter 'theta_nope'"),
+            "the render status line captions the param failure: {text}"
+        );
+        // Escape (the real exit path): the caption clears — the
+        // derived state never leaks into a registry render.
+        key(&mut tui, KeyCode::Esc);
+        assert_eq!(tui.exp_param_err, None);
+        assert_eq!(tui.exp_render, None);
+        // The pane detail card carries the same caption while the pane
+        // is open (Browse): the cursor sits on the errored entry.
+        tui.exp_param_err = Some(err);
+        tui.exp_cursor = id_pos("exp-ah-oct-70");
+        term.draw(|f| render(f, &mut tui)).unwrap();
+        let text = buffer_text(&term);
+        assert!(
+            text.contains("param error: unknown parameter 'theta_nope'"),
+            "the pane detail card captions the param failure: {text}"
+        );
+    }
+
+    /// The pane thumbnail's param flow: the entry's `--param` overrides
+    /// resolve against the carrier's specs ([`pane_params`]), and the
+    /// thumb cache key carries them — an override never collides with
+    /// a default-keyed thumb entry (the card-grid thumbs keep the
+    /// plain defaults; only the pane detail renders the overrides).
+    #[test]
+    fn pane_thumb_params_flow_to_cache_key() {
+        let registry = tess_tilings::registry();
+        let carrier = registry.get("ah-oct-25").expect("carrier registered");
+        // The overrides resolve against the carrier's self-describing
+        // specs (the same kind-aware resolution as the canvas path).
+        let pp = crate::experimental::pane_params(carrier, "--param theta=70")
+            .expect("the posted override resolves");
+        assert_eq!(
+            pp.get(tess_core::params::ParamId::new("theta")),
+            Some(tess_core::params::ParamValue::Float(70.0)),
+            "theta=70 overrides the carrier default"
+        );
+        // The cache key component carries the override — the thumb
+        // key law (`id|params|mode|wxh`) never collides with the
+        // default-keyed entry.
+        let default_params = ParamSet::default_for(carrier.params());
+        let key_pp = thumb::params_key(carrier.params(), &pp);
+        let key_def = thumb::params_key(carrier.params(), &default_params);
+        assert_ne!(key_pp, key_def, "an override never collides with a default key");
+        assert!(key_pp.contains("theta=70"), "the override rides the key: {key_pp}");
+        assert!(key_def.contains("theta=25"), "the carrier default is 25: {key_def}");
+        // A malformed flag string is a NAMED error (the thumbnail path
+        // falls back to defaults on it; the open path captions it).
+        let err = crate::experimental::pane_params(carrier, "--param theta_nope=1")
+            .unwrap_err();
+        assert!(err.contains("unknown parameter 'theta_nope'"), "{err}");
     }
 
     #[test]

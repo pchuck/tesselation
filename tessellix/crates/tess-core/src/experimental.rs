@@ -21,7 +21,7 @@
 //! the registry's own interactive surface, not the pane.
 //!
 //! This is a **separate surface**, not a registry change: the built-ins
-//! census (260 tilings / 355 tab memberships, per-tab counts, survival,
+//! census (269 tilings / 364 tab memberships, per-tab counts, survival,
 //! secondaries, color modes) and the CLI flags census (34 — 30 through
 //! M262, +3 θ-freedom export flags at M263, +1 --abs at M266) are
 //! untouched — the pane adds no [`TilingCategory`](crate::category::TilingCategory),
@@ -93,11 +93,18 @@ pub struct ExpEntry {
 /// (the user's 2026-12-03 octagon directive — the 4.8.8 substrate
 /// with rays extended inside AND outside each octagon: three uniform
 /// registers 45/60/30 + the higher registers 70/80 + the 50/70
-/// true-2-color checkerboard; pane 12 → 18). ALL flag-free:
-/// the θ-field is baked into the cards' per-class seeds, so a plain
-/// `tess-tui export --tiling <id>` IS the θ-field render —
-/// `--strapwork` on these cards re-fires a uniform angle and does NOT
-/// portray the field.
+/// true-2-color checkerboard; pane 12 → 18). Every AH posting was
+/// flag-free AT POSTING TIME — the θ-field was baked into the cards'
+/// per-class seeds, so a plain `tess-tui export --tiling <id>` WAS
+/// the θ-field render (`--strapwork` on these cards re-fires a
+/// uniform angle and does NOT portray the field). The 2026-12-06
+/// parametric consolidation retired the seventeen separate θ-field
+/// registers into FIVE parametric carriers; the ten affected postings
+/// (the check ×3, the hsq ×2 and the uniform oct ×5) keep their
+/// ids/titles/notes and ride the merged carriers through repeatable
+/// `--param ID=VALUE` overrides, so every posting still renders its
+/// exact original configuration — a registry consolidation must never
+/// move a pane posting's pixels.
 /// Measurement values quoted in the notes are the cited reports' numbers at
 /// their capture size; the gallery renders
 /// (`.scratch/experimental-tab/gallery/`) are reference renders, not
@@ -127,14 +134,17 @@ pub const ENTRIES: &[ExpEntry] = &[
         status: EXPERIMENTAL_STATUS,
     },
     // --- AH θ-field postings (2026-12-02 pane surgery, pane 1 → 7;
-    // 2026-12-03 pass B, pane 7 → 12): the eleven per-class θ-field
-    // cards of the AH series, ALL flag-free.
+    // 2026-12-03 pass B, pane 7 → 12): the per-class θ-field
+    // cards of the AH series, flag-free at posting time.
     // The θ-field is baked into the card's per-class seeds, so a plain
     // `tess-tui export --tiling <id>` IS the θ-field render; writing
     // `--strapwork DEG` on these cards re-fires a UNIFORM angle and
     // does NOT portray the field (the strapwork probe — decisive: the
     // flag is live and byte-different on these cards; see the
-    // provenance reports).
+    // provenance reports). The 2026-12-06 parametric consolidation
+    // later folded the check/hsq/oct registers into five parametric
+    // carriers: those ten postings below keep their ids/titles/notes
+    // and carry `--param ID=VALUE` overrides on the merged carriers.
     // --- ah5: extreme columns θK 20°/80° (.scratch/pane-rebuild/ah5-col-20-80/REPORT.md).
     ExpEntry {
         id: "exp-ah-col-20-80",
@@ -315,8 +325,8 @@ pub const ENTRIES: &[ExpEntry] = &[
     ExpEntry {
         id: "exp-ah-check-30-60",
         title: "Hankin theta-field checkerboard (tricolor 6³, 30/60)",
-        tiling: "ah-check-30-60",
-        flags: "",
+        tiling: "ah-check-45-60",
+        flags: "--param theta_k_island=30 --param theta_k_ring=60",
         provenance: "ah7-check — .scratch/pane-rebuild/ah7-check/REPORT.md",
         origin: "Creative derivation — a two-angle per-class Hankin \
                   θ-field (θK 30°/60°) on the corrected Avenue-B \
@@ -348,7 +358,7 @@ pub const ENTRIES: &[ExpEntry] = &[
         id: "exp-ah-check-45-60",
         title: "Hankin theta-field checkerboard (tricolor 6³, 45/60)",
         tiling: "ah-check-45-60",
-        flags: "",
+        flags: "--param theta_k_island=45 --param theta_k_ring=60",
         provenance: "ah7-check — .scratch/pane-rebuild/ah7-check/REPORT.md",
         origin: "Creative derivation — a two-angle per-class Hankin \
                   θ-field (θK 45°/60°) on the corrected Avenue-B \
@@ -379,8 +389,8 @@ pub const ENTRIES: &[ExpEntry] = &[
     ExpEntry {
         id: "exp-ah-check-20-80",
         title: "Hankin theta-field checkerboard (tricolor 6³, 20/80)",
-        tiling: "ah-check-20-80",
-        flags: "",
+        tiling: "ah-check-45-60",
+        flags: "--param theta_k_island=20 --param theta_k_ring=80",
         provenance: "ah7-check — .scratch/pane-rebuild/ah7-check/REPORT.md",
         origin: "Creative derivation — a two-angle per-class Hankin \
                   θ-field (θK 20°/80°, the extreme pair) on the \
@@ -416,7 +426,7 @@ pub const ENTRIES: &[ExpEntry] = &[
         id: "exp-ah-hsq-60-60",
         title: "Hankin theta-field hexagon+square (orthogonal AH, 60/60)",
         tiling: "ah-hsq-60-60",
-        flags: "",
+        flags: "--param theta_k_hex=60 --param theta_k_sq=60",
         provenance: "ah8-hsq — .scratch/pane-rebuild/ah8-hsq/REPORT.md",
         origin: "Creative composition/derivation — the user's 2026-12-02 \
                   orthogonal-hexagon arrangement: stretched flat-top \
@@ -450,8 +460,8 @@ pub const ENTRIES: &[ExpEntry] = &[
     ExpEntry {
         id: "exp-ah-hsq-60-90",
         title: "Hankin theta-field hexagon+square (orthogonal AH, 60/90)",
-        tiling: "ah-hsq-60-90",
-        flags: "",
+        tiling: "ah-hsq-60-60",
+        flags: "--param theta_k_hex=60 --param theta_k_sq=90",
         provenance: "ah8-hsq — .scratch/pane-rebuild/ah8-hsq/REPORT.md",
         origin: "Creative composition/derivation — the user's 2026-12-02 \
                   orthogonal-hexagon arrangement: stretched flat-top \
@@ -500,8 +510,8 @@ pub const ENTRIES: &[ExpEntry] = &[
     ExpEntry {
         id: "exp-ah-oct-45",
         title: "Hankin theta-field extended-ray octagon (4.8.8, 45°)",
-        tiling: "ah-oct-45",
-        flags: "",
+        tiling: "ah-oct-25",
+        flags: "--param theta=45",
         provenance: "ah-oct — .scratch/pane-rebuild/ah-oct/REPORT.md",
         origin: "Creative derivation — the user's 2026-12-03 octagon \
                   directive: regular octagons on the published 4.8.8 \
@@ -538,8 +548,8 @@ pub const ENTRIES: &[ExpEntry] = &[
     ExpEntry {
         id: "exp-ah-oct-60",
         title: "Hankin theta-field extended-ray octagon (4.8.8, 60°)",
-        tiling: "ah-oct-60",
-        flags: "",
+        tiling: "ah-oct-25",
+        flags: "--param theta=60",
         provenance: "ah-oct — .scratch/pane-rebuild/ah-oct/REPORT.md",
         origin: "Creative derivation — the user's 2026-12-03 octagon \
                   directive (published 4.8.8 substrate, rays extended \
@@ -565,8 +575,8 @@ pub const ENTRIES: &[ExpEntry] = &[
     ExpEntry {
         id: "exp-ah-oct-30",
         title: "Hankin theta-field extended-ray octagon (4.8.8, 30°)",
-        tiling: "ah-oct-30",
-        flags: "",
+        tiling: "ah-oct-25",
+        flags: "--param theta=30",
         provenance: "ah-oct — .scratch/pane-rebuild/ah-oct/REPORT.md",
         origin: "Creative derivation — the user's 2026-12-03 octagon \
                   directive (published 4.8.8 substrate, rays extended \
@@ -590,8 +600,8 @@ pub const ENTRIES: &[ExpEntry] = &[
     ExpEntry {
         id: "exp-ah-oct-70",
         title: "Hankin theta-field extended-ray octagon (4.8.8, 70°)",
-        tiling: "ah-oct-70",
-        flags: "",
+        tiling: "ah-oct-25",
+        flags: "--param theta=70",
         provenance: "ah-oct2 — .scratch/pane-rebuild/ah-oct2/REPORT.md",
         origin: "Creative derivation — the user's 2026-12-03 \"generate \
                   a few at higher contact angles\" directive (published \
@@ -621,8 +631,8 @@ pub const ENTRIES: &[ExpEntry] = &[
     ExpEntry {
         id: "exp-ah-oct-80",
         title: "Hankin theta-field extended-ray octagon (4.8.8, 80°)",
-        tiling: "ah-oct-80",
-        flags: "",
+        tiling: "ah-oct-25",
+        flags: "--param theta=80",
         provenance: "ah-oct2 — .scratch/pane-rebuild/ah-oct2/REPORT.md",
         origin: "Creative derivation — the user's 2026-12-03 \"generate \
                   a few at higher contact angles\" directive (published \
@@ -798,6 +808,15 @@ pub struct PaneFlags {
     /// `--palette MODE` (the bands face-paint taxonomy; meaningful only
     /// with `strapwork_bands`, per the export's own carrier rule).
     pub palette: crate::svg::Palette,
+    /// `--param ID=VALUE` (REPEATABLE) — the carrier's parameter
+    /// overrides, raw `(id, value)` pairs in entry order. Canvas-live
+    /// on BOTH surfaces: both canvases render through the carrier's
+    /// App parameters, and each ID is resolved against the carrier's
+    /// self-describing specs by kind at open time
+    /// ([`apply_pane_params`] for the canvas state, [`pane_params`]
+    /// for the preview path) — the CLI export's `--param` vocabulary
+    /// and error contract, mirrored.
+    pub params: Vec<(String, String)>,
 }
 
 /// Parse an entry's `flags` string into [`PaneFlags`]. Unknown tokens
@@ -906,6 +925,27 @@ pub fn parse_pane_flags(flags: &str) -> Result<PaneFlags, String> {
                     format!("bad --palette '{v}': expected one of {:?}", crate::svg::PALETTE_MODES)
                 })?;
             }
+            "--param" => {
+                let v = toks.next().ok_or("--param requires an ID=VALUE pair")?;
+                let (id, value) = v
+                    .split_once('=')
+                    .ok_or_else(|| format!("bad --param '{v}': expected ID=VALUE"))?;
+                if id.is_empty() || value.is_empty() {
+                    return Err(format!("bad --param '{v}': expected ID=VALUE"));
+                }
+                // A value that parses as a number but is not finite is
+                // a named parse error here — the CLI resolves the kind
+                // and rejects non-finites at apply time, so this arm is
+                // a strict subset of the CLI's acceptance (no posted
+                // entry is affected; the pane never renders a silent
+                // subset either way).
+                if let Ok(f) = value.parse::<f64>() {
+                    if !f.is_finite() {
+                        return Err(format!("bad --param '{v}': value is not finite"));
+                    }
+                }
+                pf.params.push((id.to_string(), value.to_string()));
+            }
             other => {
                 return Err(format!(
                     "unrecognized pane flag '{other}': the pane parser tracks parse_export's \
@@ -962,6 +1002,12 @@ impl PaneFlags {
         }
         if self.large_tile_outline {
             out.push("large-tile-outline".to_string());
+        }
+        // The --param overrides: canvas-live on BOTH surfaces (both
+        // canvases render through the carrier's App parameters), so
+        // the surface split never applies — captioned in entry order.
+        for (id, value) in &self.params {
+            out.push(format!("param {id}={value}"));
         }
         if let PaneSurface::Gui = surface {
             if self.tile_marks {
@@ -1112,6 +1158,106 @@ pub fn pane_caption_lines(flags: &str, surface: PaneSurface) -> (String, Option<
             (first, second)
         }
     }
+}
+
+/// A finite numeric `--param` value (the CLI export's `finite`
+/// contract, mirrored): the parse error names the parameter, the
+/// refusal names the finiteness law.
+fn finite_param(id: &str, value: &str) -> Result<f64, String> {
+    let f: f64 = value
+        .parse()
+        .map_err(|_| format!("bad value for parameter '{id}': {value}"))?;
+    if !f.is_finite() {
+        return Err(format!(
+            "value for parameter '{id}' must be a finite number: {value}"
+        ));
+    }
+    Ok(f)
+}
+
+/// One `--param` override resolved against the carrier's spec — the
+/// SAME kind-aware resolution as the CLI export's `--param` arm
+/// (Float/Angle → finite float, Int → integer, Bool → true/on/1 |
+/// false/off/0), with the same named errors.
+fn pane_param_value(
+    spec: &crate::params::ParamSpec,
+    id: &str,
+    value: &str,
+) -> Result<crate::params::ParamValue, String> {
+    use crate::params::{ParamKind, ParamValue};
+    match spec.kind {
+        ParamKind::Float { .. } => Ok(ParamValue::Float(finite_param(id, value)?)),
+        ParamKind::Angle { .. } => Ok(ParamValue::Angle(finite_param(id, value)?)),
+        ParamKind::Int { .. } => Ok(ParamValue::Int(
+            value
+                .parse()
+                .map_err(|_| format!("bad value for parameter '{id}': {value}"))?,
+        )),
+        ParamKind::Bool { .. } => match value {
+            "true" | "on" | "1" => Ok(ParamValue::Bool(true)),
+            "false" | "off" | "0" => Ok(ParamValue::Bool(false)),
+            _ => Err(format!("bad boolean value for parameter '{id}': {value}")),
+        },
+    }
+}
+
+/// Apply an entry's `--param` overrides to the live [`App`] — the
+/// pane's canvas state. Each ID is resolved against the CURRENT
+/// tiling's self-describing specs by kind (the CLI export's `--param`
+/// vocabulary and error contract, mirrored); an unknown ID or a bad
+/// value is a NAMED error — the pane captions it, never renders a
+/// silent subset. The UIs call this right after `select_id` + the
+/// canvas-flag application on pane open and on pane walk.
+pub fn apply_pane_params(app: &mut crate::app::App, flags: &str) -> Result<(), String> {
+    let pf = parse_pane_flags(flags)?;
+    if pf.params.is_empty() {
+        return Ok(());
+    }
+    // Resolve everything against the immutable specs first (the App's
+    // param sets are written after that borrow ends).
+    let overrides: Vec<(crate::params::ParamId, crate::params::ParamValue)> = {
+        let tiling = app.tiling();
+        pf.params
+            .iter()
+            .map(|(id, value)| {
+                let spec = tiling
+                    .params()
+                    .iter()
+                    .find(|s| s.id.as_str() == id)
+                    .ok_or_else(|| {
+                        format!("unknown parameter '{id}' for tiling '{}'", tiling.id())
+                    })?;
+                Ok((spec.id, pane_param_value(spec, id, value)?))
+            })
+            .collect::<Result<Vec<_>, String>>()?
+    };
+    for (id, v) in overrides {
+        app.set_param_value(id, v);
+    }
+    Ok(())
+}
+
+/// The effective [`ParamSet`] an entry's `--param` overrides resolve
+/// to for tiling `t` — the preview path's mirror of
+/// [`apply_pane_params`]: the carrier's defaults + the entry's
+/// overrides, resolved against the specs by kind, with the same named
+/// errors. The pane thumbnails call this; the card-grid previews keep
+/// the plain defaults.
+pub fn pane_params(
+    t: &dyn crate::tiling::Tiling,
+    flags: &str,
+) -> Result<crate::params::ParamSet, String> {
+    let mut params = crate::params::ParamSet::default_for(t.params());
+    let pf = parse_pane_flags(flags)?;
+    for (id, value) in &pf.params {
+        let spec = t
+            .params()
+            .iter()
+            .find(|s| s.id.as_str() == id)
+            .ok_or_else(|| format!("unknown parameter '{id}' for tiling '{}'", t.id()))?;
+        params.set(spec.id, pane_param_value(spec, id, value)?);
+    }
+    Ok(params)
 }
 
 #[cfg(test)]
@@ -1549,5 +1695,149 @@ mod tests {
             let o = o.expect("failure must be named");
             assert!(o.contains("--not-a-flag"), "{o}");
         }
+    }
+
+    /// `--param ID=VALUE` is REPEATABLE and order-preserving: both
+    /// `--param` arms land in `params` as raw (id, value) pairs, in
+    /// entry order, interleaved with any other flags.
+    #[test]
+    fn pane_flags_param_repeatable_and_ordered() {
+        let pf = parse_pane_flags(
+            "--strapwork 45 --param theta_k_island=30 --param theta_k_ring=60",
+        )
+        .unwrap();
+        assert_eq!(
+            pf.params,
+            vec![
+                ("theta_k_island".to_string(), "30".to_string()),
+                ("theta_k_ring".to_string(), "60".to_string()),
+            ]
+        );
+        assert_eq!(pf.strapwork, Some(45.0), "other arms still live");
+        // A single --param still parses to one pair.
+        let pf = parse_pane_flags("--param theta=70").unwrap();
+        assert_eq!(
+            pf.params,
+            vec![("theta".to_string(), "70".to_string())]
+        );
+        // No --param at all: empty, never an error.
+        assert!(parse_pane_flags("").unwrap().params.is_empty());
+    }
+
+    /// Malformed `--param` arms are NAMED errors (the CLI's contract,
+    /// mirrored): missing pair, missing `=`, empty id or value, and a
+    /// numeric-but-non-finite value.
+    #[test]
+    fn pane_flags_param_malformed_is_named() {
+        let err = parse_pane_flags("--param").unwrap_err();
+        assert!(err.contains("--param"), "named arm: {err}");
+        for bad in ["--param theta", "--param =70", "--param theta="] {
+            let err = parse_pane_flags(bad).unwrap_err();
+            assert!(err.contains("ID=VALUE"), "named contract: {err}");
+        }
+        for bad in ["--param theta=nan", "--param theta=inf", "--param theta=-inf"] {
+            let err = parse_pane_flags(bad).unwrap_err();
+            assert!(err.contains("not finite"), "finite law: {err}");
+        }
+        // A value that does not parse as a number passes the parser
+        // (the kind resolution at apply time names it) — Int/Bool
+        // values must not be rejected by the numeric arm.
+        let pf = parse_pane_flags("--param on=true").unwrap();
+        assert_eq!(pf.params, vec![("on".to_string(), "true".to_string())]);
+    }
+
+    /// The `--param` overrides caption on BOTH surfaces (canvas-live
+    /// everywhere): `canvas_applied` appends `param {id}={value}` in
+    /// entry order, after every other caption.
+    #[test]
+    fn pane_param_caption_both_surfaces() {
+        for s in [PaneSurface::Gui, PaneSurface::Tui] {
+            let pf =
+                parse_pane_flags("--param theta=45 --param theta_k=60").unwrap();
+            let applied = pf.canvas_applied(s);
+            assert_eq!(
+                applied,
+                vec![
+                    "param theta=45".to_string(),
+                    "param theta_k=60".to_string(),
+                ],
+                "surface {s:?}"
+            );
+        }
+        // Mixed with other flags: params come last (the caption
+        // order is the pane census order, params tail).
+        let pf =
+            parse_pane_flags("--highlight-reflected --param theta=45").unwrap();
+        assert_eq!(
+            pf.canvas_applied(PaneSurface::Gui),
+            vec!["highlight-reflected".to_string(), "param theta=45".to_string(),]
+        );
+    }
+
+    /// The 2026-12-06 parametric-consolidation redirects: every
+    /// posted entry whose flags carry `--param` rides one of the FIVE
+    /// parametric carriers, its params parse, and the ids/titles/notes
+    /// of the redirected postings are untouched (the ordered-id test
+    /// pins the roster itself). The three non-AH-flag rows and the
+    /// five flag-free postings parse to EMPTY params.
+    #[test]
+    fn redirected_entries_ride_parametric_carriers() {
+        const CARRIERS: &[&str] = &[
+            "ah-oct-25",
+            "ah-oct-k70",
+            "ah-oct-col-50-70",
+            "ah-hsq-60-60",
+            "ah-check-45-60",
+        ];
+        let mut redirected = 0;
+        for e in entries() {
+            let pf = parse_pane_flags(e.flags)
+                .unwrap_or_else(|err| panic!("{} must parse: {err}", e.id));
+            if e.flags.contains("--param") {
+                redirected += 1;
+                assert!(
+                    CARRIERS.contains(&e.tiling),
+                    "{} rides a non-parametric carrier {}",
+                    e.id,
+                    e.tiling
+                );
+                assert!(!pf.params.is_empty(), "{} must carry params", e.id);
+            } else {
+                assert!(
+                    pf.params.is_empty(),
+                    "{} has --param in no flag string",
+                    e.id
+                );
+            }
+        }
+        assert_eq!(
+            redirected, 10,
+            "the consolidation redirected exactly 10 postings"
+        );
+        // Spot-check the redirect table itself (the brief's rows).
+        let find = |id: &str| {
+            entries()
+                .iter()
+                .find(|e| e.id == id)
+                .unwrap_or_else(|| panic!("no entry {id}"))
+        };
+        let e = find("exp-ah-oct-70");
+        assert_eq!(e.tiling, "ah-oct-25");
+        assert_eq!(e.flags, "--param theta=70");
+        let e = find("exp-ah-check-20-80");
+        assert_eq!(e.tiling, "ah-check-45-60");
+        assert_eq!(e.flags, "--param theta_k_island=20 --param theta_k_ring=80");
+        let e = find("exp-ah-hsq-60-90");
+        assert_eq!(e.tiling, "ah-hsq-60-60");
+        assert_eq!(e.flags, "--param theta_k_hex=60 --param theta_k_sq=90");
+        // Non-targets untouched.
+        let e = find("exp-ah-oct-50-70");
+        assert_eq!(e.tiling, "ah-oct-50-70");
+        assert_eq!(e.flags, "");
+        let e = find("exp-ah-col-20-80");
+        assert_eq!(e.tiling, "ah-col-20-80");
+        assert_eq!(e.flags, "");
+        let e = find("exp-penrose-motif22e-orbits");
+        assert_eq!(e.tiling, "penrose");
     }
 }

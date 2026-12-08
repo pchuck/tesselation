@@ -3225,3 +3225,40 @@ TUI SVG export sanity-checked (43 tilings, 271 tests).
   lists drop the 2 removed COLLAPSED rows and 8 inert PALETTE_COLLISIONS + 1 OVER_CAPACITY row;
   8 pane entries render removed registers and need `--param` re-pointing). Full report:
   `.scratch/ah-param/REPORT.md`.
+- 2026-12-07 — **M307: post-consolidation census/pane follow-up — census/doc pins re-derived and all 18 experimental pane postings preserved through `--param` overrides (registry unchanged; M306 follow-up).**
+  M306 removed 17 baked register ids and merged 22 cards into 5 parametric carriers; this
+  landing closes every census-owned surface that still pinned the pre-consolidation registry
+  and restores the experimental pane's pixels through the merged carriers. Census numbers were
+  re-derived from the LIVE registry (grep/array/assert-measured, never arithmetic-guessed):
+  built-ins 286→269, tab memberships 381→364, per-tab vec `…, 81, 50, 8, …` in both `lib.rs`
+  and TUI `app_ui.rs`, Islamic family (`ISLAMIC_IDS`) 76→59, Islamic tab 67→50, §3 Hankin
+  52/50→35/33, lattice 146→124, `NEVER_CLEAN_60` 72→55, docs anchor 286→269, INDEX `59 | 28`;
+  browse fixture 54 cards / 48 on-tab / 33 Hankin; GUI partition family 59 (7/8/35/5/4), on-tab
+  50 (6/6/33/5), §3 35/33. `shape_separation` closed lists were measured from live failure
+  actuals: COLLAPSED 62→60 (drops `ah-oct-col-45-65`, `ah-check-20-80`), OVER_CAPACITY 8→7
+  (keeps `ah-oct-col-50-70` 11/5), PALETTE_COLLISIONS 15→7. Scope-gate test renamed
+  `scope_gate_covers_exactly_the_59_islamic_ids` (fast-gate filter prefix preserved). Cross-doc
+  dangling refs redirect honestly to merged carriers with angle overrides (`ah-oct-25`
+  `--param theta=…`, `ah-oct-k70` `--param theta_k=80`, `ah-oct-col-50-70`
+  `--param theta_a=45 --param theta_b=65`); `ah-dod-b-5.md` needed no edit; sweep grep leaves
+  only retained-card self-matches. PANE MACHINERY (pillar 2): repeatable `--param ID=VALUE` arm
+  in `experimental.rs::parse_pane_flags` with named errors (empty pair / missing `=` / non-finite
+  numeric); `apply_pane_params` + `pane_params` resolve kind-identically to the CLI export arm;
+  `canvas_applied` captions `param id=value` on BOTH surfaces. Exactly 10 postings redirect onto
+  the 5 carriers with ids/titles/notes/origins/provenance untouched (3 non-targets keep empty
+  flags; the 18-id ordered pin unchanged). GUI/TUI apply params on open and walk
+  (select → flags → params), caption named errors in the pane detail card AND the
+  render-bar/status marker, clear them on every exit path and cursor move; pane thumbnails
+  render the entry's ACTUAL config (override rides the params cache key) while card-grid
+  previews and the worker pool stay default; export parity asserts `pf.params == a.params`.
+  VERIFICATION (all programmatic): `cargo check --workspace --all-targets` EXIT 0, 0 warnings;
+  `tess-tilings --lib` 2183/0 in 4,746.7 s; `tess-core --lib` 248/0; `shape_separation` 4/0 in
+  223 s; GUI pane-open 2/0 (298 s) plus pane/partition/sweep 14/0 (569 s); TUI pane 5/0 (297 s),
+  export smoke 1/0 (134 s), census/tab 5/0 (312 s); `FAST_DOCS=1 make fast-gate` EXIT 0 in
+  548 s (core 248, fast tier 7/7, slow doc tier 12/12). `hankin.rs` md5
+  `e88a7030e7ef732e19b23403420de286` frozen; forbidden family surfaces untouched.
+  INSURANCE REVIEW: full-workspace round 1 fail-fast exposed one census-owned pin outside the
+  fast-gate surface — `tests/family_tag_survival_census.rs` still asserted registry size 286
+  against the live 269 (`tagged_cards` 123 unchanged; AH cards carry `FamilyTag::None`);
+  fixed 286→269 and re-gated. Report:
+  `.scratch/param-consolidation/ah-census/FINAL.md`.
