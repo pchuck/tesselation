@@ -3299,3 +3299,43 @@ TUI SVG export sanity-checked (43 tilings, 271 tests).
   md5 `e88a7030e7ef732e19b23403420de286` frozen. Report:
   `.scratch/pane-rebuild/dec-chain/dod-rebase/REPORT.md`; chain brief
   `.scratch/pane-rebuild/dec-chain/BRIEF.md`.
+- 2026-12-09 — **M309: insurance runtime reduction — parallelize registry-wide sweeps and cache kit rasters (test-only; registry and census unchanged, suite unchanged at 40 cargo-scheduled binaries / 2,934 tests).**
+  USER CONCERN 2026-12-09 ("obscene runtimes"): landing insurance had become a
+  multi-hour serial campaign — M308 hit the harness 8 h ceiling mid-run and only
+  16 of 40 suites finished. Root cause found programmatically: heavy suites rebuilt
+  the eager whole registry per card/raster/row (`registry()` eagerly constructs
+  every eager card's geometry), and the heaviest single tests ran their registry
+  loops on one core (per-test probe: `sweep::tests::theta_axis_is_deterministic_
+  across_runs` 6,499.6 s; orbit census 14,158 s wall at only ~2-core parallel
+  factor); the serial binary chain sums suite walls instead of overlapping them.
+  Five test-only changes: ONE immutable registry build shared per suite (`Registry`
+  is Send+Sync via the `dyn Tiling: Send + Sync` supertrait bound; precedent
+  `tess-core/src/browse.rs` `browse_tabs_with_parallel`), fixed scoped fan-out
+  `PAR_THREADS = 6` (`std::thread::scope`, no new crates), results reassembled by
+  original index so assertions/rankings/emission order are byte-identical; the
+  deliberate two-run determinism gates keep TWO FULL fresh registry builds per pin
+  (fanned out concurrently, never cached); kit distinctness matrices share one
+  registry build with a per-id raster cache and indexed job fan-out; `sweep.rs`
+  hoists the declared-symmetry table lookup out of `theta_row` (one build per axis)
+  and evaluates the 7 θ rows in parallel, reassembled in `THETA_GRID` order; and
+  `theta_search.rs` parallelizes the contact/two-point/motif row loops and the
+  three refinement target loops, with the v1/v2 document gates untouched.
+  `classify.rs` deliberately unchanged (pure table-lookup tests, no fan-out
+  upside — honest no-op). Measured (test/debug profile, same command convention
+  and box, loadavg 37–45 recorded beside every number): the 15 affected suites
+  **44,401.8 s → 7,403.2 s (12.3 h → 2.06 h, 6.0× aggregate)**; orbit_mode_census
+  14,158.3 → 339.97 s (**41.6×**), hex ah7 5,726.1 → 357.29 s (16.0×), hex ah8
+  5.8×, oct cb 4.9×, oct kaplan 4.3×, oct field 3.6×, dod field 3.2×, lib gates
+  6,950.5 → 1,311.8 s (5.3×); honest low-end col 1.8× and dod_rescue 1.3× (no
+  fan-out surface; the rescue kit's two-run pairs stay serial inside each worker).
+  Peak RSS rose on raster-heavy suites (up to 6.3 GB vs ~1.4 GB for the lib-gate
+  baseline — 6 concurrent raster sets; wall time was the objective and the memory
+  trade-off is recorded for pool sizing). EVERY byte/FNV/MD5 render pin,
+  distinctness floor minimum, census count, emission order, ranking and v1
+  document byte length (100,323 bytes) reproduced EXACTLY: all 13 kit suites +
+  the 4 lib gates green, and 25/25 `--nocapture` pin re-runs exit 0;
+  `cargo check --workspace --all-targets` 0 warnings. Suite roster unchanged
+  (40 cargo-scheduled binaries, 2,934 tests, 3 ignored — the M307-era "2,935–2,945"
+  figures included 14 stale binaries no longer built by `cargo test --workspace`;
+  corrected honestly at the M308 subject amend). Report: `.scratch/perf-opt/REPORT.md`;
+  runtime plan `.scratch/perf-opt/RUNTIME-PLAN.md`.

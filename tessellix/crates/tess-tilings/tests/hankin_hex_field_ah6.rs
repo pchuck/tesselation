@@ -59,11 +59,45 @@ fn region_480() -> BBox {
     BBox::new(Vec2::new(-10.0, -10.0), Vec2::new(10.0, 10.0))
 }
 
+/// The fixed, small fan-out for the scoped parallelism below (brief: 4–6
+/// threads).
+const PAR_THREADS: usize = 6;
+
+/// Map `items` through `f` on a small scoped thread pool, reassembling the
+/// results by original index. Every routed render/raster here is a pure
+/// function of its shared immutable inputs (the engine builders keep no
+/// shared mutable state), so per-item results are deterministic and the
+/// floors below see byte-identical input. A worker panic propagates through
+/// `scope` with its original message, exactly like the serial call's panic
+/// would.
+fn par_map<T: Sync, R: Send, F>(items: &[T], f: F) -> Vec<R>
+where
+    F: Fn(&T) -> R + Sync,
+{
+    if items.len() <= 1 {
+        return items.iter().map(|x| f(x)).collect();
+    }
+    let chunk = (items.len() + PAR_THREADS - 1) / PAR_THREADS;
+    let f_ref = &f;
+    let mut partials: Vec<Vec<R>> = Vec::new();
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for part in items.chunks(chunk) {
+            handles.push(scope.spawn(move || {
+                part.iter().map(|x| f_ref(x)).collect::<Vec<R>>()
+            }));
+        }
+        for handle in handles {
+            partials.push(handle.join().expect("ah6 worker panicked"));
+        }
+    });
+    partials.into_iter().flatten().collect()
+}
+
 /// The export's ParamSet, derived exactly as `main.rs` derives it:
 /// `default_for` the substrate's declared specs (scale 1.0, rotation 0.0)
 /// and set the two similarity values explicitly.
-fn params_default() -> ParamSet {
-    let registry = tess_tilings::registry();
+fn params_default(registry: &tess_core::Registry) -> ParamSet {
     let tiling = registry.get(CARRIER).expect("ah-col-35-60 registered");
     let mut params = ParamSet::default_for(tiling.params());
     params.set(SCALE_ID, ParamValue::Float(1.0));
@@ -72,11 +106,20 @@ fn params_default() -> ParamSet {
 }
 
 /// The carrier's tiles at the export region (the shared first half of the
-/// determinism route).
+/// determinism route). PERF helper: one registry build per call — the
+/// serial route rebuilt the WHOLE registry twice per call (once here, once
+/// inside `params_default`); the build is deterministic, so the values are
+/// unchanged.
 fn tiles_480() -> tess_core::TilingResult {
     let registry = tess_tilings::registry();
+    tiles_480_in(&registry)
+}
+
+/// The carrier's tiles over ONE shared registry build (PERF helper — see
+/// `tiles_480`).
+fn tiles_480_in(registry: &tess_core::Registry) -> tess_core::TilingResult {
     let tiling = registry.get(CARRIER).expect("ah-col-35-60 registered");
-    let params = params_default();
+    let params = params_default(registry);
     let r = region_480();
     let res = tiling.generate(&params, &Query { region: r });
     assert!(
@@ -93,6 +136,13 @@ fn tiles_480() -> tess_core::TilingResult {
 /// no insets — see `main.rs` `export()`'s plain arm).
 fn bare_render() -> String {
     let res = tiles_480();
+    svg_render(&res)
+}
+
+/// The SVG half of `bare_render`, over an already-generated result (PERF
+/// helper: lets the distinctness gate share ONE registry build between the
+/// raster route and the byte-length sanity route).
+fn svg_render(res: &tess_core::TilingResult) -> String {
     let r = region_480();
     tess_core::svg::render_svg_with_walls_orbits_aperiodic_marks_insets(
         &res.tiles,
@@ -324,8 +374,14 @@ fn sliver_census() {
 
 #[test]
 fn determinism_byte_and_fnv_pins() {
-    let svg_a = bare_render();
-    let svg_b = bare_render();
+    // PERF (test-only): the two renders are two INDEPENDENT full runs —
+    // each `bare_render` builds a fresh registry (fresh card, fresh build,
+    // no shared cache between calls), preserving the two-run gate's
+    // independence. They fan out on the scoped pool; the comparisons and
+    // pins stay on the main thread, byte-identical to the serial sweep.
+    let renders = par_map(&[(), ()], |_| bare_render());
+    let svg_a = &renders[0];
+    let svg_b = &renders[1];
     assert_eq!(
         svg_a.len(),
         svg_b.len(),
@@ -420,16 +476,47 @@ fn baseline_tiles(theta_k: f64) -> Vec<Tile> {
 #[test]
 fn distinctness_against_uniform_baselines() {
     let r = region_480();
-    let card_tiles = tiles_480().tiles;
-    let card = raster_rgb(&card_tiles, &r);
-    let card_bytes = bare_render();
+    // PERF (test-only): the original sweep rebuilt the WHOLE registry per
+    // route — the card raster route, the bare_render sanity route (which
+    // itself rebuilt the registry twice), and the two pure baseline routes.
+    // ONE shared registry build feeds the card job (raster + byte-length
+    // sanity over the same deterministic generate); the two baselines are
+    // pure engine runs. All three fan out on the scoped pool; the floor
+    // loop below runs unchanged on the main thread over byte-identical
+    // rasters.
+    enum Job {
+        Card,
+        Baseline(f64),
+    }
+    enum Built {
+        Card(Vec<u32>, usize),
+        Baseline(Vec<u32>),
+    }
+    let jobs = [Job::Card, Job::Baseline(45.0), Job::Baseline(60.0)];
+    let registry = tess_tilings::registry();
+    let built = par_map(&jobs, |job| match job {
+        Job::Card => {
+            let res = tiles_480_in(&registry);
+            let card_bytes = svg_render(&res);
+            Built::Card(raster_rgb(&res.tiles, &r), card_bytes.len())
+        }
+        Job::Baseline(theta_k) => Built::Baseline(raster_rgb(&baseline_tiles(*theta_k), &r)),
+    });
+    let Built::Card(card, card_len) = &built[0] else {
+        panic!("job order drifted");
+    };
     // (sanity: the determinism route and the raster route agree on the
     // card's render — the raster captures the same view)
-    assert_eq!(card_bytes.len(), EXPECTED_SVG_BYTES);
+    assert_eq!(*card_len, EXPECTED_SVG_BYTES);
 
-    for (theta_k, floor) in [(45.0, 0.10), (60.0, 0.05)] {
-        let baseline = raster_rgb(&baseline_tiles(theta_k), &r);
-        let frac = diff_fraction(&card, &baseline);
+    for ((theta_k, floor), built) in [(45.0, 0.10), (60.0, 0.05)]
+        .into_iter()
+        .zip(built[1..].iter())
+    {
+        let Built::Baseline(baseline) = built else {
+            panic!("job order drifted");
+        };
+        let frac = diff_fraction(card, baseline);
         eprintln!("AH-6 distinctness vs uniform {theta_k}° baseline: {frac:.4} ({:.0} px)", frac * 480.0 * 480.0);
         assert!(
             frac > floor,

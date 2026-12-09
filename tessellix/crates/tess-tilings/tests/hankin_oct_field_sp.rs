@@ -85,6 +85,41 @@ fn region_480() -> BBox {
     BBox::new(Vec2::new(-10.0, -10.0), Vec2::new(10.0, 10.0))
 }
 
+/// The fixed, small fan-out for the scoped parallelism below (brief: 4–6
+/// threads).
+const PAR_THREADS: usize = 6;
+
+/// Map `items` through `f` on a small scoped thread pool, reassembling the
+/// results by original index. Every routed render/raster here is a pure
+/// function of its shared immutable inputs (the engine builders keep no
+/// shared mutable state), so per-item results are deterministic and the
+/// pair loops, pins, and floors below see byte-identical input. A worker
+/// panic propagates through `scope` with its original message, exactly like
+/// the serial loop's panic would.
+fn par_map<T: Sync, R: Send, F>(items: &[T], f: F) -> Vec<R>
+where
+    F: Fn(&T) -> R + Sync,
+{
+    if items.len() <= 1 {
+        return items.iter().map(|x| f(x)).collect();
+    }
+    let chunk = (items.len() + PAR_THREADS - 1) / PAR_THREADS;
+    let f_ref = &f;
+    let mut partials: Vec<Vec<R>> = Vec::new();
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for part in items.chunks(chunk) {
+            handles.push(scope.spawn(move || {
+                part.iter().map(|x| f_ref(x)).collect::<Vec<R>>()
+            }));
+        }
+        for handle in handles {
+            partials.push(handle.join().expect("sp worker panicked"));
+        }
+    });
+    partials.into_iter().flatten().collect()
+}
+
 fn tiles_of(t: &dyn Tiling) -> Vec<Tile> {
     let mut params = ParamSet::default_for(t.params());
     params.set(SCALE_ID, ParamValue::Float(1.0));
@@ -97,15 +132,23 @@ fn tiles_of(t: &dyn Tiling) -> Vec<Tile> {
 
 fn registry_tiles(id: &str) -> Vec<Tile> {
     let registry = registry();
+    registry_tiles_in(&registry, id)
+}
+
+/// PERF helper: the same route over ONE shared registry build (registry
+/// construction is the dominant per-call cost — it eagerly builds every
+/// eager card's geometry). The values are identical: `registry()` is
+/// deterministic.
+fn registry_tiles_in(registry: &tess_core::Registry, id: &str) -> Vec<Tile> {
     let tiling = registry.get(id).expect("card registered");
     tiles_of(tiling)
 }
 
 /// The former register `ah-oct-col-45-65` (removed 2026-12-06) is now
 /// reachable on the merged parametric column card: tiles of
-/// `ah-oct-col-50-70` at θa = 45°, θb = 65° — identical geometry.
-fn col_tiles_at(theta_a: f64, theta_b: f64) -> Vec<Tile> {
-    let registry = registry();
+/// `ah-oct-col-50-70` at θa = 45°, θb = 65° — identical geometry. PERF
+/// helper: the route runs over ONE shared registry build.
+fn col_tiles_at_in(registry: &tess_core::Registry, theta_a: f64, theta_b: f64) -> Vec<Tile> {
     let tiling = registry
         .get("ah-oct-col-50-70")
         .expect("merged parametric column card registered");
@@ -479,10 +522,15 @@ fn spaced_x_law_kite_inventory() {
 #[test]
 fn spaced_cards_refuse_delta60_fill() {
     let region = BBox::new(Vec2::new(-5.0, -5.0), Vec2::new(5.0, 5.0));
-    for id in ["ah-oct-sp-cb-50-70", "ah-oct-sp-tri-50-70-50p0001"] {
+    // PERF (test-only): the original sweep rebuilt the WHOLE registry per
+    // probe (two eager builds). ONE shared registry build feeds the two
+    // independent probes, which fan out on the scoped pool; every assert
+    // stays inside its worker (a worker panic propagates through `scope`
+    // with its original message).
+    let registry = registry();
+    par_map(&["ah-oct-sp-cb-50-70", "ah-oct-sp-tri-50-70-50p0001"], |id| {
         let tiles = {
-            let registry = registry();
-            let tiling = registry.get(id).unwrap();
+            let tiling = registry.get(*id).unwrap();
             let params = ParamSet::default_for(tiling.params());
             tiling.generate(&params, &Query { region }).tiles
         };
@@ -502,7 +550,7 @@ fn spaced_cards_refuse_delta60_fill() {
             msg.contains("odd-degree vertex/vertices inside the view"),
             "{id}@60: wrong gate kind (expected odd-degree): {msg}"
         );
-    }
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -516,20 +564,28 @@ const RENDER_PINS: [(&str, usize, u64); 2] = [
 
 #[test]
 fn spaced_determinism_byte_and_fnv_pins() {
-    for (id, bytes, fnv) in RENDER_PINS {
-        let svg_a = bare_render(id);
-        let svg_b = bare_render(id);
+    // PERF (test-only): the 4 renders are 4 INDEPENDENT full runs — each
+    // `bare_render` rebuilds the registry (fresh card, fresh build, no
+    // shared cache between calls), preserving the two-run gate's
+    // independence per pin. They fan out on the scoped pool in order
+    // [a0, b0, a1, b1]; the comparisons and pins stay on the main thread in
+    // RENDER_PINS order, byte-identical to the serial sweep.
+    let jobs: Vec<&str> = RENDER_PINS.iter().flat_map(|(id, _, _)| [*id, *id]).collect();
+    let renders = par_map(&jobs, |id| bare_render(id));
+    for (i, (id, bytes, fnv)) in RENDER_PINS.iter().enumerate() {
+        let svg_a = &renders[2 * i];
+        let svg_b = &renders[2 * i + 1];
         assert_eq!(svg_a, svg_b, "{id}: two renders diverge");
         assert_eq!(
             svg_a.len(),
-            bytes,
+            *bytes,
             "{id}: rendered byte length {} ≠ pinned {}",
             svg_a.len(),
             bytes
         );
         assert_eq!(
             fnv1a64(svg_a.as_bytes()),
-            fnv,
+            *fnv,
             "{id}: FNV-1a-64 {:#018x} ≠ pinned {:#018x}",
             fnv1a64(svg_a.as_bytes()),
             fnv
@@ -584,10 +640,33 @@ fn diff_fraction(a: &[u32], b: &[u32]) -> f64 {
 #[test]
 fn spaced_distinctness_matrix() {
     let r = region_480();
-    let spcb = raster_rgb(&registry_tiles("ah-oct-sp-cb-50-70"), &r);
-    let sptri = raster_rgb(&registry_tiles("ah-oct-sp-tri-50-70-50p0001"), &r);
-    let landed = raster_rgb(&registry_tiles("ah-oct-50-70"), &r);
-    let col = raster_rgb(&col_tiles_at(45.0, 65.0), &r);
+    // PERF (test-only): the original sweep rebuilt the WHOLE registry per
+    // raster (four eager builds — registry construction builds every eager
+    // card's geometry). Every raster is a deterministic pure function of
+    // its route, so all four fan out on the scoped pool over ONE shared
+    // registry build (Send+Sync — the browse.rs precedent); the comparison
+    // sections below run unchanged on the main thread in the original order
+    // over byte-identical rasters. Build COUNT per route is identical to
+    // the serial sweep.
+    enum Job {
+        Card(&'static str),
+        Col(f64, f64),
+    }
+    let jobs = [
+        Job::Card("ah-oct-sp-cb-50-70"),
+        Job::Card("ah-oct-sp-tri-50-70-50p0001"),
+        Job::Card("ah-oct-50-70"),
+        Job::Col(45.0, 65.0),
+    ];
+    let registry = registry();
+    let rasters: Vec<Vec<u32>> = par_map(&jobs, |job| match job {
+        Job::Card(id) => raster_rgb(&registry_tiles_in(&registry, id), &r),
+        Job::Col(a, b) => raster_rgb(&col_tiles_at_in(&registry, *a, *b), &r),
+    });
+    let spcb = &rasters[0];
+    let sptri = &rasters[1];
+    let landed = &rasters[2];
+    let col = &rasters[3];
 
     let f_pair = diff_fraction(&spcb, &sptri);
     let f_cb = diff_fraction(&spcb, &landed);

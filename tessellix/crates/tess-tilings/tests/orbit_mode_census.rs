@@ -110,8 +110,54 @@ const IH_CARDS: [(&str, usize); 81] = [
     ("ih93-p6m-triangle", 2),
 ];
 
-fn tiles_for(id: &str) -> Vec<tess_core::tiling::Tile> {
-    let registry = tess_tilings::registry();
+// ---------------------------------------------------------------------------
+// PERF (test-only) — the registry-wide sweep below used to rebuild the whole
+// registry once PER CARD (`tiles_for` called `tess_tilings::registry()` every
+// time), and the eager card construction dominates this suite. Each test now
+// builds the registry a single time and shares it immutably across a small
+// scoped thread pool: `generate` takes `&self` and every `Tiling` is
+// `Send + Sync` (the same fan-out `tess_core::browse::browse_tabs_with_parallel`
+// uses), so a card's tiles can be produced off the main thread and the
+// results reassembled by original index. All assertions still run on the main
+// thread in the original card order, so the census counts, messages, and
+// ordering are byte-identical to the serial sweep; a worker panic propagates
+// through `scope` and fails the test exactly as the serial assert would have.
+// ---------------------------------------------------------------------------
+
+/// The fixed, small fan-out for the scoped sweep (brief: 4–6 threads).
+const PAR_THREADS: usize = 6;
+
+/// Map `items` through `f` on a small scoped thread pool, reassembling the
+/// results by original index (chunk order is preserved, so `out[i]` is the
+/// result for `items[i]`). `f` must be `Sync` (it is shared immutably); a
+/// worker panic propagates through `scope`.
+fn par_map<T: Sync, R: Send, F>(items: &[T], f: F) -> Vec<R>
+where
+    F: Fn(&T) -> R + Sync,
+{
+    if items.len() <= 1 {
+        return items.iter().map(|x| f(x)).collect();
+    }
+    let chunk = (items.len() + PAR_THREADS - 1) / PAR_THREADS;
+    let f_ref = &f;
+    let mut partials: Vec<Vec<R>> = Vec::new();
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for part in items.chunks(chunk) {
+            handles.push(scope.spawn(move || {
+                part.iter().map(|x| f_ref(x)).collect::<Vec<R>>()
+            }));
+        }
+        for handle in handles {
+            partials.push(handle.join().expect("orbit-mode census worker panicked"));
+        }
+    });
+    partials.into_iter().flatten().collect()
+}
+
+/// Generate one card's tiles from an ALREADY-BUILT registry (no rebuild).
+/// Keeps `tiles_for`'s non-empty guard verbatim.
+fn tiles_for_in(registry: &tess_core::Registry, id: &str) -> Vec<tess_core::tiling::Tile> {
     let t = registry.get(id).expect("tiling exists");
     let params = ParamSet::default_for(t.params());
     let region = BBox::new(Vec2::new(-4.0, -4.0), Vec2::new(4.0, 4.0));
@@ -125,8 +171,13 @@ fn ih_cards_separate_their_orbits() {
     // Per-card: the distinct orbit classes equal NA, every class is a
     // real seed value, and every orbit paints a distinct orbit-ramp
     // slot (the mode's reason to exist — one color per orbit).
-    for &(id, na) in &IH_CARDS {
-        let tiles = tiles_for(id);
+    // PERF: one registry build for the whole sweep; the per-card
+    // generation runs on the scoped pool, the assertions stay on the
+    // main thread in card order.
+    let registry = tess_tilings::registry();
+    let ids: Vec<&str> = IH_CARDS.iter().map(|&(id, _)| id).collect();
+    let all_tiles = par_map(&ids, |id| tiles_for_in(&registry, id));
+    for (&(id, na), tiles) in IH_CARDS.iter().zip(all_tiles.iter()) {
         let classes: BTreeSet<usize> = tiles
             .iter()
             .map(|t| orbit_class(t).expect("{id}: IH tiles must gate in"))
@@ -152,7 +203,7 @@ fn ih_cards_separate_their_orbits() {
         for &c in &colors {
             assert!(ORBIT_PALETTE.contains(&c), "{id}: orbit color {c:#08x} off the ramp");
         }
-        for t in &tiles {
+        for t in tiles {
             assert_eq!(
                 orbit_index(t),
                 t.seed as usize % ORBIT_PALETTE.len(),
@@ -166,12 +217,19 @@ fn ih_cards_separate_their_orbits() {
 fn orbit_class_is_some_seed_for_every_ih_tile_registry_wide() {
     // Every Isohedral-tagged tile in the whole registry reads Some(seed),
     // regardless of seed value — no IH tile is silently dropped.
+    // PERF: the per-tiling generation runs on the scoped pool (the registry
+    // is built once, as before); the per-tile assertions and the census
+    // counter stay on the main thread in registry order, so the result and
+    // the `ih_cards >= 81` sanity gate are unchanged.
     let registry = tess_tilings::registry();
     let region = BBox::new(Vec2::new(-4.0, -4.0), Vec2::new(4.0, 4.0));
-    let mut ih_cards = 0usize;
-    for t in registry.iter() {
+    let tilings: Vec<&dyn tess_core::tiling::Tiling> = registry.iter().collect();
+    let all_results = par_map(&tilings, |t| {
         let params = ParamSet::default_for(t.params());
-        let result = t.generate(&params, &Query { region });
+        t.generate(&params, &Query { region })
+    });
+    let mut ih_cards = 0usize;
+    for (t, result) in tilings.iter().zip(all_results.iter()) {
         if result.tiles.iter().any(|tile| tile.family == FamilyTag::Isohedral) {
             ih_cards += 1;
             for tile in &result.tiles {
@@ -194,12 +252,17 @@ fn orbit_class_is_none_for_every_non_ih_tile() {
     // The gate is total: no non-isohedral tile anywhere in the registry
     // ever reads Some — the seed overload (reptile orientations, pinwheel
     // child slots) must never dispatch through the orbit path.
+    // PERF: as above — parallel generation, sequential assertions and the
+    // `non_ih_tiles > 1000` census sanity gate on the main thread.
     let registry = tess_tilings::registry();
     let region = BBox::new(Vec2::new(-4.0, -4.0), Vec2::new(4.0, 4.0));
-    let mut non_ih_tiles = 0usize;
-    for t in registry.iter() {
+    let tilings: Vec<&dyn tess_core::tiling::Tiling> = registry.iter().collect();
+    let all_results = par_map(&tilings, |t| {
         let params = ParamSet::default_for(t.params());
-        let result = t.generate(&params, &Query { region });
+        t.generate(&params, &Query { region })
+    });
+    let mut non_ih_tiles = 0usize;
+    for (t, result) in tilings.iter().zip(all_results.iter()) {
         for tile in &result.tiles {
             if tile.family != FamilyTag::Isohedral {
                 non_ih_tiles += 1;
@@ -223,9 +286,16 @@ fn orbit_paint_and_raster_agree_slot_for_slot() {
     // non-boundary pixel — raster's private `color_index(Orbit)` and
     // paint's `orbit_index` land on the same slot. Covers the IH cards
     // (orbit slots) and non-IH cards (shape-class fallback).
+    // PERF: one registry build; per-card generation on the scoped pool,
+    // the raster checks and assertions on the main thread in card order.
+    let registry = tess_tilings::registry();
     let palette: Vec<u8> = (0..4u8).collect();
-    for &(id, _) in &IH_CARDS {
-        for tile in &tiles_for(id) {
+    let ids: Vec<&str> = IH_CARDS.iter().map(|&(id, _)| id).collect();
+    let all_tiles = par_map(&ids, |id| tiles_for_in(&registry, id));
+    // A non-IH card too: the fallback slot survives the raster round-trip.
+    let square_tiles = tiles_for_in(&registry, "square");
+    for (id, tiles) in ids.iter().zip(all_tiles.iter()) {
+        for tile in tiles {
             let want = orbit_index(tile) as u8;
             let ab = tile.poly.aabb();
             let padx = ((ab.max.x - ab.min.x) * 0.1).max(1e-6);
@@ -246,8 +316,7 @@ fn orbit_paint_and_raster_agree_slot_for_slot() {
             assert!(colored > 0, "{id}: nothing colored");
         }
     }
-    // A non-IH card too: the fallback slot survives the raster round-trip.
-    for tile in &tiles_for("square") {
+    for tile in &square_tiles {
         let want = orbit_index(tile) as u8;
         let ab = tile.poly.aabb();
         let padx = ((ab.max.x - ab.min.x) * 0.1).max(1e-6);
@@ -271,8 +340,12 @@ fn orbit_mode_is_not_the_rainbow_and_not_identity() {
     // Hazard 2: for an IH card, Orbit must NOT reproduce Pattern (the
     // rainbow). The orbit ramp and PALETTE are disjoint (pinned in the
     // paint unit tests), so no Orbit color is ever a Pattern color.
-    for &(id, _) in &IH_CARDS {
-        let tiles = tiles_for(id);
+    // PERF: one registry build; per-card generation on the scoped pool,
+    // the color-set assertions on the main thread in card order.
+    let registry = tess_tilings::registry();
+    let ids: Vec<&str> = IH_CARDS.iter().map(|&(id, _)| id).collect();
+    let all_tiles = par_map(&ids, |id| tiles_for_in(&registry, id));
+    for (id, tiles) in ids.iter().zip(all_tiles.iter()) {
         let orbit: BTreeSet<u32> = tiles.iter().map(|t| tile_rgb(ColorMode::Orbit, t)).collect();
         let pattern: BTreeSet<u32> = tiles.iter().map(|t| tile_rgb(ColorMode::Pattern, t)).collect();
         // Orbit is entirely on its own ramp.
@@ -286,7 +359,7 @@ fn orbit_mode_is_not_the_rainbow_and_not_identity() {
     }
     // A non-IH card keeps its shape-class fallback (never the family slot):
     // square (Uniform-tagged, non-IH) reads the folded shape class.
-    let tiles = tiles_for("square");
+    let tiles = tiles_for_in(&registry, "square");
     for t in &tiles {
         assert_eq!(orbit_class(t), None, "square is not isohedral");
         assert!(

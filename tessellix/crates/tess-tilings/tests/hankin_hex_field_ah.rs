@@ -66,6 +66,41 @@ fn region() -> BBox {
     BBox::new(Vec2::new(-15.0, -15.0), Vec2::new(15.0, 15.0))
 }
 
+/// The fixed, small fan-out for the scoped parallelism below (brief: 4–6
+/// threads).
+const PAR_THREADS: usize = 6;
+
+/// Map `items` through `f` on a small scoped thread pool, reassembling the
+/// results by original index. Every routed render/plan here is a pure
+/// function of its card name (the engine builders keep no shared mutable
+/// state), so per-item results are deterministic and the pair loops and
+/// pins below see byte-identical input. A worker panic propagates through
+/// `scope` with its original message, exactly like the serial loop's panic
+/// would.
+fn par_map<T: Sync, R: Send, F>(items: &[T], f: F) -> Vec<R>
+where
+    F: Fn(&T) -> R + Sync,
+{
+    if items.len() <= 1 {
+        return items.iter().map(|x| f(x)).collect();
+    }
+    let chunk = (items.len() + PAR_THREADS - 1) / PAR_THREADS;
+    let f_ref = &f;
+    let mut partials: Vec<Vec<R>> = Vec::new();
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for part in items.chunks(chunk) {
+            handles.push(scope.spawn(move || {
+                part.iter().map(|x| f_ref(x)).collect::<Vec<R>>()
+            }));
+        }
+        for handle in handles {
+            partials.push(handle.join().expect("ah worker panicked"));
+        }
+    });
+    partials.into_iter().flatten().collect()
+}
+
 /// Generate the cards' tiles (registered card, or the uniform-field
 /// baseline built through the SAME field engine entry).
 fn tiles_of(card: &str) -> Vec<tess_core::Tile> {
@@ -248,7 +283,12 @@ fn merged_cells(field: &[f64]) -> (Vec<Cell>, [Vec2; 2]) {
 /// exactly once, with no gaps and no double paint.
 #[test]
 fn gate5_merged_partition_witnesses() {
-    for (card, field) in FIELD {
+    // PERF (test-only): the four merged-cell witnesses (partition sum,
+    // torus parity, fine-grid coverage, clipped-area) are independent
+    // pure engine runs — scoped-pool fan-out; every assert stays inside
+    // its worker (a worker panic propagates through `scope` with its
+    // original message).
+    par_map(&FIELD, |&(card, field)| {
         let (cells, lattice) = merged_cells(field);
         let det = lattice[0].cross(lattice[1]).abs();
         let total: f64 = cells.iter().map(|c| shoelace(&c.poly.pts)).sum();
@@ -350,7 +390,7 @@ fn gate5_merged_partition_witnesses() {
             "{card}: clipped-area Σ {area:.12} = window {want} (rel {:.2e})",
             (area - want).abs() / want
         );
-    }
+    });
 }
 
 // ---- hashing ---------------------------------------------------------
@@ -444,7 +484,10 @@ fn md5_is_rfc1321() {
 
 #[test]
 fn gate1_per_class_completeness_and_partition() {
-    for (card, field) in FIELD {
+    // PERF (test-only): the four field builds are independent engine runs —
+    // scoped-pool fan-out; every assert stays inside its worker (a worker
+    // panic propagates through `scope` with its original message).
+    par_map(&FIELD, |&(card, field)| {
         let tiles = vec![&TILE_0[..]; field.len()];
         let (_cells, rep) = build_cells_theta_field(&tiles, field, 0.0);
         for (class, t) in rep.per_tile.iter().enumerate() {
@@ -460,7 +503,7 @@ fn gate1_per_class_completeness_and_partition() {
                 t.rays, t.pairs, t.faces
             );
         }
-    }
+    });
 }
 
 // ---- gate 2: determinism, FNV + MD5 pins -------------------------------
@@ -490,17 +533,25 @@ const SVG_PINS: [(&str, u64, &str); 6] = [
 
 #[test]
 fn gate2_determinism_and_svg_pins() {
-    for (card, fnv_pin, md5_pin) in SVG_PINS {
-        let first = outline_svg(card).into_bytes();
-        let second = outline_svg(card).into_bytes();
+    // PERF (test-only): the 12 renders are 12 INDEPENDENT full runs — each
+    // `outline_svg` builds fresh (fresh registry for the registered cards,
+    // fresh engine build for the baselines; no shared cache between calls),
+    // preserving the two-pass gate's independence per card. They fan out on
+    // the scoped pool in order [a0, b0, a1, b1, ...]; the byte comparisons
+    // and the FNV/MD5 pins stay on the main thread in SVG_PINS order.
+    let jobs: Vec<&str> = SVG_PINS.iter().flat_map(|(card, _, _)| [*card, *card]).collect();
+    let renders = par_map(&jobs, |card| outline_svg(card).into_bytes());
+    for (i, (card, fnv_pin, md5_pin)) in SVG_PINS.iter().enumerate() {
+        let first = &renders[2 * i];
+        let second = &renders[2 * i + 1];
         assert_eq!(first, second, "{card}: export bytes drifted between passes");
-        let f = fnv1a64(&first);
-        let m = md5(&first);
+        let f = fnv1a64(first);
+        let m = md5(first);
         if md5_pin.is_empty() {
             println!("MEASURED {card}: fnv={f:#018x} md5={m} len={}", first.len());
         } else {
-            assert_eq!(f, fnv_pin, "{card}: SVG FNV-1a-64 drifted from the pin");
-            assert_eq!(m, md5_pin, "{card}: SVG MD5 drifted from the pin");
+            assert_eq!(f, *fnv_pin, "{card}: SVG FNV-1a-64 drifted from the pin");
+            assert_eq!(m, *md5_pin, "{card}: SVG MD5 drifted from the pin");
         }
     }
 }
@@ -571,7 +622,11 @@ const PAPER: (u8, u8, u8) = (40, 42, 58); // paint::BACKGROUND
 
 #[test]
 fn gate3_distinctness_matrix_480() {
-    let inks: Vec<_> = RENDER_SET.iter().map(|n| paint_outline(&outline_plan(n))).collect();
+    // PERF (test-only): the six outline plans (each a full generate + wall
+    // analysis + decoration plan) are independent — scoped-pool fan-out;
+    // the pair loop below runs unchanged on the main thread in the original
+    // order over byte-identical ink grids.
+    let inks: Vec<_> = par_map(&RENDER_SET, |n| paint_outline(&outline_plan(n)));
     println!("gate3 matrix: any-channel |delta| > 10 pixel fraction, 480x480");
     for i in 0..RENDER_SET.len() {
         for j in (i + 1)..RENDER_SET.len() {
@@ -743,7 +798,10 @@ fn gate4_d6_probe_reports_surviving_subgroup() {
             ],
         ),
     ]);
-    for card in RENDER_SET {
+    // PERF (test-only): the six probes are independent (each `patch` builds
+    // fresh; the D6 mapping is pure) — scoped-pool fan-out; every assert
+    // stays inside its worker (a worker panic propagates through `scope`).
+    par_map(&RENDER_SET, |&card| {
         let base = patch(card);
         let base_ms = multiset(&base);
         let mut kept = Vec::new();
@@ -783,7 +841,7 @@ fn gate4_d6_probe_reports_surviving_subgroup() {
             kept, want,
             "{card}: surviving D6 subgroup drifted from the expectation"
         );
-    }
+    });
 }
 
 

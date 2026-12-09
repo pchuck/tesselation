@@ -474,6 +474,44 @@ pub struct ContactRow {
     pub feasibility_reason: Option<String>,
 }
 
+/// The fixed, small fan-out for the scoped row parallelism below (brief:
+/// 4–6 threads).
+const PAR_THREADS: usize = 6;
+
+/// Map `items` through `f` on a small scoped thread pool, reassembling the
+/// results by original index (so the caller sees exactly the serial loop's
+/// order). Every row evaluator here is a pure function of shared immutable
+/// data (the strapwork engine keeps no shared mutable state — see
+/// `walls_are_deterministic` in tess-core; the hankin `build_cells*` family
+/// is likewise local-arithmetic only), each row's arithmetic is
+/// deterministic per input, and the ranking/tie-break fns run afterwards on
+/// the reassembled grid-order rows — so the emitted rankings, JSON bytes,
+/// and provenance are unchanged. A worker panic propagates through `scope`
+/// exactly like the serial loop's panic would.
+fn par_map<T: Sync, R: Send, F>(items: &[T], f: F) -> Vec<R>
+where
+    F: Fn(&T) -> R + Sync,
+{
+    if items.len() <= 1 {
+        return items.iter().map(|x| f(x)).collect();
+    }
+    let chunk = (items.len() + PAR_THREADS - 1) / PAR_THREADS;
+    let f_ref = &f;
+    let mut partials: Vec<Vec<R>> = Vec::new();
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for part in items.chunks(chunk) {
+            handles.push(scope.spawn(move || {
+                part.iter().map(|x| f_ref(x)).collect::<Vec<R>>()
+            }));
+        }
+        for handle in handles {
+            partials.push(handle.join().expect("theta row worker panicked"));
+        }
+    });
+    partials.into_iter().flatten().collect()
+}
+
 /// Run the contact axis for one registered substrate over
 /// [`crate::sweep`]'s δ grid (base grid + M165 envelope refinement).
 pub fn run_contact_axis(substrate_id: &str, region: &BBox) -> Vec<ContactRow> {
@@ -510,10 +548,10 @@ fn contact_grid(substrate_id: &str, region: &BBox) -> Vec<ContactRow> {
         return rows;
     }
     let tiles = &result.tiles;
-    for &delta in &grid {
-        rows.push(contact_delta_row(substrate_id, tiles, region, delta));
-    }
-    rows
+    // PERF (helper-internal): the per-δ evaluations are pure and
+    // independent — they run on the scoped pool and reassemble in grid
+    // order, so `rank_contact_rows` sees byte-identical input.
+    par_map(&grid, |&delta| contact_delta_row(substrate_id, tiles, region, delta))
 }
 
 /// One contact row at an arbitrary (possibly off-grid) δ: the
@@ -749,12 +787,17 @@ pub fn run_two_point_axis(substrate_id: &str) -> Vec<TwoPointRow> {
     };
     let edge0 = class0_edge_len(&tiles);
     let tile_area: f64 = tiles.iter().map(|t| shoelace_area(t).abs()).sum();
-    let mut rows = Vec::with_capacity(TWO_POINT_THETA_GRID.len() * TWO_POINT_DELTA_GRID.len());
-    for &theta in &TWO_POINT_THETA_GRID {
-        for &frac in &TWO_POINT_DELTA_GRID {
-            rows.push(two_point_row(substrate_id, &tiles, edge0, tile_area, theta, frac));
-        }
-    }
+    // PERF (helper-internal): the θ_e × δ_frac grid rows are pure and
+    // independent — evaluated on the scoped pool in odometer order (θ
+    // outer × frac inner, exactly the serial loop's order) and reassembled
+    // by index, so `rank_two_point_rows` sees byte-identical input.
+    let coords: Vec<(f64, f64)> = TWO_POINT_THETA_GRID
+        .iter()
+        .flat_map(|&theta| TWO_POINT_DELTA_GRID.iter().map(move |&frac| (theta, frac)))
+        .collect();
+    let rows = par_map(&coords, |(theta, frac)| {
+        two_point_row(substrate_id, &tiles, edge0, tile_area, *theta, *frac)
+    });
     rank_two_point_rows(rows)
 }
 
@@ -1001,11 +1044,14 @@ fn motif_grid(substrate_id: &str) -> Vec<MotifThetaRow> {
     let k = tiles.len();
     assert_eq!(k, base.len(), "one classic motif per substrate tile class");
     let tile_area: f64 = tiles.iter().map(|t| shoelace_area(t).abs()).sum();
-    let mut rows = Vec::with_capacity(offset_tuples(k).len());
-    for offs in offset_tuples(k) {
-        rows.push(motif_row_for(substrate_id, &tiles, &base, tile_area, offs));
-    }
-    rows
+    // PERF (helper-internal): the 5^k offset tuples are pure and
+    // independent — evaluated on the scoped pool in odometer order
+    // (class-0 outermost, exactly the serial loop's order) and reassembled
+    // by index, so `rank_motif_rows` sees byte-identical input.
+    let tuples = offset_tuples(k);
+    par_map(&tuples, |offs| {
+        motif_row_for(substrate_id, &tiles, &base, tile_area, offs.clone())
+    })
 }
 
 /// The M170 θ-axis motif spec format, one class per ` | ` separator.
@@ -1648,8 +1694,12 @@ fn refine_contact_axis(substrate_id: &str, region: &BBox, targets: &[&ContactRow
         return Vec::new();
     }
     let tiles = result.tiles;
-    let mut out = Vec::new();
-    for parent in targets {
+    // PERF (helper-internal): each target's golden-section sweep is an
+    // independent bracket search over the shared tiles (the sweep itself
+    // stays strictly sequential — golden-section evaluations are
+    // order-dependent), so the ≤ REFINEMENT_ROW_CAP targets run on the
+    // scoped pool and reassemble in target order.
+    par_map(targets, |parent| {
         let delta = parent.delta_deg;
         let sweep = golden_section_sweep(
             "delta_deg",
@@ -1658,7 +1708,7 @@ fn refine_contact_axis(substrate_id: &str, region: &BBox, targets: &[&ContactRow
             |d| contact_delta_row(substrate_id, &tiles, region, d).score,
         );
         let row = contact_delta_row(substrate_id, &tiles, region, sweep.value);
-        out.push(RefinedRow {
+        RefinedRow {
             axis: "contact",
             substrate_id: substrate_id.to_string(),
             parent: vec![delta],
@@ -1666,9 +1716,8 @@ fn refine_contact_axis(substrate_id: &str, region: &BBox, targets: &[&ContactRow
             provenance: vec![sweep.provenance],
             row_json: contact_row_json(&row),
             score: row.score,
-        });
-    }
-    out
+        }
+    })
 }
 
 /// One substrate's two-point rows restored to grid order (θ outer × frac
@@ -1699,8 +1748,11 @@ fn refine_two_point_axis(substrate_id: &str, targets: &[&TwoPointRow]) -> Vec<Re
     };
     let edge0 = class0_edge_len(&tiles);
     let tile_area: f64 = tiles.iter().map(|t| shoelace_area(t).abs()).sum();
-    let mut out = Vec::new();
-    for parent in targets {
+    // PERF (helper-internal): targets are independent (each runs its own
+    // fixed θ_e → δ_frac pass over the shared tiles); the ≤
+    // REFINEMENT_ROW_CAP targets run on the scoped pool and reassemble in
+    // target order.
+    par_map(targets, |parent| {
         let sweep_theta = golden_section_sweep(
             "theta_e_deg",
             parent.theta_e_deg - REFINEMENT_ANGLE_BRACKET,
@@ -1723,7 +1775,7 @@ fn refine_two_point_axis(substrate_id: &str, targets: &[&TwoPointRow]) -> Vec<Re
             sweep_theta.value,
             sweep_frac.value,
         );
-        out.push(RefinedRow {
+        RefinedRow {
             axis: "two_point",
             substrate_id: substrate_id.to_string(),
             parent: vec![parent.theta_e_deg, parent.delta_frac],
@@ -1731,9 +1783,8 @@ fn refine_two_point_axis(substrate_id: &str, targets: &[&TwoPointRow]) -> Vec<Re
             provenance: vec![sweep_theta.provenance, sweep_frac.provenance],
             row_json: two_point_row_json_v2(&row),
             score: row.score,
-        });
-    }
-    out
+        }
+    })
 }
 
 /// One substrate's motif-θ rows restored to grid order (odometer,
@@ -1758,8 +1809,13 @@ fn refine_motif_axis(substrate_id: &str, targets: &[&MotifThetaRow]) -> Vec<Refi
         return Vec::new();
     };
     let tile_area: f64 = tiles.iter().map(|t| shoelace_area(t).abs()).sum();
-    let mut out = Vec::new();
-    for parent in targets {
+    // PERF (helper-internal): targets are independent (each runs its own
+    // coordinate-wise class sweep over the shared tiles — the per-class
+    // sweeps stay sequential, an earlier class holding its refined value
+    // while a later class is still at its parent offset); the ≤
+    // REFINEMENT_ROW_CAP targets run on the scoped pool and reassemble in
+    // target order.
+    par_map(targets, |parent| {
         let mut cur = parent.offsets.clone();
         let mut provenance = Vec::new();
         for i in 0..cur.len() {
@@ -1777,7 +1833,7 @@ fn refine_motif_axis(substrate_id: &str, targets: &[&MotifThetaRow]) -> Vec<Refi
             provenance.push(sweep.provenance);
         }
         let row = motif_row_for(substrate_id, &tiles, &base, tile_area, cur.clone());
-        out.push(RefinedRow {
+        RefinedRow {
             axis: "motif_theta",
             substrate_id: substrate_id.to_string(),
             parent: parent.offsets.clone(),
@@ -1785,9 +1841,8 @@ fn refine_motif_axis(substrate_id: &str, targets: &[&MotifThetaRow]) -> Vec<Refi
             provenance,
             row_json: motif_row_json_v2(&row),
             score: row.score,
-        });
-    }
-    out
+        }
+    })
 }
 
 /// The full v2 refinement pass over a search outcome: for each substrate

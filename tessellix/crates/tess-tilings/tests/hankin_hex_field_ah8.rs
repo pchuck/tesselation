@@ -119,6 +119,41 @@ fn region_480() -> BBox {
     BBox::new(Vec2::new(-10.0, -10.0), Vec2::new(10.0, 10.0))
 }
 
+/// The fixed, small fan-out for the scoped parallelism below (brief: 4–6
+/// threads).
+const PAR_THREADS: usize = 6;
+
+/// Map `items` through `f` on a small scoped thread pool, reassembling the
+/// results by original index. Every routed render/raster here is a pure
+/// function of its shared immutable inputs (the engine builders keep no
+/// shared mutable state), so per-item results are deterministic and the
+/// pair loops, pins, and floors below see byte-identical input. A worker
+/// panic propagates through `scope` with its original message, exactly like
+/// the serial loop's panic would.
+fn par_map<T: Sync, R: Send, F>(items: &[T], f: F) -> Vec<R>
+where
+    F: Fn(&T) -> R + Sync,
+{
+    if items.len() <= 1 {
+        return items.iter().map(|x| f(x)).collect();
+    }
+    let chunk = (items.len() + PAR_THREADS - 1) / PAR_THREADS;
+    let f_ref = &f;
+    let mut partials: Vec<Vec<R>> = Vec::new();
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for part in items.chunks(chunk) {
+            handles.push(scope.spawn(move || {
+                part.iter().map(|x| f_ref(x)).collect::<Vec<R>>()
+            }));
+        }
+        for handle in handles {
+            partials.push(handle.join().expect("ah8 worker panicked"));
+        }
+    });
+    partials.into_iter().flatten().collect()
+}
+
 fn base_params(tiling: &dyn Tiling) -> ParamSet {
     let mut params = ParamSet::default_for(tiling.params());
     params.set(SCALE_ID, ParamValue::Float(1.0));
@@ -134,13 +169,14 @@ const CHECK_PAIRS: [(&str, [f64; 2]); 3] = [
     ("ah-check-20-80", [20.0, 80.0]),
 ];
 
-/// The route for one id: a former orthogonal-hexagon register goes through
+/// The route for one id over ONE shared registry build (PERF helper: this
+/// used to rebuild the whole registry per call — the eager card construction
+/// dominated the suite). A former orthogonal-hexagon register goes through
 /// the merged parametric card at its (hexagon θK, square θK) pair, a former
 /// checkerboard comparator through the merged checkerboard card at its pair
 /// (both digest-identical to the removed registers — gate (d)); any other id
 /// goes through the registry at its own defaults.
-fn tiles_480(id: &str) -> Vec<Tile> {
-    let registry = tess_tilings::registry();
+fn tiles_480_in(registry: &tess_core::Registry, id: &str) -> Vec<Tile> {
     let r = region_480();
     let (tiling, params) = {
         if let Some((_, [hex_k, sq_k])) = CARDS.iter().find(|(c, _)| *c == id) {
@@ -171,6 +207,14 @@ fn tiles_480(id: &str) -> Vec<Tile> {
         res.message
     );
     res.tiles
+}
+
+/// The fresh-build route: one full registry build per call (no shared card
+/// cache between calls). Kept for the determinism gate, whose two runs per
+/// carrier must be independent full builds.
+fn tiles_480(id: &str) -> Vec<Tile> {
+    let registry = tess_tilings::registry();
+    tiles_480_in(&registry, id)
 }
 
 /// The pane's render through the EXACT CLI plain-export route.
@@ -359,8 +403,11 @@ fn table_exactness() {
 
 #[test]
 fn per_class_completeness_and_merged_partition() {
-    for (id, angles) in &CARDS {
-        let (cells, reports) = cells_for_angles(*angles);
+    // PERF (test-only): the per-card builds are independent engine runs —
+    // scoped-pool fan-out; every assert/record stays inside its worker (a
+    // worker panic propagates through `scope` with its original message).
+    par_map(&CARDS, |&(id, angles)| {
+        let (cells, reports) = cells_for_angles(angles);
         assert_eq!(reports.len(), 2, "{id}: test expects both classes");
         for (class, report) in reports.iter().enumerate() {
             let theta_k = angles[class];
@@ -425,7 +472,7 @@ fn per_class_completeness_and_merged_partition() {
             cells.len(),
             edges.len()
         );
-    }
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -501,7 +548,10 @@ fn merged_face_census() {
             },
         ),
     ];
-    for (id, angles, exp) in &expected {
+    // PERF (test-only): the two card builds are independent engine runs —
+    // scoped-pool fan-out; every census assert stays inside its worker (a
+    // worker panic propagates through `scope` with its original message).
+    par_map(&expected, |(id, angles, exp)| {
         let (cells, _reports) = cells_for_angles(*angles);
         assert_eq!(cells.len(), exp.cells, "{id}: expected {} orbit faces, got {}", exp.cells, cells.len());
         let vertex_counts: Vec<usize> = cells.iter().map(|c| c.poly.pts.len()).collect();
@@ -548,7 +598,7 @@ fn merged_face_census() {
             cells.len(),
             areas.iter().sum::<f64>()
         );
-    }
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -594,9 +644,17 @@ const EXPECTED_FNV: [u64; 2] = [0x6da27bb73b27c905, 0x0341833bef7eadc6];
 
 #[test]
 fn determinism_byte_and_fnv_pins() {
+    // PERF (test-only): the four renders are four INDEPENDENT full runs —
+    // each `bare_render` builds a fresh registry (fresh card, fresh build,
+    // no shared cache between calls), preserving the two-run gate's
+    // independence per carrier. They fan out on the scoped pool in order
+    // [a0, b0, a1, b1]; the comparisons and pins stay on the main thread in
+    // carrier order, byte-identical to the serial sweep.
+    let jobs: Vec<&str> = CARDS.iter().flat_map(|(id, _)| [*id, *id]).collect();
+    let renders = par_map(&jobs, |id| bare_render(id));
     for (i, (id, _angles)) in CARDS.iter().enumerate() {
-        let svg_a = bare_render(id);
-        let svg_b = bare_render(id);
+        let svg_a = &renders[2 * i];
+        let svg_b = &renders[2 * i + 1];
         assert_eq!(
             svg_a.len(),
             svg_b.len(),
@@ -691,16 +749,43 @@ fn baseline_tiles(theta_k: f64) -> Vec<Tile> {
     res.tiles
 }
 
-/// Tiles of another registered card via the registry route.
-fn registry_tiles(id: &str) -> Vec<Tile> {
-    tiles_480(id)
-}
-
 #[test]
 fn distinctness_against_baselines_and_family() {
     let r = region_480();
-    let hsq_60 = raster_rgb(&tiles_480("ah-hsq-60-60"), &r);
-    let hsq_90 = raster_rgb(&tiles_480("ah-hsq-60-90"), &r);
+    // PERF (test-only): the original sweep rebuilt the WHOLE registry per
+    // routed id (11 rebuilds — registry construction eagerly builds every
+    // eager card's geometry). Every raster is a deterministic pure function
+    // of its route, so all 14 fan out on the scoped pool over ONE shared
+    // registry build (Send+Sync — the browse.rs precedent); the comparison
+    // sections below run unchanged on the main thread in the original
+    // order over byte-identical rasters.
+    enum Job {
+        Card(&'static str),
+        Baseline(f64),
+    }
+    let jobs: [Job; 14] = [
+        Job::Card("ah-hsq-60-60"),
+        Job::Card("ah-hsq-60-90"),
+        Job::Baseline(30.0),
+        Job::Baseline(45.0),
+        Job::Baseline(60.0),
+        Job::Card("ah-col-20-80"),
+        Job::Card("ah-col-35-60"),
+        Job::Card("ah-col-45-60"),
+        Job::Card("ah-col-30-60"),
+        Job::Card("ah-3col-30-45-60"),
+        Job::Card("ah-3col-45-60-67p5"),
+        Job::Card("ah-check-30-60"),
+        Job::Card("ah-check-45-60"),
+        Job::Card("ah-check-20-80"),
+    ];
+    let registry = tess_tilings::registry();
+    let rasters_all: Vec<Vec<u32>> = par_map(&jobs, |job| match job {
+        Job::Card(id) => raster_rgb(&tiles_480_in(&registry, id), &r),
+        Job::Baseline(theta_k) => raster_rgb(&baseline_tiles(*theta_k), &r),
+    });
+    let hsq_60 = &rasters_all[0];
+    let hsq_90 = &rasters_all[1];
 
     // Uniform baselines (Kit-internal; NOT registered). NOTE: 80° and 90°
     // baselines are NOT used — the engine's orbit-closure witness never
@@ -708,12 +793,12 @@ fn distinctness_against_baselines_and_family() {
     // hankin.rs:717). 60-60 IS the same construction as uniform_baseline
     // (60.0) — both are cells_for_angles([60.0, 60.0]) — so its 60° baseline
     // comparison is SKIPPED by design; 60-90 is genuinely distinct from it.
-    let u30 = raster_rgb(&baseline_tiles(30.0), &r);
-    let u45 = raster_rgb(&baseline_tiles(45.0), &r);
-    let u60 = raster_rgb(&baseline_tiles(60.0), &r);
+    let u30 = &rasters_all[2];
+    let u45 = &rasters_all[3];
+    let u60 = &rasters_all[4];
 
     // The other hsq card.
-    let frac = diff_fraction(&hsq_60, &hsq_90);
+    let frac = diff_fraction(hsq_60, hsq_90);
     eprintln!("60-60 vs 60-90: {frac:.4}");
     assert!(
         frac > 0.2,
@@ -722,11 +807,11 @@ fn distinctness_against_baselines_and_family() {
 
     // Uniform baselines vs each card.
     for (base, base_name, card, card_name, floor) in [
-        (&u30, "u30", &hsq_60, "60-60", 0.1),
-        (&u45, "u45", &hsq_60, "60-60", 0.5),
-        (&u30, "u30", &hsq_90, "60-90", 0.3),
-        (&u45, "u45", &hsq_90, "60-90", 0.3),
-        (&u60, "u60", &hsq_90, "60-90", 0.2),
+        (u30, "u30", hsq_60, "60-60", 0.1),
+        (u45, "u45", hsq_60, "60-60", 0.5),
+        (u30, "u30", hsq_90, "60-90", 0.3),
+        (u45, "u45", hsq_90, "60-90", 0.3),
+        (u60, "u60", hsq_90, "60-90", 0.2),
     ] {
         let frac = diff_fraction(card, base);
         eprintln!("{card_name} vs {base_name}: {frac:.4}");
@@ -748,10 +833,10 @@ fn distinctness_against_baselines_and_family() {
         ("ah-check-45-60", 0.5),
         ("ah-check-20-80", 0.5),
     ];
-    for (other_id, floor) in others {
-        let other = raster_rgb(&registry_tiles(other_id), &r);
-        let f_60 = diff_fraction(&hsq_60, &other);
-        let f_90 = diff_fraction(&hsq_90, &other);
+    for (k, (other_id, floor)) in others.into_iter().enumerate() {
+        let other = &rasters_all[5 + k];
+        let f_60 = diff_fraction(hsq_60, other);
+        let f_90 = diff_fraction(hsq_90, other);
         eprintln!("hsq-60-60 vs {other_id}: {f_60:.4} / hsq-60-90 vs {other_id}: {f_90:.4} (floor {floor})");
         assert!(
             f_60 > floor,

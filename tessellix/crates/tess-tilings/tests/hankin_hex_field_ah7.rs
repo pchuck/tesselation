@@ -111,12 +111,48 @@ fn base_params(tiling: &dyn Tiling) -> ParamSet {
     params
 }
 
-/// The route for one id: a former checkerboard register goes through the
+/// The fixed, small fan-out for the scoped parallelism below (brief: 4–6
+/// threads).
+const PAR_THREADS: usize = 6;
+
+/// Map `items` through `f` on a small scoped thread pool, reassembling the
+/// results by original index. Every routed render here is a pure function of
+/// its shared immutable inputs (the engine builders keep no shared mutable
+/// state), so per-item results are deterministic and the pair loops, pins,
+/// and floors below see byte-identical input. A worker panic propagates
+/// through `scope` with its original message, exactly like the serial
+/// loop's panic would.
+fn par_map<T: Sync, R: Send, F>(items: &[T], f: F) -> Vec<R>
+where
+    F: Fn(&T) -> R + Sync,
+{
+    if items.len() <= 1 {
+        return items.iter().map(|x| f(x)).collect();
+    }
+    let chunk = (items.len() + PAR_THREADS - 1) / PAR_THREADS;
+    let f_ref = &f;
+    let mut partials: Vec<Vec<R>> = Vec::new();
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for part in items.chunks(chunk) {
+            handles.push(scope.spawn(move || {
+                part.iter().map(|x| f_ref(x)).collect::<Vec<R>>()
+            }));
+        }
+        for handle in handles {
+            partials.push(handle.join().expect("ah7 worker panicked"));
+        }
+    });
+    partials.into_iter().flatten().collect()
+}
+
+/// The route for one id, over ONE shared registry build (PERF helper: this
+/// used to rebuild the whole registry per call — the eager card construction
+/// dominated the suite). A former checkerboard register goes through the
 /// merged parametric card at its (island θK, ring θK) pair (digest-identical
 /// to the removed register — gate (d)); any other id (a comparator card)
 /// goes through the registry at its own defaults.
-fn tiles_480(id: &str) -> tess_core::TilingResult {
-    let registry = tess_tilings::registry();
+fn tiles_480_in(registry: &tess_core::Registry, id: &str) -> tess_core::TilingResult {
     let r = region_480();
     let (tiling, params) = match THETA_K_OF_CARD.iter().find(|(c, _)| *c == id) {
         Some((_, [island, ring])) => {
@@ -140,6 +176,12 @@ fn tiles_480(id: &str) -> tess_core::TilingResult {
         res.message
     );
     res
+}
+
+/// The fresh-build route: kept for the determinism gate, whose two runs per
+/// carrier must be independent full builds (no shared card cache).
+fn tiles_480(id: &str) -> tess_core::TilingResult {
+    tiles_480_in(&tess_tilings::registry(), id)
 }
 
 /// The pane's render through the EXACT CLI plain-export route.
@@ -289,8 +331,12 @@ fn table_exactness() {
 
 #[test]
 fn per_class_completeness_and_merged_partition() {
-    for (id, angles) in &THETA_K_OF_CARD {
-        let (cells, reports) = cells_for_angles(*angles);
+    // PERF (test-only): the three angle pairs are independent engine builds —
+    // they run on the scoped pool; every assert/record for a card stays
+    // inside its worker (a worker panic propagates through `scope` with its
+    // original message, exactly like the serial assert).
+    par_map(&THETA_K_OF_CARD, |&(id, angles)| {
+        let (cells, reports) = cells_for_angles(angles);
         assert_eq!(reports.len(), 3, "{id}: expected 3 per-class reports");
         for (class, report) in reports.iter().enumerate() {
             let theta_k = if class == 0 { angles[0] } else { angles[1] };
@@ -354,7 +400,7 @@ fn per_class_completeness_and_merged_partition() {
             cells.len(),
             edges.len()
         );
-    }
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -373,7 +419,10 @@ fn checkerboard_censuses_per_card() {
     // (1,0)@30°, (0,1)@90°, (-1,1)@150°, (-1,0)@210°, (0,-1)@270°, (1,-1)@330°.
     let neighbors = [(1i32, 0i32), (0, 1), (-1, 1), (-1, 0), (0, -1), (1, -1)];
 
-    for (id, angles) in &THETA_K_OF_CARD {
+    // PERF (test-only): the three angle pairs are independent engine builds —
+    // they run on the scoped pool; every census assert/record for a card
+    // stays inside its worker (a worker panic propagates through `scope`).
+    par_map(&THETA_K_OF_CARD, |&(id, angles)| {
         let mut class_counts = [0usize; 3];
         let mut ring_alternation_ok = 0usize;
         let mut ring_island_ok = 0usize;
@@ -451,7 +500,7 @@ fn checkerboard_censuses_per_card() {
         // Merged-face census (the engine's actual output): record the
         // merged face count, minimum face area/angle, and core face
         // vertex counts — recorded in REPORT.md.
-        let (cells, _reports) = cells_for_angles(*angles);
+        let (cells, _reports) = cells_for_angles(angles);
         let min_area = cells.iter().map(|c| poly_area(&c.poly.pts)).fold(1e9, f64::min);
         let min_angle = cells.iter().map(|c| min_interior_angle(&c.poly.pts)).fold(1e9, f64::min);
         let core_vertices: Vec<usize> = cells.iter().map(|c| c.poly.pts.len()).collect();
@@ -463,7 +512,7 @@ fn checkerboard_censuses_per_card() {
             core_vertices.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(","),
             areas.iter().map(|a| format!("{a:.6}")).collect::<Vec<_>>().join(",")
         );
-    }
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -473,9 +522,17 @@ fn checkerboard_censuses_per_card() {
 
 #[test]
 fn determinism_byte_and_fnv_pins() {
+    // PERF (test-only): the six renders are six INDEPENDENT full runs —
+    // each `bare_render` builds a fresh registry (fresh card, fresh build,
+    // no shared cache), preserving the two-run gate's independence per
+    // carrier. They fan out on the scoped pool in order [c0-A, c0-B, c1-A,
+    // c1-B, c2-A, c2-B]; the comparisons, pins, and records stay on the
+    // main thread in carrier order, byte-identical to the serial sweep.
+    let jobs: Vec<&str> = CARRIER_IDS.iter().flat_map(|id| [*id, *id]).collect();
+    let renders = par_map(&jobs, |id| bare_render(id));
     for (i, id) in CARRIER_IDS.iter().enumerate() {
-        let svg_a = bare_render(id);
-        let svg_b = bare_render(id);
+        let svg_a = &renders[2 * i];
+        let svg_b = &renders[2 * i + 1];
         assert_eq!(svg_a.len(), svg_b.len(), "{id}: two renders have different byte lengths");
         assert!(
             svg_a == svg_b,
@@ -567,8 +624,8 @@ fn baseline_tiles(theta_k: f64) -> Vec<Tile> {
     res.tiles
 }
 
-fn raster_of_registry(id: &str) -> Vec<u32> {
-    let res = tiles_480(id);
+fn raster_of_registry_in(registry: &tess_core::Registry, id: &str) -> Vec<u32> {
+    let res = tiles_480_in(registry, id);
     let r = region_480();
     raster_rgb(&res.tiles, &r)
 }
@@ -576,20 +633,43 @@ fn raster_of_registry(id: &str) -> Vec<u32> {
 #[test]
 fn distinctness_matrix() {
     let r = region_480();
-    let card_rasters: Vec<(&str, Vec<u32>)> = CARRIER_IDS
-        .iter()
-        .map(|id| (*id, raster_of_registry(id)))
-        .collect();
+    // PERF (test-only): every routed id is generated + rasterized exactly
+    // ONCE — the serial sweep re-rendered the same carrier up to 8× and each
+    // comparator once per carrier, rebuilding the WHOLE registry per call
+    // (40 rebuilds). One shared registry build feeds the scoped-pool fan-out
+    // (the registry is Send+Sync — the browse.rs precedent — and generate is
+    // &self); results reassemble by index. Each cached raster is the
+    // deterministic output its re-render produced, so the pair loops,
+    // messages, mins, and floors below run unchanged on the main thread in
+    // the original order.
+    let comparators = [
+        "ah-col-20-80", "ah-col-35-60", "ah-col-45-60", "ah-col-30-60",
+        "ah-3col-30-45-60", "ah-3col-45-60-67p5",
+    ];
+    let mut unique: Vec<&str> = CARRIER_IDS.to_vec();
+    unique.extend_from_slice(&comparators);
+    let registry = tess_tilings::registry();
+    let raster_map: Vec<(&str, Vec<u32>)> =
+        par_map(&unique, |id| (*id, raster_of_registry_in(&registry, id)));
+    let raster_of = |id: &str| -> &Vec<u32> {
+        raster_map
+            .iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, v)| v)
+            .expect("id rasterized above")
+    };
 
     // (i) Mutual among the 3 cards — 3 pairs.
     let mut mutual_min = 1.0f64;
-    for i in 0..card_rasters.len() {
-        for j in (i + 1)..card_rasters.len() {
-            let frac = diff_fraction(&card_rasters[i].1, &card_rasters[j].1);
+    for i in 0..CARRIER_IDS.len() {
+        for j in (i + 1)..CARRIER_IDS.len() {
+            let frac = diff_fraction(raster_of(CARRIER_IDS[i]), raster_of(CARRIER_IDS[j]));
             mutual_min = mutual_min.min(frac);
             eprintln!(
                 "mutual {} vs {}: {frac:.4} ({:.0} px)",
-                card_rasters[i].0, card_rasters[j].0, frac * 480.0 * 480.0
+                CARRIER_IDS[i],
+                CARRIER_IDS[j],
+                frac * 480.0 * 480.0
             );
         }
     }
@@ -600,15 +680,11 @@ fn distinctness_matrix() {
     let mut col_min_cmp = "";
     let mut sweep_min = 1.0f64;
     let mut sweep_min_cmp = "";
-    let comparators = [
-        "ah-col-20-80", "ah-col-35-60", "ah-col-45-60", "ah-col-30-60",
-        "ah-3col-30-45-60", "ah-3col-45-60-67p5",
-    ];
     for id in CARRIER_IDS {
-        let card = raster_of_registry(id);
+        let card = raster_of(id);
         for cmp in comparators {
-            let cr = raster_of_registry(cmp);
-            let frac = diff_fraction(&card, &cr);
+            let cr = raster_of(cmp);
+            let frac = diff_fraction(card, cr);
             eprintln!("{id} vs {cmp}: {frac:.4} ({:.0} px)", frac * 480.0 * 480.0);
             if cmp.starts_with("ah-col-") {
                 if frac < col_min { col_min = frac; col_min_cmp = cmp; }
@@ -621,14 +697,23 @@ fn distinctness_matrix() {
     }
     eprintln!("col-pair min {col_min:.4} ({col_min_cmp}); sweep-pair min {sweep_min:.4} ({sweep_min_cmp})");
 
-    // (iii) vs uniform baselines (both classes at the same angle).
+    // (iii) vs uniform baselines (both classes at the same angle). PERF: the
+    // four baselines are pure builders (no registry) — rasterize them on the
+    // scoped pool too; the pair loop below is unchanged.
+    let thetas = [30.0f64, 45.0, 60.0, 80.0];
+    let baseline_map: Vec<(f64, Vec<u32>)> =
+        par_map(&thetas, |tk| (*tk, raster_rgb(&baseline_tiles(*tk), &r)));
     let mut uni_min = 1.0f64;
     let mut uni_min_cmp = "";
-    for theta_k in [30.0, 45.0, 60.0, 80.0] {
-        let baseline = raster_rgb(&baseline_tiles(theta_k), &r);
+    for theta_k in thetas {
+        let baseline = baseline_map
+            .iter()
+            .find(|(t, _)| *t == theta_k)
+            .map(|(_, v)| v)
+            .expect("baseline rasterized above");
         for id in CARRIER_IDS {
-            let card = raster_of_registry(id);
-            let frac = diff_fraction(&card, &baseline);
+            let card = raster_of(id);
+            let frac = diff_fraction(card, baseline);
             eprintln!("{id} vs uniform {theta_k}° baseline: {frac:.4} ({:.0} px)", frac * 480.0 * 480.0);
             if frac < uni_min { uni_min = frac; uni_min_cmp = "uniform"; }
             assert!(

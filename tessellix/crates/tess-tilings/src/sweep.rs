@@ -1027,9 +1027,23 @@ fn motif_spec(m: &Option<Motif>) -> String {
     }
 }
 
-/// The per-offset θ row (panic-caught feasibility).
+/// The declared symmetry string for a substrate, resolved from ONE registry
+/// build (PERF helper-internal: this lookup used to run inside `theta_row`,
+/// i.e. once per θ-axis row, rebuilding the whole registry each time).
 #[cfg(feature = "islamic")]
-fn theta_row(substrate_id: &str, offset_deg: f64) -> ThetaRow {
+fn declared_symmetry_of(substrate_id: &str) -> String {
+    crate::registry()
+        .get(substrate_id)
+        .and_then(|t| t.declared_symmetry())
+        .map(|m| m.to_string())
+        .unwrap_or_else(|| "no declared symmetry".to_string())
+}
+
+/// The per-offset θ row (panic-caught feasibility). `declared` is the
+/// substrate's declared-symmetry string, resolved once per axis by the
+/// caller (PERF: hoisted out of the per-row registry rebuild).
+#[cfg(feature = "islamic")]
+fn theta_row(substrate_id: &str, offset_deg: f64, declared: &str) -> ThetaRow {
     let Some(tiles) = theta_axis_tiles(substrate_id) else {
         return ThetaRow {
             substrate_id: substrate_id.to_string(),
@@ -1095,11 +1109,6 @@ fn theta_row(substrate_id: &str, offset_deg: f64) -> ThetaRow {
     let min_face_area = if min_face_area.is_finite() { min_face_area } else { 0.0 };
     let total_area: f64 = cells.iter().map(|c| c.poly.area()).sum();
     let complete = report.complete;
-    let declared = crate::registry()
-        .get(substrate_id)
-        .and_then(|t| t.declared_symmetry())
-        .map(|m| m.to_string())
-        .unwrap_or_else(|| "no declared symmetry".to_string());
 
     let score = documented_theta_score(complete, min_face_area);
 
@@ -1113,7 +1122,7 @@ fn theta_row(substrate_id: &str, offset_deg: f64) -> ThetaRow {
             n_cells,
             min_face_area,
             total_area,
-            symmetry: declared,
+            symmetry: declared.to_string(),
             feasibility_reason: None,
         },
         score: Some(score),
@@ -1160,10 +1169,41 @@ pub fn run_theta_axis(substrate_id: &str) -> Vec<ThetaRow> {
     if !THETA_AXIS_IDS.contains(&substrate_id) {
         return Vec::new();
     }
-    let mut rows = Vec::with_capacity(THETA_GRID.len());
-    for &offset in &THETA_GRID {
-        rows.push(theta_row(substrate_id, offset));
-    }
+    // PERF (helper-internal): the declared-symmetry registry lookup is hoisted
+    // to ONE build per axis (it used to run inside `theta_row`, rebuilding the
+    // whole registry per row). The 7 offset rows then evaluate on a small
+    // scoped pool: each row's `build_cells_with_motifs` is a pure function of
+    // the shared immutable tiles plus its own shifted motifs (the engine family
+    // keeps only `OnceLock` substrate tables — no shared mutable state), is
+    // panic-caught inside the row, and the rows reassemble in THETA_GRID order
+    // so `rank_theta_rows` receives byte-identical input and the output is
+    // unchanged (same ranking, tie-breaks, and emitted order).
+    let declared = declared_symmetry_of(substrate_id);
+    const PAR_THREADS: usize = 6;
+    let rows: Vec<ThetaRow> = if THETA_GRID.len() <= 1 {
+        THETA_GRID
+            .iter()
+            .map(|&o| theta_row(substrate_id, o, &declared))
+            .collect()
+    } else {
+        let declared_ref = &declared;
+        let chunk = (THETA_GRID.len() + PAR_THREADS - 1) / PAR_THREADS;
+        let mut partials: Vec<Vec<ThetaRow>> = Vec::new();
+        std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for part in THETA_GRID.chunks(chunk) {
+                handles.push(scope.spawn(move || {
+                    part.iter()
+                        .map(|&o| theta_row(substrate_id, o, declared_ref))
+                        .collect::<Vec<ThetaRow>>()
+                }));
+            }
+            for handle in handles {
+                partials.push(handle.join().expect("θ-axis row worker panicked"));
+            }
+        });
+        partials.into_iter().flatten().collect()
+    };
     rank_theta_rows(rows)
 }
 
@@ -1645,7 +1685,11 @@ mod tests {
             }
         }
         // Sweep-row features at offset 0: 14 exact faces over Σ = 3+2√2.
-        let row = theta_row("hankin-4-8-8-motifs", 0.0);
+        let row = theta_row(
+            "hankin-4-8-8-motifs",
+            0.0,
+            &declared_symmetry_of("hankin-4-8-8-motifs"),
+        );
         assert!(row.features.feasibility_reason.is_none());
         assert!(row.features.partition_complete);
         assert_eq!(row.features.n_cells, 14);

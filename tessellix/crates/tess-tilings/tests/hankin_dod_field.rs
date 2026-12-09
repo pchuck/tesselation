@@ -124,6 +124,41 @@ fn region_480() -> BBox {
     BBox::new(Vec2::new(-10.0, -10.0), Vec2::new(10.0, 10.0))
 }
 
+/// The fixed, small fan-out for the scoped parallelism below (brief: 4–6
+/// threads).
+const PAR_THREADS: usize = 6;
+
+/// Map `items` through `f` on a small scoped thread pool, reassembling the
+/// results by original index. Every routed render/raster here is a pure
+/// function of its shared immutable inputs (the engine builders keep no
+/// shared mutable state), so per-item results are deterministic and the
+/// pair loops, pins, and floors below see byte-identical input. A worker
+/// panic propagates through `scope` with its original message, exactly like
+/// the serial loop's panic would.
+fn par_map<T: Sync, R: Send, F>(items: &[T], f: F) -> Vec<R>
+where
+    F: Fn(&T) -> R + Sync,
+{
+    if items.len() <= 1 {
+        return items.iter().map(|x| f(x)).collect();
+    }
+    let chunk = (items.len() + PAR_THREADS - 1) / PAR_THREADS;
+    let f_ref = &f;
+    let mut partials: Vec<Vec<R>> = Vec::new();
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for part in items.chunks(chunk) {
+            handles.push(scope.spawn(move || {
+                part.iter().map(|x| f_ref(x)).collect::<Vec<R>>()
+            }));
+        }
+        for handle in handles {
+            partials.push(handle.join().expect("dod_field worker panicked"));
+        }
+    });
+    partials.into_iter().flatten().collect()
+}
+
 fn tiles_of(t: &dyn Tiling) -> Vec<Tile> {
     let mut params = ParamSet::default_for(t.params());
     params.set(SCALE_ID, ParamValue::Float(1.0));
@@ -317,7 +352,11 @@ fn substrate_tables_are_exact() {
 
 #[test]
 fn orbit_census_covers_the_cell_exactly() {
-    for (id, th, sub) in CARDS {
+    // PERF (test-only): the five substrate builds are independent engine
+    // runs — scoped-pool fan-out; every census assert stays inside its
+    // worker (a worker panic propagates through `scope` with its original
+    // message).
+    par_map(&CARDS, |&(id, th, sub)| {
         let (cells, report) = cells_of(sub, th);
         assert!(report.complete, "{id}: pairing not COMPLETE");
         let want_faces = if sub == 'A' { 9 } else { 12 };
@@ -352,7 +391,7 @@ fn orbit_census_covers_the_cell_exactly() {
             "{id}: scaffold partition inexact: {} vs {dod}",
             t.area_sum
         );
-    }
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -435,10 +474,14 @@ fn expected() -> [(&'static str, [Expect; 4]); 5] {
 
 #[test]
 fn orbit_areas_and_face_signatures() {
-    for (id, expect) in expected() {
+    // PERF (test-only): the five substrate builds are independent engine
+    // runs — scoped-pool fan-out; every pin assert stays inside its worker
+    // (a worker panic propagates through `scope` with its original
+    // message).
+    par_map(&expected(), |(id, expect)| {
         let (th, sub) = CARDS
             .iter()
-            .find(|(c, _, _)| *c == id)
+            .find(|(c, _, _)| *c == *id)
             .map(|(_, t, s)| (*t, *s))
             .unwrap();
         let (cells, _) = cells_of(sub, th);
@@ -482,7 +525,7 @@ fn orbit_areas_and_face_signatures() {
             }
         }
         assert!(left.is_empty(), "{id}: unmatched extra faces");
-    }
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -523,7 +566,9 @@ fn central_face_is_tile0_local_across_substrates() {
     // (2 ulp — NOT bit-identical at these angles; the spec's bit-identity
     // check held at 40°/50° where the digits happened to coincide), and
     // the vertex sets congruent up to isometry (distance census below).
-    for th in [THETA_16, THETA_45] {
+    // PERF (test-only): the two angle pairs are independent engine builds —
+    // scoped-pool fan-out; every assert stays inside its worker.
+    par_map(&[THETA_16, THETA_45], |&th| {
         let (cells_a, _) = cells_of('A', th);
         let (cells_b, _) = cells_of('B', th);
         let big_a = cells_a
@@ -576,7 +621,7 @@ fn central_face_is_tile0_local_across_substrates() {
             "central face distance censuses differ @θe={th} (worst rel {worst:.3e})"
         );
         eprintln!("central-face congruence @θe={th}: worst rel distance-census diff {worst:.3e}");
-    }
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -586,7 +631,9 @@ fn central_face_is_tile0_local_across_substrates() {
 #[test]
 fn all_five_cards_refuse_delta60_fill() {
     let region = BBox::new(Vec2::new(-5.0, -5.0), Vec2::new(5.0, 5.0));
-    for (id, _, _) in CARDS {
+    // PERF (test-only): the five probes are independent (fresh registry per
+    // card) — scoped-pool fan-out; every assert stays inside its worker.
+    par_map(&CARDS, |&(id, _, _)| {
         let tiles = {
             let registry = tess_tilings::registry();
             let tiling = registry.get(id).unwrap();
@@ -611,7 +658,7 @@ fn all_five_cards_refuse_delta60_fill() {
             msg.contains("odd-degree vertex/vertices inside the view"),
             "{id}@60: wrong gate kind (expected odd-degree): {msg}"
         );
-    }
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -629,9 +676,17 @@ const EXPECTED_FNV: [u64; 5] = [
 
 #[test]
 fn determinism_byte_and_fnv_pins() {
+    // PERF (test-only): the 10 renders are 10 INDEPENDENT full runs — each
+    // `bare_render` builds a fresh registry (fresh card, fresh build, no
+    // shared cache between calls), preserving the two-run gate's
+    // independence per card. They fan out on the scoped pool in order
+    // [a0, b0, a1, b1, ...]; the comparisons and pins stay on the main
+    // thread in card order, byte-identical to the serial sweep.
+    let jobs: Vec<&str> = CARDS.iter().flat_map(|(id, _, _)| [*id, *id]).collect();
+    let renders = par_map(&jobs, |id| bare_render(id));
     for (i, (id, _, _)) in CARDS.iter().enumerate() {
-        let svg_a = bare_render(id);
-        let svg_b = bare_render(id);
+        let svg_a = &renders[2 * i];
+        let svg_b = &renders[2 * i + 1];
         assert_eq!(svg_a, svg_b, "{id}: two renders diverge");
         assert_eq!(
             svg_a.len(),
@@ -735,9 +790,14 @@ const ROUTED_OCT_COMPARATORS: [(&str, &str, ParamId, f64); 5] = [
 
 /// Tiles of the merged carrier at a former register's `theta` — the exact
 /// `tiles_of` path (scale 1.0, rotation 0, region_480) with the carrier's
-/// theta parameter overridden.
-fn routed_tiles(carrier: &str, theta_id: ParamId, theta_e: f64) -> Vec<Tile> {
-    let registry = tess_tilings::registry();
+/// theta parameter overridden. PERF helper: the shared-registry route
+/// (registry construction is the dominant per-call cost).
+fn routed_tiles_in(
+    registry: &tess_core::Registry,
+    carrier: &str,
+    theta_id: ParamId,
+    theta_e: f64,
+) -> Vec<Tile> {
     let tiling = registry
         .get(carrier)
         .expect("merged parametric carrier registered");
@@ -753,8 +813,20 @@ fn routed_tiles(carrier: &str, theta_id: ParamId, theta_e: f64) -> Vec<Tile> {
 #[test]
 fn distinctness_matrix() {
     let r = region_480();
+    // PERF (test-only): the original sweep shared one registry for the ten
+    // landed ids but rebuilt the WHOLE registry per routed comparator (five
+    // rebuilds — registry construction eagerly builds every eager card's
+    // geometry). Every raster is a deterministic pure function of its
+    // route, so all 15 fan out on the scoped pool over the ONE shared
+    // registry build (Send+Sync — the browse.rs precedent); the pair loop
+    // below runs unchanged on the main thread in the original (sorted)
+    // order over byte-identical rasters.
     let registry = tess_tilings::registry();
-    let mut rasters: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
+    enum Job {
+        Landed(&'static str),
+        Routed(&'static str, &'static str, ParamId, f64),
+    }
+    let mut jobs: Vec<Job> = Vec::new();
     for id in [
         "ah-dod-16",
         "ah-dod-45",
@@ -774,8 +846,7 @@ fn distinctness_matrix() {
         "hankin-3-12-12",
         "hankin-4-6-12",
     ] {
-        let t = registry.get(id).unwrap_or_else(|| panic!("{id} registered"));
-        rasters.insert(id, raster_rgb(&tiles_of(t), &r));
+        jobs.push(Job::Landed(id));
     }
     // The five M306-removed uniform comparators, restored through the
     // retained merged carrier: at the former register's theta the carrier
@@ -783,10 +854,24 @@ fn distinctness_matrix() {
     // M306's kit gate (g)), so the full build-tip 105-pair matrix is
     // reproduced here and every recorded value must match exactly.
     for (label, carrier, theta_id, theta_e) in ROUTED_OCT_COMPARATORS {
-        rasters.insert(
-            label,
-            raster_rgb(&routed_tiles(carrier, theta_id, theta_e), &r),
-        );
+        jobs.push(Job::Routed(label, carrier, theta_id, theta_e));
+    }
+    let built = par_map(&jobs, |job| match job {
+        Job::Landed(id) => {
+            let t = registry.get(id).unwrap_or_else(|| panic!("{id} registered"));
+            raster_rgb(&tiles_of(t), &r)
+        }
+        Job::Routed(_, carrier, theta_id, theta_e) => {
+            raster_rgb(&routed_tiles_in(&registry, carrier, *theta_id, *theta_e), &r)
+        }
+    });
+    let mut rasters: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
+    for (job, raster) in jobs.iter().zip(built) {
+        let label = match job {
+            Job::Landed(id) => *id,
+            Job::Routed(label, _, _, _) => *label,
+        };
+        rasters.insert(label, raster);
     }
     let ids: Vec<&str> = rasters.keys().copied().collect();
     let mut min_other = f64::MAX;

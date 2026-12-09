@@ -166,6 +166,42 @@ fn region_480() -> BBox {
     BBox::new(Vec2::new(-10.0, -10.0), Vec2::new(10.0, 10.0))
 }
 
+/// The fixed, small fan-out for the scoped parallelism below (brief: 4–6
+/// threads).
+const PAR_THREADS: usize = 6;
+
+/// Map `items` through `f` on a small scoped thread pool, reassembling the
+/// results by original index. Every routed render/raster here is a pure
+/// function of its shared immutable inputs (the engine builders keep no
+/// shared mutable state; the card's per-angle cache is interior-mutable and
+/// self-synchronised), so per-item results are deterministic and the pair
+/// loops, pins, and floors below see byte-identical input. A worker panic
+/// propagates through `scope` with its original message, exactly like the
+/// serial loop's panic would.
+fn par_map<T: Sync, R: Send, F>(items: &[T], f: F) -> Vec<R>
+where
+    F: Fn(&T) -> R + Sync,
+{
+    if items.len() <= 1 {
+        return items.iter().map(|x| f(x)).collect();
+    }
+    let chunk = (items.len() + PAR_THREADS - 1) / PAR_THREADS;
+    let f_ref = &f;
+    let mut partials: Vec<Vec<R>> = Vec::new();
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for part in items.chunks(chunk) {
+            handles.push(scope.spawn(move || {
+                part.iter().map(|x| f_ref(x)).collect::<Vec<R>>()
+            }));
+        }
+        for handle in handles {
+            partials.push(handle.join().expect("oct_field worker panicked"));
+        }
+    });
+    partials.into_iter().flatten().collect()
+}
+
 fn tiles_of(t: &dyn Tiling) -> Vec<Tile> {
     let mut params = ParamSet::default_for(t.params());
     params.set(SCALE_ID, ParamValue::Float(1.0));
@@ -176,17 +212,21 @@ fn tiles_of(t: &dyn Tiling) -> Vec<Tile> {
     res.tiles
 }
 
-fn registry_tiles(id: &str) -> Vec<Tile> {
-    let registry = tess_tilings::registry();
+/// PERF helper: the route over ONE shared registry build (registry
+/// construction eagerly builds every eager card's geometry — the dominant
+/// per-call cost). The fresh-build route is kept inline at the call sites
+/// whose gate semantics require independent full runs.
+fn registry_tiles_in(registry: &tess_core::Registry, id: &str) -> Vec<Tile> {
     let tiling = registry.get(id).expect("card registered");
     tiles_of(tiling)
 }
 
 /// Tiles of the merged parametric card at engine field angle `theta_e` —
 /// the geometry of the removed register of that angle. Gate (g) pins the
-/// landed digests through this route.
-fn tiles_at_theta(theta_e: f64) -> Vec<Tile> {
-    let registry = tess_tilings::registry();
+/// landed digests through this route. PERF helper: the shared-registry
+/// route; the fresh-build wrapper below keeps the determinism gate's
+/// independent-full-run semantics.
+fn tiles_at_theta_in(registry: &tess_core::Registry, theta_e: f64) -> Vec<Tile> {
     let tiling = registry
         .get("ah-oct-25")
         .expect("merged parametric card registered");
@@ -197,6 +237,13 @@ fn tiles_at_theta(theta_e: f64) -> Vec<Tile> {
     let res = tiling.generate(&params, &Query { region: region_480() });
     assert!(res.message.is_none(), "refused at θ = {theta_e}");
     res.tiles
+}
+
+/// The fresh-build route: one full registry build per call (no shared card
+/// cache between calls).
+fn tiles_at_theta(theta_e: f64) -> Vec<Tile> {
+    let registry = tess_tilings::registry();
+    tiles_at_theta_in(&registry, theta_e)
 }
 
 /// The EXACT CLI plain-export route on an explicit tile set.
@@ -361,7 +408,11 @@ fn substrate_table_is_exact() {
 
 #[test]
 fn orbit_census_covers_the_cell_exactly() {
-    for (id, th) in LADDER {
+    // PERF (test-only): the eleven angle builds are independent engine
+    // builds — they run on the scoped pool; every census assert stays
+    // inside its worker (a worker panic propagates through `scope` with its
+    // original message, exactly like the serial assert).
+    par_map(&LADDER, |&(id, th)| {
         let (cells, report) = cells_for_angle(th);
         assert!(report.complete, "{id}: pairing not COMPLETE");
         assert_eq!(cells.len(), 6, "{id}: expected 6 orbit faces per cell");
@@ -387,7 +438,7 @@ fn orbit_census_covers_the_cell_exactly() {
             "{id}: scaffold partition inexact: {} vs {oct}",
             t.area_sum
         );
-    }
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -937,10 +988,14 @@ fn expected() -> [(&'static str, [Expect; 6]); 11] {
 
 #[test]
 fn orbit_areas_and_face_signatures() {
-    for (id, expect) in expected() {
+    // PERF (test-only): the eleven angle builds are independent engine
+    // builds — scoped-pool fan-out; every pin assert stays inside its
+    // worker (a worker panic propagates through `scope` with its original
+    // message).
+    par_map(&expected(), |(id, expect)| {
         let th = LADDER
             .iter()
-            .find(|(c, _)| *c == id)
+            .find(|(c, _)| *c == *id)
             .map(|(_, t)| *t)
             .unwrap();
         let (cells, _) = cells_for_angle(th);
@@ -985,7 +1040,7 @@ fn orbit_areas_and_face_signatures() {
             }
         }
         assert!(left.is_empty(), "{id}: unmatched extra faces");
-    }
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -1097,10 +1152,17 @@ const EXPECTED_FNV: [u64; 11] = [
 
 #[test]
 fn determinism_byte_and_fnv_pins() {
-    for (i, (id, th)) in LADDER.iter().enumerate() {
-        // The removed register `id` reproduced on the merged card at θe.
-        let svg_a = bare_render_theta(*th);
-        let svg_b = bare_render_theta(*th);
+    // PERF (test-only): the 22 renders are 22 INDEPENDENT full runs — each
+    // `bare_render_theta` builds a fresh registry (fresh card, fresh build,
+    // no shared cache between calls), preserving the two-run gate's
+    // independence per ladder angle. They fan out on the scoped pool in
+    // order [a0, b0, a1, b1, ...]; the comparisons and pins stay on the
+    // main thread in ladder order, byte-identical to the serial sweep.
+    let jobs: Vec<f64> = LADDER.iter().flat_map(|(_, th)| [*th, *th]).collect();
+    let renders = par_map(&jobs, |th| bare_render_theta(*th));
+    for (i, (id, _)) in LADDER.iter().enumerate() {
+        let svg_a = &renders[2 * i];
+        let svg_b = &renders[2 * i + 1];
         assert_eq!(svg_a, svg_b, "{id}: two renders diverge");
         assert_eq!(
             svg_a.len(),
@@ -1209,10 +1271,69 @@ fn diff_fraction(a: &[u32], b: &[u32]) -> f64 {
 #[test]
 fn distinctness_matrix() {
     let r = region_480();
+    // PERF (test-only): the original sweep rebuilt the WHOLE registry per
+    // routed angle/id (24 rebuilds — registry construction eagerly builds
+    // every eager card's geometry) and re-rendered c45/c60/c30 a second
+    // time inside the matrix. Every raster is a deterministic pure function
+    // of its route, so all 35 rasters fan out on the scoped pool over ONE
+    // shared registry build (the registry is Send+Sync — the browse.rs
+    // precedent; the card's per-angle build cache is interior-mutable and
+    // self-synchronised). The per-route build COUNT is identical to the
+    // serial sweep (16 θ-card routes, 8 registry-id routes, 11 pure
+    // baselines) — only the schedule changes, and every comparison section
+    // below runs unchanged on the main thread in the original order.
+    enum Job {
+        Theta(f64),
+        RegId(&'static str),
+        Baseline(f64),
+    }
+    let mut jobs: Vec<Job> = Vec::new();
     // The three original registers, now card angles of `theta`.
-    let c45 = raster_rgb(&tiles_at_theta(THETA_45), &r);
-    let c60 = raster_rgb(&tiles_at_theta(THETA_60), &r);
-    let c30 = raster_rgb(&tiles_at_theta(THETA_30), &r);
+    jobs.push(Job::Theta(THETA_45));
+    jobs.push(Job::Theta(THETA_60));
+    jobs.push(Job::Theta(THETA_30));
+    // Same-substrate cards (rosette / rosette-transform / motifs).
+    for other in [
+        "hankin-4-8-8-rosette",
+        "hankin-4-8-8-rosette-transform",
+        "hankin-4-8-8-motifs",
+    ] {
+        jobs.push(Job::RegId(other));
+    }
+    // The wider ah-* θ-field family.
+    for other in ["ah-col-45-60", "ah-check-45-60", "ah-3col-30-45-60", "ah-hsq-60-60"] {
+        jobs.push(Job::RegId(other));
+    }
+    // The no-extension baselines at the three original angles.
+    for th in [THETA_45, THETA_60, THETA_30] {
+        jobs.push(Job::Baseline(th));
+    }
+    // The eight-register matrix, in the order the pair table consumes it:
+    // the eleven ladder angles, the two former higher registers, the landed
+    // checkerboard, then the eight no-extension baselines (same thetas and
+    // order as `eight` below — the labels are value-keyed, so any drift
+    // fails the floors loudly, never silently).
+    for (_, th) in LADDER {
+        jobs.push(Job::Theta(th));
+    }
+    jobs.push(Job::Theta(70.0));
+    jobs.push(Job::Theta(80.0));
+    jobs.push(Job::RegId("ah-oct-50-70"));
+    for th in [
+        THETA_25, THETA_35, THETA_40, THETA_50, THETA_55, THETA_65, THETA_75, THETA_85,
+    ] {
+        jobs.push(Job::Baseline(th));
+    }
+    let registry = tess_tilings::registry();
+    let rasters_all: Vec<Vec<u32>> = par_map(&jobs, |job| match job {
+        Job::Theta(th) => raster_rgb(&tiles_at_theta_in(&registry, *th), &r),
+        Job::RegId(id) => raster_rgb(&registry_tiles_in(&registry, id), &r),
+        Job::Baseline(th) => raster_rgb(&tiles_of(&uniform_baseline(*th)), &r),
+    });
+
+    let c45 = &rasters_all[0];
+    let c60 = &rasters_all[1];
+    let c30 = &rasters_all[2];
 
     // Mutual distinctness (measured 0.4578 / 0.5582 / 0.3252).
     let f_45_60 = diff_fraction(&c45, &c60);
@@ -1230,12 +1351,15 @@ fn distinctness_matrix() {
     // Same-substrate cards: the cross-boundary EXTENSION is the
     // differentiator (measured: rosette 0.986/0.881/0.675,
     // rosette-transform 0.928/0.934/0.893, motifs 0.953/0.877/0.865).
-    for (other, floor) in [
+    for (k, (other, floor)) in [
         ("hankin-4-8-8-rosette", 0.2),
         ("hankin-4-8-8-rosette-transform", 0.2),
         ("hankin-4-8-8-motifs", 0.2),
-    ] {
-        let o = raster_rgb(&registry_tiles(other), &r);
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let o = &rasters_all[3 + k];
         for (name, c) in [("45", &c45), ("60", &c60), ("30", &c30)] {
             let f = diff_fraction(c, &o);
             eprintln!("ah-oct-{name} vs {other}: {f:.4}");
@@ -1244,13 +1368,16 @@ fn distinctness_matrix() {
     }
 
     // The wider ah-* θ-field family (measured ≥ 0.7355).
-    for (other, floor) in [
+    for (k, (other, floor)) in [
         ("ah-col-45-60", 0.2),
         ("ah-check-45-60", 0.2),
         ("ah-3col-30-45-60", 0.2),
         ("ah-hsq-60-60", 0.2),
-    ] {
-        let o = raster_rgb(&registry_tiles(other), &r);
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let o = &rasters_all[6 + k];
         for (name, c) in [("45", &c45), ("60", &c60), ("30", &c30)] {
             let f = diff_fraction(c, &o);
             eprintln!("ah-oct-{name} vs {other}: {f:.4}");
@@ -1262,8 +1389,8 @@ fn distinctness_matrix() {
     // rays): the extension is what these cards add, and each card must
     // differ visibly from its OWN baseline (measured: b45 vs 45 = 0.6381,
     // b60 vs 60 = 0.8248, b30 vs 30 = 0.8679; cross-baselines all ≥ 0.69).
-    for th in [THETA_45, THETA_60, THETA_30] {
-        let o = raster_rgb(&tiles_of(&uniform_baseline(th)), &r);
+    for (k, th) in [THETA_45, THETA_60, THETA_30].into_iter().enumerate() {
+        let o = &rasters_all[10 + k];
         for (name, c) in [("45", &c45), ("60", &c60), ("30", &c30)] {
             let f = diff_fraction(c, &o);
             eprintln!("ah-oct-{name} vs baseline{th:.0}: {f:.4}");
@@ -1289,20 +1416,21 @@ fn distinctness_matrix() {
         ("ah-oct-75", THETA_75),
         ("ah-oct-85", THETA_85),
     ];
-    let mut rasters: Vec<(&str, Vec<u32>)> = Vec::new();
-    for (id, th) in LADDER {
-        rasters.push((id, raster_rgb(&tiles_at_theta(th), &r)));
+    let mut rasters: Vec<(&str, &Vec<u32>)> = Vec::new();
+    let mut cursor = 13usize;
+    for (id, _) in LADDER {
+        rasters.push((id, &rasters_all[cursor]));
+        cursor += 1;
     }
     // The landed checkerboard, plus the two former higher registers as
     // card angles (the labels keep their former ids for the tight-pair
     // table below).
-    for (label, th) in [("ah-oct-70", 70.0f64), ("ah-oct-80", 80.0)] {
-        rasters.push((label, raster_rgb(&tiles_at_theta(th), &r)));
+    for (label, _) in [("ah-oct-70", 70.0f64), ("ah-oct-80", 80.0)] {
+        rasters.push((label, &rasters_all[cursor]));
+        cursor += 1;
     }
-    rasters.push((
-        "ah-oct-50-70",
-        raster_rgb(&registry_tiles("ah-oct-50-70"), &r),
-    ));
+    rasters.push(("ah-oct-50-70", &rasters_all[cursor]));
+    cursor += 1;
     for (_, th) in eight {
         let label: &'static str = match th as i32 {
             25 => "baseline25",
@@ -1314,8 +1442,14 @@ fn distinctness_matrix() {
             75 => "baseline75",
             _ => "baseline85",
         };
-        rasters.push((label, raster_rgb(&tiles_of(&uniform_baseline(th)), &r)));
+        rasters.push((label, &rasters_all[cursor]));
+        cursor += 1;
     }
+    assert_eq!(
+        cursor,
+        rasters_all.len(),
+        "every prebuilt raster consumed exactly once"
+    );
 
     // The ten ADJACENT-register pairs that measure BELOW the kit's
     // calibrated 0.10 anti-identical floor (M296) — flagged honestly,

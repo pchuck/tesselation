@@ -251,6 +251,41 @@ fn with_reg<R>(f: impl FnOnce(&tess_core::Registry) -> R) -> R {
     REG.with(|cell| f(cell.get_or_init(tess_tilings::registry)))
 }
 
+/// The fixed, small fan-out for the scoped parallelism below (brief: 4–6
+/// threads).
+const PAR_THREADS: usize = 6;
+
+/// Map `items` through `f` on a small scoped thread pool, reassembling the
+/// results by original index. Every routed render/raster here is a pure
+/// function of its shared immutable inputs (the engine builders keep no
+/// shared mutable state), so per-item results are deterministic and the
+/// pair loops, pins, and floors below see byte-identical input. A worker
+/// panic propagates through `scope` with its original message, exactly like
+/// the serial loop's panic would.
+fn par_map<T: Sync, R: Send, F>(items: &[T], f: F) -> Vec<R>
+where
+    F: Fn(&T) -> R + Sync,
+{
+    if items.len() <= 1 {
+        return items.iter().map(|x| f(x)).collect();
+    }
+    let chunk = (items.len() + PAR_THREADS - 1) / PAR_THREADS;
+    let f_ref = &f;
+    let mut partials: Vec<Vec<R>> = Vec::new();
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for part in items.chunks(chunk) {
+            handles.push(scope.spawn(move || {
+                part.iter().map(|x| f_ref(x)).collect::<Vec<R>>()
+            }));
+        }
+        for handle in handles {
+            partials.push(handle.join().expect("dod_rescue worker panicked"));
+        }
+    });
+    partials.into_iter().flatten().collect()
+}
+
 fn tiles_of(t: &dyn Tiling) -> Vec<Tile> {
     let mut params = ParamSet::default_for(t.params());
     params.set(SCALE_ID, ParamValue::Float(1.0));
@@ -623,8 +658,11 @@ fn substrate_is_bit_identical_and_exact() {
 #[test]
 fn orbit_census_covers_the_supercell() {
     let tile_area = 11.196152422706632; // side-1 dodecagon, pinned in (a)
-    for f in fields() {
-        let cells = cells3(&f);
+    // PERF (test-only): the six field builds are independent engine runs —
+    // scoped-pool fan-out; every census assert stays inside its worker (a
+    // worker panic propagates through `scope` with its original message).
+    par_map(&fields(), |f| {
+        let cells = cells3(f);
         assert_eq!(cells.len(), f.want_cells, "{}: orbit-face count", f.tag);
 
         // Σ orbit areas = |det| at the MEASURED signed ulp distance.
@@ -680,7 +718,7 @@ fn orbit_census_covers_the_supercell() {
                 t.area_sum
             );
         }
-    }
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -689,8 +727,10 @@ fn orbit_census_covers_the_supercell() {
 
 #[test]
 fn deeper_budget_reproduces_the_closing_bit_exactly() {
-    for f in fields() {
-        let cells = cells3(&f);
+    // PERF (test-only): the six field builds are independent engine runs —
+    // scoped-pool fan-out; every assert stays inside its worker.
+    par_map(&fields(), |f| {
+        let cells = cells3(f);
         let r = refs_of(&f.templates);
         let (cells8, rep8) = hankin::build_cells_ray_lines_interior(
             &r,
@@ -715,7 +755,7 @@ fn deeper_budget_reproduces_the_closing_bit_exactly() {
             f.tag,
             resc::K_CLOSE
         );
-    }
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -725,8 +765,10 @@ fn deeper_budget_reproduces_the_closing_bit_exactly() {
 
 #[test]
 fn face_tables_match_measured_anatomy() {
-    for f in fields() {
-        let cells = cells3(&f);
+    // PERF (test-only): the six field builds are independent engine runs —
+    // scoped-pool fan-out; every table assert stays inside its worker.
+    par_map(&fields(), |f| {
+        let cells = cells3(f);
 
         // Corner histogram (measured 2026-12-05).
         let mut hist: BTreeMap<usize, usize> = BTreeMap::new();
@@ -768,7 +810,7 @@ fn face_tables_match_measured_anatomy() {
         assert_eq!(got, want, "{}: orbit-face signature multiset drifted", f.tag);
         let total: usize = f.faces.iter().map(|(_, _, _, m)| m).sum();
         assert_eq!(total, f.want_cells, "{}: table multiplicities", f.tag);
-    }
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -779,7 +821,10 @@ const REFUSAL: &str = "hankin: extended-ray pairing incomplete at closing patch 
 
 #[test]
 fn default_entry_refuses_all_six_fields_verbatim() {
-    for f in fields() {
+    // PERF (test-only): the six refusal probes are independent engine runs
+    // (default + budget-8 entry per field) — scoped-pool fan-out; every
+    // assert stays inside its worker.
+    par_map(&fields(), |f| {
         let lt = f.lattice;
         let th = f.theta.clone();
         let tp = f.templates.clone();
@@ -810,7 +855,7 @@ fn default_entry_refuses_all_six_fields_verbatim() {
                 f.tag
             ),
         }
-    }
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -830,14 +875,19 @@ fn all_six_cards_refuse_delta60_fill_with_measured_counts() {
         ("ah-dod-b-tri-20-30-45", 770),
     ];
     let region = BBox::new(Vec2::new(-5.0, -5.0), Vec2::new(5.0, 5.0));
-    for (id, want) in expected {
-        let res = with_reg(|registry| {
+    // PERF (test-only): the six probes are independent engine runs over ONE
+    // shared registry build (the serial sweep built the registry once per
+    // test thread anyway; the probes themselves are pure) — scoped-pool
+    // fan-out; every pin assert stays inside its worker.
+    let registry = tess_tilings::registry();
+    par_map(&expected, |&(id, want)| {
+        let res = {
             let tiling = registry.get(id).unwrap();
             tiling.generate(
                 &ParamSet::default_for(tiling.params()),
                 &Query { region },
             )
-        });
+        };
         assert!(res.message.is_none(), "{id}: generate refused: {:?}", res.message);
         let wv = walls(&res.tiles, 60.0);
         let err = match plan_decoration(&wv, 0.1, Decoration::Fill, &region.padding(-1e-9)) {
@@ -866,7 +916,7 @@ fn all_six_cards_refuse_delta60_fill_with_measured_counts() {
             .parse()
             .unwrap_or_else(|e| panic!("{id}@60: odd count parse: {e}"));
         assert_eq!(got, want, "{id}@60: odd-degree count drifted from the measured pin");
-    }
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -914,7 +964,15 @@ const EXPECTED_FNV: [u64; 6] = [
 
 #[test]
 fn determinism_byte_and_fnv_pins() {
-    for (i, (id, _)) in NAMES.iter().enumerate() {
+    // PERF (test-only): each card's two renders stay a two-run pair INSIDE
+    // one worker — the pair shares that worker's registry cache exactly
+    // like the serial sweep's two same-thread renders did, while each card
+    // still gets a FULL independent second `generate` + SVG run. The six
+    // cards fan out on the scoped pool; the byte/FNV pins stay per card in
+    // registration order, byte-identical to the serial sweep.
+    let jobs: Vec<(usize, &'static str)> =
+        NAMES.iter().enumerate().map(|(i, (id, _))| (i, *id)).collect();
+    par_map(&jobs, |&(i, id)| {
         let svg_a = bare_render(id);
         let svg_b = bare_render(id);
         assert_eq!(svg_a, svg_b, "{id}: two renders diverge");
@@ -932,7 +990,7 @@ fn determinism_byte_and_fnv_pins() {
             fnv1a64(svg_a.as_bytes()),
             EXPECTED_FNV[i]
         );
-    }
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -1049,14 +1107,32 @@ fn diff_fraction(a: &[u32], b: &[u32]) -> f64 {
 #[test]
 fn distinctness_matrix() {
     let r = region_480();
-    let mut rasters: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
+    // PERF (test-only): the original sweep built the registry once per test
+    // thread (thread_local cache) and rasterized the ten unique ids SERIALLY
+    // through `registry_tiles`. The build happens once here on the main
+    // thread (Send+Sync — the browse.rs precedent); the ten rasters are
+    // deterministic pure functions of their route, so they fan out on the
+    // scoped pool over the ONE shared registry build. The pair loop below
+    // runs unchanged on the main thread over byte-identical rasters; the
+    // build COUNT per id is identical to the serial sweep.
+    let registry = tess_tilings::registry();
+    let mut unique: Vec<&str> = Vec::new();
     for (a, b, _, _) in DISTINCT_PAIRS {
         for id in [a, b] {
-            rasters
-                .entry(id)
-                .or_insert_with(|| raster_rgb(&registry_tiles(id), &r));
+            if !unique.contains(&id) {
+                unique.push(id);
+            }
         }
     }
+    let rasters: Vec<Vec<u32>> = par_map(&unique, |id| {
+        let tiling = registry.get(id).expect("card registered");
+        raster_rgb(&tiles_of(tiling), &r)
+    });
+    let mut raster_map: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
+    for (id, raster) in unique.iter().zip(rasters) {
+        raster_map.insert(id, raster);
+    }
+    let rasters = &raster_map;
     for (a, b, floor, measured) in DISTINCT_PAIRS {
         let got = diff_fraction(&rasters[a], &rasters[b]);
         assert!(

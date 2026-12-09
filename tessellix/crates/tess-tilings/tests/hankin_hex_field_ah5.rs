@@ -76,13 +76,24 @@ fn region_480() -> BBox {
 /// The CLI's ParamSet derivation, exactly as `main.rs`'s `export` derives it:
 /// `default_for` the tiling's declared specs, explicit scale 1.0 and rotation
 /// 0.0 (the flags absent ⇒ these defaults, which are exactly the declared ones).
+///
+/// PERF (test-only): the spec-derived ParamSet is static per card, so it is
+/// computed once per test binary instead of rebuilding the whole registry per
+/// call. The cache holds ONLY the params — never card cells — so the
+/// two-run determinism gate below still builds a fresh registry (and thus a
+/// fresh card build) per run.
 fn params_default() -> ParamSet {
-    let registry = tess_tilings::registry();
-    let tiling = registry.get(ID).expect("ah-col-20-80 registered");
-    let mut params = ParamSet::default_for(tiling.params());
-    params.set(SCALE_ID, ParamValue::Float(1.0));
-    params.set(ROTATION_ID, ParamValue::Angle(0.0));
-    params
+    static PARAMS: std::sync::OnceLock<ParamSet> = std::sync::OnceLock::new();
+    PARAMS
+        .get_or_init(|| {
+            let registry = tess_tilings::registry();
+            let tiling = registry.get(ID).expect("ah-col-20-80 registered");
+            let mut params = ParamSet::default_for(tiling.params());
+            params.set(SCALE_ID, ParamValue::Float(1.0));
+            params.set(ROTATION_ID, ParamValue::Angle(0.0));
+            params
+        })
+        .clone()
 }
 
 fn shoelace(pts: &[Vec2]) -> f64 {
@@ -354,8 +365,20 @@ fn d_determinism_re_export_pin() {
         "md5 self-check: abc"
     );
 
-    let a = cli_render();
-    let b = cli_render();
+    // PERF (test-only): the two fresh CLI-route runs are independent — each
+    // builds its own registry (fresh card build, no shared build cache) and
+    // renders through the same route. They run concurrently on a two-thread
+    // scope; the byte-identity comparison and the banked pins stay on the
+    // main thread, so the gate's semantics are unchanged (two FULL fresh
+    // builds, compared in the original order).
+    let (a, b) = std::thread::scope(|scope| {
+        let h1 = scope.spawn(cli_render);
+        let h2 = scope.spawn(cli_render);
+        (
+            h1.join().expect("CLI-route render worker 1 panicked"),
+            h2.join().expect("CLI-route render worker 2 panicked"),
+        )
+    });
     assert_eq!(a, b, "two in-process CLI-route renders must be byte-identical");
     assert_eq!(
         a.len(),
@@ -470,11 +493,22 @@ fn any_channel_frac(a: &[[u8; 3]], b: &[[u8; 3]]) -> f64 {
 
 #[test]
 fn e_distinctness_vs_uniform_baselines() {
-    let card_pixels = raster_pixels(&card::hankin_hex_field_ah5());
-    let b45 = uniform_baseline(45.0, "ah-uniform-45");
-    let b60 = uniform_baseline(30.0, "ah-uniform-60");
-    let p45 = raster_pixels(&b45);
-    let p60 = raster_pixels(&b60);
+    // PERF (test-only): the three 480×480 rasters (card + the two uniform
+    // baselines) are independent builds — each runs its own construction,
+    // generation, and rasterization. They rasterize concurrently on a
+    // scoped pool; the pairwise fraction measurements and the floors stay
+    // on the main thread in the original order, so the gate's semantics are
+    // unchanged.
+    let (card_pixels, p45, p60) = std::thread::scope(|scope| {
+        let h_card = scope.spawn(|| raster_pixels(&card::hankin_hex_field_ah5()));
+        let h45 = scope.spawn(|| raster_pixels(&uniform_baseline(45.0, "ah-uniform-45")));
+        let h60 = scope.spawn(|| raster_pixels(&uniform_baseline(30.0, "ah-uniform-60")));
+        (
+            h_card.join().expect("card raster worker panicked"),
+            h45.join().expect("uniform-45 raster worker panicked"),
+            h60.join().expect("uniform-60 raster worker panicked"),
+        )
+    });
 
     let f45 = any_channel_frac(&card_pixels, &p45);
     let f60 = any_channel_frac(&card_pixels, &p60);

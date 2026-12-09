@@ -86,11 +86,54 @@ fn region_480() -> BBox {
     BBox::new(Vec2::new(-10.0, -10.0), Vec2::new(10.0, 10.0))
 }
 
+/// The fixed, small fan-out for the scoped parallelism below (brief: 4–6
+/// threads).
+const PAR_THREADS: usize = 6;
+
+/// Map `items` through `f` on a small scoped thread pool, reassembling the
+/// results by original index. Every routed render/raster here is a pure
+/// function of its shared immutable inputs (the engine builders keep no
+/// shared mutable state), so per-item results are deterministic and the
+/// pair loops, pins, and floors below see byte-identical input. A worker
+/// panic propagates through `scope` with its original message, exactly like
+/// the serial loop's panic would.
+fn par_map<T: Sync, R: Send, F>(items: &[T], f: F) -> Vec<R>
+where
+    F: Fn(&T) -> R + Sync,
+{
+    if items.len() <= 1 {
+        return items.iter().map(|x| f(x)).collect();
+    }
+    let chunk = (items.len() + PAR_THREADS - 1) / PAR_THREADS;
+    let f_ref = &f;
+    let mut partials: Vec<Vec<R>> = Vec::new();
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for part in items.chunks(chunk) {
+            handles.push(scope.spawn(move || {
+                part.iter().map(|x| f_ref(x)).collect::<Vec<R>>()
+            }));
+        }
+        for handle in handles {
+            partials.push(handle.join().expect("kaplan worker panicked"));
+        }
+    });
+    partials.into_iter().flatten().collect()
+}
+
 /// Tiles of the merged parametric Kaplan card at contact angle `theta_k` —
 /// the geometry of the removed register of that θK (70 or 80). Gate (f)
 /// pins both landed digests through this route.
 fn tiles_at_theta_k(theta_k: f64) -> Vec<Tile> {
     let registry = tess_tilings::registry();
+    tiles_at_theta_k_in(&registry, theta_k)
+}
+
+/// PERF helper: the same route over ONE shared registry build (registry
+/// construction is the dominant per-call cost — it eagerly builds every
+/// eager card's geometry). The values are identical: `tess_tilings::
+/// registry()` is deterministic.
+fn tiles_at_theta_k_in(registry: &tess_core::Registry, theta_k: f64) -> Vec<Tile> {
     let tiling = registry
         .get("ah-oct-k70")
         .expect("merged parametric Kaplan card registered");
@@ -105,8 +148,8 @@ fn tiles_at_theta_k(theta_k: f64) -> Vec<Tile> {
 
 /// Tiles of the merged UNIFORM card at engine field angle `theta_e` (the
 /// former `ah-oct-*` θe registers, for the complement comparison in (g)).
-fn tiles_uniform_at(theta_e: f64) -> Vec<Tile> {
-    let registry = tess_tilings::registry();
+/// PERF helper: the route runs over ONE shared registry build.
+fn tiles_uniform_at_in(registry: &tess_core::Registry, theta_e: f64) -> Vec<Tile> {
     let tiling = registry
         .get("ah-oct-25")
         .expect("merged parametric uniform card registered");
@@ -176,71 +219,79 @@ fn panic_message(f: impl FnOnce() + std::panic::UnwindSafe) -> String {
 #[test]
 fn k_cards_close_with_exact_census() {
     let det = L * L; // |det| of the square lattice = 3 + 2√2
-    for (id, theta, fp_pin, a16, a6, a8) in [
-        (
-            "ah-oct-k70",
-            THETA_K70,
-            830360209349399312u64,
-            2.258340201,
-            0.825810188,
-            0.266846171,
-        ),
-        (
-            "ah-oct-k80",
-            THETA_K80,
-            1180173396682506840,
-            1.441699451,
-            1.059207861,
-            0.149896231,
-        ),
-    ] {
-        let (cells, report) = cells_for_angle_shallow(theta);
-        assert!(report.complete, "{id}: scaffold pairing not COMPLETE");
-        assert_eq!(cells.len(), 6, "{id}: expected 6 orbit faces");
-        let sum: f64 = cells.iter().map(|c| shoelace(&c.poly.pts)).sum();
-        assert!(
-            (sum - det).abs() <= 1e-12 * det,
-            "{id}: Σ {sum} ≠ |det| {det}"
-        );
-        // Corner multiset {6:4, 8:1, 16:1}.
-        let mut corners: Vec<usize> = cells.iter().map(|c| c.poly.pts.len()).collect();
-        corners.sort_unstable();
-        assert_eq!(corners, vec![6, 6, 6, 6, 8, 16], "{id}: corner multiset");
-        // Area inventory: one 16-gon, four axis hexagons (equal), one 8-gon.
-        let area_of = |n: usize| -> Vec<f64> {
-            let mut v: Vec<f64> = cells
-                .iter()
-                .filter(|c| c.poly.pts.len() == n)
-                .map(|c| c.poly.area())
-                .collect();
-            v.sort_by(|a, b| a.total_cmp(b));
-            v
-        };
-        let big = area_of(16);
-        let hex = area_of(6);
-        let oct = area_of(8);
-        assert!(
-            (big[0] - a16).abs() < 1e-6,
-            "{id}: 16-gon area {} ≠ pinned {a16}",
-            big[0]
-        );
-        assert_eq!(hex.len(), 4, "{id}: four axis hexagons");
-        for a in &hex {
+    // PERF (test-only): the two angle builds are independent engine runs —
+    // scoped-pool fan-out; every census/fingerprint assert stays inside its
+    // worker (a worker panic propagates through `scope` with its original
+    // message). The rerun inside each worker keeps its own fresh build —
+    // the two-run independence is preserved per angle.
+    par_map(
+        &[
+            (
+                "ah-oct-k70",
+                THETA_K70,
+                830360209349399312u64,
+                2.258340201,
+                0.825810188,
+                0.266846171,
+            ),
+            (
+                "ah-oct-k80",
+                THETA_K80,
+                1180173396682506840,
+                1.441699451,
+                1.059207861,
+                0.149896231,
+            ),
+        ],
+        |&(id, theta, fp_pin, a16, a6, a8)| {
+            let (cells, report) = cells_for_angle_shallow(theta);
+            assert!(report.complete, "{id}: scaffold pairing not COMPLETE");
+            assert_eq!(cells.len(), 6, "{id}: expected 6 orbit faces");
+            let sum: f64 = cells.iter().map(|c| shoelace(&c.poly.pts)).sum();
             assert!(
-                (a - a6).abs() < 1e-6,
-                "{id}: hexagon area {a} ≠ pinned {a6} (four equal orbits)"
+                (sum - det).abs() <= 1e-12 * det,
+                "{id}: Σ {sum} ≠ |det| {det}"
             );
-        }
-        assert!(
-            (oct[0] - a8).abs() < 1e-6,
-            "{id}: gap 8-gon area {} ≠ pinned {a8}",
-            oct[0]
-        );
-        // Bit-for-bit emission + fingerprint pin.
-        let again = cells_for_angle_shallow(theta);
-        assert_eq!(fp(&cells), fp(&again.0), "{id}: emission drifted on rerun");
-        assert_eq!(fp(&cells), fp_pin, "{id}: content fingerprint drifted");
-    }
+            // Corner multiset {6:4, 8:1, 16:1}.
+            let mut corners: Vec<usize> = cells.iter().map(|c| c.poly.pts.len()).collect();
+            corners.sort_unstable();
+            assert_eq!(corners, vec![6, 6, 6, 6, 8, 16], "{id}: corner multiset");
+            // Area inventory: one 16-gon, four axis hexagons (equal), one 8-gon.
+            let area_of = |n: usize| -> Vec<f64> {
+                let mut v: Vec<f64> = cells
+                    .iter()
+                    .filter(|c| c.poly.pts.len() == n)
+                    .map(|c| c.poly.area())
+                    .collect();
+                v.sort_by(|a, b| a.total_cmp(b));
+                v
+            };
+            let big = area_of(16);
+            let hex = area_of(6);
+            let oct = area_of(8);
+            assert!(
+                (big[0] - a16).abs() < 1e-6,
+                "{id}: 16-gon area {} ≠ pinned {a16}",
+                big[0]
+            );
+            assert_eq!(hex.len(), 4, "{id}: four axis hexagons");
+            for a in &hex {
+                assert!(
+                    (a - a6).abs() < 1e-6,
+                    "{id}: hexagon area {a} ≠ pinned {a6} (four equal orbits)"
+                );
+            }
+            assert!(
+                (oct[0] - a8).abs() < 1e-6,
+                "{id}: gap 8-gon area {} ≠ pinned {a8}",
+                oct[0]
+            );
+            // Bit-for-bit emission + fingerprint pin.
+            let again = cells_for_angle_shallow(theta);
+            assert_eq!(fp(&cells), fp(&again.0), "{id}: emission drifted on rerun");
+            assert_eq!(fp(&cells), fp_pin, "{id}: content fingerprint drifted");
+        },
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -307,7 +358,11 @@ fn interior_entry_still_refuses_the_open_checkerboard_channels() {
 #[test]
 fn interior_entry_reproduces_landed_uniform_closes() {
     let t: &[&[Vec2]] = &[&TILE_0[..]];
-    for theta in [30.0f64, 45.0, 60.0, 70.0, 80.0] {
+    // PERF (test-only): the five angle pairs are independent engine runs —
+    // scoped-pool fan-out; the fingerprint comparison stays inside its
+    // worker (a worker panic propagates through `scope` with its original
+    // message).
+    par_map(&[30.0f64, 45.0, 60.0, 70.0, 80.0], |&theta| {
         let (default_cells, _) = cells_for_angle(theta);
         let (interior_cells, _) = build_cells_ray_lines_interior(t, &[theta], 0.0, LATTICE, 6);
         assert_eq!(
@@ -315,7 +370,7 @@ fn interior_entry_reproduces_landed_uniform_closes() {
             fp(&interior_cells),
             "θe {theta}: interior entry drifted from the default close the cards ship"
         );
-    }
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -329,7 +384,11 @@ fn cards_refuse_delta60_fill() {
     let tiling = registry
         .get("ah-oct-k70")
         .expect("merged parametric Kaplan card registered");
-    for (id, theta_k) in [("ah-oct-k70", 70.0f64), ("ah-oct-k80 (θK = 80)", 80.0)] {
+    // PERF (test-only): the two probes are independent engine runs over the
+    // shared card — scoped-pool fan-out; every assert stays inside its
+    // worker (a worker panic propagates through `scope` with its original
+    // message).
+    par_map(&[("ah-oct-k70", 70.0f64), ("ah-oct-k80 (θK = 80)", 80.0)], |&(id, theta_k)| {
         let tiles = {
             let mut params = ParamSet::default_for(tiling.params());
             params.set(THETA_K_ID, ParamValue::Float(theta_k));
@@ -351,7 +410,7 @@ fn cards_refuse_delta60_fill() {
             msg.contains("odd-degree vertex/vertices inside the view"),
             "{id}@60: wrong gate kind (expected odd-degree): {msg}"
         );
-    }
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -369,21 +428,32 @@ const RENDER_PINS: [(&str, f64, usize, u64); 2] = [
 
 #[test]
 fn determinism_byte_and_fnv_pins() {
-    for (id, theta_k, bytes, fnv) in RENDER_PINS {
-        let svg_a = bare_render_k(theta_k);
-        let svg_b = bare_render_k(theta_k);
+    // PERF (test-only): the 4 renders are 4 INDEPENDENT full runs — each
+    // `bare_render_k` rebuilds the registry (fresh card, fresh build, no
+    // shared cache between calls), preserving the two-run gate's
+    // independence per pin. They fan out on the scoped pool in order
+    // [a0, b0, a1, b1]; the comparisons and pins stay on the main thread in
+    // RENDER_PINS order, byte-identical to the serial sweep.
+    let jobs: Vec<f64> = RENDER_PINS
+        .iter()
+        .flat_map(|(_, th, _, _)| [*th, *th])
+        .collect();
+    let renders = par_map(&jobs, |&theta_k| bare_render_k(theta_k));
+    for (i, (id, _, bytes, fnv)) in RENDER_PINS.iter().enumerate() {
+        let svg_a = &renders[2 * i];
+        let svg_b = &renders[2 * i + 1];
         assert_eq!(svg_a, svg_b, "{id}: two renders diverge");
         eprintln!("{id}: measured {} / {:#018x}", svg_a.len(), fnv1a64(svg_a.as_bytes()));
         assert_eq!(
             svg_a.len(),
-            bytes,
+            *bytes,
             "{id}: rendered byte length {} ≠ pinned {}",
             svg_a.len(),
             bytes
         );
         assert_eq!(
             fnv1a64(svg_a.as_bytes()),
-            fnv,
+            *fnv,
             "{id}: FNV-1a-64 {:#018x} ≠ pinned {:#018x}",
             fnv1a64(svg_a.as_bytes()),
             fnv
@@ -506,13 +576,38 @@ fn diff_fraction(a: &[u32], b: &[u32]) -> f64 {
 #[test]
 fn distinctness_matrix() {
     let r = region_480();
-    let k70 = raster_rgb(&tiles_at_theta_k(70.0), &r);
-    let k80 = raster_rgb(&tiles_at_theta_k(80.0), &r);
-    // The θe-label namesakes: former registers, now angles of the uniform
-    // card (measured identical to the removed registers' rasters).
-    let u70 = raster_rgb(&tiles_uniform_at(70.0), &r);
-    let u80 = raster_rgb(&tiles_uniform_at(80.0), &r);
-    let u45 = raster_rgb(&tiles_uniform_at(45.0), &r);
+    // PERF (test-only): the original sweep rebuilt the WHOLE registry per
+    // raster (five eager builds — registry construction builds every eager
+    // card's geometry). Every raster is a deterministic pure function of
+    // its route, so all five fan out on the scoped pool over ONE shared
+    // registry build (Send+Sync — the browse.rs precedent); the comparison
+    // sections below run unchanged on the main thread in the original order
+    // over byte-identical rasters. Build COUNT per route is identical to
+    // the serial sweep.
+    enum Job {
+        K(f64),
+        U(f64),
+    }
+    let jobs = [
+        Job::K(70.0),
+        Job::K(80.0),
+        // The θe-label namesakes: former registers, now angles of the
+        // uniform card (measured identical to the removed registers'
+        // rasters).
+        Job::U(70.0),
+        Job::U(80.0),
+        Job::U(45.0),
+    ];
+    let registry = tess_tilings::registry();
+    let rasters: Vec<Vec<u32>> = par_map(&jobs, |job| match job {
+        Job::K(theta_k) => raster_rgb(&tiles_at_theta_k_in(&registry, *theta_k), &r),
+        Job::U(theta_e) => raster_rgb(&tiles_uniform_at_in(&registry, *theta_e), &r),
+    });
+    let k70 = &rasters[0];
+    let k80 = &rasters[1];
+    let u70 = &rasters[2];
+    let u80 = &rasters[3];
+    let u45 = &rasters[4];
 
     let f_k70_k80 = diff_fraction(&k70, &k80);
     let f_k70_u70 = diff_fraction(&k70, &u70);
