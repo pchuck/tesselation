@@ -18,10 +18,11 @@
 //! * the catalogued over-capacity tilings (`girih-star-cross`, 536
 //!   distinct similarity classes in its default window — per-instance
 //!   girih strap geometry; the AHO-COL octagon-column pair, 11
-//!   merged orbit classes; CARD-11's spaced tricolor register, 12; and
-//!   the four DOD-RESCUE multi-class dodecagon fields, 11-16) share
-//!   tones by construction;
-//! * the 66 tilings that collapsed under the old key are enumerated with
+//!   merged orbit classes; CARD-11's spaced tricolor register, 12; the
+//!   four DOD-RESCUE multi-class dodecagon fields, 11-16; and the
+//!   dec-rescue girih-decagon supercell trio, 13/11/10) share tones by
+//!   construction;
+//! * the 72 tilings that collapsed under the old key are enumerated with
 //!   their old vertex-count class count and their new geometric class
 //!   count, which the sweep must reproduce exactly (the AH-DEC
 //!   girih-decagon θ-field cards join the census: ah-dec-20/45/85
@@ -166,7 +167,7 @@ fn shape_class_is_invariant_under_similarity_of_real_tiles() {
     }
 }
 
-/// The collapsed census: the 63 tilings whose distinct shapes the old
+/// The collapsed census: the 72 tilings whose distinct shapes the old
 /// vertex-count key merged, with the old key's class count and the new
 /// key's geometric class count in the default preview window (the
 /// derived pin list; re-derive with this file's sweep if the registry
@@ -187,7 +188,19 @@ fn shape_class_is_invariant_under_similarity_of_real_tiles() {
 /// same ray-line presentation) adds ah-dec-20/45/85 (3 → 4 each): each
 /// window's two distinct hexagon orbits share the old key's vertex count
 /// 6; ah-dec-72 measured clean (4/4) and does not collapse.
-const COLLAPSED: [(&str, usize, usize); 66] = [
+/// The dec-rescue follow-up (the same girih-decagon 10.6.10 substrate,
+/// extended rays, interior-gate closures) adds the three supercell cb
+/// cards (`ah-dec-20-72` 6 → 13, `ah-dec-45-72` 6 → 11, `ah-dec-85-20`
+/// 4 → 10 — the supercell's merged orbit shapes dwarf the checkerboard
+/// reading of the same field) and the three Kaplan-register uniforms
+/// (`ah-dec-k75/k80/k85`, each 3 → 4).
+const COLLAPSED: [(&str, usize, usize); 72] = [
+        ("ah-dec-20-72", 6, 13),
+        ("ah-dec-45-72", 6, 11),
+        ("ah-dec-85-20", 4, 10),
+        ("ah-dec-k75", 3, 4),
+        ("ah-dec-k80", 3, 4),
+        ("ah-dec-k85", 3, 4),
         ("ah-3col-30-45-60", 3, 4),
         // DOD-RESCUE (interior-gated multi-class dodecagon fields, measured
         // 2026-12-05 in this file's preview pipeline): the shallow (A)
@@ -282,9 +295,11 @@ const COLLAPSED: [(&str, usize, usize); 66] = [
 /// register folds 11 signatures onto 5 slots; CARD-11's spaced
 /// tricolor register lands 12 signatures on 6; and the DOD-RESCUE
 /// multi-class dodecagon fields reach 7-8 slots from 11-16 signatures
-/// (measured 2026-12-05 in this file's preview pipeline). Both pins are
-/// exact, so drift in either direction still fails the sweep.
-const OVER_CAPACITY: [(&str, usize, usize); 7] = [
+/// (measured 2026-12-05 in this file's preview pipeline). The
+/// dec-rescue girih-decagon supercell trio reaches 7/5/4 slots from
+/// 13/11/10 signatures (measured 2026-12-09 on the rebased tree). Both
+/// pins are exact, so drift in either direction still fails the sweep.
+const OVER_CAPACITY: [(&str, usize, usize); 10] = [
     ("girih-star-cross", 536, 8),
     // AHO-COL octagon column-pair register (11 merged orbit classes
     // over capacity, measured folding 5 slots).
@@ -301,6 +316,12 @@ const OVER_CAPACITY: [(&str, usize, usize); 7] = [
     ("ah-dod-b-25-45", 16, 8),
     ("ah-dod-tri-25-45-65", 13, 7),
     ("ah-dod-b-tri-20-30-45", 11, 8),
+    // DEC-RESCUE (interior-gated girih-decagon supercell checkerboards):
+    // the two-class supercell windows multiply the orbit-face inventory
+    // past the palette. Counts measured in the rebased preview pipeline.
+    ("ah-dec-20-72", 13, 7),
+    ("ah-dec-45-72", 11, 5),
+    ("ah-dec-85-20", 10, 4),
 ];
 
 /// Tilings that share a `Shape` tone between DISTINCT shape classes —
@@ -348,10 +369,20 @@ const OVER_CAPACITY: [(&str, usize, usize); 7] = [
 /// `ah-dec-45` measured clean (4/4), and `ah-dec-20`/`ah-dec-45`/
 /// `ah-dec-85` also collapse under the old key (matching their
 /// collapsed-census entries above).
-/// Closed list: any other card
+/// The DEC-RESCUE follow-up (the same girih-decagon 10.6.10 substrate,
+/// extended rays, interior-gate closures) adds the supercell cb trio
+/// `ah-dec-20-72` (6 shared: 13 merged orbit signatures over 7 tones),
+/// `ah-dec-45-72` (6 shared: 11 over 5) and `ah-dec-85-20` (6 shared:
+/// 10 over 4) — all three are OVER-capacity (their windows exceed the
+/// 8-slot palette), so their sharing is forced and the pinned counts
+/// record the measured folding; and the Kaplan-register uniforms
+/// `ah-dec-k75` and `ah-dec-k80` (each 1 shared: 4 merged orbit classes
+/// over 3 tones), while `ah-dec-k85` measured clean (4/4). All six
+/// also collapse under the old key (matching their collapsed-census
+/// entries above). Closed list: any other card
 /// with a shared tone fails the sweep, and a drift of the shared count here
 /// fails too.
-const PALETTE_COLLISIONS: [(&str, usize); 11] = [
+const PALETTE_COLLISIONS: [(&str, usize); 16] = [
     ("ah-3col-30-45-60", 1),
     ("ah-col-35-60", 1),
     ("ah-col-45-60", 1),
@@ -369,6 +400,16 @@ const PALETTE_COLLISIONS: [(&str, usize); 11] = [
     ("ah-dec-20", 1),
     ("ah-dec-72", 2),
     ("ah-dec-85", 1),
+    // The DEC-RESCUE supercell cb trio (forced folding: all three
+    // exceed the 8-slot palette; pinned shared counts measured on the
+    // rebased preview pipeline).
+    ("ah-dec-20-72", 6),
+    ("ah-dec-45-72", 6),
+    ("ah-dec-85-20", 6),
+    // Kaplan-register uniforms: k75/k80 share one tone (4 merged orbit
+    // classes over 3 tones); k85 measured clean (4/4, absent here).
+    ("ah-dec-k75", 1),
+    ("ah-dec-k80", 1),
 ];
 
 #[test]
@@ -397,6 +438,17 @@ fn shape_mode_is_injective_over_the_registry() {
                 "{}: over-capacity window's palette-slot pin drifted",
                 t.id()
             );
+            if let Some((_, shared)) = PALETTE_COLLISIONS.iter().find(|(id, _)| *id == t.id()) {
+                // Over-capacity windows listed in PALETTE_COLLISIONS: the
+                // tone sharing is forced (more classes than the 8 slots);
+                // the pinned count is the measured folding.
+                assert_eq!(
+                    classes.len() - classes.values().collect::<std::collections::BTreeSet<_>>().len(),
+                    *shared,
+                    "{}: over-capacity tone-shared class count drifted from the pinned count",
+                    t.id()
+                );
+            }
             continue;
         }
         assert!(

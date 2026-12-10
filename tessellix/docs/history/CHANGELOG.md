@@ -3391,3 +3391,73 @@ TUI SVG export sanity-checked (43 tilings, 271 tests).
   `FAST_DOCS=1 make fast-gate` exit 0 in 708 s at the original base;
   `hankin.rs` md5 `e88a7030e7ef732e19b23403420de286` frozen. Report:
   `.scratch/pane-rebuild/dec-chain/dec-rebase/REPORT.md`.
+- 2026-12-10 — **M311: AH-DEC interior-gate rescue — six girih-decagon θ-field cards: cb supercell checkerboards `ah-dec-20-72/45-72/85-20` + Kaplan-register interiors `ah-dec-k75/k80/k85` (registry 278→284, memberships 373→379, Islamic tab 59→65, suite 2942→2950 / 42 cargo-scheduled binaries).**
+  The dec-rescue batch: three cb supercell checkerboards on the 2× cmm
+  two-class supercell (cb_lattice bit-exact 2× |det| = 18.017073246471934;
+  interior entry k = 3; order swaps cb(72,20) = cb(20,72) and cb(72,45) =
+  cb(45,72) measured congruent — equal face counts/histograms, max area
+  diff 4.4e-15 / 7.1e-15, one card per geometry) plus three interior-gate
+  Kaplan-register uniforms `ah-dec-k75/k80/k85` (θe 15/10/5 via
+  `cells_for_angle_shallow`, interior k = 3; default-gate refusals pinned
+  verbatim — rim stranding / pairing incomplete at closing patch k = 3).
+  The node-3 module `families/islamic/hankin_dec_field.rs` is a 636-line
+  SUPERSET of M310's 317-line module: same four deep constructors plus
+  `cells_for_angle_shallow` and cb machinery; taken wholesale and PROVEN
+  compatible — M310's kit `tests/hankin_dec_field.rs` stays byte-identical
+  (zero diff) and re-passes 8/8 with the unchanged 480×480 byte/FNV pins
+  (123491 / 118751 / 90576 / 123228 bytes; FNV `8b2878c0cfa58692` /
+  `31dbad5a46526419` / `40d67e26a42f2abc` / `cd0b79aa00e4cfea`); M310's
+  routed comparator minima (oct-set 0.7933, rosette 0.8265, girih 0.6756)
+  remain untouched by construction. Registration placed at the END of the
+  §3 run, after M310's dec block (ah-dec-20/45/72/85) and before the §4
+  najm block, with a placement comment naming the M306-consolidated removal
+  of the old anchor `ah-oct-k80`; module declaration, register(),
+  classification arms (cb → pmm/rectangular, k → cmm/centered),
+  `lattice_tilings()` entries, census IDS and docs all moved together. All
+  six refuse delta=60 (odd-degree gate, counts 1404–1780 ±5 region),
+  recorded in `NEVER_CLEAN_60`. The old lib.rs census comment claiming the
+  cb ladder genuinely refuses at k = 3 (no checkerboard card) is corrected
+  honestly: the dec-rescue landing rescues all five through the interior
+  entry. Census re-derived from the LIVE registry at the post-M310 tip
+  `98e0b18`: built-ins 278→284, memberships 373→379, Islamic family
+  68→74, Islamic tab 59→65, §3 Hankin 44→50 full / 42→48 on-tab,
+  `NEVER_CLEAN_60` 64→70 (69 odd + 1 ray-edge, hankin-3-6-3-6), docs
+  278→284, lattice 133→139, regression pin 284, per-tab census
+  `[11,20,112,17,15,81,65,8,23,6,18,3]`, INDEX anchor `74 | 28`, scope gate
+  renamed `scope_gate_covers_exactly_the_74_islamic_ids` (fast-gate filter
+  prefix kept). Doc guards moved together (`n_docs == r.len()`, metadata
+  tokens, README/TAXONOMY/DESIGN/family totals, 74 rows / 74 links).
+  `shape_separation` re-measured: COLLAPSED 66→72 (+6), OVER_CAPACITY
+  7→10 (+3, cb trio 13/11/10), PALETTE_COLLISIONS 11→16 (+5 measured: cb
+  trio shared=6, k75/k80 shared=1, k85 clean 4/4). HONEST DEVIATION: the
+  node brief expected PALETTE +6 (17); the live measurement is +5 (16), and
+  the committed pin records the measured 16. Cross-batch distinctness vs
+  the now-registered siblings ah-dec-20/45/72/85, 6×4 matrix measured at
+  the row-284 tip: tightest k75 vs ah-dec-20 = 0.1318 (floor 0.05, 2.6×
+  margin); next lowest k80 vs ah-dec-20 = 0.2502; cb pairs 0.8508–0.9782;
+  k-uniforms vs deep registers 0.3767–0.8392; every other crossing clears
+  0.2. The kit's own 15-pair mutual matrix stays green (k75-vs-k80 0.1656
+  floor 0.05; k80-vs-k85 0.2211 floor 0.15). The stale "cross-batch not
+  computable at the build tip" commentary was replaced with the measured
+  floors. The tess-core browse fixture stays frozen at M307's 54/48/33 by
+  precedent; only the classify arms (two rescue method keys →
+  HANKIN) and the live-registry comment 68/59→74/65 moved. `hankin.rs`
+  FROZEN (md5 `e88a7030e7ef732e19b23403420de286`, zero edits); M306's five
+  retained parametric cards, M307's pane `--param` machinery and its
+  cross-doc redirects preserved. HONEST CORRECTIONS folded at integration:
+  the rebased commit body's stale pre-M306 base literals were replaced with
+  the measured deltas (built-ins 274→284 → 278→284, memberships 369→379 →
+  373→379, family 64→74 → 68→74, tab 55→65 → 59→65, COLLAPSED 63→72 →
+  66→72, PALETTE 8→16 → 11→16 (+5), OVER 4→10 → 7→10). VERIFICATION:
+  cherry-pick of `962da16` (build base 79c2c3f) onto `98e0b18` (post-M310),
+  one commit `459c907` → amended M311; module + six per-tiling docs
+  byte-identical to `962da16`; `cargo check --workspace --all-targets` 0
+  warnings; kits `hankin_dec_rescue` 8/8 (4793 s) and `hankin_dec_field`
+  8/8 (5538 s) with every byte/FNV pin exact; `tess-tilings --lib` 2183/0
+  (9803 s); census 4/0; shape_separation 4/0; `tess-core` lib 248/0 +
+  `medallion_offstate` 3/0; `tess-gui` 94/0 (93 parallel + the timing-gated
+  self-heal isolated — load-bound flake, not a regression, documented);
+  `tess-tui` 182/0 (12273 s); `FAST_DOCS=1 make fast-gate` 12/0 in 730 s;
+  suite roster 38 integration executables + 4 unit binaries = 42 targets,
+  suite arithmetic 2,942→2,950. Report:
+  `.scratch/pane-rebuild/dec-chain/dec-rescue-rebase/REPORT.md`.

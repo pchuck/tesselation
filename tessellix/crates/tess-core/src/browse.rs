@@ -366,7 +366,11 @@ pub fn islamic_section_key(card: &CardMeta) -> &'static str {
         | Some("Hankin θ-field (great-rhombitrihexagonal 4.6.12 dodecagon substrate, extended rays)")
         // The AH-DEC girih-decagon θ-field cards (hankin_dec_field:
         // extended-ray fields on the girih decagon 10.6.10 substrate).
-        | Some("Hankin θ-field (girih decagon 10.6.10 substrate, extended rays)") => HANKIN,
+        | Some("Hankin θ-field (girih decagon 10.6.10 substrate, extended rays)")
+        // The AH-DEC RESCUE cards (interior-gated shallow Kaplan
+        // uniforms and the cb supercell checkerboards): two method keys.
+        | Some("Hankin θ-field (girih decagon grid, extended rays)")
+        | Some("Hankin θ-field (girih decagon checkerboard, extended rays)") => HANKIN,
         // §4 Najm — the named najm templates (the [p,q]-substrate motif
         // variant is caught by the guard above).
         Some("Najm template") => NAJM,
@@ -1222,7 +1226,7 @@ mod tests {
     }
 
     /// The 54 islamic-family cards in the FROZEN fixture (register order;
-    /// the live registry at this tip is 68 family / 59 tab — the fixture
+    /// the live registry at this tip is 74 family / 65 tab — the fixture
     /// stays at M307's 54/48/33 by precedent), each carrying the primary
     /// tab category (Islamic for the 48 on-tab primaries;
     /// Quasiperiodic / Nonperiodic for the 6 off-tab family members) and
