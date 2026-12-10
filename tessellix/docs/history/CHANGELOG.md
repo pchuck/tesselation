@@ -3461,3 +3461,50 @@ TUI SVG export sanity-checked (43 tilings, 271 tests).
   suite roster 38 integration executables + 4 unit binaries = 42 targets,
   suite arithmetic 2,942→2,950. Report:
   `.scratch/pane-rebuild/dec-chain/dec-rescue-rebase/REPORT.md`.
+- 2026-12-10 — **M312: tess-tui test suite runtime — one shared immutable registry + scoped-thread fan-out of the two-run determinism gates (test-only; suite count unchanged 182 tests / roster 42 / suite 2,950; user time 21,525.55→10,740.71 s = 2.00×; wall 7,120.98→1,820.02 s, load-affected).**
+  The last unoptimized insurance tail. Root cost measured empirically: the
+  eager `tess_tilings::registry()` build is ~158–168 s user; ~26 lookup-only
+  test sites (thumb 17 call sites / 3 test mods, app_ui 4, main 4,
+  experimental 1) each paid a fresh build just to `.get()`/`.iter()` a few
+  cards, and the three two-run byte-identity gates ran their two independent
+  runs sequentially (the theta gates ≈ 2 × ~790 s each). Changes are
+  TEST-ONLY (`#[cfg(test)]` / test helpers in the four tess-tui src files):
+  reuse the EXISTING M304 process-level cache `export_registry()`
+  (`OnceLock<&'static Registry>`, Send+Sync) at every lookup-only site —
+  one build per test binary instead of ~26; fan out
+  `explore_two_runs_produce_identical_bytes`,
+  `theta_v2_document_is_two_run_byte_identical` and
+  `theta_cli_two_runs_produce_identical_bytes` into `std::thread::scope`
+  (2 scoped threads each, distinct output paths, each run still builds its
+  OWN FRESH registry — the cache never reaches `explore`/`run_sweep` or
+  `theta_search` internals, so the two-run contract is preserved exactly).
+  All byte/file comparisons and asserts stay on the main thread in the
+  original order; worker panics propagate through `join().expect(...)`.
+  Production paths, `export_registry()`/`SHARED_OUTCOME`, `fresh_tui`/
+  `Tui::new` fresh builds and every pin untouched. Pin proof: suite
+  **182/0** green; 9/9 `--nocapture` re-verify exit 0 (theta doc pin
+  `refined_n == 18`, len 137,591, FNV-1a-64 `0x1a807fe9b7013ece`;
+  l2-hit bounded; card-cache byte pins); assertion-macro census identical
+  (`assert!` 321 / `assert_eq!` 194 / `assert_ne!` 8 / `debug_assert!` 0
+  in main.rs); test count 182. HONEST FLOOR (documented, not hidden):
+  37 Tui-constructing tests keep fresh builds (~5,800 s user floor) because
+  `App::new` owns a non-`Clone` `Registry` (adding `Clone` is a production
+  change, out of scope), and theta/explore internal registry builds
+  (~5 per `theta_v2_document`) bypass the cache by construction and must
+  stay fresh for the determinism gates. `l2_hit` left sequential after
+  sharing (~30 s of renders, not a build hotspot). VERIFICATION:
+  `cargo check --workspace --all-targets` 0 warnings (54.55 s);
+  `tess-core --lib` 248/0 (0.92 s); `tess-tilings --lib` 2183/0
+  (2673.40 s); baseline user 21,525.55 s / wall 1:58:41 / RSS 10.33 GB →
+  after user 10,740.71 s / wall 30:20.55 / RSS 10.17 GB, same-box
+  `/usr/bin/time -v cargo test -p tess-tui`, loadavg recorded beside every
+  number (wall load-affected; user time is the cost claim). `FAST_DOCS=1
+  make fast-gate` was NOT run by the worker session (honestly recorded);
+  the full insurance at the merged tip covers it. The worker session died
+  with an infrastructure error (`ECONNREFUSED`) AFTER the verification
+  battery completed; the orchestrator finalized the report, commit message
+  and single commit from the captured evidence (the `/tmp` baseline log
+  was salvaged into `evidence/salvage-tmp/`) — no measurement was re-run
+  or invented. Suite count unchanged: 42 cargo-scheduled binaries /
+  2,950 tests (2,947 passed + 3 ignored). Report:
+  `.scratch/perf-opt/tui-runtime/REPORT.md`.

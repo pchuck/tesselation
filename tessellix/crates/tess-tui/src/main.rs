@@ -2500,24 +2500,42 @@ mod tests_explore {
         let csv_b = tmp.join(format!("tess_explore_b_{name}.csv"));
         let dir_a = tmp.join(format!("tess_explore_gallery_a_{name}"));
         let dir_b = tmp.join(format!("tess_explore_gallery_b_{name}"));
-        for (out, csv, dir) in [
-            (&json_a, &csv_a, &dir_a),
-            (&json_b, &csv_b, &dir_b),
-        ] {
-            let argv = vec![
-                "--tiling".to_string(),
-                "square".to_string(),
-                "--out".to_string(),
-                out.to_string_lossy().to_string(),
-                "--csv".to_string(),
-                csv.to_string_lossy().to_string(),
-                "--gallery".to_string(),
-                dir.to_string_lossy().to_string(),
-                "--top-k".to_string(),
-                "3".to_string(),
-            ];
-            explore(&argv).expect("explore succeeds");
-        }
+        // PERF (M312, test-only): the two independent explore runs
+        // execute concurrently in scoped threads — each builds its own
+        // FRESH registry + sweep (explore calls run_sweep directly; the
+        // M304 cache is untouched) and writes its own output files, so
+        // the two-run byte-identity contract is preserved exactly. The
+        // byte/file comparisons below stay on this thread.
+        let argv_a = vec![
+            "--tiling".to_string(),
+            "square".to_string(),
+            "--out".to_string(),
+            json_a.to_string_lossy().to_string(),
+            "--csv".to_string(),
+            csv_a.to_string_lossy().to_string(),
+            "--gallery".to_string(),
+            dir_a.to_string_lossy().to_string(),
+            "--top-k".to_string(),
+            "3".to_string(),
+        ];
+        let argv_b = vec![
+            "--tiling".to_string(),
+            "square".to_string(),
+            "--out".to_string(),
+            json_b.to_string_lossy().to_string(),
+            "--csv".to_string(),
+            csv_b.to_string_lossy().to_string(),
+            "--gallery".to_string(),
+            dir_b.to_string_lossy().to_string(),
+            "--top-k".to_string(),
+            "3".to_string(),
+        ];
+        std::thread::scope(|s| {
+            let ha = s.spawn(move || explore(&argv_a).expect("explore run A succeeds"));
+            let hb = s.spawn(move || explore(&argv_b).expect("explore run B succeeds"));
+            ha.join().expect("explore run A thread");
+            hb.join().expect("explore run B thread");
+        });
         assert_eq!(std::fs::read(&json_a).unwrap(), std::fs::read(&json_b).unwrap(), "JSON bytes");
         assert_eq!(std::fs::read(&csv_a).unwrap(), std::fs::read(&csv_b).unwrap(), "CSV bytes");
         let mut a_files: Vec<_> = std::fs::read_dir(&dir_a).unwrap().map(|e| e.unwrap().file_name()).collect();
@@ -3309,8 +3327,19 @@ mod tests_theta_contract {
         // B1 (document level): the whole-search v2 emission is a pure
         // function of the fixed probe — two full search + refinement +
         // emission passes produce the same bytes.
-        let (a, n_a) = theta_v2_document();
-        let (b, n_b) = theta_v2_document();
+        // PERF (M312, test-only): the two independent full-search passes
+        // run concurrently in scoped threads — each still builds its own
+        // FRESH registry (the M304 cache never reaches theta_search's
+        // internal `crate::registry()` calls), so the two-run byte-identity
+        // contract is preserved exactly; only this gate's wall time drops.
+        // The byte/count asserts stay on this thread, in the original order.
+        let (a, n_a, b, n_b) = std::thread::scope(|s| {
+            let ha = s.spawn(|| theta_v2_document());
+            let hb = s.spawn(|| theta_v2_document());
+            let (a, n_a) = ha.join().expect("theta run A thread");
+            let (b, n_b) = hb.join().expect("theta run B thread");
+            (a, n_a, b, n_b)
+        });
         assert_eq!(a, b, "theta v2 document two-run byte identity");
         assert_eq!(n_a, n_b, "refined row count is deterministic");
         assert!(
@@ -3327,9 +3356,18 @@ mod tests_theta_contract {
         let name = std::process::id().to_string();
         let out_a = tmp.join(format!("tess_theta_a_{name}.json"));
         let out_b = tmp.join(format!("tess_theta_b_{name}.json"));
-        for out in [&out_a, &out_b] {
-            theta(&args(&["--out", &out.to_string_lossy()])).expect("theta succeeds");
-        }
+        // PERF (M312, test-only): the two independent `theta --out` runs
+        // execute concurrently in scoped threads — each writes its own
+        // file and builds its own FRESH registry, so the CLI two-run
+        // byte-identity contract is preserved exactly.
+        let argv_a = args(&["--out", &out_a.to_string_lossy()]);
+        let argv_b = args(&["--out", &out_b.to_string_lossy()]);
+        std::thread::scope(|s| {
+            let ha = s.spawn(move || theta(&argv_a).expect("theta run A succeeds"));
+            let hb = s.spawn(move || theta(&argv_b).expect("theta run B succeeds"));
+            ha.join().expect("theta run A thread");
+            hb.join().expect("theta run B thread");
+        });
         assert_eq!(
             std::fs::read(&out_a).unwrap(),
             std::fs::read(&out_b).unwrap(),
@@ -4852,7 +4890,7 @@ mod tests_export_contract {
     /// frame's world-unit height (`20.0 / scale`).
     #[test]
     fn usage_scale_resolution_fallback_matches_doc() {
-        let registry = tess_tilings::registry();
+        let registry = crate::export_registry();
 
         // Registry-wide: the ONLY tilings with a non-1.0 declared SCALE_ID
         // default are golden-bee (3.5), golden-triangle (3.5),
@@ -5745,7 +5783,7 @@ mod tests {
         // Engine-side precondition, pinned for a loud failure: the
         // default chair view (30×20 world region, scale 1 — the export
         // default) is a uniform supertile view, every tile level > 0.
-        let registry = tess_tilings::registry();
+        let registry = crate::export_registry();
         let tiling = registry.get("chair").expect("chair registered");
         let mut params = tess_core::params::ParamSet::default_for(tiling.params());
         params.set(tess_tilings::lattice::SCALE_ID, tess_core::params::ParamValue::Float(1.0));
@@ -8044,7 +8082,7 @@ mod tests {
     /// fill census against the generator's output.
     fn dual_expected_tile_counts(tiling_id: &str) -> (usize, usize) {
         use tess_core::Tiling;
-        let registry = tess_tilings::registry();
+        let registry = crate::export_registry();
         let tiling = registry.get(tiling_id).expect("tiling registered");
         let mut params = tess_core::params::ParamSet::default_for(tiling.params());
         params.set(
@@ -8111,7 +8149,7 @@ mod tests {
         assert!(!plain.contains(r#"<g id="dual">"#), "off-state must have no dual group");
 
         // Same args through the library directly — the same plain render.
-        let registry = tess_tilings::registry();
+        let registry = crate::export_registry();
         let tiling = registry.get("tetrakis-square").expect("tetrakis-square registered");
         let mut params = tess_core::params::ParamSet::default_for(tiling.params());
         params.set(

@@ -339,7 +339,12 @@ mod tests_preview_l2 {
     //! fallback on miss.
     use super::*;
     use tess_core::previews::{render_canonical, PreviewStore, CANON_SIZE};
-    use tess_tilings::registry;
+    // PERF (M312, test-only): point the `registry` handle at the M304
+    // process-level shared cache (`export_registry`) — one immutable
+    // build per test binary instead of a fresh ~158 s
+    // `tess_tilings::registry()` per call. `&Registry` is Send+Sync
+    // (the M309 sharing method); every use here is lookup-only.
+    use crate::export_registry as registry;
 
     fn palette() -> Vec<u8> {
         tess_core::paint::PALETTE
@@ -624,7 +629,12 @@ mod tests_preview_l2 {
 mod tests {
     use super::*;
     use tess_core::ColorMode;
-    use tess_tilings::registry;
+    // PERF (M312, test-only): point the `registry` handle at the M304
+    // process-level shared cache (`export_registry`) — one immutable
+    // build per test binary instead of a fresh ~158 s
+    // `tess_tilings::registry()` per call. `&Registry` is Send+Sync
+    // (the M309 sharing method); every use here is lookup-only.
+    use crate::export_registry as registry;
 
     fn bbox_half(b: &BBox) -> (f64, f64) {
         ((b.max.x - b.min.x) / 2.0, (b.max.y - b.min.y) / 2.0)
@@ -770,7 +780,12 @@ mod tests_card_cache_pins {
     use super::*;
     use tess_core::tiling::TilingResult;
     use tess_core::{LatticeKind, TilingCategory, WallpaperGroup};
-    use tess_tilings::registry;
+    // PERF (M312, test-only): point the `registry` handle at the M304
+    // process-level shared cache (`export_registry`) — one immutable
+    // build per test binary instead of a fresh ~158 s
+    // `tess_tilings::registry()` per call. `&Registry` is Send+Sync
+    // (the M309 sharing method); every use here is lookup-only.
+    use crate::export_registry as registry;
 
     fn palette() -> Vec<u8> {
         tess_core::paint::PALETTE

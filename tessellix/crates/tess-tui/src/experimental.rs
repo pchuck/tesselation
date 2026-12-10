@@ -36,7 +36,7 @@ mod tests {
     /// (vacuous-green if a ruled drop ever empties the table).
     #[test]
     fn every_entry_tiling_is_registered() {
-        let registry = tess_tilings::registry();
+        let registry = crate::export_registry();
         for e in crate::experimental::entries() {
             assert!(
                 registry.get(e.tiling).is_some(),

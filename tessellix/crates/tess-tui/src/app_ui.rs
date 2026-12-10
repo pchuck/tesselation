@@ -1875,8 +1875,11 @@ mod tests {
 
     fn shared_tabs() -> &'static Vec<Tab> {
         SHARED_TABS.get_or_init(|| {
+            // PERF (M312, test-only): the M304 process-level shared
+            // registry (one build per test binary) instead of a fresh
+            // ~158 s build; the tabs are pure over the registry.
             browse::browse_tabs_with(
-                &tess_tilings::registry(),
+                crate::export_registry(),
                 tess_tilings::classification,
             )
         })
@@ -2038,7 +2041,8 @@ mod tests {
     /// registration or family change).
     #[test]
     fn rosette_transform_penrose_classifies_experimental_exactly_once() {
-        let registry = tess_tilings::registry();
+        // PERF (M312, test-only): M304 shared registry, not a fresh build.
+        let registry = crate::export_registry();
         let tiling = registry
             .get("rosette-transform-penrose")
             .expect("the re-homed card stays registered (249 built-ins)");
@@ -3461,7 +3465,8 @@ mod tests {
     /// the browse path's palette selection (same as the browse-grid
     /// thumbnail), and return its packed half-block rows.
     fn card_rows(tui: &Tui, mode: ColorMode, w: u32, h: u32) -> Vec<Vec<(u8, u8)>> {
-        let reg = tess_tilings::registry();
+        // PERF (M312, test-only): M304 shared registry, not a fresh build.
+        let reg = crate::export_registry();
         let t = reg.get("penrose").expect("penrose registered");
         let params = ParamSet::default_for(t.params());
         let palette256 = browse_palette256(tui, mode);
@@ -4138,7 +4143,8 @@ mod tests {
     /// plain defaults; only the pane detail renders the overrides).
     #[test]
     fn pane_thumb_params_flow_to_cache_key() {
-        let registry = tess_tilings::registry();
+        // PERF (M312, test-only): M304 shared registry, not a fresh build.
+        let registry = crate::export_registry();
         let carrier = registry.get("ah-oct-25").expect("carrier registered");
         // The overrides resolve against the carrier's self-describing
         // specs (the same kind-aware resolution as the canvas path).
