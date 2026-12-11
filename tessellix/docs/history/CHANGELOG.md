@@ -3508,3 +3508,42 @@ TUI SVG export sanity-checked (43 tilings, 271 tests).
   or invented. Suite count unchanged: 42 cargo-scheduled binaries /
   2,950 tests (2,947 passed + 3 ignored). Report:
   `.scratch/perf-opt/tui-runtime/REPORT.md`.
+- 2026-12-11 — **M313: GUI first-paint stall — lazy one-card registry seed, worker-built registry hand-off, and Arc-shared preview registries (production UI fix; registry census unchanged 284 built-ins / 379 memberships; suite 2,950→2,951 with tess-gui 94→95 tests; release map latency 44,169→396 ms ≈112×; RSS ~802→194 MB ≈4.1×; startup+worker CPU ticks ~88.8→46.6 s ≈1.9×; loadavg recorded beside every run).**
+  The reported GUI startup failure — the `tessellix` window
+  (`IsUnMapped`) for ~44 s release / >60 s debug while the main thread
+  burned CPU — was root-caused to `GuiApp::new_lazy` paying the eager
+  `tess_tilings::registry()` build on the UI thread before the first
+  frame, plus `App::new`; eframe 0.29 hides the window until
+  `post_rendering()` after the first painted frame. M312 measured that
+  eager build at ~158–168 s user in debug; the release battery measures
+  it as 37–38 s of the tab worker's registry+table lifetime. Fix:
+  `new_lazy` seeds the `App` with ONE square spec card (the full
+  registry's first card); the tab worker builds the full registry AND
+  the tab table, sending `(Registry, Vec<Tab>)`; `poll_async_work`
+  swaps on landing and carries placeholder-frame user state (viewport
+  zoom/center, color mode, search, param cursor) instead of resetting
+  through `App::new` defaults. `Registry` now derives `Clone` (Arc card
+  sharing), so the 8 preview workers clone the loaded registry instead
+  of rebuilding it ~8 times. The tab table still lands off-thread;
+  Browse keeps its existing "loading tiling index…" placeholder. New
+  unit test `lazy_registry_swap_carries_the_placeholder_frame_state`
+  pins the swap semantics with two cheap Archimedean cards (never pays
+  the eager build). HONEST TRADE: the registry+tab wall is unchanged
+  (release 37/38/37 → 37/36/37 s; debug 166 s) — it is deferred off
+  first paint, not reduced; the full grid still waits for the worker.
+  VERIFICATION: pre-fix 3-run release baseline maps 43,646–44,785 ms
+  (median 44,169), RSS 796,740–813,560 kB, CPU ticks 8,761–8,955 at
+  the tab-landing frame → post-fix 3 runs 387/396/401 ms (median 396),
+  RSS 194,080–195,236 kB, CPU ticks 4,643–4,671; debug post-fix map
+  501 ms, tab lifetime 166 s, RSS 210,376 kB, CPU ticks 20,172; loadavg
+  27.1–30.8 recorded per run; `cargo check --workspace --all-targets`
+  0 warnings; `tess-core --lib` 248/0; new GUI swap test 1/0;
+  `scripts/fast_gate.sh` 258 s wall (<5 min; core 248/0 + tess-tilings
+  fast tier 7/0). Full workspace insurance GREEN: **42 suites /
+  2,948 passed + 3 ignored = 2,951 tests / 0 failed**, every suite exit 0
+  (aggregate user time 127,970.21 s; bounded parallel pools — the first
+  pool covered 35 suites then hit the harness's 6-hour cap at 21,600 s,
+  the resumed remaining 7 finished in 24,749 s; per-suite logs and
+  `/usr/bin/time` files at `.scratch/gui-startup/`). Report:
+  `.scratch/gui-startup/REPORT.md` + `run-base-*`/`run-fix-*` battery
+  logs (programmatic only; no image evidence).

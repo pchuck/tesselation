@@ -244,7 +244,7 @@ pub struct GuiApp {
     /// running on its worker thread, `None` in the synchronous
     /// [`GuiApp::new`] / test path and once the tab list has landed
     /// (consumed by [`GuiApp::poll_async_work`]).
-    tabs_rx: Option<std::sync::mpsc::Receiver<Vec<tess_core::Tab>>>,
+    tabs_rx: Option<std::sync::mpsc::Receiver<(tess_core::Registry, Vec<tess_core::Tab>)>>,
     /// Preview jobs the worker pool is currently rasterizing, keyed
     /// exactly like [`card_textures`]. A key enters on enqueue and
     /// leaves on upload (or when a real preview-mode or card-size
@@ -1352,7 +1352,7 @@ impl GuiApp {
         // first pass, so the build runs here, before any frame. The
         // production path defers the same work to a worker thread via
         // [`GuiApp::new_lazy`] (F1: first paint in ≪ 2 s).
-        let mut this = Self::new_unloaded();
+        let mut this = Self::new_unloaded(tess_tilings::registry());
         this.apply_tabs(
             tess_core::browse_tabs_with(this.app.registry(), tess_tilings::classification),
         );
@@ -1371,18 +1371,33 @@ impl GuiApp {
     /// so without that cross-thread wake-up a landed tab list would sit
     /// unpolled behind the placeholder band.
     pub fn new_lazy(ctx: &egui::Context) -> Self {
-        let mut this = Self::new_unloaded();
+        // The seed registry is ONE cheap Archimedean card (the square
+        // spec, the full registry's first entry): enough for `App::new`
+        // and the first-frame title bar, without paying the registry
+        // build. The full registry arrives on the tab-load worker — the
+        // same frame as the tabs — and replaces the `App` via
+        // [`GuiApp::poll_async_work`].
+        let mut this = Self::new_unloaded(Self::seed_registry());
         this.start_tab_load(ctx);
         this
     }
 
-    /// The shared construction: everything except the tab list. Both
-    /// constructors build the `App` (selected tiling, the zoom label's
-    /// 100% baseline) and the full field set; the tab list is filled by
-    /// [`GuiApp::apply_tabs`] — synchronously by [`GuiApp::new`], by
-    /// the worker thread on [`GuiApp::new_lazy`]'s poll.
-    fn new_unloaded() -> Self {
-        let app = tess_core::App::new(tess_tilings::registry(), 60.0);
+    /// The production placeholder registry: the square (4⁴) spec only.
+    /// It is the first full-registry card, so `App::new`'s selected id
+    /// and zoom baseline are identical to the loaded registry's.
+    fn seed_registry() -> tess_core::Registry {
+        tess_core::Registry::new().register(tess_tilings::families::uniform::square::spec())
+    }
+
+    /// The shared construction: everything except the tab list. The
+    /// caller supplies the registry — `new()` hands the full registry,
+    /// `new_lazy()` a one-card seed. The `App` (selected tiling, the
+    /// zoom label's 100% baseline) and the full field set are built
+    /// here; the tab list is filled by [`GuiApp::apply_tabs`] —
+    /// synchronously by [`GuiApp::new`], by the worker thread on
+    /// [`GuiApp::new_lazy`]'s poll.
+    fn new_unloaded(registry: tess_core::Registry) -> Self {
+        let app = tess_core::App::new(registry, 60.0);
         // The zoom label's 100% baseline: the construction zoom (the
         // render bar has no other record of "default zoom").
         let zoom_default = app.viewport.zoom;
@@ -1475,12 +1490,17 @@ impl GuiApp {
         self.tabs = tabs;
     }
 
-    /// Start the production tab load (F1): a worker thread builds its
-    /// own registry (≈ 0.02 s, off the UI thread) and computes the
-    /// full 12-tab browse table — the ≈ 36.4 CPU-s that used to be the
-    /// whole pre-window stall. The result lands on `tabs_rx`;
-    /// [`GuiApp::poll_async_work`] consumes it on arrival. Tests never
-    /// call this (they build the tabs synchronously via `new()`).
+    /// Start the production tab load (F1): a worker thread builds the
+    /// full registry AND computes the full 12-tab browse table, then
+    /// sends both to the UI. The registry build is NOT cheap anymore:
+    /// the Hankin/θ-field family constructors run their cell engines at
+    /// registration, so the eager build costs tens of CPU-seconds (the
+    /// M275 estimate of ≈ 0.02 s predates the AH/decagon register
+    /// expansion). Building it on the UI thread was the pre-window
+    /// stall; here it is deferred alongside the ≈ 36.4 CPU-s browse
+    /// table. The result lands on `tabs_rx`; [`GuiApp::poll_async_work`]
+    /// consumes it on arrival. Tests never call this (they build the
+    /// tabs synchronously via `new()`).
     fn start_tab_load(&mut self, wake: &egui::Context) {
         let (tx, rx) = std::sync::mpsc::channel();
         let wake = wake.clone();
@@ -1493,9 +1513,9 @@ impl GuiApp {
                     tess_tilings::classification,
                     8,
                 );
-                if tx.send(tabs).is_ok() {
+                if tx.send((registry, tabs)).is_ok() {
                     // Cross-thread wake-up: the UI may be idle when the
-                    // ≈ 36 CPU-s build finishes; without this repaint
+                    // registry + tab build finishes; without this repaint
                     // request the frame that polls `tabs_rx` never comes.
                     wake.request_repaint();
                 }
@@ -1522,7 +1542,29 @@ impl GuiApp {
     fn poll_async_work(&mut self, ctx: &egui::Context) {
         if let Some(rx) = self.tabs_rx.take() {
             match rx.try_recv() {
-                Ok(tabs) => self.apply_tabs(tabs),
+                Ok((registry, tabs)) => {
+                    // Swap the one-card seed `App` for the full registry
+                    // (cheap `App::new` itself; the expensive build was
+                    // the worker's). The first full-registry card is the
+                    // same square spec the seed held, so the selected id
+                    // survives; the placeholder frame may already carry
+                    // user state (search text, browse zoom/pan, palette),
+                    // so carry the public `App` fields across explicitly
+                    // rather than resetting them with `App::new`'s
+                    // defaults. The metadata cache is keyed by (id,
+                    // params): clear it so the next frame derives it from
+                    // the full registry.
+                    let mut fresh = tess_core::App::new(registry, self.zoom_default);
+                    let selected = self.app.selected_id().to_string();
+                    fresh.select_id(&selected);
+                    fresh.viewport = self.app.viewport;
+                    fresh.color_mode = self.app.color_mode;
+                    fresh.search = self.app.search.clone();
+                    fresh.param_cursor = self.app.param_cursor;
+                    self.app = fresh;
+                    self.meta = None;
+                    self.apply_tabs(tabs);
+                }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
                     self.tabs_rx = Some(rx);
                 }
@@ -3458,7 +3500,9 @@ impl GuiApp {
     }
 
     /// Start the preview worker pool (F1): `PREVIEW_WORKERS` std
-    /// threads, each with its own registry (≈ 0.02 s), rasterizing
+    /// threads, each with a cheap clone of the loaded registry (`Arc`
+    /// card sharing — the eager registry build is paid ONCE on the
+    /// tab-load worker, not per preview thread), rasterizing
     /// previews off the UI thread and sending `(key, ColorImage)`
     /// results over the channel; [`GuiApp::poll_async_work`] uploads
     /// them in-frame. The UI thread holds the N per-worker job
@@ -3481,9 +3525,14 @@ impl GuiApp {
         // `recv` disconnects → the threads exit). Results funnel to a
         // single `res_rx` the UI thread polls in-frame.
         let (res_tx, res_rx) = std::sync::mpsc::channel::<(String, egui::ColorImage)>();
+        // Cloned from the loaded `App` registry: `Registry::Clone`
+        // shares the `Arc<dyn Tiling>` cards, so each worker's copy is
+        // cheap and no worker rebuilds the Hankin/θ-field constructors.
+        let loaded_registry = self.app.registry().clone();
         for _ in 0..PREVIEW_WORKERS {
             let (wtx, wrx) = std::sync::mpsc::channel::<PreviewJob>();
             let res_tx = res_tx.clone();
+            let registry = loaded_registry.clone();
             let wake = ctx.clone();
             // F2 phase 2: each worker shares the L2 disk store (a cheap
             // `Clone` — one `PathBuf` behind it). `None` in test builds.
@@ -3491,7 +3540,6 @@ impl GuiApp {
             std::thread::Builder::new()
                 .name("tess-preview".into())
                 .spawn(move || {
-                    let registry = tess_tilings::registry();
                     while let Ok(job) = wrx.recv() {
                         let img = run_preview_job(store.as_ref(), &registry, &job);
                         if res_tx.send((job.key, img)).is_err() {
@@ -9588,6 +9636,49 @@ mod tests {
                 e.tiling
             );
         }
+    }
+
+    /// The production registry swap (`new_lazy` → `poll_async_work`):
+    /// the one-card seed `App` is replaced by the worker's full registry
+    /// WITHOUT resetting the placeholder-frame user state (`App::new`
+    /// would reset viewport zoom/center, color mode, search and the
+    /// param cursor to defaults). Two cheap Archimedean cards stand in
+    /// for the loaded registry so the test never pays the eager build.
+    #[test]
+    fn lazy_registry_swap_carries_the_placeholder_frame_state() {
+        let mut gui = super::GuiApp::new_unloaded(super::GuiApp::seed_registry());
+        let loaded = tess_core::Registry::new()
+            .register(tess_tilings::families::uniform::square::spec())
+            .register(tess_tilings::families::uniform::hexagon::spec());
+        gui.app.viewport.zoom = 91.5;
+        gui.app.viewport.center = tess_core::Vec2::new(1.5, -2.5);
+        gui.app.color_mode = tess_core::ColorMode::Pattern;
+        gui.app.search = "carry".to_string();
+        gui.app.param_cursor = 1;
+        let tabs = tess_core::browse_tabs_with(&loaded, tess_tilings::classification);
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send((loaded, tabs)).expect("swap send");
+        gui.tabs_rx = Some(rx);
+        let ctx = egui::Context::default();
+        gui.poll_async_work(&ctx);
+        assert_eq!(gui.app.registry().len(), 2, "the loaded registry replaced the seed");
+        assert_eq!(gui.app.selected_id(), "square", "seed and full first card agree");
+        assert_eq!(gui.app.search, "carry");
+        assert_eq!(gui.app.color_mode, tess_core::ColorMode::Pattern);
+        assert_eq!(gui.app.param_cursor, 1);
+        assert_eq!(gui.app.viewport.zoom, 91.5);
+        assert_eq!(gui.app.viewport.center, tess_core::Vec2::new(1.5, -2.5));
+        assert_eq!(gui.tabs.len(), 12, "the 12-category tab table is assembled");
+        let uniform = gui
+            .tabs
+            .iter()
+            .find(|t| t.category == tess_core::TilingCategory::Uniform)
+            .expect("the Uniform tab assembles");
+        assert_eq!(
+            uniform.cards.len(),
+            2,
+            "both loaded Archimedean cards land in the Uniform tab"
+        );
     }
 
 }

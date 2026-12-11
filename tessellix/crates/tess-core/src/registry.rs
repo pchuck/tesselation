@@ -7,7 +7,7 @@ use crate::category::TilingCategory;
 use crate::tiling::Tiling;
 
 /// Collection of available tilings.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Registry {
     tilings: Vec<Arc<dyn Tiling>>,
     by_id: HashMap<&'static str, usize>,

@@ -15,13 +15,17 @@ fn main() -> eframe::Result<()> {
         Box::new(|cc| {
             cc.egui_ctx.set_visuals(egui::Visuals::dark());
             // F1 (async first paint): `new_lazy` does NOT build the
-            // 12-tab browse table before the first frame (the old
-            // synchronous `new()` burned ≈ 40.5 CPU-s — of which
-            // ≈ 36.4 was that table — before the window even mapped).
-            // The tab table lands on a worker thread and the Browse
-            // surface draws a placeholder band until it does; card
-            // previews fill progressively on the worker pool. The test
-            // path keeps `new()` (synchronous, full registry up front).
+            // eager full registry OR the 12-tab browse table before the
+            // first frame (the old synchronous path paid both — the
+            // release battery measured the registry build as ~37 s and
+            // the tab table as tens of CPU-seconds — before the window
+            // even mapped). `new_lazy` seeds the App with one square
+            // card; the worker thread builds the registry + tab table
+            // and hands them over, and the Browse surface draws a
+            // placeholder band until they land. Card previews then fill
+            // progressively on the worker pool (registries cloned, not
+            // rebuilt). The test path keeps `new()` (synchronous, full
+            // registry up front).
             Ok(Box::new(ui::GuiApp::new_lazy(&cc.egui_ctx)))
         }),
     )
