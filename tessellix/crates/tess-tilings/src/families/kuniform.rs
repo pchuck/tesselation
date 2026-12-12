@@ -10,52 +10,84 @@ use tess_core::Registry;
 use tess_core::classify::TilingClass;
 
 use crate::classify::{two_uniform, kuniform_dual};
+use crate::lattice::LatticeTiling;
 
 pub mod kuniform;
 pub mod dual;
 
-/// The family's registry slice, in within-tab order.
+/// The family's tilings — the single source of truth for the family.
+///
+/// Each entry is `(registry id, lattice-culling label, constructor)`:
+///
+/// - `register` calls every constructor in this order, so registration
+///   order is the table's order (the within-tab order the UIs render).
+///   The historical quirk is preserved: the two primaries n7/n6 are
+///   registered last, after all twenty duals.
+/// - the census derives its expected id set from column 0.
+/// - `lattice_tilings()` reproduces the global lattice-culling entries
+///   from columns 1 and 2: the label is the message key the shared
+///   `lattice_culling_tests` battery uses (the tiling id for every
+///   entry — label == id throughout this family).
+///
+/// This is the uniform `TILINGS` const-array pattern adapted for a
+/// heap-bearing value type: [`LatticeTiling`] holds a `Vec<Cell>`, so it
+/// cannot be built in a `const` context — the table stores constructor
+/// `fn` pointers (which are const values) and each consumer calls them.
+/// The previous shape listed the same ids three times (`register`,
+/// `lattice_tilings()`, census `IDS`) plus a hard-coded count; only the
+/// count remains hand-edited now (review X1). The seven M95–M108
+/// primaries (n20/n12/n19/n4/n14/n3/n15) join the lattice-culling
+/// cross-check with this table, growing the lattice class 139 → 146
+/// (review X1 follow-up).
+pub(crate) const TILINGS: &[(&str, &str, fn() -> LatticeTiling)] = &[
+    ("kuniform-p6m", "kuniform-p6m", kuniform::kuniform_p6m),
+    ("kuniform-pmm", "kuniform-pmm", kuniform::kuniform_pmm),
+    ("kuniform-n18", "kuniform-n18", kuniform::kuniform_n18),
+    ("kuniform-n9", "kuniform-n9", kuniform::kuniform_n9),
+    ("kuniform-n8", "kuniform-n8", kuniform::kuniform_n8),
+    ("kuniform-n5", "kuniform-n5", kuniform::kuniform_n5),
+    ("kuniform-n1", "kuniform-n1", kuniform::kuniform_n1),
+    ("kuniform-n13", "kuniform-n13", kuniform::kuniform_n13),
+    ("kuniform-n20", "kuniform-n20", kuniform::kuniform_n20),
+    ("kuniform-n12", "kuniform-n12", kuniform::kuniform_n12),
+    ("kuniform-n19", "kuniform-n19", kuniform::kuniform_n19),
+    ("kuniform-n4", "kuniform-n4", kuniform::kuniform_n4),
+    ("kuniform-n14", "kuniform-n14", kuniform::kuniform_n14),
+    ("kuniform-n3", "kuniform-n3", kuniform::kuniform_n3),
+    ("kuniform-n15", "kuniform-n15", kuniform::kuniform_n15),
+    ("kuniform-n2", "kuniform-n2", kuniform::kuniform_n2),
+    ("kuniform-n16", "kuniform-n16", kuniform::kuniform_n16),
+    ("kuniform-n17", "kuniform-n17", kuniform::kuniform_n17),
+    ("kuniform-dual-p6m", "kuniform-dual-p6m", dual::kuniform_dual_p6m),
+    ("kuniform-dual-n18", "kuniform-dual-n18", dual::kuniform_dual_n18),
+    ("kuniform-dual-n9", "kuniform-dual-n9", dual::kuniform_dual_n9),
+    ("kuniform-dual-n8", "kuniform-dual-n8", dual::kuniform_dual_n8),
+    ("kuniform-dual-n5", "kuniform-dual-n5", dual::kuniform_dual_n5),
+    ("kuniform-dual-n1", "kuniform-dual-n1", dual::kuniform_dual_n1),
+    ("kuniform-dual-n13", "kuniform-dual-n13", dual::kuniform_dual_n13),
+    ("kuniform-dual-n20", "kuniform-dual-n20", dual::kuniform_dual_n20),
+    ("kuniform-dual-pmm", "kuniform-dual-pmm", dual::kuniform_dual_pmm),
+    ("kuniform-dual-n12", "kuniform-dual-n12", dual::kuniform_dual_n12),
+    ("kuniform-dual-n19", "kuniform-dual-n19", dual::kuniform_dual_n19),
+    ("kuniform-dual-n2", "kuniform-dual-n2", dual::kuniform_dual_n2),
+    ("kuniform-dual-n16", "kuniform-dual-n16", dual::kuniform_dual_n16),
+    ("kuniform-dual-n4", "kuniform-dual-n4", dual::kuniform_dual_n4),
+    ("kuniform-dual-n3", "kuniform-dual-n3", dual::kuniform_dual_n3),
+    ("kuniform-dual-n14", "kuniform-dual-n14", dual::kuniform_dual_n14),
+    ("kuniform-dual-n15", "kuniform-dual-n15", dual::kuniform_dual_n15),
+    ("kuniform-dual-n7", "kuniform-dual-n7", dual::kuniform_dual_n7),
+    ("kuniform-dual-n6", "kuniform-dual-n6", dual::kuniform_dual_n6),
+    ("kuniform-dual-n17", "kuniform-dual-n17", dual::kuniform_dual_n17),
+    ("kuniform-n7", "kuniform-n7", kuniform::kuniform_n7),
+    ("kuniform-n6", "kuniform-n6", kuniform::kuniform_n6),
+];
+
+/// The family's registry slice, in within-tab order (a by-value loop
+/// over [`TILINGS`] — one source of truth).
 pub fn register(mut r: Registry) -> Registry {
-        r = r.register(kuniform::kuniform_p6m());
-        r = r.register(kuniform::kuniform_pmm());
-        r = r.register(kuniform::kuniform_n18());
-        r = r.register(kuniform::kuniform_n9());
-        r = r.register(kuniform::kuniform_n8());
-        r = r.register(kuniform::kuniform_n5());
-        r = r.register(kuniform::kuniform_n1());
-        r = r.register(kuniform::kuniform_n13());
-        r = r.register(kuniform::kuniform_n20());
-        r = r.register(kuniform::kuniform_n12());
-        r = r.register(kuniform::kuniform_n19());
-        r = r.register(kuniform::kuniform_n4());
-        r = r.register(kuniform::kuniform_n14());
-        r = r.register(kuniform::kuniform_n3());
-        r = r.register(kuniform::kuniform_n15());
-        r = r.register(kuniform::kuniform_n2());
-        r = r.register(kuniform::kuniform_n16());
-        r = r.register(kuniform::kuniform_n17());
-        r = r.register(dual::kuniform_dual_p6m());
-        r = r.register(dual::kuniform_dual_n18());
-        r = r.register(dual::kuniform_dual_n9());
-        r = r.register(dual::kuniform_dual_n8());
-        r = r.register(dual::kuniform_dual_n5());
-        r = r.register(dual::kuniform_dual_n1());
-        r = r.register(dual::kuniform_dual_n13());
-        r = r.register(dual::kuniform_dual_n20());
-        r = r.register(dual::kuniform_dual_pmm());
-        r = r.register(dual::kuniform_dual_n12());
-        r = r.register(dual::kuniform_dual_n19());
-        r = r.register(dual::kuniform_dual_n2());
-        r = r.register(dual::kuniform_dual_n16());
-        r = r.register(dual::kuniform_dual_n4());
-        r = r.register(dual::kuniform_dual_n3());
-        r = r.register(dual::kuniform_dual_n14());
-        r = r.register(dual::kuniform_dual_n15());
-        r = r.register(dual::kuniform_dual_n7());
-        r = r.register(dual::kuniform_dual_n6());
-        r = r.register(dual::kuniform_dual_n17());
-        r = r.register(kuniform::kuniform_n7());
-        r = r.register(kuniform::kuniform_n6());
+    for (_, _, make) in TILINGS {
+        r = r.register(make());
+    }
     r
 }
 
@@ -111,44 +143,11 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
 }
 
 /// This family's entries for the global lattice-culling cross-check
-/// (`lattice_culling_tests` in `lib.rs`).
+/// (`lattice_culling_tests` in `lib.rs`), derived from [`TILINGS`]
+/// (columns 1 and 2) — one source of truth.
 #[cfg(test)]
-pub(crate) fn lattice_tilings() -> Vec<(&'static str, crate::lattice::LatticeTiling)> {
-    vec![
-            ("kuniform-p6m", kuniform::kuniform_p6m()),
-            ("kuniform-pmm", kuniform::kuniform_pmm()),
-            ("kuniform-n18", kuniform::kuniform_n18()),
-            ("kuniform-n9", kuniform::kuniform_n9()),
-            ("kuniform-n8", kuniform::kuniform_n8()),
-            ("kuniform-n5", kuniform::kuniform_n5()),
-            ("kuniform-n1", kuniform::kuniform_n1()),
-            ("kuniform-n13", kuniform::kuniform_n13()),
-            ("kuniform-n2", kuniform::kuniform_n2()),
-            ("kuniform-n16", kuniform::kuniform_n16()),
-            ("kuniform-n17", kuniform::kuniform_n17()),
-            ("kuniform-n7", kuniform::kuniform_n7()),
-            ("kuniform-n6", kuniform::kuniform_n6()),
-            ("kuniform-dual-p6m", dual::kuniform_dual_p6m()),
-            ("kuniform-dual-n18", dual::kuniform_dual_n18()),
-            ("kuniform-dual-n9", dual::kuniform_dual_n9()),
-            ("kuniform-dual-n8", dual::kuniform_dual_n8()),
-            ("kuniform-dual-n5", dual::kuniform_dual_n5()),
-            ("kuniform-dual-n1", dual::kuniform_dual_n1()),
-            ("kuniform-dual-n13", dual::kuniform_dual_n13()),
-            ("kuniform-dual-n20", dual::kuniform_dual_n20()),
-            ("kuniform-dual-pmm", dual::kuniform_dual_pmm()),
-            ("kuniform-dual-n12", dual::kuniform_dual_n12()),
-            ("kuniform-dual-n19", dual::kuniform_dual_n19()),
-            ("kuniform-dual-n2", dual::kuniform_dual_n2()),
-            ("kuniform-dual-n16", dual::kuniform_dual_n16()),
-            ("kuniform-dual-n4", dual::kuniform_dual_n4()),
-            ("kuniform-dual-n3", dual::kuniform_dual_n3()),
-            ("kuniform-dual-n14", dual::kuniform_dual_n14()),
-            ("kuniform-dual-n15", dual::kuniform_dual_n15()),
-            ("kuniform-dual-n7", dual::kuniform_dual_n7()),
-            ("kuniform-dual-n6", dual::kuniform_dual_n6()),
-            ("kuniform-dual-n17", dual::kuniform_dual_n17()),
-    ]
+pub(crate) fn lattice_tilings() -> Vec<(&'static str, LatticeTiling)> {
+    TILINGS.iter().map(|(_, label, make)| (*label, make())).collect()
 }
 
 #[cfg(test)]
@@ -156,54 +155,12 @@ mod census {
     use super::*;
     use std::collections::BTreeSet;
 
-    /// The family's registry ids — by construction also its
-    /// classification arm ids. Update alongside any membership change
-    /// (this test fails on drift in either direction: a tiling
-    /// registered but not classified, or classified but not
-    /// registered).
-    const IDS: &[&str] = &[
-        "kuniform-p6m",
-        "kuniform-pmm",
-        "kuniform-n18",
-        "kuniform-n9",
-        "kuniform-n8",
-        "kuniform-n5",
-        "kuniform-n1",
-        "kuniform-n13",
-        "kuniform-n20",
-        "kuniform-n12",
-        "kuniform-n19",
-        "kuniform-n4",
-        "kuniform-n14",
-        "kuniform-n3",
-        "kuniform-n15",
-        "kuniform-n2",
-        "kuniform-n16",
-        "kuniform-n17",
-        "kuniform-n7",
-        "kuniform-n6",
-        "kuniform-dual-p6m",
-        "kuniform-dual-n18",
-        "kuniform-dual-n9",
-        "kuniform-dual-n8",
-        "kuniform-dual-n5",
-        "kuniform-dual-n1",
-        "kuniform-dual-n13",
-        "kuniform-dual-n20",
-        "kuniform-dual-pmm",
-        "kuniform-dual-n12",
-        "kuniform-dual-n19",
-        "kuniform-dual-n2",
-        "kuniform-dual-n16",
-        "kuniform-dual-n4",
-        "kuniform-dual-n3",
-        "kuniform-dual-n14",
-        "kuniform-dual-n15",
-        "kuniform-dual-n7",
-        "kuniform-dual-n6",
-        "kuniform-dual-n17",
-    ];
-
+    /// The family's registry ids, by construction also its
+    /// classification arm ids, derived from [`TILINGS`] column 0 (one
+    /// source of truth). Only the count below is hand-edited: update it
+    /// alongside any membership change. This test fails on drift in
+    /// either direction — a tiling registered but not classified, or
+    /// classified but not registered — and on a duplicated table id.
     #[test]
     fn family_census_matches() {
         let r = register(Registry::new());
@@ -212,13 +169,24 @@ mod census {
             40,
             "kuniform family census — update when adding a tiling to this family"
         );
+        let ids: Vec<&str> = TILINGS.iter().map(|(id, _, _)| *id).collect();
+        assert_eq!(
+            r.len(),
+            ids.len(),
+            "kuniform family census: register() len vs TILINGS len"
+        );
         let have: BTreeSet<&str> = r.iter().map(|t| t.id()).collect();
-        let want: BTreeSet<&str> = IDS.iter().copied().collect();
+        let want: BTreeSet<&str> = ids.iter().copied().collect();
         assert_eq!(
             have, want,
-            "kuniform family membership drift: register() vs IDS"
+            "kuniform family membership drift: register() vs TILINGS"
         );
-        for id in IDS {
+        assert_eq!(
+            want.len(),
+            ids.len(),
+            "kuniform family census: TILINGS carries a duplicated id"
+        );
+        for id in &ids {
             assert!(
                 classification(id).is_some(),
                 "{id} has no classification arm in this family"

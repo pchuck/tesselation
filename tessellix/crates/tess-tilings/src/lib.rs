@@ -3636,8 +3636,8 @@ mod lattice_culling_tests {
 
         assert_eq!(
             lattices.len(),
-            139,
-            "DESIGN.md claims \"All 139 lattice tilings\" — the lattice class enumerates {}",
+            146,
+            "DESIGN.md claims \"All 146 lattice tilings\" — the lattice class enumerates {}",
             lattices.len()
         );
         // Cross-check: the enumeration is a subset of the registry — every
