@@ -4869,7 +4869,7 @@ mod najm_tests {
         let mut a: Vec<f64> = (0..pts.len())
             .map(|i| interior_angle_deg(pts, i))
             .collect();
-        a.sort_by(|x, y| x.partial_cmp(y).unwrap());
+        a.sort_by(|x, y| x.total_cmp(y));
         a
     }
 

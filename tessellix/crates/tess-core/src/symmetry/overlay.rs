@@ -657,10 +657,9 @@ pub fn derive_overlay(
     rot_pts.sort_by(|a, b| {
         let da = (*a - rc).length();
         let db = (*b - rc).length();
-        da.partial_cmp(&db)
-            .unwrap()
-            .then_with(|| a.x.partial_cmp(&b.x).unwrap())
-            .then_with(|| a.y.partial_cmp(&b.y).unwrap())
+        da.total_cmp(&db)
+            .then_with(|| a.x.total_cmp(&b.x))
+            .then_with(|| a.y.total_cmp(&b.y))
     });
     let mut rot_kept: Vec<Vec2> = Vec::new();
     for &p in &rot_pts {
@@ -692,9 +691,10 @@ pub fn derive_overlay(
         }
     }
     emitted.sort_by(|a, b| {
-        a.0.x.partial_cmp(&b.0.x)
-            .unwrap()
-            .then_with(|| a.0.y.partial_cmp(&b.0.y).unwrap())
+        a.0
+            .x
+            .total_cmp(&b.0.x)
+            .then_with(|| a.0.y.total_cmp(&b.0.y))
             .then_with(|| a.1.cmp(&b.1))
     });
     let final_centers: Vec<RotationCenter> =
@@ -709,10 +709,9 @@ pub fn derive_overlay(
         let nb = Vec2::new(-dirs[b.0].0.y, dirs[b.0].0.x);
         let da = (a.1 - rc.dot(na)).abs();
         let db = (b.1 - rc.dot(nb)).abs();
-        da.partial_cmp(&db)
-            .unwrap()
+        da.total_cmp(&db)
             .then_with(|| a.0.cmp(&b.0))
-            .then_with(|| a.1.partial_cmp(&b.1).unwrap())
+            .then_with(|| a.1.total_cmp(&b.1))
     });
     let mut kept_lines: Vec<(usize, f64)> = Vec::new();
     for (di, s) in line_pts {
@@ -741,7 +740,7 @@ pub fn derive_overlay(
         }
         let mut sl: Vec<f64> = off_by_key.values().map(|&off| s0 + off).collect();
         sl.push(s0);
-        sl.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        sl.sort_by(|a, b| a.total_cmp(b));
         sl.dedup_by(|a, b| (*a - *b).abs() <= 1e-12);
         sl.retain(|&s2| line_segment_length(s2, n, u, region) > 1e-9 * max_edge);
         sl
@@ -761,9 +760,7 @@ pub fn derive_overlay(
             ss.sort_by(|a, b| {
                 let da = (a - sc).abs();
                 let db = (b - sc).abs();
-                da.partial_cmp(&db)
-                    .unwrap()
-                    .then_with(|| a.partial_cmp(b).unwrap())
+                da.total_cmp(&db).then_with(|| a.total_cmp(b))
             });
             let mut kept: Vec<f64> = Vec::new();
             for &s in &ss {
@@ -802,10 +799,10 @@ pub fn derive_overlay(
         xs.sort_by(|a, b| {
             let (ua, _) = dirs[a.0];
             let (ub, _) = dirs[b.0];
-            ua.x.partial_cmp(&ub.x)
-                .unwrap()
-                .then_with(|| ua.y.partial_cmp(&ub.y).unwrap())
-                .then_with(|| a.1.partial_cmp(&b.1).unwrap())
+            ua.x
+                .total_cmp(&ub.x)
+                .then_with(|| ua.y.total_cmp(&ub.y))
+                .then_with(|| a.1.total_cmp(&b.1))
         });
     };
     sort_by_dir_s(&mut mirrors_dedup);
@@ -836,10 +833,10 @@ pub fn derive_overlay(
             b.fold
                 .cmp(&a.fold)
                 .then_with(|| {
-                    (a.point - rc).length().partial_cmp(&(b.point - rc).length()).unwrap()
+                    (a.point - rc).length().total_cmp(&(b.point - rc).length())
                 })
-                .then_with(|| a.point.x.partial_cmp(&b.point.x).unwrap())
-                .then_with(|| a.point.y.partial_cmp(&b.point.y).unwrap())
+                .then_with(|| a.point.x.total_cmp(&b.point.x))
+                .then_with(|| a.point.y.total_cmp(&b.point.y))
         })
         .map(|c| c.point)
         .unwrap_or_else(|| nearest_lattice_point(rc, l1, l2, det));

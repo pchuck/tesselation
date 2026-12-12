@@ -120,7 +120,7 @@ pub fn vertex_orbits(tiles: &[Tile]) -> Vec<VertexOrbit> {
             continue; // boundary / T-junction: does not close to 2π
         }
         let mut ws = wedges;
-        ws.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+        ws.sort_by(|a, b| a.0.total_cmp(&b.0));
         // Defense: the wedges must genuinely tile the turn — no gap
         // (measured from each wedge's end to the next wedge's start,
         // cyclic) may exceed the tolerance. Overlapping wedges read as a
@@ -147,9 +147,9 @@ pub fn vertex_orbits(tiles: &[Tile]) -> Vec<VertexOrbit> {
         .into_iter()
         .map(|(figure, mut points)| {
             points.sort_by(|a, b| {
-                a.x.partial_cmp(&b.x)
-                    .unwrap()
-                    .then_with(|| a.y.partial_cmp(&b.y).unwrap())
+                a.x
+                    .total_cmp(&b.x)
+                    .then_with(|| a.y.total_cmp(&b.y))
             });
             VertexOrbit { figure, points }
         })

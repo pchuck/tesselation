@@ -666,7 +666,7 @@ pub(crate) fn delta_grid(substrate_id: &str) -> Vec<f64> {
             }
         }
     }
-    grid.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    grid.sort_by(|a, b| a.total_cmp(b));
     grid
 }
 
@@ -866,9 +866,7 @@ pub fn rank_delta_rows(rows: Vec<DeltaRow>) -> Vec<DeltaRow> {
     scored.sort_by(|a, b| {
         let sa = a.score.unwrap();
         let sb = b.score.unwrap();
-        sa.partial_cmp(&sb)
-            .unwrap()
-            .then(a.delta_deg.partial_cmp(&b.delta_deg).unwrap())
+        sa.total_cmp(&sb).then(a.delta_deg.total_cmp(&b.delta_deg))
     });
     for (i, r) in scored.iter_mut().enumerate() {
         r.rank = i + 1;
@@ -1150,9 +1148,7 @@ fn rank_theta_rows(rows: Vec<ThetaRow>) -> Vec<ThetaRow> {
     scored.sort_by(|a, b| {
         let sa = a.score.unwrap();
         let sb = b.score.unwrap();
-        sa.partial_cmp(&sb)
-            .unwrap()
-            .then(a.theta_offset_deg.partial_cmp(&b.theta_offset_deg).unwrap())
+        sa.total_cmp(&sb).then(a.theta_offset_deg.total_cmp(&b.theta_offset_deg))
     });
     for (i, r) in scored.iter_mut().enumerate() {
         r.rank = i + 1;
@@ -1853,7 +1849,7 @@ mod tests {
             "θ gating set drifted (expected exactly the two hankin motif substrates): {actual_gated:?}"
         );
         let mut actual_grid: Vec<f64> = THETA_GRID.to_vec();
-        actual_grid.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        actual_grid.sort_by(|a, b| a.total_cmp(b));
         assert_eq!(
             actual_grid,
             vec![-15.0, -10.0, -5.0, 0.0, 5.0, 10.0, 15.0],
@@ -1895,9 +1891,9 @@ mod tests {
                 rows.len()
             );
             let mut offsets: Vec<f64> = rows.iter().map(|r| r.theta_offset_deg).collect();
-            offsets.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            offsets.sort_by(|a, b| a.total_cmp(b));
             let mut grid = THETA_GRID.to_vec();
-            grid.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            grid.sort_by(|a, b| a.total_cmp(b));
             assert_eq!(offsets, grid, "{id}: θ offset multiset drifted");
             for r in &rows {
                 assert!(

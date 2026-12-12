@@ -251,11 +251,10 @@ mod tests {
             seen.sort_by(|p, q| {
                 p.0
                     .x
-                    .partial_cmp(&q.0.x)
-                    .unwrap()
-                    .then(p.0.y.partial_cmp(&q.0.y).unwrap())
-                    .then(p.1.x.partial_cmp(&q.1.x).unwrap())
-                    .then(p.1.y.partial_cmp(&q.1.y).unwrap())
+                    .total_cmp(&q.0.x)
+                    .then(p.0.y.total_cmp(&q.0.y))
+                    .then(p.1.x.total_cmp(&q.1.x))
+                    .then(p.1.y.total_cmp(&q.1.y))
             });
             seen.dedup();
             assert_eq!(seen.len(), 10, "step {k}: ten distinct chords");

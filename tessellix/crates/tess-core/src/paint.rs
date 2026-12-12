@@ -269,7 +269,7 @@ pub fn orientation_axis_deg(poly: &crate::geometry::Polygon) -> f64 {
     }
     let (&best_key, _) = totals
         .iter()
-        .max_by(|a, b| a.1.partial_cmp(b.1).unwrap())
+        .max_by(|a, b| a.1.total_cmp(b.1))
         .expect("totals non-empty");
     // key = round(degrees * 10); the documented tie-break is the higher
     // axis (BTreeMap iterates ascending, so max_by's last-maximum wins).

@@ -450,7 +450,7 @@ mod tests {
                     d.push((vs[j] - vs[i]).length());
                 }
             }
-            d.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            d.sort_by(|x, y| x.total_cmp(y));
             let (h, s) = (e * COS18, e * SIN18);
             assert!((d[0] - 2.0 * s).abs() < 1e-12, "short diag {}", d[0]);
             for x in d[1..5].iter() {

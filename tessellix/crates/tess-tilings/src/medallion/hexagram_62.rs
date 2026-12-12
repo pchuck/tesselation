@@ -413,7 +413,7 @@ mod tests {
                 (r2 - 0.25).abs() < 1e-9
             })
             .collect();
-        tip_pts.sort_by(|a, b| a[1].atan2(a[0]).partial_cmp(&b[1].atan2(b[0])).unwrap());
+        tip_pts.sort_by(|a, b| a[1].atan2(a[0]).total_cmp(&b[1].atan2(b[0])));
         let h = hull();
         let hs = vertex_sum(&h);
         let hc = [hs.0.fl() / 6.0, hs.1.fl() / 6.0];

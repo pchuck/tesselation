@@ -456,7 +456,7 @@ mod windmill_tests {
                         }
                     }
                 }
-                angles.sort_by(|u, v| u.partial_cmp(v).expect("angles are finite"));
+                angles.sort_by(|u, v| u.total_cmp(v));
                 let rem = |v: i64| v.rem_euclid(3);
                 match (rem(x), rem(y)) {
                     (0, 0) => {

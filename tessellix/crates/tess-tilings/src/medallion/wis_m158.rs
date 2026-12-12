@@ -345,8 +345,7 @@ mod tests {
             let mut sh: Vec<P4> = tips.iter().map(|p| add4(*p, s)).collect();
             sh.sort_by(|a, b| {
                 raw_angle(*a)
-                    .partial_cmp(&raw_angle(*b))
-                    .unwrap()
+                    .total_cmp(&raw_angle(*b))
                     .then(a.0.cmp(&b.0).then(a.2.cmp(&b.2)))
             });
             for st in 0..12 {

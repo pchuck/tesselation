@@ -851,7 +851,7 @@ mod pentagon14_tests {
                     (tile.poly.pts[(i + 1) % tile.poly.len()] - tile.poly.pts[i]).length()
                 })
                 .collect();
-            sides.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            sides.sort_by(|x, y| x.total_cmp(y));
             assert_eq!(sides.len(), want_sides.len(), "seed {s} vertex count");
             for (got, want) in sides.iter().zip(want_sides) {
                 assert!(
@@ -1216,7 +1216,7 @@ mod pentagon15_tests {
                     (tile.poly.pts[(i + 1) % tile.poly.len()] - tile.poly.pts[i]).length()
                 })
                 .collect();
-            sides.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            sides.sort_by(|x, y| x.total_cmp(y));
             let want = [1.0, 1.0, 1.0, c, 2.0];
             for (got, w) in sides.iter().zip(want.iter()) {
                 assert!(
@@ -1581,7 +1581,7 @@ mod pentagon9_tests {
             assert_eq!(n, 5, "cell {k} vertex count");
             // Side multiset {6, 14, 14, 14, 14}.
             let mut sides: Vec<f64> = (0..n).map(|i| side_of(&cell.poly, i)).collect();
-            sides.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            sides.sort_by(|x, y| x.total_cmp(y));
             let want = [6.0, 14.0, 14.0, 14.0, 14.0];
             for (got, w) in sides.iter().zip(want.iter()) {
                 assert!((got - w).abs() < 1e-12, "cell {k} side {got} ∉ {{6, 14}}");
@@ -1769,7 +1769,7 @@ mod pentagon9_tests {
             let mut sides: Vec<f64> = (0..tile.poly.len())
                 .map(|i| (tile.poly.pts[(i + 1) % tile.poly.len()] - tile.poly.pts[i]).length())
                 .collect();
-            sides.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            sides.sort_by(|x, y| x.total_cmp(y));
             let want = [6.0, 14.0, 14.0, 14.0, 14.0];
             for (got, w) in sides.iter().zip(want.iter()) {
                 assert!((got - w).abs() < 1e-12, "seed {s} side {got} ∉ {{6, 14}}");
@@ -2025,7 +2025,7 @@ mod pentagon11_tests {
             assert_eq!(cell.poly.len(), 5, "cell {k} vertex count");
             // Side multiset {r, 1, s, d, d}.
             let mut sides: Vec<f64> = (0..5).map(|i| side_of(&cell.poly, i)).collect();
-            sides.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            sides.sort_by(|x, y| x.total_cmp(y));
             let want = [r, 1.0, s, d, d];
             for (got, w) in sides.iter().zip(want.iter()) {
                 assert!((got - w).abs() < 1e-12, "cell {k} side {got} ∉ {{r, 1, s, d}}");
@@ -2173,7 +2173,7 @@ mod pentagon11_tests {
                     // cells are stored reversed, reading t -> 1 - t):
                     // the joints sit at c and c + a along the d-side.
                     let mut want = [1.0 / da, (1.0 + ra) / da];
-                    want.sort_by(|x, y| x.partial_cmp(y).unwrap());
+                    want.sort_by(|x, y| x.total_cmp(y));
                     let flip = [1.0 - want[1], 1.0 - want[0]];
                     let got: Vec<f64> = srt.iter().map(|b| *b as f64 / 1e9).collect();
                     let matches = |w: &[f64; 2]| {
@@ -2270,7 +2270,7 @@ mod pentagon11_tests {
                 .map(|i| (mr[(i + 1) % mr.len()] - mr[i]).rem_euclid(std::f64::consts::TAU))
                 .collect();
             gaps.retain(|g| *g > 1e-4);
-            gaps.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            gaps.sort_by(|x, y| x.total_cmp(y));
             let fig: Vec<u32> = gaps.iter().map(|g| g.to_degrees().round() as u32).collect();
             assert_eq!(fig.len(), 3, "vertex {pt:?}: unexpected figure {fig:?}");
             assert_eq!(fig.iter().sum::<u32>(), 360, "vertex {pt:?} figure {fig:?}");
@@ -2484,7 +2484,7 @@ mod pentagon11_tests {
             let mut sides: Vec<f64> = (0..tile.poly.len())
                 .map(|i| (tile.poly.pts[(i + 1) % tile.poly.len()] - tile.poly.pts[i]).length())
                 .collect();
-            sides.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            sides.sort_by(|x, y| x.total_cmp(y));
             let want = [r, 1.0, s, d, d];
             for (got, w) in sides.iter().zip(want.iter()) {
                 assert!((got - w).abs() < 1e-12, "seed {sd} side {got} ∉ {{a, c, b, d}}");
@@ -2630,7 +2630,7 @@ mod pentagon12_tests {
             assert_eq!(cell.poly.len(), 5, "cell {k} vertex count");
             // Side multiset {1, 1, 1, √3, 2}.
             let mut sides: Vec<f64> = (0..5).map(|i| side_of(&cell.poly, i)).collect();
-            sides.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            sides.sort_by(|x, y| x.total_cmp(y));
             let want = [1.0, 1.0, 1.0, b, d];
             for (got, w) in sides.iter().zip(want.iter()) {
                 assert!((got - w).abs() < 1e-12, "cell {k} side {got} ∉ {{1, 1, 1, √3, 2}}");
@@ -2868,7 +2868,7 @@ mod pentagon12_tests {
                 .map(|i| (mr[(i + 1) % mr.len()] - mr[i]).rem_euclid(std::f64::consts::TAU))
                 .collect();
             gaps.retain(|g| *g > 1e-4);
-            gaps.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            gaps.sort_by(|x, y| x.total_cmp(y));
             let fig: Vec<u32> = gaps.iter().map(|g| g.to_degrees().round() as u32).collect();
             assert_eq!(fig.len(), 3, "vertex {pt:?}: unexpected figure {fig:?}");
             assert_eq!(fig.iter().sum::<u32>(), 360, "vertex {pt:?} figure {fig:?}");
@@ -3100,7 +3100,7 @@ mod pentagon12_tests {
             let mut sides: Vec<f64> = (0..tile.poly.len())
                 .map(|i| (tile.poly.pts[(i + 1) % tile.poly.len()] - tile.poly.pts[i]).length())
                 .collect();
-            sides.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            sides.sort_by(|x, y| x.total_cmp(y));
             let want = [1.0, 1.0, 1.0, b, d];
             for (got, w) in sides.iter().zip(want.iter()) {
                 assert!((got - w).abs() < 1e-12, "seed {sd} side {got} ∉ {{1, 1, 1, √3, 2}}");
@@ -3253,7 +3253,7 @@ mod pentagon10_tests {
             assert_eq!(cell.poly.len(), 5, "cell {k} vertex count");
             // Side multiset {1, 1, √2, 2, 2}.
             let mut sides: Vec<f64> = (0..5).map(|i| side_of(&cell.poly, i)).collect();
-            sides.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            sides.sort_by(|x, y| x.total_cmp(y));
             let want = [1.0, 1.0, f64::sqrt(2.0), 2.0, 2.0];
             for (got, w) in sides.iter().zip(want.iter()) {
                 assert!((got - w).abs() < 1e-12, "cell {k} side {got} ∉ {{1, 1, √2, 2, 2}}");
@@ -3500,7 +3500,7 @@ mod pentagon10_tests {
                 .map(|i| (mr[(i + 1) % mr.len()] - mr[i]).rem_euclid(std::f64::consts::TAU))
                 .collect();
             gaps.retain(|g| *g > 1e-4);
-            gaps.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            gaps.sort_by(|x, y| x.total_cmp(y));
             let fig: Vec<u32> = gaps.iter().map(|g| g.to_degrees().round() as u32).collect();
             assert!((3..=4).contains(&fig.len()), "vertex {pt:?}: unexpected figure {fig:?}");
             assert_eq!(fig.iter().sum::<u32>(), 360, "vertex {pt:?} figure {fig:?}");
@@ -3730,7 +3730,7 @@ mod pentagon10_tests {
             let mut sides: Vec<f64> = (0..tile.poly.len())
                 .map(|i| (tile.poly.pts[(i + 1) % tile.poly.len()] - tile.poly.pts[i]).length())
                 .collect();
-            sides.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            sides.sort_by(|x, y| x.total_cmp(y));
             let want = [1.0, 1.0, f64::sqrt(2.0), 2.0, 2.0];
             for (got, w) in sides.iter().zip(want.iter()) {
                 assert!(
@@ -4131,7 +4131,7 @@ mod pentagon1_tests {
                 .map(|i| (mr[(i + 1) % mr.len()] - mr[i]).rem_euclid(std::f64::consts::TAU))
                 .collect();
             gaps.retain(|g| *g > 1e-4);
-            gaps.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            gaps.sort_by(|x, y| x.total_cmp(y));
             let fig: Vec<u32> = gaps.iter().map(|g| g.to_degrees().round() as u32).collect();
             assert!(figs.contains(&fig), "unexpected vertex figure {fig:?} at {pt:?}");
             assert_eq!(fig.iter().sum::<u32>(), 360, "vertex {pt:?} figure {fig:?}");
@@ -4476,7 +4476,7 @@ mod pentagon1_tests {
             let mut sides: Vec<f64> = (0..tile.poly.len())
                 .map(|i| (tile.poly.pts[(i + 1) % tile.poly.len()] - tile.poly.pts[i]).length())
                 .collect();
-            sides.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            sides.sort_by(|x, y| x.total_cmp(y));
             let want = [1.0, 1.0, 2.0, 2.0, 2.0 * s3()];
             for (got, w) in sides.iter().zip(want.iter()) {
                 assert!((got - w).abs() < 1e-12, "side {got} ∉ {{1, 1, 2, 2, 2√3}}");
@@ -4843,7 +4843,7 @@ mod pentagon3_tests {
                 .map(|i| (mr[(i + 1) % mr.len()] - mr[i]).rem_euclid(std::f64::consts::TAU))
                 .collect();
             gaps.retain(|g| *g > 1e-4);
-            gaps.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            gaps.sort_by(|x, y| x.total_cmp(y));
             let fig: Vec<u32> = gaps.iter().map(|g| g.to_degrees().round() as u32).collect();
             assert_eq!(fig.len(), 3, "vertex {pt:?}: unexpected figure {fig:?}");
             assert_eq!(fig.iter().sum::<u32>(), 360, "vertex {pt:?} figure {fig:?}");
@@ -5011,7 +5011,7 @@ mod pentagon3_tests {
             let mut sides: Vec<f64> = (0..tile.poly.len())
                 .map(|i| (tile.poly.pts[(i + 1) % tile.poly.len()] - tile.poly.pts[i]).length())
                 .collect();
-            sides.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            sides.sort_by(|x, y| x.total_cmp(y));
             let want = [1.0, 2.0, 2.0, 3.0, 4.0];
             for (got, w) in sides.iter().zip(want.iter()) {
                 assert!((got - w).abs() < 1e-12, "side {got} ∉ {{1, 2, 2, 3, 4}}");
@@ -5426,7 +5426,7 @@ mod pentagon2_tests {
                 .map(|i| (mr[(i + 1) % mr.len()] - mr[i]).rem_euclid(std::f64::consts::TAU))
                 .collect();
             gaps.retain(|g| *g > 1e-4);
-            gaps.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            gaps.sort_by(|x, y| x.total_cmp(y));
             let fig: Vec<u32> = gaps.iter().map(|g| g.to_degrees().round() as u32).collect();
             assert!(
                 fig.len() == 3 || fig.len() == 4,
@@ -5669,7 +5669,7 @@ mod pentagon2_tests {
             let mut sides: Vec<f64> = (0..tile.poly.len())
                 .map(|i| (tile.poly.pts[(i + 1) % tile.poly.len()] - tile.poly.pts[i]).length())
                 .collect();
-            sides.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            sides.sort_by(|x, y| x.total_cmp(y));
             let want = [0.5, 0.5, 1.0, s, s];
             for (got, w) in sides.iter().zip(want.iter()) {
                 assert!((got - w).abs() < 1e-12, "side {got} not in the prototile side multiset");
@@ -5862,7 +5862,7 @@ mod pentagon7_tests {
             assert_eq!(cell.poly.len(), 5, "cell {k} vertex count");
             // Side multiset {1/2, 1/2, 1/2, 1/2, a}.
             let mut sides: Vec<f64> = (0..5).map(|i| side_of(&cell.poly, i)).collect();
-            sides.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            sides.sort_by(|x, y| x.total_cmp(y));
             let want = [0.5, 0.5, 0.5, 0.5, a4];
             for (got, w) in sides.iter().zip(want.iter()) {
                 assert!(
@@ -6088,7 +6088,7 @@ mod pentagon7_tests {
                 .map(|i| (mr[(i + 1) % mr.len()] - mr[i]).rem_euclid(std::f64::consts::TAU))
                 .collect();
             gaps.retain(|g| *g > 1e-4);
-            gaps.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            gaps.sort_by(|x, y| x.total_cmp(y));
             let fig: Vec<u32> = gaps.iter().map(|g| g.to_degrees().round() as u32).collect();
             assert_eq!(fig.iter().sum::<u32>(), 360, "vertex {pt:?} figure {fig:?}");
             match fig.len() {
@@ -6556,7 +6556,7 @@ mod pentagon7_tests {
             let mut sides: Vec<f64> = (0..tile.poly.len())
                 .map(|i| (tile.poly.pts[(i + 1) % tile.poly.len()] - tile.poly.pts[i]).length())
                 .collect();
-            sides.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            sides.sort_by(|x, y| x.total_cmp(y));
             let want = [0.5, 0.5, 0.5, 0.5, a4];
             for (got, w) in sides.iter().zip(want.iter()) {
                 assert!(
@@ -6850,7 +6850,7 @@ mod pentagon8_tests {
             assert_eq!(cell.poly.len(), 5, "cell {k} vertex count");
             // Side multiset {14, 14, 14, 14, 6√7}.
             let mut sides: Vec<f64> = (0..5).map(|i| side_of(&cell.poly, i)).collect();
-            sides.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            sides.sort_by(|x, y| x.total_cmp(y));
             let want = [14.0, 14.0, 14.0, 14.0, 6.0 * 7.0f64.sqrt()];
             for (got, w) in sides.iter().zip(want.iter()) {
                 assert!(
@@ -7495,7 +7495,7 @@ mod pentagon8_tests {
                     (tile.poly.pts[(i + 1) % tile.poly.len()] - tile.poly.pts[i]).length()
                 })
                 .collect();
-            sides.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            sides.sort_by(|x, y| x.total_cmp(y));
             let want = [14.0, 14.0, 14.0, 14.0, 6.0 * 7.0f64.sqrt()];
             for (got, w) in sides.iter().zip(want.iter()) {
                 assert!(
@@ -8410,7 +8410,7 @@ mod pentagon6_tests {
                     (tile.poly.pts[(i + 1) % tile.poly.len()] - tile.poly.pts[i]).length()
                 })
                 .collect();
-            sides.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            sides.sort_by(|x, y| x.total_cmp(y));
             let want = [1.0, 1.0, 1.0, 2.0, 2.0];
             for (got, w) in sides.iter().zip(want.iter()) {
                 assert!(

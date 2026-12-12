@@ -818,7 +818,7 @@ mod a3_exact {
     /// separated (the float key is safe iff the values are > 1e-9 apart).
     fn zsort(xs: Vec<ZP>) -> Vec<ZP> {
         let mut out = xs;
-        out.sort_by(|a, b| zval(*a).partial_cmp(&zval(*b)).unwrap());
+        out.sort_by(|a, b| zval(*a).total_cmp(&zval(*b)));
         out.dedup();
         for i in 0..out.len().saturating_sub(1) {
             let (a, b) = (out[i], out[i + 1]);
@@ -1155,9 +1155,8 @@ mod a3_exact {
         let mut out = out;
         out.sort_by(|p, q| {
             zval(p.0)
-                .partial_cmp(&zval(q.0))
-                .unwrap()
-                .then_with(|| zval(p.1).partial_cmp(&zval(q.1)).unwrap())
+                .total_cmp(&zval(q.0))
+                .then_with(|| zval(p.1).total_cmp(&zval(q.1)))
         });
         out.dedup();
         out
@@ -1299,9 +1298,8 @@ mod a3_exact {
         let mut v: Vec<(ZP, ZP)> = tj.to_vec();
         v.sort_by(|p, q| {
             zval(p.0)
-                .partial_cmp(&zval(q.0))
-                .unwrap()
-                .then_with(|| zval(p.1).partial_cmp(&zval(q.1)).unwrap())
+                .total_cmp(&zval(q.0))
+                .then_with(|| zval(p.1).total_cmp(&zval(q.1)))
         });
         v
     }

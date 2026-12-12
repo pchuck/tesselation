@@ -717,7 +717,7 @@ mod tests {
                     y[i] += M[j][i] as f64 * x[j];
                 }
             }
-            let m = *y.iter().max_by(|a, b| a.partial_cmp(b).unwrap()).unwrap();
+            let m = *y.iter().max_by(|a, b| a.total_cmp(b)).unwrap();
             lambda = m;
             for i in 0..8 {
                 x[i] = y[i] / m;

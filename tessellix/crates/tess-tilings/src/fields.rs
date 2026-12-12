@@ -2018,7 +2018,7 @@ mod tests {
             );
         }
         let mut fl: Vec<[i64; D]> = battery.to_vec();
-        fl.sort_by(|a, b| fval(*a).partial_cmp(&fval(*b)).unwrap());
+        fl.sort_by(|a, b| fval(*a).total_cmp(&fval(*b)));
         for w in fl.windows(2) {
             assert!(fval(w[0]) < fval(w[1]), "float collision in battery");
         }

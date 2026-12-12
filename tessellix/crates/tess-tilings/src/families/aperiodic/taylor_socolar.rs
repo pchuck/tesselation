@@ -2759,8 +2759,7 @@ mod tests {
                 let (x1, y1) = pos[a];
                 let (x2, y2) = pos[b];
                 f64::atan2(y1 - y0, x1 - x0)
-                    .partial_cmp(&f64::atan2(y2 - y0, x2 - x0))
-                    .unwrap()
+                    .total_cmp(&f64::atan2(y2 - y0, x2 - x0))
             });
             out.insert(w, ns);
         }

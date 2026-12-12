@@ -621,9 +621,8 @@ fn rank_contact_rows(mut rows: Vec<ContactRow>) -> Vec<ContactRow> {
         let b = &rows[ib];
         a.score
             .unwrap()
-            .partial_cmp(&b.score.unwrap())
-            .unwrap()
-            .then(a.delta_deg.partial_cmp(&b.delta_deg).unwrap())
+            .total_cmp(&b.score.unwrap())
+            .then(a.delta_deg.total_cmp(&b.delta_deg))
     });
     let ordered: Vec<ContactRow> = scored
         .iter()
@@ -818,10 +817,9 @@ fn rank_two_point_rows(mut rows: Vec<TwoPointRow>) -> Vec<TwoPointRow> {
         let b = &rows[ib];
         a.score
             .unwrap()
-            .partial_cmp(&b.score.unwrap())
-            .unwrap()
-            .then(a.theta_e_deg.partial_cmp(&b.theta_e_deg).unwrap())
-            .then(a.delta_frac.partial_cmp(&b.delta_frac).unwrap())
+            .total_cmp(&b.score.unwrap())
+            .then(a.theta_e_deg.total_cmp(&b.theta_e_deg))
+            .then(a.delta_frac.total_cmp(&b.delta_frac))
     });
     rows = scored
         .iter()
@@ -1085,6 +1083,17 @@ fn motif_spec(motifs: &[Option<crate::families::islamic::hankin_motifs::Motif>])
         .join(" | ")
 }
 
+/// Lexicographic total order over fixed-length float tuples.
+fn total_cmp_f64_slices(a: &[f64], b: &[f64]) -> std::cmp::Ordering {
+    for (x, y) in a.iter().zip(b) {
+        let c = x.total_cmp(y);
+        if c != std::cmp::Ordering::Equal {
+            return c;
+        }
+    }
+    a.len().cmp(&b.len())
+}
+
 #[cfg(feature = "islamic")]
 fn rank_motif_rows(mut rows: Vec<MotifThetaRow>) -> Vec<MotifThetaRow> {
     let mut scored: Vec<usize> = rows
@@ -1098,9 +1107,8 @@ fn rank_motif_rows(mut rows: Vec<MotifThetaRow>) -> Vec<MotifThetaRow> {
         let b = &rows[ib];
         a.score
             .unwrap()
-            .partial_cmp(&b.score.unwrap())
-            .unwrap()
-            .then(a.offsets.partial_cmp(&b.offsets).unwrap())
+            .total_cmp(&b.score.unwrap())
+            .then_with(|| total_cmp_f64_slices(&a.offsets, &b.offsets))
     });
     rows = scored
         .iter()
@@ -1681,7 +1689,7 @@ fn distinct_ids_contact(rows: &[ContactRow]) -> Vec<String> {
 /// row-generation order the ranking fn then re-sorts).
 fn grid_order_contact<'a>(rows: &'a [ContactRow], id: &str) -> Vec<&'a ContactRow> {
     let mut v: Vec<&'a ContactRow> = rows.iter().filter(|r| r.substrate_id == id).collect();
-    v.sort_by(|a, b| a.delta_deg.partial_cmp(&b.delta_deg).unwrap());
+    v.sort_by(|a, b| a.delta_deg.total_cmp(&b.delta_deg));
     v
 }
 
@@ -1736,9 +1744,8 @@ fn grid_order_two_point<'a>(rows: &'a [TwoPointRow], id: &str) -> Vec<&'a TwoPoi
     let mut v: Vec<&'a TwoPointRow> = rows.iter().filter(|r| r.substrate_id == id).collect();
     v.sort_by(|a, b| {
         a.theta_e_deg
-            .partial_cmp(&b.theta_e_deg)
-            .unwrap()
-            .then(a.delta_frac.partial_cmp(&b.delta_frac).unwrap())
+            .total_cmp(&b.theta_e_deg)
+            .then(a.delta_frac.total_cmp(&b.delta_frac))
     });
     v
 }
@@ -1801,7 +1808,7 @@ fn refine_two_point_axis(substrate_id: &str, targets: &[&TwoPointRow]) -> Vec<Re
 #[cfg(feature = "islamic")]
 fn grid_order_motif<'a>(rows: &'a [MotifThetaRow], id: &str) -> Vec<&'a MotifThetaRow> {
     let mut v: Vec<&'a MotifThetaRow> = rows.iter().filter(|r| r.substrate_id == id).collect();
-    v.sort_by(|a, b| a.offsets.partial_cmp(&b.offsets).unwrap());
+    v.sort_by(|a, b| total_cmp_f64_slices(&a.offsets, &b.offsets));
     v
 }
 

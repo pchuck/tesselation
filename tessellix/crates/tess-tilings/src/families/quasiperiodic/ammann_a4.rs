@@ -769,19 +769,16 @@ mod a4_exact {
     fn zval(x: ZP) -> f64 {
         x.0 as f64 + x.1 as f64 * SQRT_2
     }
-    /// Total order on Z[√2] by real value (f64 is not `Ord`; the values
-    /// used here are finite and well-separated, so `partial_cmp` is total).
+    /// Total order on Z[√2] by real value, using Rust's total `f64` order.
     fn zcmp(a: &&ZP, b: &&ZP) -> std::cmp::Ordering {
-        zval(**a)
-            .partial_cmp(&zval(**b))
-            .unwrap_or(std::cmp::Ordering::Equal)
+        zval(**a).total_cmp(&zval(**b))
     }
     /// Sort and dedupe Z[√2] values (the certificate built its grids from
     /// sets); assert all distinct and float-gap-separated (the float key is
     /// safe iff all values are > 1e-9 apart).
     fn zsort(xs: Vec<ZP>) -> Vec<ZP> {
         let mut out = xs;
-        out.sort_by(|a, b| zval(*a).partial_cmp(&zval(*b)).unwrap());
+        out.sort_by(|a, b| zval(*a).total_cmp(&zval(*b)));
         out.dedup();
         for i in 0..out.len().saturating_sub(1) {
             let (a, b) = (out[i], out[i + 1]);
@@ -1938,9 +1935,9 @@ mod a4_exact {
             let mut out = v.to_vec();
             out.sort_by(|a, b| {
                 a.0.cmp(&b.0)
-                    .then_with(|| zval(a.1).partial_cmp(&zval(b.1)).unwrap())
-                    .then_with(|| zval(a.2).partial_cmp(&zval(b.2)).unwrap())
-                    .then_with(|| zval(a.3).partial_cmp(&zval(b.3)).unwrap())
+                    .then_with(|| zval(a.1).total_cmp(&zval(b.1)))
+                    .then_with(|| zval(a.2).total_cmp(&zval(b.2)))
+                    .then_with(|| zval(a.3).total_cmp(&zval(b.3)))
             });
             out
         }

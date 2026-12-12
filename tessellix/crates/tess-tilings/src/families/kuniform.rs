@@ -338,7 +338,7 @@ mod kuniform_tests {
         // side-count sequence) of one interior vertex.
         let figure_of = |secs: &[Sector]| -> String {
             let mut s: Vec<Sector> = secs.to_vec();
-            s.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+            s.sort_by(|a, b| a.0.total_cmp(&b.0));
             // Sectors of an interior vertex tile the 360 degrees:
             // walk them CCW from the smallest start angle.
             let mut cur = s[0].0;

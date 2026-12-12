@@ -1248,8 +1248,7 @@ fn face_traversal(m: &WallMap) -> (Vec<(Vec<usize>, f64)>, bool) {
             o.sort_by(|&a, &b| {
                 let p = m.pts[v];
                 fa(m.pts[a].y - p.y, m.pts[a].x - p.x)
-                    .partial_cmp(&fa(m.pts[b].y - p.y, m.pts[b].x - p.x))
-                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .total_cmp(&fa(m.pts[b].y - p.y, m.pts[b].x - p.x))
             });
             o
         })
