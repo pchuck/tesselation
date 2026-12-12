@@ -177,8 +177,12 @@ the commit-message body; the orchestrator writes the final
 **Integration checklist** (orchestrator, per landing):
 
 1. Scope check: `git diff --stat` shows only owned files.
-2. `cargo check --workspace` zero warnings; `cargo test --workspace`
-   green.
+2. `cargo check --workspace` zero warnings; **targeted suites/guards
+   green before the commit**. The full-workspace suite runs
+   **asynchronously after the landing** as a bounded parallel pool at the
+   merged tip; failures are backed out or repaired in follow-ups — never
+   block a tiny iteration on hours of full-suite wall time (user
+   directive 2026-12-11).
 3. Guards green (`family_docs_match_registrations`,
    `tiling_docs_match_registry`, `readme_matches_registry`,
    `registry_groups_are_complete_and_canonically_ordered`); add the
@@ -188,6 +192,12 @@ the commit-message body; the orchestrator writes the final
    annotation, CHANGELOG append.
 5. Assign `M<n>` and land **one commit per tiling** with the
    shared-file updates folded in — the M-commit is the unit of history.
+6. **Impact-scoped verification:** declare the touched module's test
+   surface and run only that. `scripts/impacted_tests.sh` derives the
+   commands from the changed paths (module prefix or integration binary);
+   cross-cutting census/doc guards run only when registry/docs move. The
+   whole-workspace suite is the asynchronous merged-tip insurance pool,
+   not an iteration gate.
 
 **Seeds:** main/largest tile = 0, other classes 1, 2, …; "pattern" color
 = `seed % 8`, "proto" = `proto % 8` (8-color palette in
