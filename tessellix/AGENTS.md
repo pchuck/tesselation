@@ -13,6 +13,17 @@ discipline — live in the repo-root `AGENTS.md`.
 ```sh
 cargo test --workspace        # full suite (~2.7k tests; tens of minutes on the shared dev box — run it in the background); must stay green
 cargo test -p tess-tilings <test_name>   # single test
+cargo test -p tess-tilings --test perf_guard
+                                         # T-5 per-family generate-latency guard:
+                                         # ON-DEMAND SLOW LANE, deliberately NOT in
+                                         # scripts/fast_gate.sh — the islamic family's
+                                         # register() alone is ~2 min CPU and latency
+                                         # numbers are contention-sensitive (PERFAUDIT.md
+                                         # §A.4). Run (via scripts/build_slot.sh) before
+                                         # landing perf-sensitive changes: GUI frame
+                                         # path, generator core, lattice culling.
+                                         # Re-baselining table (no assertion):
+                                         #   cargo test -p tess-tilings --test perf_guard -- --ignored --nocapture
 cargo check --workspace --all-targets  # convention: ZERO warnings, test targets included (enforced on every commit)
 
 cargo run -p tess-tui         # TUI — needs a REAL terminal (raw mode); do not run headless in scripts
