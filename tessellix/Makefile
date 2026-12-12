@@ -5,10 +5,13 @@
 # See README.md (usage) and AGENTS.md (conventions) for details.
 
 CARGO ?= cargo
-# Fleet builds: scripts/build_slot.sh takes one of BUILD_SLOTS flock slots and
-# enables sccache (CARGO_INCREMENTAL=0). See AGENTS.md "Build admission
-# control". Workers prefix every compile command with it.
+# Fleet builds: the compile-heavy targets below (build, check, check-no-features,
+# clippy, test, test-family, test-one) take a slot via
+# scripts/build_slot.sh — one of BUILD_SLOTS flock slots, sccache enabled
+# (CARGO_INCREMENTAL=0). See AGENTS.md "Build admission control". Run/
+# interactive targets (gui, tui, list, export) stay unwrapped.
 BUILD_SLOTS ?= 4
+SLOT_BUILD ?= scripts/build_slot.sh $(CARGO)
 
 # Export defaults (see `make list` for tiling ids).
 TILING ?= truncated-hexagonal
@@ -28,19 +31,20 @@ help: ## list available targets
 		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
 
 build: ## debug build of all crates
-	$(CARGO) build
+	$(SLOT_BUILD) build
 
+# orchestrator-only per M331 / AGENTS.md: workers must not run release builds
 release: ## optimized build (opt-level 2)
 	$(CARGO) build --release
 
 check: ## repo bar: cargo check --workspace --all-targets, must stay warning-free
-	$(CARGO) check --workspace --all-targets
+	$(SLOT_BUILD) check --workspace --all-targets
 
 check-no-features: ## build tess-tilings with every feature off (gating hygiene)
-	$(CARGO) check -p tess-tilings --no-default-features
+	$(SLOT_BUILD) check -p tess-tilings --no-default-features
 
 clippy: ## stricter lint bar: zero warnings across all targets
-	$(CARGO) clippy --workspace --all-targets
+	$(SLOT_BUILD) clippy --workspace --all-targets
 
 fmt: ## format (advisory; compact data tables are hand-tuned)
 	$(CARGO) fmt
@@ -49,18 +53,18 @@ fmt-check: ## show what fmt would change (no edits)
 	$(CARGO) fmt --check
 
 test: ## full suite (~2.7k tests, tens of minutes) — must stay green
-	$(CARGO) test --workspace
+	$(SLOT_BUILD) test --workspace
 
 fast-gate: ## <5 min merge-cycle smoke (NOT insurance); FAST_FAMILY=<kit> for family smoke
 	scripts/fast_gate.sh $(FAST_FAMILY)
 
 test-family: ## per-family integration suite (FAST_FAMILY=<kit name>)
 	@test -n "$(FAST_FAMILY)" || { echo "usage: make test-family FAST_FAMILY=<kit>"; exit 1; }
-	$(CARGO) test -p tess-tilings --test $(FAST_FAMILY)
+	$(SLOT_BUILD) test -p tess-tilings --test $(FAST_FAMILY)
 
 test-one: ## run tests matching a name: make test-one T=square_covers_region
 	@test -n "$(T)" || { echo "usage: make test-one T=<test name>"; exit 1; }
-	$(CARGO) test --workspace $(T)
+	$(SLOT_BUILD) test --workspace $(T)
 
 gui: ## desktop GUI (egui window) — needs a display
 	$(CARGO) run -p tess-gui
