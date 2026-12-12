@@ -255,3 +255,116 @@ pub trait Tiling: Send + Sync {
 
 // Re-export for convenience in trait signature.
 use crate::params::ParamSpec;
+
+/// Guard for the trait-surface policy recorded in `AGENTS.md` §Architecture
+/// ("Trait-surface policy") and `docs/DESIGN.md` §"Overlay/render surface:
+/// outside the `Tiling` trait" (REVIEW E3, decided 2026-12-12).
+///
+/// The core trait stays at **generate + metadata** plus exactly four
+/// documented **legacy carve-outs**; a new overlay/render feature registers
+/// an id-keyed row in `medallion_layer_specs`
+/// (`tess-tilings/src/medallion/weave.rs`) or a dedicated `OverlayTiling`
+/// sub-trait, never a fifth core-trait method. The guard scans this source
+/// file at test time so trait drift fails with the policy named — no
+/// reflection, no registry construction.
+#[cfg(test)]
+mod trait_surface_policy {
+    /// Generate + metadata methods — the sealed core surface.
+    const CORE_SURFACE: &[&str] = &[
+        "id",
+        "name",
+        "description",
+        "category",
+        "secondary_categories",
+        "declared_symmetry",
+        "lattice_basis",
+        "params",
+        "default_color_mode",
+        "default_view_center",
+        "generate",
+    ];
+
+    /// The four medallion/overlay hooks retained as documented carve-outs.
+    /// Each is default-empty and already implemented across in-family
+    /// modules; they are not moved in this pass.
+    const LEGACY_OVERLAY_HOOKS: &[&str] =
+        &["suppressed_seeds", "extra_walls", "tile_marks", "prototile_insets"];
+
+    /// The trait header the scan anchors on.
+    const TRAIT_HEADER: &str = "pub trait Tiling: Send + Sync {";
+
+    /// Extract every method name declared in the trait body: lines beginning
+    /// (after indentation) with `fn ` up to the first column-0 closing brace.
+    fn declared_methods(source: &str) -> Vec<String> {
+        let header_at = source.find(TRAIT_HEADER).unwrap_or_else(|| {
+            panic!(
+                "Tiling trait-surface policy: trait header {TRAIT_HEADER:?} not found in \
+                 tess-core/src/tiling.rs — the scan cannot run"
+            )
+        });
+        let mut methods = Vec::new();
+        for line in source[header_at + TRAIT_HEADER.len()..].lines() {
+            if line == "}" {
+                break;
+            }
+            let trimmed = line.trim_start();
+            if let Some(rest) = trimmed.strip_prefix("fn ") {
+                let name: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+                if !name.is_empty() {
+                    methods.push(name);
+                }
+            }
+        }
+        methods
+    }
+
+    #[test]
+    fn tiling_trait_surface_is_exactly_the_documented_inventory() {
+        let source = include_str!("tiling.rs");
+        let inventory = declared_methods(source);
+
+        let mut expected: Vec<String> = CORE_SURFACE.iter().map(|s| s.to_string()).collect();
+        expected.extend(LEGACY_OVERLAY_HOOKS.iter().map(|s| s.to_string()));
+
+        let unexpected: Vec<&str> = inventory
+            .iter()
+            .map(String::as_str)
+            .filter(|m| !expected.iter().any(|e| e == m))
+            .collect();
+        let missing: Vec<&str> = expected
+            .iter()
+            .map(String::as_str)
+            .filter(|m| !inventory.iter().any(|got| got == m))
+            .collect();
+
+        assert!(
+            unexpected.is_empty() && missing.is_empty() && inventory == expected,
+            "Tiling trait-surface policy (REVIEW E3, decided 2026-12-12): the core trait holds \
+             generate + metadata plus exactly the four documented legacy carve-outs \
+             (suppressed_seeds, extra_walls, tile_marks, prototile_insets); a fifth overlay/render \
+             hook must be an id-keyed row in medallion_layer_specs \
+             (tess-tilings/src/medallion/weave.rs, MedallionLayerSpec) or a dedicated \
+             OverlayTiling sub-trait, never a new core Tiling method. \
+             Unexpected method(s): {unexpected:?}; missing documented method(s): {missing:?}. \
+             Full inventory: {inventory:?}. If a method is genuinely metadata, extend \
+             CORE_SURFACE deliberately after a policy review; if it is an overlay/render hook, \
+             move it to the layer table or the sub-trait."
+        );
+
+        // The overlay-hook inventory is exactly the carve-out set: every
+        // method outside the metadata surface must be one of the four hooks.
+        let overlay: Vec<String> = inventory
+            .iter()
+            .filter(|m| !CORE_SURFACE.contains(&m.as_str()))
+            .cloned()
+            .collect();
+        assert_eq!(
+            overlay, LEGACY_OVERLAY_HOOKS,
+            "Tiling trait-surface policy (REVIEW E3): overlay hooks in the core Tiling trait must \
+             be exactly the documented carve-outs {:?}, got {:?}. New overlay/render features go \
+             to medallion_layer_specs (tess-tilings/src/medallion/weave.rs) or an OverlayTiling \
+             sub-trait — never a core Tiling method.",
+            LEGACY_OVERLAY_HOOKS, overlay
+        );
+    }
+}

@@ -168,6 +168,25 @@ stands: the `lib.rs` census block stays multi-line `//` comments split
 at milestone/clause boundaries (M321 precedent: 582 lines, max 657
 chars) — never one mega-line.
 
+**Trait-surface policy (REVIEW E3, decided 2026-12-12):** the core
+`Tiling` trait (`tess-core/src/tiling.rs`) stays at **generate +
+metadata** — `generate`, the metadata accessors (`id`, `name`,
+`description`, `category`, `secondary_categories`, `declared_symmetry`,
+`lattice_basis`, `params`, `default_color_mode`, `default_view_center`) —
+plus four **legacy carve-outs**: `suppressed_seeds`, `extra_walls`,
+`tile_marks`, `prototile_insets`. **A new overlay/render feature never
+adds a fifth core-trait method.** Register it as an id-keyed row in the
+`medallion_layer_specs` table outside the trait
+(`tess-tilings/src/medallion/weave.rs`, the `MedallionLayerSpec` shape;
+recorded deviation 2 in `docs/medallion-third-layer-design.md`), or
+introduce a dedicated `OverlayTiling` sub-trait beside `Tiling`. The four
+carve-outs are retained byte-for-byte until a future consolidation: each
+is already implemented across in-family modules (and sits in in-flight
+overlay surfaces today), so none is moved in this pass. Guard:
+`tiling_trait_surface_is_exactly_the_documented_inventory` scans
+`tess-core/src/tiling.rs` at test time and fails when the trait's method
+inventory changes without a deliberate policy update.
+
 ## Adding a periodic tiling (the common case)
 
 1. Exact geometry first: express vertices in radicals via the `H = √3/2`

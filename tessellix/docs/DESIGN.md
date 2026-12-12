@@ -41,6 +41,39 @@ pub trait Tiling {
 - Generators are **stateless**; all variation flows through
   **`ParamSet`**.
 
+## Overlay/render surface: outside the `Tiling` trait
+
+Decision (REVIEW E3, 2026-12-12): the core `Tiling` trait surface stays
+at **generate + metadata**. Today that surface is, in declaration order,
+`id`, `name`, `description`, `category`, `secondary_categories`,
+`declared_symmetry`, `lattice_basis`, `params`, `default_color_mode`,
+`default_view_center`, `generate`, followed by four **legacy carve-outs**
+— `suppressed_seeds`, `extra_walls`, `tile_marks`, `prototile_insets`
+(the medallion third layer and the C4/D4 annotation overlays). Each
+carve-out is a default-empty method already implemented across in-family
+modules; they are retained byte-for-byte until a future consolidation and
+are deliberately **not** moved in this pass.
+
+**New overlay/render features must not add a fifth core-trait method.**
+Two sanctioned shapes exist:
+
+1. **Id-keyed layer table (preferred).** Register a row keyed by tiling
+   id in `medallion_layer_specs()`
+   (`tess-tilings/src/medallion/weave.rs`; row type `MedallionLayerSpec`,
+   merged with the legacy hooks by `medallion_wiring`). This keeps the
+   layer as data beside the registry — the registry and the
+   `LatticeTiling` value tables stay untouched, and the engine only ever
+   sees the `Wall` currency (`docs/medallion-third-layer-design.md` §5,
+   recorded deviation 2).
+2. **Dedicated `OverlayTiling` sub-trait.** When a feature genuinely
+   needs per-generator behavior, introduce a separate trait beside
+   `Tiling` and opt implementations into it; never widen `Tiling`.
+
+The decision is enforced by `tiling_trait_surface_is_exactly_the_documented_inventory`
+in `tess-core/src/tiling.rs`: it scans that source at test time and fails
+with the policy name when the trait's method inventory drifts without a
+deliberate update.
+
 ## Self-describing parameters
 
 Every tiling declares its parameters as `ParamSpec { id, label, kind }`
