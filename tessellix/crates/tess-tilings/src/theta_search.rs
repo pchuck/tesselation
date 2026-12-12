@@ -1084,6 +1084,7 @@ fn motif_spec(motifs: &[Option<crate::families::islamic::hankin_motifs::Motif>])
 }
 
 /// Lexicographic total order over fixed-length float tuples.
+#[cfg(feature = "islamic")] // both consumers (rank_motif_rows, grid_order_motif) are islamic-gated
 fn total_cmp_f64_slices(a: &[f64], b: &[f64]) -> std::cmp::Ordering {
     for (x, y) in a.iter().zip(b) {
         let c = x.total_cmp(y);

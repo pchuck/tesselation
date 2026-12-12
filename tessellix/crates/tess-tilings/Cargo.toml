@@ -29,3 +29,9 @@ tess-core = { path = "../tess-core" }
 [[example]]
 name = "ah_field_uniform_baseline"
 required-features = ["islamic"]
+
+# T-5 perf guard: loops every family's `register`, so cargo skips the target
+# in partial-feature builds (T-9 matrix stays warning/error-free).
+[[test]]
+name = "perf_guard"
+required-features = ["uniform", "quasiperiodic", "arrangements", "pentagons", "laves", "kuniform", "reptiles", "aperiodic", "pavers", "islamic", "isohedral"]
