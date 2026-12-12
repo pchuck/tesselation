@@ -132,6 +132,18 @@ tree at 2026-12-12), so worker release builds buy nothing.
   gallery taxonomy in `docs/TAXONOMY.md`, the append-only milestone
   changelog in `docs/history/CHANGELOG.md`; `docs/INDEX.md` is the map.
 
+**Ledger hygiene (REVIEW L1, decided 2026-12-12):** the CHANGELOG is
+the immutable append-only ledger — the M-commit is the unit of history
+and `census_m_ledger_matches_changelog` reads its headers — never a
+browse/index surface: it is not rewritten, reordered, or pruned, and
+its size is accepted. Readability lives in the other tiers:
+`docs/INDEX.md` the map, `docs/families/*.md` the family guides,
+`docs/experimental-reports/` the promoted provenance reports,
+`docs/DESIGN.md` the architecture decisions. The source-ledger rule
+stands: the `lib.rs` census block stays multi-line `//` comments split
+at milestone/clause boundaries (M321 precedent: 582 lines, max 657
+chars) — never one mega-line.
+
 ## Adding a periodic tiling (the common case)
 
 1. Exact geometry first: express vertices in radicals via the `H = √3/2`
