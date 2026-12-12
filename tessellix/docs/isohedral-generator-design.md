@@ -1,7 +1,7 @@
 # The isohedral (IH) generator layer — design doc
 
 Status: IMPLEMENTED (engine + 5 showcase instances; this document is the
-specification the code implements). Companion spike: `.scratch/isohedral/`
+specification the code implements). Companion spike: `.scratch/isohedral/` (scratch workspace deleted)
 (`spike1.py`–`spike4.py`, `types.json`, `rust_data.json`, `NOTES.md`;
 evidence index in §9). Sources: Grünbaum–Shephard, *Tilings and Patterns*
 ([GS87], the IH1–IH93 classification); Craig Kaplan's isohedral.ca
@@ -316,7 +316,7 @@ the exactness policy.
 
 ## 9. Verification appendix (spike evidence index)
 
-All in `.scratch/isohedral/` (checkpointed from `/tmp/opencode/isohedral/`):
+All in `.scratch/isohedral/` (scratch workspace deleted) — checkpointed from `/tmp/opencode/isohedral/`:
 
 * `types.json` — all 81 Tactile records parsed with per-array length
   asserts (`parse_tactile.py`, `spike1.load_rec`).

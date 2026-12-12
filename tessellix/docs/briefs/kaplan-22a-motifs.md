@@ -102,7 +102,7 @@ their emitted geometry must stay byte-identical.
   Per-tiling-documents link lines (one per instance).
 - `docs/tilings/<id>.md` — one per-tiling document per instance.
 - Scratch `/tmp/opencode/kaplan-22a/` (append-only NOTES.md),
-  checkpoint to repo-root `.scratch/kaplan-22a/` at the end.
+  checkpoint to repo-root `.scratch/kaplan22a/` at the end.
 
 **Do not touch:** `rosette_transform.rs`, `najm.rs`, the existing
 `hankin_*.rs` instance modules (read-only baselines — copy idioms),

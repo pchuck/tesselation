@@ -85,7 +85,8 @@ presents it; it does not re-derive the substitution.**
   Per-tiling-documents link line.
 - `docs/tilings/girih-decagon-patch.md` — the per-tiling document.
 - Scratch `/tmp/opencode/girih-decagon-patch/` (append-only NOTES.md),
-  checkpoint to repo-root `.scratch/girih-decagon-patch/` at the end.
+  checkpoint to repo-root `.scratch/girih-decagon-patch/` (scratch workspace deleted)
+  at the end.
 
 **Do not touch:** `girih_qc.rs` and all M131–M134 modules (read-only
 sources — copy from them), `lib.rs`, README, CHANGELOG, INDEX,

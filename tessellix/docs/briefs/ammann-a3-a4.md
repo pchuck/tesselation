@@ -135,7 +135,8 @@ precedent). Per-tiling docs `docs/tilings/ammann-a4.md`,
   per-tiling documents (H1 = registry name() exactly; template shape:
   copy `docs/tilings/andritz-bowtie-hexagon-10gon-3.md`).
 - Scratch `/tmp/opencode/ammann-a34/` (append-only `NOTES.md`), and a
-  repo-root `.scratch/ammann-a34/` checkpoint at each landing.
+  repo-root `.scratch/ammann-a34/` (scratch workspace deleted) checkpoint
+  at each landing.
 
 **Do not touch:** `lib.rs`, README, CHANGELOG, INDEX, ROADMAP,
 PROPOSED.md, other families/modules, the UI crates, AGENTS.md. The

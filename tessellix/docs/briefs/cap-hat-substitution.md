@@ -294,7 +294,7 @@ must be re-derived, not copied:
 - `docs/families/aperiodic.md` — catalog row (guard-checked) + the one
   hat-row cross-reference sentence (see Errata).
 - `/tmp/opencode/cap/` — scratch (port of the prepass spike, batteries).
-- Salvage checkpoint at the end: `.scratch/cap/` (git-ignored via
+- Salvage checkpoint at the end: `.scratch/cap-worktree-salvage/` (git-ignored via
   `.git/info/exclude`).
 
 **Do not touch anything else** — not `lib.rs` (census pin, guards,

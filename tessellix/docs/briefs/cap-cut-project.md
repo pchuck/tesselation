@@ -9,10 +9,10 @@ prepass — its PINNED facts survive; its *construction model* is dead)
 > decision A of the CAP fork):** the predecessor brief's implementation
 > model — transplant `hat.rs`'s tree expansion onto the CAP substitution
 > — is **proven impossible** by the fast-tier worker's exact probes
-> (`.scratch/cap/`: depth-6 two-sided coverage fails by 1263×; 348.4
-> units of H–H overlap over 11 pairs in the H-core, invariant to any
-> `t_P`/`t_F` choice; the pile-up is intrinsic to fixed-shape children
-> at fixed offsets under a φ⁴-per-count count law). This matches
+> (`.scratch/cap-worktree-salvage/`: depth-6 two-sided coverage fails by
+> 1263×; 348.4 units of H–H overlap over 11 pairs in the H-core, invariant
+> to any `t_P`/`t_F` choice; the pile-up is intrinsic to fixed-shape
+> children at fixed offsets under a φ⁴-per-count count law). This matches
 > [BGS23] Lemma 7: CAP's substitution is a **pseudo-inflation, not a
 > stone inflation** — children do not tile the parent outline. The task
 > is now: **emit the true CAP tiling from the paper's own construction**
@@ -43,7 +43,7 @@ inflation φ² linear / φ⁴ per-count, MLD to a φ²-rescaling (LIDS).
   line 1062**; Fig 2 caption line 481 + **Lemma 7 and proof lines
   492–514** (the consistent-pseudo-inflation construction — the core of
   your derivation).
-- **Worker scratch (read-only evidence):** `.scratch/cap/` —
+- **Worker scratch (read-only evidence):** `.scratch/cap-worktree-salvage/` —
   `cap_sim.py` (the pinned 29-rule/22-kept patch + expansion sim),
   `probe_h_isolation.py` / `probe_density.py` / `search_tf.py` + verbatim
   outputs (the STOP evidence), exact `t_H`/`t_T` tables.
@@ -87,9 +87,9 @@ inflation φ² linear / φ⁴ per-count, MLD to a φ²-rescaling (LIDS).
 (`/tmp/opencode/cap2/` checkpointed to `.scratch/cap2/`); hand-applied
 hunks on `families/aperiodic.rs`; `docs/families/aperiodic.md` rows;
 this brief + design doc. Read-only: `hat.rs`, `spectre.rs`,
-`.scratch/cap/`. Do NOT touch: other families, `lib.rs`, README,
-CHANGELOG, INDEX, ROADMAP, PROPOSED, UI crates (the orchestrator owns
-the two census guards — capture verbatim).
+`.scratch/cap-worktree-salvage/`. Do NOT touch: other families, `lib.rs`,
+README, CHANGELOG, INDEX, ROADMAP, PROPOSED, UI crates (the orchestrator
+owns the two census guards — capture verbatim).
 
 ## Protocol
 

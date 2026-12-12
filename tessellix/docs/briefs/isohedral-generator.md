@@ -106,7 +106,8 @@ battery runs on the shipped instances (exact), not on float params.
 - `docs/families/isohedral.md` — heading bump + rows + link lines.
 - `docs/tilings/<id>.md` — one per instance.
 - Scratch `/tmp/opencode/isohedral/` (append-only `NOTES.md`),
-  checkpoint to repo-root `.scratch/isohedral/` at the end.
+  checkpoint to repo-root `.scratch/isohedral/` (scratch workspace deleted)
+  at the end.
 
 **Do not touch:** `families/mod.rs`, `lib.rs` (the two orchestrator
 census guards are EXPECTED to fail — capture verbatim), `classify.rs`,

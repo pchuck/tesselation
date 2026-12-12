@@ -135,7 +135,8 @@ One commit, explicit `git add` paths only (never -A), subject like
 `engine: medallion hole-bearing substrates + boundary-matched
 inference — WIS ground-truth bar (24b)`, message via
 `git commit -F <file>`; verify `git show HEAD --stat`. Scratch to
-repo-root `.scratch/medallion-infer/` (persistent) before finishing.
+repo-root `.scratch/medallion-infer/` (scratch workspace deleted) — the
+persistent scratch — before finishing.
 Report: commit hash, the inference algorithm as implemented (the
 general path, not a WIS special-case — say precisely what is general),
 WIS bar result (census comparison), M161 stretch status, the freedom
