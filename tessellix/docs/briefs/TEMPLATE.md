@@ -38,7 +38,7 @@ milestone noted a numbering trap, quote it here.>
 
 - `crates/tess-tilings/src/families/<family>/<name>.rs` — the new module.
 - `crates/tess-tilings/src/families/<family>.rs` — module decl +
-  `register` slice + `classification` arm(s) + census `IDS`
+  `register` slice + `classification` arm(s) + table-derived census ids
   (+ `lattice_tilings()` entry if the tiling is a lattice table).
 - `docs/families/<family>.md` — the catalog row (guard-checked) plus
   the Per-tiling-documents link line; a numbered build arc only if the

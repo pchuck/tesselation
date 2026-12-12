@@ -4,7 +4,7 @@ The eleven uniform (Archimedean) tilings — the three regular patterns plus the
 
 Code: `crates/tess-tilings/src/families/uniform/` — cargo feature `uniform` (default-on).
 Adding a tiling here touches only this family: `families/uniform.rs`
-(module decl, register slice, classification arms, census `IDS`,
+(module decl, register slice, classification arms, table-derived census ids,
 `lattice_tilings` entries) plus the new module and its doc row below.
 Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 

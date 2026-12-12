@@ -234,7 +234,7 @@ live in [AGENTS.md](AGENTS.md). The short version:
    exactly 2 cells, vertex figures, grid-sample coverage).
 2. **One family** — new module `families/<family>/<name>.rs`, then only
    the family file `families/<family>.rs`: module decl, `register`
-   slice, classification arm, census `IDS` (+ `lattice_tilings()` for
+   slice, classification arm, table-derived census ids (+ `lattice_tilings()` for
    lattice tables). Nothing outside the family changes; both UIs pick
    the tiling up automatically.
 3. **Tests** — the 3-test standard trio via `check_coverage` /
