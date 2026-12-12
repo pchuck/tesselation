@@ -34,6 +34,12 @@ pub mod theta_search;
 
 pub use classify::classification;
 
+/// Shared test-only helpers (T-6): the SVG-finiteness predicate and the
+/// isometry-preservation check that were duplicated verbatim across the
+/// decoration batteries and the pentagon symmetry batteries.
+#[cfg(test)]
+pub(crate) mod testkit;
+
 mod fields;
 pub mod medallion;
 // M86/M93: Taylor-Socolar and Jeandel-Rao deliberately carry no per-tiling
@@ -106,6 +112,16 @@ mod tests {
     /// Verify a tiling exactly covers `region`: every sample point is in at
     /// least one tile, and the total clipped area matches the region area
     /// (catches both gaps and overlaps).
+    ///
+    /// # Cost: O(samples × tiles)
+    ///
+    /// The 40×40 grid plus the 400 random sample points each scan every
+    /// generated tile, so the runtime is the product of the sample count
+    /// (fixed here) and the tile count in `region`. Keep battery regions to
+    /// a few hundred tiles: to widen coverage, *shift* the region to a new
+    /// patch, do not enlarge it. A region dense enough to make one battery
+    /// take minutes fails with a bare "gap at …" and no hint why — the
+    /// classic geometry-test trap this note exists to prevent.
     pub fn check_coverage(t: &dyn Tiling, name: &str, params: &ParamSet, region: BBox) {
         let r = t.generate(params, &Query { region });
         assert!(
@@ -3199,6 +3215,8 @@ mod decoration_finiteness_battery {
     use tess_core::tiling::Query;
     use tess_core::svg::{render_svg_decorated, FacePaint};
 
+    use crate::testkit::assert_finite_svg;
+
     /// The 12 classic-δ rows from `docs/rendering.md` (the only rows that
     /// pass all four styles' gates — verified against the CLI).
     const ROWS: [(&str, f64); 12] = [
@@ -3232,36 +3250,6 @@ mod decoration_finiteness_battery {
             Vec2::new(-world_w / 2.0, -world_h / 2.0),
             Vec2::new(world_w / 2.0, world_h / 2.0),
         )
-    }
-
-    /// Assert the rendered SVG carries zero non-finite coordinates: no
-    /// `NaN`/`inf` substrings anywhere (the `{:.4}` emission prints `inf`
-    /// verbatim when the f64 is infinite), and every numeric token inside
-    /// every `d="..."` attribute parses as a finite f64.
-    fn assert_finite_svg(svg: &str, where_: &str) {
-        assert!(!svg.contains("NaN"), "{where_}: NaN in rendered SVG");
-        assert!(!svg.contains("inf"), "{where_}: inf in rendered SVG");
-        let mut rest = svg;
-        while let Some(i) = rest.find("d=\"") {
-            let start = i + 3;
-            let Some(close) = rest[start..].find('"') else { break };
-            let d = &rest[start..start + close];
-            for tok in d.split(|c: char| {
-                !matches!(c, '-' | '.' | 'e' | 'E' | '+') && !c.is_ascii_digit()
-            }) {
-                if tok.is_empty() {
-                    continue;
-                }
-                let v: f64 = tok.parse().unwrap_or_else(|_| {
-                    panic!("{where_}: bad float token {tok:?} in d: {d:?}")
-                });
-                assert!(
-                    v.is_finite(),
-                    "{where_}: non-finite token {tok:?} in d: {d:?}"
-                );
-            }
-            rest = &rest[start + close..];
-        }
     }
 
     #[test]
@@ -3316,6 +3304,8 @@ mod strapwork_bands_on_state_census {
     use tess_core::strapwork::{plan_decoration, walls, Decoration, DecorationError};
     use tess_core::svg::{render_svg_decorated, FacePaint};
     use tess_core::tiling::Query;
+
+    use crate::testkit::assert_finite_svg;
 
     /// The decoration-suite's r=5 square window (TABLE.md note A).
     fn census_region() -> BBox {
@@ -3599,35 +3589,6 @@ mod strapwork_bands_on_state_census {
         Decoration::OutlineInterlace,
     ];
 
-    /// The battery's exact finiteness predicate
-    /// (`decoration_finiteness_battery::assert_finite_svg`), duplicated
-    /// verbatim so this module stands alone.
-    fn assert_finite_svg(svg: &str, where_: &str) {
-        assert!(!svg.contains("NaN"), "{where_}: NaN in rendered SVG");
-        assert!(!svg.contains("inf"), "{where_}: inf in rendered SVG");
-        let mut rest = svg;
-        while let Some(i) = rest.find("d=\"") {
-            let start = i + 3;
-            let Some(close) = rest[start..].find('"') else { break };
-            let d = &rest[start..start + close];
-            for tok in d.split(|c: char| {
-                !matches!(c, '-' | '.' | 'e' | 'E' | '+') && !c.is_ascii_digit()
-            }) {
-                if tok.is_empty() {
-                    continue;
-                }
-                let v: f64 = tok.parse().unwrap_or_else(|_| {
-                    panic!("{where_}: bad float token {tok:?} in d: {d:?}")
-                });
-                assert!(
-                    v.is_finite(),
-                    "{where_}: non-finite token {tok:?} in d: {d:?}"
-                );
-            }
-            rest = &rest[start + close..];
-        }
-    }
-
     /// The 3-tone tone of a wall-map class, spelled exactly as the
     /// rendered SVG carries it (star lapis / petal ochre / background
     /// charcoal — see the `DECOR_FACE_*` constants).
@@ -3894,6 +3855,7 @@ mod interstitial_secondary_battery {
     use tess_core::tiling::{Query, Tile};
 
     use crate::medallion::weave::{self, InterstitialSel};
+    use crate::testkit::assert_finite_svg_with_deco as assert_finite_svg;
 
     /// U5's δ grid (banked in U5-MEASURE.md).
     const DELTAS: [f64; 9] = [30.0, 40.0, 45.0, 50.0, 60.0, 67.5, 75.0, 80.0, 90.0];
@@ -3973,36 +3935,6 @@ mod interstitial_secondary_battery {
             *m.entry(key_seg(w.a, w.b)).or_insert(0) += 1;
         }
         m
-    }
-
-    /// The battery's `assert_finite_svg` predicate (the
-    /// `decoration_finiteness_battery` precedent): no `NaN`/`inf`
-    /// substrings, every numeric token inside every `d="..."` finite,
-    /// and a `data-deco` decoration layer present.
-    fn assert_finite_svg(svg: &str, where_: &str) {
-        assert!(!svg.contains("NaN"), "{where_}: NaN in rendered SVG");
-        assert!(!svg.contains("inf"), "{where_}: inf in rendered SVG");
-        let mut rest = svg;
-        while let Some(i) = rest.find("d=\"") {
-            let start = i + 3;
-            let Some(close) = rest[start..].find('"') else {
-                break
-            };
-            let d = &rest[start..start + close];
-            for tok in d.split(|c: char| {
-                !matches!(c, '-' | '.' | 'e' | 'E' | '+') && !c.is_ascii_digit()
-            }) {
-                if tok.is_empty() {
-                    continue;
-                }
-                let v: f64 = tok.parse().unwrap_or_else(|_| {
-                    panic!("{where_}: bad float token {tok:?} in d: {d:?}")
-                });
-                assert!(v.is_finite(), "{where_}: non-finite token {tok:?} in d: {d:?}");
-            }
-            rest = &rest[start + close..];
-        }
-        assert!(svg.contains("data-deco"), "{where_}: no decoration layers painted");
     }
 
     /// First whitespace token after the first occurrence of `marker`.

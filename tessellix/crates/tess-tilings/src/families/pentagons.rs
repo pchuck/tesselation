@@ -1902,7 +1902,7 @@ mod pentagon9_tests {
 mod pentagon11_tests {
     use super::pentagon11::{cell_table, prototile, ratios, two_fold_centre};
     use crate::tests::{check_coverage, check_det, check_rotated};
-    use crate::lattice::LatticeTiling;
+    use crate::testkit::check_iso;
     use crate::pentagon11::spec;
     use std::collections::{BTreeMap, BTreeSet, HashSet};
     use tess_core::category::TilingCategory;
@@ -1951,73 +1951,6 @@ mod pentagon11_tests {
     fn side_of(poly: &Polygon, i: usize) -> f64 {
         let n = poly.len();
         (poly.pts[(i + 1) % n] - poly.pts[i]).length()
-    }
-
-    /// True when the tile's AABB lies inside `w`.  A tile whose AABB is
-    /// inside `ra` has its polygon inside `ra`, so its image under any
-    /// isometry g intersects g(ra) ⊆ bbox(g(ra)) — and a tile whose polygon
-    /// intersects the region always lies inside the generator's padded
-    /// index range — hence the image is always generated for rb.  Tiles
-    /// whose AABB merely touches the boundary (polygon outside) are
-    /// excluded: their images legitimately escape rb.
-    fn aabb_inside(poly: &Polygon, w: BBox) -> bool {
-        let bb = poly.aabb();
-        bb.min.x >= w.min.x
-            && bb.min.y >= w.min.y
-            && bb.max.x <= w.max.x
-            && bb.max.y <= w.max.y
-    }
-
-    /// Verify that the isometry g = (M, t) preserves the tiling on `ra`:
-    /// images of interior-AABB tiles of ra must be tiles generated for the
-    /// image window bbox(g(ra)).  With `exact = true` (the half-turn case,
-    /// g(ra) = ra) the filtered image set must equal the interior-AABB
-    /// tile set of the window.
-    fn check_iso(
-        t: &LatticeTiling,
-        params: &ParamSet,
-        m: (f64, f64, f64, f64),
-        tr: Vec2,
-        ra: BBox,
-        exact: bool,
-        label: &str,
-    ) {
-        let g = |p: Vec2| apply_iso(m, tr, p);
-        let cs: Vec<Vec2> = ra.corners().iter().map(|&p| g(p)).collect();
-        let rb = BBox::new(
-            v2(
-                cs.iter().map(|p| p.x).fold(f64::MAX, f64::min),
-                cs.iter().map(|p| p.y).fold(f64::MAX, f64::min),
-            ),
-            v2(
-                cs.iter().map(|p| p.x).fold(f64::MIN, f64::max),
-                cs.iter().map(|p| p.y).fold(f64::MIN, f64::max),
-            ),
-        );
-        let ta = t.generate(params, &Query { region: ra });
-        let tb = t.generate(params, &Query { region: rb });
-        assert!(ta.message.is_none(), "{label}: {:?}", ta.message);
-        assert!(tb.message.is_none(), "{label}: {:?}", tb.message);
-        let src: Vec<_> = ta.tiles.iter().filter(|tile| aabb_inside(&tile.poly, ra)).collect();
-        assert!(!src.is_empty(), "{label}: no interior tiles");
-        let set_b: HashSet<Vec<(i64, i64)>> = tb
-            .tiles
-            .iter()
-            .filter(|tile| !exact || aabb_inside(&tile.poly, rb))
-            .map(|tile| vkey(&tile.poly.pts))
-            .collect();
-        let set_a: HashSet<Vec<(i64, i64)>> = src
-            .iter()
-            .map(|tile| vkey(&tile.poly.pts.iter().map(|&p| g(p)).collect::<Vec<_>>()))
-            .collect();
-        assert_eq!(set_a.len(), src.len(), "{label}: isometry must be injective on the patch");
-        if exact {
-            assert_eq!(set_a, set_b, "{label}: the isometry must preserve the tiling");
-        } else {
-            for k in &set_a {
-                assert!(set_b.contains(k), "{label}: missing image tile");
-            }
-        }
     }
 
     #[test]
@@ -2565,7 +2498,7 @@ mod pentagon11_tests {
 mod pentagon12_tests {
     use super::pentagon12::{cell_table, prototile, ratios, two_fold_centre};
     use crate::tests::{check_coverage, check_det, check_rotated};
-    use crate::lattice::LatticeTiling;
+    use crate::testkit::check_iso;
     use crate::pentagon12::spec;
     use std::collections::{BTreeMap, BTreeSet, HashSet};
     use tess_core::category::TilingCategory;
@@ -2613,73 +2546,6 @@ mod pentagon12_tests {
     fn side_of(poly: &Polygon, i: usize) -> f64 {
         let n = poly.len();
         (poly.pts[(i + 1) % n] - poly.pts[i]).length()
-    }
-
-    /// True when the tile's AABB lies inside `w`.  A tile whose AABB is
-    /// inside `ra` has its polygon inside `ra`, so its image under any
-    /// isometry g intersects g(ra) ⊆ bbox(g(ra)) — and a tile whose polygon
-    /// intersects the region always lies inside the generator's padded
-    /// index range — hence the image is always generated for rb.  Tiles
-    /// whose AABB merely touches the boundary (polygon outside) are
-    /// excluded: their images legitimately escape rb.
-    fn aabb_inside(poly: &Polygon, w: BBox) -> bool {
-        let bb = poly.aabb();
-        bb.min.x >= w.min.x
-            && bb.min.y >= w.min.y
-            && bb.max.x <= w.max.x
-            && bb.max.y <= w.max.y
-    }
-
-    /// Verify that the isometry g = (M, t) preserves the tiling on `ra`:
-    /// images of interior-AABB tiles of ra must be tiles generated for the
-    /// image window bbox(g(ra)).  With `exact = true` (the half-turn case,
-    /// g(ra) = ra) the filtered image set must equal the interior-AABB
-    /// tile set of the window.
-    fn check_iso(
-        t: &LatticeTiling,
-        params: &ParamSet,
-        m: (f64, f64, f64, f64),
-        tr: Vec2,
-        ra: BBox,
-        exact: bool,
-        label: &str,
-    ) {
-        let g = |p: Vec2| apply_iso(m, tr, p);
-        let cs: Vec<Vec2> = ra.corners().iter().map(|&p| g(p)).collect();
-        let rb = BBox::new(
-            v2(
-                cs.iter().map(|p| p.x).fold(f64::MAX, f64::min),
-                cs.iter().map(|p| p.y).fold(f64::MAX, f64::min),
-            ),
-            v2(
-                cs.iter().map(|p| p.x).fold(f64::MIN, f64::max),
-                cs.iter().map(|p| p.y).fold(f64::MIN, f64::max),
-            ),
-        );
-        let ta = t.generate(params, &Query { region: ra });
-        let tb = t.generate(params, &Query { region: rb });
-        assert!(ta.message.is_none(), "{label}: {:?}", ta.message);
-        assert!(tb.message.is_none(), "{label}: {:?}", tb.message);
-        let src: Vec<_> = ta.tiles.iter().filter(|tile| aabb_inside(&tile.poly, ra)).collect();
-        assert!(!src.is_empty(), "{label}: no interior tiles");
-        let set_b: HashSet<Vec<(i64, i64)>> = tb
-            .tiles
-            .iter()
-            .filter(|tile| !exact || aabb_inside(&tile.poly, rb))
-            .map(|tile| vkey(&tile.poly.pts))
-            .collect();
-        let set_a: HashSet<Vec<(i64, i64)>> = src
-            .iter()
-            .map(|tile| vkey(&tile.poly.pts.iter().map(|&p| g(p)).collect::<Vec<_>>()))
-            .collect();
-        assert_eq!(set_a.len(), src.len(), "{label}: isometry must be injective on the patch");
-        if exact {
-            assert_eq!(set_a, set_b, "{label}: the isometry must preserve the tiling");
-        } else {
-            for k in &set_a {
-                assert!(set_b.contains(k), "{label}: missing image tile");
-            }
-        }
     }
 
     #[test]
@@ -3248,7 +3114,7 @@ mod pentagon12_tests {
 mod pentagon10_tests {
     use super::pentagon10::{cell_table, prototile, ratios};
     use crate::tests::{check_coverage, check_det, check_rotated};
-    use crate::lattice::LatticeTiling;
+    use crate::testkit::check_iso;
     use crate::pentagon10::spec;
     use std::collections::{BTreeMap, BTreeSet, HashSet};
     use tess_core::category::TilingCategory;
@@ -3291,73 +3157,6 @@ mod pentagon10_tests {
     fn side_of(poly: &Polygon, i: usize) -> f64 {
         let n = poly.len();
         (poly.pts[(i + 1) % n] - poly.pts[i]).length()
-    }
-
-    /// True when the tile's AABB lies inside `w`.  A tile whose AABB is
-    /// inside `ra` has its polygon inside `ra`, so its image under any
-    /// isometry g intersects g(ra) ⊆ bbox(g(ra)) — and a tile whose polygon
-    /// intersects the region always lies inside the generator's padded
-    /// index range — hence the image is always generated for rb.  Tiles
-    /// whose AABB merely touches the boundary (polygon outside) are
-    /// excluded: their images legitimately escape rb.
-    fn aabb_inside(poly: &Polygon, w: BBox) -> bool {
-        let bb = poly.aabb();
-        bb.min.x >= w.min.x
-            && bb.min.y >= w.min.y
-            && bb.max.x <= w.max.x
-            && bb.max.y <= w.max.y
-    }
-
-    /// Verify that the isometry g = (M, t) preserves the tiling on `ra`:
-    /// images of interior-AABB tiles of ra must be tiles generated for the
-    /// image window bbox(g(ra)).  With `exact = true` (g(ra) = ra) the
-    /// filtered image set must equal the interior-AABB tile set of the
-    /// window.
-    fn check_iso(
-        t: &LatticeTiling,
-        params: &ParamSet,
-        m: (f64, f64, f64, f64),
-        tr: Vec2,
-        ra: BBox,
-        exact: bool,
-        label: &str,
-    ) {
-        let g = |p: Vec2| apply_iso(m, tr, p);
-        let cs: Vec<Vec2> = ra.corners().iter().map(|&p| g(p)).collect();
-        let rb = BBox::new(
-            v2(
-                cs.iter().map(|p| p.x).fold(f64::MAX, f64::min),
-                cs.iter().map(|p| p.y).fold(f64::MAX, f64::min),
-            ),
-            v2(
-                cs.iter().map(|p| p.x).fold(f64::MIN, f64::max),
-                cs.iter().map(|p| p.y).fold(f64::MIN, f64::max),
-            ),
-        );
-        let ta = t.generate(params, &Query { region: ra });
-        let tb = t.generate(params, &Query { region: rb });
-        assert!(ta.message.is_none(), "{label}: {:?}", ta.message);
-        assert!(tb.message.is_none(), "{label}: {:?}", tb.message);
-        let src: Vec<_> = ta.tiles.iter().filter(|tile| aabb_inside(&tile.poly, ra)).collect();
-        assert!(!src.is_empty(), "{label}: no interior tiles");
-        let set_b: HashSet<Vec<(i64, i64)>> = tb
-            .tiles
-            .iter()
-            .filter(|tile| !exact || aabb_inside(&tile.poly, rb))
-            .map(|tile| vkey(&tile.poly.pts))
-            .collect();
-        let set_a: HashSet<Vec<(i64, i64)>> = src
-            .iter()
-            .map(|tile| vkey(&tile.poly.pts.iter().map(|&p| g(p)).collect::<Vec<_>>()))
-            .collect();
-        assert_eq!(set_a.len(), src.len(), "{label}: isometry must be injective on the patch");
-        if exact {
-            assert_eq!(set_a, set_b, "{label}: the isometry must preserve the tiling");
-        } else {
-            for k in &set_a {
-                assert!(set_b.contains(k), "{label}: missing image tile");
-            }
-        }
     }
 
     #[test]
@@ -3948,7 +3747,7 @@ mod pentagon10_tests {
 mod pentagon1_tests {
     use super::pentagon1::{cell_table, prototile, s3, tile_area, two_fold_centre};
     use crate::tests::{check_coverage, check_det, check_rotated};
-    use crate::lattice::LatticeTiling;
+    use crate::testkit::check_iso;
     use crate::pentagon1::spec;
     use std::collections::{BTreeMap, BTreeSet, HashSet};
     use tess_core::category::TilingCategory;
@@ -4011,71 +3810,6 @@ mod pentagon1_tests {
     fn side_of(poly: &Polygon, i: usize) -> f64 {
         let n = poly.len();
         (poly.pts[(i + 1) % n] - poly.pts[i]).length()
-    }
-
-    /// True when the tile's AABB lies inside `w`.  A tile whose AABB is
-    /// inside `ra` has its polygon inside `ra`, so its image under any
-    /// isometry g intersects g(ra) ⊆ bbox(g(ra)) — and a tile whose polygon
-    /// intersects the region always lies inside the generator's padded
-    /// index range — hence the image is always generated for rb.
-    fn aabb_inside(poly: &Polygon, w: BBox) -> bool {
-        let bb = poly.aabb();
-        bb.min.x >= w.min.x
-            && bb.min.y >= w.min.y
-            && bb.max.x <= w.max.x
-            && bb.max.y <= w.max.y
-    }
-
-    /// Verify that the isometry g = (M, t) preserves the tiling on `ra`:
-    /// images of interior-AABB tiles of ra must be tiles generated for the
-    /// image window bbox(g(ra)).  With `exact = true` (the half-turn case,
-    /// g(ra) = ra) the filtered image set must equal the interior-AABB
-    /// tile set of the window.
-    fn check_iso(
-        t: &LatticeTiling,
-        params: &ParamSet,
-        m: (f64, f64, f64, f64),
-        tr: Vec2,
-        ra: BBox,
-        exact: bool,
-        label: &str,
-    ) {
-        let g = |p: Vec2| apply_iso(m, tr, p);
-        let cs: Vec<Vec2> = ra.corners().iter().map(|&p| g(p)).collect();
-        let rb = BBox::new(
-            v2(
-                cs.iter().map(|p| p.x).fold(f64::MAX, f64::min),
-                cs.iter().map(|p| p.y).fold(f64::MAX, f64::min),
-            ),
-            v2(
-                cs.iter().map(|p| p.x).fold(f64::MIN, f64::max),
-                cs.iter().map(|p| p.y).fold(f64::MIN, f64::max),
-            ),
-        );
-        let ta = t.generate(params, &Query { region: ra });
-        let tb = t.generate(params, &Query { region: rb });
-        assert!(ta.message.is_none(), "{label}: {:?}", ta.message);
-        assert!(tb.message.is_none(), "{label}: {:?}", tb.message);
-        let src: Vec<_> = ta.tiles.iter().filter(|tile| aabb_inside(&tile.poly, ra)).collect();
-        assert!(!src.is_empty(), "{label}: no interior tiles");
-        let set_b: HashSet<Vec<(i64, i64)>> = tb
-            .tiles
-            .iter()
-            .filter(|tile| !exact || aabb_inside(&tile.poly, rb))
-            .map(|tile| vkey(&tile.poly.pts))
-            .collect();
-        let set_a: HashSet<Vec<(i64, i64)>> = src
-            .iter()
-            .map(|tile| vkey(&tile.poly.pts.iter().map(|&p| g(p)).collect::<Vec<_>>()))
-            .collect();
-        assert_eq!(set_a.len(), src.len(), "{label}: isometry must be injective on the patch");
-        if exact {
-            assert_eq!(set_a, set_b, "{label}: the isometry must preserve the tiling");
-        } else {
-            for k in &set_a {
-                assert!(set_b.contains(k), "{label}: missing image tile");
-            }
-        }
     }
 
     #[test]
@@ -4755,7 +4489,7 @@ mod pentagon1_tests {
 mod pentagon3_tests {
     use super::pentagon3::{cell_table, prototile, s3, tile_area, two_fold_centre};
     use crate::tests::{check_coverage, check_det, check_rotated};
-    use crate::lattice::LatticeTiling;
+    use crate::testkit::check_iso;
     use crate::pentagon3::spec;
     use std::collections::{BTreeMap, BTreeSet, HashSet};
     use tess_core::category::TilingCategory;
@@ -4803,71 +4537,6 @@ mod pentagon3_tests {
     fn side_of(poly: &Polygon, i: usize) -> f64 {
         let n = poly.len();
         (poly.pts[(i + 1) % n] - poly.pts[i]).length()
-    }
-
-    /// True when the tile's AABB lies inside `w`.  A tile whose AABB is
-    /// inside `ra` has its polygon inside `ra`, so its image under any
-    /// isometry g intersects g(ra) ⊆ bbox(g(ra)) — and a tile whose polygon
-    /// intersects the region always lies inside the generator's padded
-    /// index range — hence the image is always generated for rb.
-    fn aabb_inside(poly: &Polygon, w: BBox) -> bool {
-        let bb = poly.aabb();
-        bb.min.x >= w.min.x
-            && bb.min.y >= w.min.y
-            && bb.max.x <= w.max.x
-            && bb.max.y <= w.max.y
-    }
-
-    /// Verify that the isometry g = (M, t) preserves the tiling on `ra`:
-    /// images of interior-AABB tiles of ra must be tiles generated for the
-    /// image window bbox(g(ra)).  With `exact = true` (the half-turn case,
-    /// g(ra) = ra) the filtered image set must equal the interior-AABB
-    /// tile set of the window.
-    fn check_iso(
-        t: &LatticeTiling,
-        params: &ParamSet,
-        m: (f64, f64, f64, f64),
-        tr: Vec2,
-        ra: BBox,
-        exact: bool,
-        label: &str,
-    ) {
-        let g = |p: Vec2| apply_iso(m, tr, p);
-        let cs: Vec<Vec2> = ra.corners().iter().map(|&p| g(p)).collect();
-        let rb = BBox::new(
-            v2(
-                cs.iter().map(|p| p.x).fold(f64::MAX, f64::min),
-                cs.iter().map(|p| p.y).fold(f64::MAX, f64::min),
-            ),
-            v2(
-                cs.iter().map(|p| p.x).fold(f64::MIN, f64::max),
-                cs.iter().map(|p| p.y).fold(f64::MIN, f64::max),
-            ),
-        );
-        let ta = t.generate(params, &Query { region: ra });
-        let tb = t.generate(params, &Query { region: rb });
-        assert!(ta.message.is_none(), "{label}: {:?}", ta.message);
-        assert!(tb.message.is_none(), "{label}: {:?}", tb.message);
-        let src: Vec<_> = ta.tiles.iter().filter(|tile| aabb_inside(&tile.poly, ra)).collect();
-        assert!(!src.is_empty(), "{label}: no interior tiles");
-        let set_b: HashSet<Vec<(i64, i64)>> = tb
-            .tiles
-            .iter()
-            .filter(|tile| !exact || aabb_inside(&tile.poly, rb))
-            .map(|tile| vkey(&tile.poly.pts))
-            .collect();
-        let set_a: HashSet<Vec<(i64, i64)>> = src
-            .iter()
-            .map(|tile| vkey(&tile.poly.pts.iter().map(|&p| g(p)).collect::<Vec<_>>()))
-            .collect();
-        assert_eq!(set_a.len(), src.len(), "{label}: isometry must be injective on the patch");
-        if exact {
-            assert_eq!(set_a, set_b, "{label}: the isometry must preserve the tiling");
-        } else {
-            for k in &set_a {
-                assert!(set_b.contains(k), "{label}: missing image tile");
-            }
-        }
     }
 
     #[test]
@@ -5374,7 +5043,7 @@ mod pentagon3_tests {
 mod pentagon2_tests {
     use super::pentagon2::{cell_table, prototile, s3, tile_area, two_fold_centre};
     use crate::tests::{check_coverage, check_det, check_rotated};
-    use crate::lattice::LatticeTiling;
+    use crate::testkit::check_iso;
     use crate::pentagon2::spec;
     use std::collections::{BTreeMap, BTreeSet, HashSet};
     use tess_core::category::TilingCategory;
@@ -5422,71 +5091,6 @@ mod pentagon2_tests {
     fn side_of(poly: &Polygon, i: usize) -> f64 {
         let n = poly.len();
         (poly.pts[(i + 1) % n] - poly.pts[i]).length()
-    }
-
-    /// True when the tile's AABB lies inside `w`.  A tile whose AABB is
-    /// inside `ra` has its polygon inside `ra`, so its image under any
-    /// isometry g intersects g(ra) ⊆ bbox(g(ra)) — and a tile whose polygon
-    /// intersects the region always lies inside the generator's padded
-    /// index range — hence the image is always generated for rb.
-    fn aabb_inside(poly: &Polygon, w: BBox) -> bool {
-        let bb = poly.aabb();
-        bb.min.x >= w.min.x
-            && bb.min.y >= w.min.y
-            && bb.max.x <= w.max.x
-            && bb.max.y <= w.max.y
-    }
-
-    /// Verify that the isometry g = (M, t) preserves the tiling on `ra`:
-    /// images of interior-AABB tiles of ra must be tiles generated for the
-    /// image window bbox(g(ra)).  With `exact = true` (the half-turn case,
-    /// g(ra) = ra) the filtered image set must equal the interior-AABB
-    /// tile set of the window.
-    fn check_iso(
-        t: &LatticeTiling,
-        params: &ParamSet,
-        m: (f64, f64, f64, f64),
-        tr: Vec2,
-        ra: BBox,
-        exact: bool,
-        label: &str,
-    ) {
-        let g = |p: Vec2| apply_iso(m, tr, p);
-        let cs: Vec<Vec2> = ra.corners().iter().map(|&p| g(p)).collect();
-        let rb = BBox::new(
-            v2(
-                cs.iter().map(|p| p.x).fold(f64::MAX, f64::min),
-                cs.iter().map(|p| p.y).fold(f64::MAX, f64::min),
-            ),
-            v2(
-                cs.iter().map(|p| p.x).fold(f64::MIN, f64::max),
-                cs.iter().map(|p| p.y).fold(f64::MIN, f64::max),
-            ),
-        );
-        let ta = t.generate(params, &Query { region: ra });
-        let tb = t.generate(params, &Query { region: rb });
-        assert!(ta.message.is_none(), "{label}: {:?}", ta.message);
-        assert!(tb.message.is_none(), "{label}: {:?}", tb.message);
-        let src: Vec<_> = ta.tiles.iter().filter(|tile| aabb_inside(&tile.poly, ra)).collect();
-        assert!(!src.is_empty(), "{label}: no interior tiles");
-        let set_b: HashSet<Vec<(i64, i64)>> = tb
-            .tiles
-            .iter()
-            .filter(|tile| !exact || aabb_inside(&tile.poly, rb))
-            .map(|tile| vkey(&tile.poly.pts))
-            .collect();
-        let set_a: HashSet<Vec<(i64, i64)>> = src
-            .iter()
-            .map(|tile| vkey(&tile.poly.pts.iter().map(|&p| g(p)).collect::<Vec<_>>()))
-            .collect();
-        assert_eq!(set_a.len(), src.len(), "{label}: isometry must be injective on the patch");
-        if exact {
-            assert_eq!(set_a, set_b, "{label}: the isometry must preserve the tiling");
-        } else {
-            for k in &set_a {
-                assert!(set_b.contains(k), "{label}: missing image tile");
-            }
-        }
     }
 
     #[test]
@@ -6099,7 +5703,7 @@ mod pentagon2_tests {
 mod pentagon7_tests {
     use super::pentagon7::{angles, closure_f, raw_cells, two_fold_centre, MIRROR};
     use crate::tests::{check_coverage, check_det, check_rotated};
-    use crate::lattice::LatticeTiling;
+    use crate::testkit::check_iso;
     use crate::pentagon7::spec;
     use std::collections::{BTreeMap, BTreeSet, HashSet};
     use tess_core::category::TilingCategory;
@@ -6148,73 +5752,6 @@ mod pentagon7_tests {
     fn side_of(poly: &Polygon, i: usize) -> f64 {
         let n = poly.len();
         (poly.pts[(i + 1) % n] - poly.pts[i]).length()
-    }
-
-    /// True when the tile's AABB lies inside `w`.  A tile whose AABB is
-    /// inside `ra` has its polygon inside `ra`, so its image under any
-    /// isometry g intersects g(ra) ⊆ bbox(g(ra)) — and a tile whose polygon
-    /// intersects the region always lies inside the generator's padded
-    /// index range — hence the image is always generated for rb.  Tiles
-    /// whose AABB merely touches the boundary (polygon outside) are
-    /// excluded: their images legitimately escape rb.
-    fn aabb_inside(poly: &Polygon, w: BBox) -> bool {
-        let bb = poly.aabb();
-        bb.min.x >= w.min.x
-            && bb.min.y >= w.min.y
-            && bb.max.x <= w.max.x
-            && bb.max.y <= w.max.y
-    }
-
-    /// Verify that the isometry g = (M, t) preserves the tiling on `ra`:
-    /// images of interior-AABB tiles of ra must be tiles generated for the
-    /// image window bbox(g(ra)).  With `exact = true` (the half-turn case,
-    /// g(ra) = ra) the filtered image set must equal the interior-AABB
-    /// tile set of the window.
-    fn check_iso(
-        t: &LatticeTiling,
-        params: &ParamSet,
-        m: (f64, f64, f64, f64),
-        tr: Vec2,
-        ra: BBox,
-        exact: bool,
-        label: &str,
-    ) {
-        let g = |p: Vec2| apply_iso(m, tr, p);
-        let cs: Vec<Vec2> = ra.corners().iter().map(|&p| g(p)).collect();
-        let rb = BBox::new(
-            v2(
-                cs.iter().map(|p| p.x).fold(f64::MAX, f64::min),
-                cs.iter().map(|p| p.y).fold(f64::MAX, f64::min),
-            ),
-            v2(
-                cs.iter().map(|p| p.x).fold(f64::MIN, f64::max),
-                cs.iter().map(|p| p.y).fold(f64::MIN, f64::max),
-            ),
-        );
-        let ta = t.generate(params, &Query { region: ra });
-        let tb = t.generate(params, &Query { region: rb });
-        assert!(ta.message.is_none(), "{label}: {:?}", ta.message);
-        assert!(tb.message.is_none(), "{label}: {:?}", tb.message);
-        let src: Vec<_> = ta.tiles.iter().filter(|tile| aabb_inside(&tile.poly, ra)).collect();
-        assert!(!src.is_empty(), "{label}: no interior tiles");
-        let set_b: HashSet<Vec<(i64, i64)>> = tb
-            .tiles
-            .iter()
-            .filter(|tile| !exact || aabb_inside(&tile.poly, rb))
-            .map(|tile| vkey(&tile.poly.pts))
-            .collect();
-        let set_a: HashSet<Vec<(i64, i64)>> = src
-            .iter()
-            .map(|tile| vkey(&tile.poly.pts.iter().map(|&p| g(p)).collect::<Vec<_>>()))
-            .collect();
-        assert_eq!(set_a.len(), src.len(), "{label}: isometry must be injective on the patch");
-        if exact {
-            assert_eq!(set_a, set_b, "{label}: the isometry must preserve the tiling");
-        } else {
-            for k in &set_a {
-                assert!(set_b.contains(k), "{label}: missing image tile");
-            }
-        }
     }
 
     /// Centroid of a stored cell (mean of its five vertices).
