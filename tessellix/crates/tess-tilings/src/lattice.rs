@@ -38,10 +38,20 @@ pub enum SeedPattern {
 
 impl SeedPattern {
     pub(crate) fn base(self, i: i64, j: i64) -> u32 {
+        // Overflow-safe index arithmetic (M7): a window within the tile
+        // budget can still sit at extreme lattice coordinates (a thin
+        // sliver near the i64 edges), where plain `+`/`-` would
+        // overflow-panic in debug builds. Reducing each index mod the
+        // pattern period first is mathematically identical to the plain
+        // form for every i, j whose difference/sum fits in i64 — so
+        // normal regions are unaffected — and defined at the extremes
+        // (rem_euclid never overflows for a positive divisor).
         match self {
             SeedPattern::Uniform => 0,
-            SeedPattern::Checker => ((((i + j) % 2) + 2) % 2) as u32,
-            SeedPattern::Triad => ((((i - j) % 3) + 3) % 3) as u32,
+            SeedPattern::Checker => ((i.rem_euclid(2) + j.rem_euclid(2)) % 2) as u32,
+            SeedPattern::Triad => {
+                ((((i.rem_euclid(3) - j.rem_euclid(3)) % 3) + 3) % 3) as u32
+            }
             SeedPattern::Rows => j.rem_euclid(2) as u32,
         }
     }
@@ -217,14 +227,35 @@ impl Tiling for LatticeTiling {
         // it can intersect the region (whose u bbox is [u_min, u_max])
         // only if
         //   i ∈ [u_min.x - cumax.x, u_max.x - cumin.x]  (componentwise in j).
-        let i0 = (u_min.x - cumax.x).floor() as i64 - 1;
-        let i1 = (u_max.x - cumin.x).ceil() as i64 + 1;
-        let j0 = (u_min.y - cumax.y).floor() as i64 - 1;
-        let j1 = (u_max.y - cumin.y).ceil() as i64 + 1;
-        let n_i = (i1 - i0 + 1).max(0);
-        let n_j = (j1 - j0 + 1).max(0);
+        //
+        // Bound extraction saturates (M7): Rust's float→int `as` casts
+        // saturate by definition — NaN → 0, ±inf and anything beyond
+        // ±2^63 → ±i64::MAX/MIN — and the ±1 index padding uses
+        // saturating arithmetic, so extreme or non-finite region
+        // coordinates can never overflow-panic here. Consequences, all
+        // defined: a NaN-bound region collapses to the index-0 window
+        // (the per-tile AABB filter below then drops every candidate —
+        // an empty result); an enormous or infinite window saturates
+        // the tile count below and refuses honestly.
+        let i0 = ((u_min.x - cumax.x).floor() as i64).saturating_sub(1);
+        let i1 = ((u_max.x - cumin.x).ceil() as i64).saturating_add(1);
+        let j0 = ((u_min.y - cumax.y).floor() as i64).saturating_sub(1);
+        let j1 = ((u_max.y - cumin.y).ceil() as i64).saturating_add(1);
+        // Budget in i128 with saturating multiplication: the widest
+        // possible window (i64::MIN..=i64::MAX) spans 2^64 indices per
+        // axis, so the count is computed in 128 bits where it stays
+        // exact; a saturated product is far beyond MAX_TILES and
+        // refuses. Any window that passes (≤ MAX_TILES cells) is far
+        // inside the exact range, so normal finite regions see
+        // identical output.
+        let n_i = (i1 as i128 - i0 as i128 + 1).max(0);
+        let n_j = (j1 as i128 - j0 as i128 + 1).max(0);
 
-        if n_i * n_j * self.cells.len() as i64 > MAX_TILES as i64 {
+        if n_i
+            .saturating_mul(n_j)
+            .saturating_mul(self.cells.len() as i128)
+            > MAX_TILES as i128
+        {
             return TilingResult {
                 tiles: Vec::new(),
                 symmetry: meta,
@@ -278,5 +309,161 @@ impl Tiling for LatticeTiling {
             periodic: Some([l1, l2]),
             message: None,
         }
+    }
+}
+
+/// M7 regression battery: the culling-budget arithmetic (bounds
+/// extraction + tile-count comparison + seed pattern) must be
+/// panic-free at the extremes of the input domain — huge, one-sided,
+/// infinite and NaN bboxes, and thin slivers at extreme lattice
+/// coordinates — while leaving normal finite regions untouched.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Unit-square lattice tiling with the given seed pattern — a
+    /// minimal fixture for the budget arithmetic (one cell, unit basis,
+    /// identity map at default params).
+    fn square_tiling(seed: SeedPattern) -> LatticeTiling {
+        LatticeTiling {
+            id: "test-square",
+            name: "Test square",
+            description: "unit-square lattice tiling (M7 budget tests)",
+            lattice: [Vec2::new(1.0, 0.0), Vec2::new(0.0, 1.0)],
+            cells: vec![Cell {
+                poly: Polygon::new(vec![
+                    Vec2::new(0.0, 0.0),
+                    Vec2::new(1.0, 0.0),
+                    Vec2::new(1.0, 1.0),
+                    Vec2::new(0.0, 1.0),
+                ]),
+                seed: 0,
+            }],
+            offset: Vec2::new(0.0, 0.0),
+            group: WallpaperGroup::P4m,
+            lattice_kind: LatticeKind::Square,
+            category: TilingCategory::Uniform,
+            secondary: &[],
+            seed_pattern: seed,
+            params: &SIMILARITY_PARAMS,
+            make_map: similarity_map,
+            color_mode: ColorMode::Single,
+        }
+    }
+
+    fn v2(x: f64, y: f64) -> Vec2 {
+        Vec2::new(x, y)
+    }
+
+    const REFUSAL: &str = "too many tiles for this view — zoom in";
+
+    /// Normal small region: window arithmetic unchanged — exactly the
+    /// 3×3 cells touching [-0.5, 1.5]² generate.
+    #[test]
+    fn lattice_small_region_window_is_unchanged() {
+        let lt = square_tiling(SeedPattern::Uniform);
+        let params = ParamSet::default_for(&SIMILARITY_PARAMS);
+        let r = lt.generate(
+            &params,
+            &Query {
+                region: BBox::new(v2(-0.5, -0.5), v2(1.5, 1.5)),
+            },
+        );
+        assert_eq!(r.message, None, "normal region must not refuse");
+        assert_eq!(r.tiles.len(), 9, "3×3 cells touch [-0.5, 1.5]²");
+    }
+
+    /// Huge bbox: the index-window product overflows i64 (≈1.6e19 for
+    /// ±2e9 with one cell — the old `n_i * n_j * cells` panicked in
+    /// debug builds); the i128 saturating budget must refuse instead.
+    #[test]
+    fn lattice_huge_bbox_refuses_without_overflow_panic() {
+        let lt = square_tiling(SeedPattern::Uniform);
+        let params = ParamSet::default_for(&SIMILARITY_PARAMS);
+        let r = lt.generate(
+            &params,
+            &Query {
+                region: BBox::new(v2(-2e9, -2e9), v2(2e9, 2e9)),
+            },
+        );
+        assert_eq!(r.message, Some(REFUSAL));
+        assert!(r.tiles.is_empty());
+    }
+
+    /// One-sided unbounded span (-1e308..1e308): the saturating casts
+    /// pin the window to the full i64 range and the budget refuses —
+    /// an honest refusal, not a wrapped count.
+    #[test]
+    fn lattice_one_sided_huge_span_refuses() {
+        let lt = square_tiling(SeedPattern::Uniform);
+        let params = ParamSet::default_for(&SIMILARITY_PARAMS);
+        let r = lt.generate(
+            &params,
+            &Query {
+                region: BBox::new(v2(-1e308, -10.0), v2(1e308, 10.0)),
+            },
+        );
+        assert_eq!(r.message, Some(REFUSAL));
+        assert!(r.tiles.is_empty());
+    }
+
+    /// ±infinity region: `inv` collapses the corners through 0·∞ =
+    /// NaN, the bounds extract as the index-0 window (NaN casts to 0,
+    /// documented saturation), and every candidate intersects the
+    /// infinite region — a defined small result, no panic.
+    #[test]
+    fn lattice_infinite_region_is_defined_not_panic() {
+        let lt = square_tiling(SeedPattern::Uniform);
+        let params = ParamSet::default_for(&SIMILARITY_PARAMS);
+        let r = lt.generate(
+            &params,
+            &Query {
+                region: BBox::new(
+                    v2(f64::NEG_INFINITY, f64::NEG_INFINITY),
+                    v2(f64::INFINITY, f64::INFINITY),
+                ),
+            },
+        );
+        assert_eq!(r.message, None, "defined result expected");
+        assert_eq!(r.tiles.len(), 9, "index-0 window, all cells intersect");
+    }
+
+    /// NaN region: every downstream comparison is false, so the
+    /// defined result is the empty set — no panic.
+    #[test]
+    fn lattice_nan_region_is_defined_empty() {
+        let lt = square_tiling(SeedPattern::Uniform);
+        let params = ParamSet::default_for(&SIMILARITY_PARAMS);
+        let r = lt.generate(
+            &params,
+            &Query {
+                region: BBox::new(v2(f64::NAN, f64::NAN), v2(f64::NAN, f64::NAN)),
+            },
+        );
+        assert_eq!(r.message, None);
+        assert!(r.tiles.is_empty(), "NaN region intersects nothing");
+    }
+
+    /// Thin sliver at extreme lattice coordinates (2^63 - 4096 .. 2^63
+    /// in x) with a Checker seed: the window passes the budget
+    /// (4097 × 6 cells), but the old `base(i, j)` `i + j`
+    /// overflow-panicked in debug at i = i64::MAX, j = 2. The
+    /// rem_euclid seed arithmetic must return a defined result.
+    #[test]
+    fn lattice_extreme_coordinate_sliver_seed_is_defined() {
+        let lt = square_tiling(SeedPattern::Checker);
+        let params = ParamSet::default_for(&SIMILARITY_PARAMS);
+        let r = lt.generate(
+            &params,
+            &Query {
+                region: BBox::new(
+                    v2(9223372036854771712.0, -0.25),
+                    v2(9223372036854775808.0, 0.25),
+                ),
+            },
+        );
+        assert_eq!(r.message, None, "budget passes, no refusal expected");
+        assert!(!r.tiles.is_empty(), "sliver cells must generate");
+        assert!(r.tiles.len() <= MAX_TILES, "budget respected");
     }
 }
