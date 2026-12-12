@@ -19,7 +19,11 @@ impl Registry {
     }
 
     pub fn register(mut self, t: impl Tiling + 'static) -> Self {
-        debug_assert!(
+        // Always-on guard (review E5): a `debug_assert!` let release builds
+        // silently shadow the earlier tiling on a duplicate id. The panic
+        // names the duplicated id so a collision fails loudly, not as a
+        // downstream census mismatch.
+        assert!(
             !self.by_id.contains_key(t.id()),
             "duplicate tiling id '{}' (would shadow the earlier registration)",
             t.id()
@@ -115,6 +119,13 @@ mod tests {
         assert!(r.get("dummy").is_some());
         assert!(r.get("nope").is_none());
         assert_eq!(r.first().unwrap().id(), "dummy");
+    }
+
+    #[test]
+    #[should_panic(expected = "duplicate tiling id 'dummy' (would shadow the earlier registration)")]
+    fn duplicate_id_panics_loudly_in_every_profile() {
+        // Review E5: the guard is an always-on assertion, not debug-only.
+        Registry::new().register(Dummy).register(Dummy);
     }
 
     #[test]
