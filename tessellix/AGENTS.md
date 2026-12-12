@@ -27,6 +27,36 @@ prototile index, so tile classes are distinguishable) and inspect the SVG.
 `--scale 1.0` gives a 20-world-unit-tall view; use ~2.0 to zoom into one
 fundamental region.
 
+### Build admission control (fleet builds)
+
+Every cargo invocation made by a fleet worker in a worktree must go through
+`scripts/build_slot.sh`, which takes one of N `flock` slots from
+`/tmp/opencode/build-slots` before exec'ing the command. Cargo already
+saturates cores; without admission control, 8 concurrent worktree builds
+oversubscribe the box (loadavg 20–50 observed). N defaults to 4
+(`BUILD_SLOTS=<n>` overrides; N ≈ cores / jobs-per-build). The wrapper is
+portable to worker hosts — bash, `flock` and `mkdir` only.
+
+```sh
+scripts/build_slot.sh cargo test -p tess-tilings --lib lattice
+BUILD_SLOTS=2 scripts/build_slot.sh cargo check --workspace --all-targets
+```
+
+The wrapper also exports `CARGO_INCREMENTAL=0` and `RUSTC_WRAPPER=sccache`
+when sccache is installed, so near-identical dependency graphs across
+worktrees at nearby commits hit one shared cache. That makes per-worktree
+`target/` dirs disposable: prune them after a branch lands and let sccache
+re-populate cheaply (`SCCACHE_DISABLE=1` opts out). Verified 2026-12-12
+(sccache 0.7.7, 24 cores): after wiping a `CARGO_TARGET_DIR`, the second
+`cargo check -p tess-core` took 0.23 s vs 1.87 s cold, with 1 cache hit.
+
+**Release builds are orchestrator-only.** Workers never run `cargo build
+--release` (or `make release`) unless a brief explicitly requires one; the
+orchestrator release-builds only the binaries shipped after a landing
+(`cargo build --release -p tess-tui -p tess-gui`). Debug artifacts are the
+disk weight (`target/debug` 22 GB vs `target/release` ~1 GB on the main
+tree at 2026-12-12), so worker release builds buy nothing.
+
 ## Architecture (what is NOT obvious from filenames)
 
 - **`tess-core`** — all abstractions, zero external deps. The

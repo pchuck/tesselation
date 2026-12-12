@@ -5,6 +5,10 @@
 # See README.md (usage) and AGENTS.md (conventions) for details.
 
 CARGO ?= cargo
+# Fleet builds: scripts/build_slot.sh takes one of BUILD_SLOTS flock slots and
+# enables sccache (CARGO_INCREMENTAL=0). See AGENTS.md "Build admission
+# control". Workers prefix every compile command with it.
+BUILD_SLOTS ?= 4
 
 # Export defaults (see `make list` for tiling ids).
 TILING ?= truncated-hexagonal
