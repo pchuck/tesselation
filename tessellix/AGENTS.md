@@ -24,6 +24,24 @@ cargo test -p tess-tilings --test perf_guard
                                          # path, generator core, lattice culling.
                                          # Re-baselining table (no assertion):
                                          #   cargo test -p tess-tilings --test perf_guard -- --ignored --nocapture
+cargo test -p tess-tilings --features research --lib theta_search
+cargo test -p tess-tilings --features research --lib sweep
+cargo test -p tess-tilings --features research --test engine_output_contract
+                                         # The two CLI-research engines
+                                         # (`sweep`, `theta_search`) live
+                                         # behind the NON-default `research`
+                                         # feature (Review 2026-12-12
+                                         # T-2(c)): default-feature runs
+                                         # skip these modules and the
+                                         # engine_output_contract target —
+                                         # measured 2026-12-12: the
+                                         # `theta_search` filter and the
+                                         # contract target return 0 tests /
+                                         # exit 0; the `sweep` filter
+                                         # substring-matches two generator
+                                         # tests (taylor_socolar_cstate_sweep,
+                                         # pythagorean_ratio_sweep_covers),
+                                         # zero engine-module tests.
 cargo check --workspace --all-targets  # convention: ZERO warnings, test targets included (enforced on every commit)
 
 cargo run -p tess-tui         # TUI — needs a REAL terminal (raw mode); do not run headless in scripts
@@ -113,7 +131,13 @@ tree at 2026-12-12), so worker release builds buy nothing.
   registration slice, classification arms and census pin; a tiling is
   added by touching only its family file. The aperiodic /
   nonperiodic members (penrose, pinwheel, hirschhorn, chair, sphinx,
-  hat, turtle, spectre, …) implement `Tiling` directly.
+  hat, turtle, spectre, …) implement `Tiling` directly. `research` is
+  NOT a family feature and is not default-on: the two CLI-research
+  engines (`sweep`, `theta_search`) live behind it, `tess-tui` enables
+  it explicitly for its `theta`/`explore` CLI, and the default lib
+  binary / lib-test lane stays generators-only — measured live
+  (2026-12-12): the default lib-test lane lists 2,178 tests, and
+  `--features research` adds exactly the 36 engine-module tests.
 - **`tess-tui`** (ratatui+crossterm; software rasterizer into char cells)
   and **`tess-gui`** (eframe/egui 0.29) are both thin layers over
   `tess_core::App`. Parameters are self-describing (`ParamSpec`), so
