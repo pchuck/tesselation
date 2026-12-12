@@ -13,6 +13,243 @@ use tess_core::classify::TilingClass;
 
 use super::isohedral::instance::IhTiling;
 
+// ---------------------------------------------------------------------------
+// Isohedral instance macro family (REVIEW-current X5)
+//
+// Every shipped IH card is the same formulaic wiring: a pinned generated
+// `TypeData` record, NP shape parameters (`SHAPE_IDS` / `DEFAULTS` /
+// `SPECS`), one `IhTiling` const, and the eight standard per-card batteries
+// plus an optional tail. The macros below expand that wiring verbatim; the
+// caller supplies only the genuine per-card data (id, name, description,
+// wall/lattice metadata, shape params, the eight test arguments and census
+// maps, and any bespoke tail tests). None of the expanded identifiers or
+// values is computed here — the card's pin values, strings, and census
+// expectations are passed through untouched, so geometry, registry order,
+// census and exports are byte-identical by construction.
+// ---------------------------------------------------------------------------
+
+macro_rules! isohedral_instance {
+    (
+        $data:ident,
+        id: $id:literal,
+        name: $name:literal,
+        description: $description:literal,
+        group: $group:expr,
+        lattice: $lattice:expr,
+        category: $category:expr,
+        secondary: $secondary:expr,
+        notes: $notes:literal,
+        prefix: $prefix:literal,
+        params: [ $( ($label:literal, $sid:literal, $max:expr, $default:expr) ),* $(,)? ],
+        tests: {
+            covers: ($cx0:expr, $cy0:expr, $cx1:expr, $cy1:expr),
+            rotated: ($rx0:expr, $ry0:expr, $rx1:expr, $ry1:expr),
+            det: ($dx0:expr, $dy0:expr, $dx1:expr, $dy1:expr),
+            exactly: ($ex0:expr, $ey0:expr, $ex1:expr, $ey1:expr), $etiles:expr, $epoints:expr,
+            edge: $edge:expr,
+            orbit: $orbit:expr,
+            names: ($covers_fn:ident, $rotated_fn:ident, $det_fn:ident, $exactly_fn:ident, $edge_fn:ident, $aspect_fn:ident, $orbit_fn:ident, $pinned_fn:ident),
+            extras: { $($extra:tt)* },
+        }
+    ) => {
+        use tess_core::params::{ParamId, ParamSpec};
+        use tess_core::symmetry::{LatticeKind, WallpaperGroup};
+        use tess_core::TilingCategory;
+
+        use crate::lattice::SIMILARITY_PARAMS;
+
+        use super::$data::{AC, ADJ, CURVES, NA, NP, NV, ORBIT_D, ORI, PARAMS, SID, TC, VC};
+        use super::engine::TypeData;
+        use super::instance::IhTiling;
+
+        /// Shape-parameter ids (engine order = `specs` order, shape params first).
+        const SHAPE_IDS: [ParamId; NP] = [ $( ParamId::new($sid) ),* ];
+
+        /// Float defaults as declared in `specs` (the pinned exact values of
+        /// `PARAMS` to UI precision; the engine recognizes these bit-exactly and
+        /// resolves to the pinned exact rationals — design doc §4).
+        const DEFAULTS: [f64; NP] = [ $( $default ),* ];
+
+        static SPECS: &[ParamSpec] = &[
+            $( ParamSpec::float(ParamId::new($sid), $label, 0.0, $max, 0.01, $default), )*
+            SIMILARITY_PARAMS[0],
+            SIMILARITY_PARAMS[1],
+        ];
+
+        static DATA: TypeData = TypeData {
+            np: NP,
+            na: NA,
+            nv: NV,
+            sid: SID,
+            ori: ORI,
+            adj: ADJ,
+            params: PARAMS,
+            vc: VC,
+            tc: TC,
+            ac: AC,
+            curves: CURVES,
+            orbit_d: ORBIT_D,
+        };
+
+        pub(crate) const TILING: IhTiling = IhTiling {
+            id: $id,
+            name: $name,
+            description: $description,
+            data: &DATA,
+            shape_ids: &SHAPE_IDS,
+            defaults: &DEFAULTS,
+            specs: SPECS,
+            group: $group,
+            lattice: $lattice,
+            category: $category,
+            secondary: $secondary,
+            symmetry_notes: $notes,
+        };
+
+        #[cfg(test)]
+        mod tests {
+            use std::collections::BTreeMap;
+
+            use super::super::$data::{EXPECTED_T1, EXPECTED_T2, EXPECTED_VERTS};
+            use super::super::engine::test_support as sup;
+            use super::*;
+            use crate::tests::{check_covers, check_det, check_rotated};
+            use tess_core::tiling::Tiling as _;
+
+            #[test]
+            fn $covers_fn() {
+                check_covers(
+                    &TILING,
+                    $id,
+                    super::super::instance::region($cx0, $cy0, $cx1, $cy1),
+                );
+            }
+
+            #[test]
+            fn $rotated_fn() {
+                check_rotated(
+                    &TILING,
+                    concat!($id, "(rot30,scale0.7)"),
+                    super::super::instance::region($rx0, $ry0, $rx1, $ry1),
+                    0.7,
+                    30.0,
+                );
+            }
+
+            #[test]
+            fn $det_fn() {
+                check_det(
+                    &TILING,
+                    $id,
+                    super::super::instance::region($dx0, $dy0, $dx1, $dy1),
+                );
+            }
+
+            #[test]
+            fn $exactly_fn() {
+                let p = tess_core::params::ParamSet::default_for(TILING.params());
+                sup::check_exactly_once(
+                    &TILING,
+                    $id,
+                    &p,
+                    super::super::instance::region($ex0, $ey0, $ex1, $ey1),
+                    $etiles,
+                    $epoints,
+                );
+            }
+
+            #[test]
+            fn $edge_fn() {
+                let census =
+                    sup::check_shared_edge_identity(&DATA, &DEFAULTS, &SHAPE_IDS, $id, 2);
+                println!("{} shared-edge f64 census (orbit, direction) -> count: {:?}", $prefix, census);
+                assert_eq!(census, $edge);
+            }
+
+            #[test]
+            fn $aspect_fn() {
+                sup::check_aspect_symmetry(&DATA, &DEFAULTS, &SHAPE_IDS, $id);
+            }
+
+            #[test]
+            fn $orbit_fn() {
+                let hist = sup::orbit_d_census(&DATA, &DEFAULTS, &SHAPE_IDS, $id);
+                assert_eq!(hist, $orbit);
+            }
+
+            #[test]
+            fn $pinned_fn() {
+                let g = sup::geom_at_defaults(&DATA, &DEFAULTS, &SHAPE_IDS);
+                for (k, (ex, ey)) in EXPECTED_VERTS.iter().enumerate() {
+                    let (qx, qy) = g.verts[k];
+                    assert!(
+                        (qx.to_f64() - ex).abs() < 1e-9 && (qy.to_f64() - ey).abs() < 1e-9,
+                        "{} vertex {}: exact ({:?}, {:?}) vs expected ({}, {})",
+                        $prefix, k, qx, qy, ex, ey
+                    );
+                }
+                assert!(
+                    (g.t1.0.to_f64() - EXPECTED_T1.0).abs() < 1e-9
+                        && (g.t1.1.to_f64() - EXPECTED_T1.1).abs() < 1e-9
+                        && (g.t2.0.to_f64() - EXPECTED_T2.0).abs() < 1e-9
+                        && (g.t2.1.to_f64() - EXPECTED_T2.1).abs() < 1e-9,
+                    "{} translation vectors drifted from the pinned values",
+                    $prefix
+                );
+            }
+
+            $($extra)*
+        }
+    };
+}
+
+/// The np=0 engine-path smoke (honest-stop 5, FITTING-PLAN §4) for the 25
+/// cards whose smoke asserts the exact emitted polygon point count.
+///
+/// Test-module-only: every invocation lives inside a `#[cfg(test)] mod tests`
+/// block, so the definition is gated to test builds (a normal lib build would
+/// otherwise warn `unused_macros`).
+#[cfg(test)]
+macro_rules! ih_np0_smoke {
+    ($fn:ident, $prefix:literal, $aspects:expr, $pts:expr) => {
+        #[test]
+        fn $fn() {
+            // honest-stop 5 (FITTING-PLAN §4): the np=0 engine path — (a) the
+            // shape wiring degrades to nothing, (b) resolve_params short-circuits
+            // without touching the ParamSet, (c) the tiling generates at its
+            // defaults (empty pinned parameter vector).
+            assert_eq!(DATA.np, 0);
+            assert_eq!(SHAPE_IDS.len(), 0);
+            assert_eq!(DEFAULTS.len(), 0);
+            assert_eq!(PARAMS.len(), 0);
+            assert_eq!(TILING.params().len(), 2, "only the shared view params");
+            let p = super::super::engine::resolve_params(
+                &DATA,
+                &DEFAULTS,
+                &tess_core::params::ParamSet::EMPTY,
+                &SHAPE_IDS,
+            );
+            assert!(p.is_empty(), "np=0 must resolve to the empty pinned vector");
+            let out = TILING.generate(
+                &tess_core::params::ParamSet::default_for(TILING.params()),
+                &tess_core::tiling::Query {
+                    region: super::super::instance::region(-2.0, -2.0, 4.0, 4.0),
+                },
+            );
+            assert!(
+                !out.tiles.is_empty(),
+                "{} (np=0) generated no tiles at its defaults",
+                $prefix
+            );
+            // Exact emitted polygon point count pin (NV vertices + the pinned
+            // interior arc points of the edge orbits).
+            let g = sup::geom_at_defaults(&DATA, &DEFAULTS, &SHAPE_IDS);
+            assert_eq!(g.aspects.len(), $aspects);
+            assert!(out.tiles.iter().all(|t| t.poly.pts.len() == $pts));
+        }
+    };
+}
+
 /// Submodules: the exact `Q(√3)` field, the generic engine over pinned
 /// Tactile type records, the shared `Tiling` plumbing, the generated
 /// per-type data tables (`data_ih*`, spike5 codegen), and one module per
