@@ -9,6 +9,8 @@
 use tess_core::Registry;
 use tess_core::classify::TilingClass;
 
+use crate::lattice::LatticeTiling;
+
 pub mod basketweave;
 pub mod herringbone;
 pub mod running_bond;
@@ -24,22 +26,48 @@ pub mod stack_bond;
 pub mod herringbone_45;
 pub mod basketweave_3;
 
-/// The family's registry slice, in within-tab order.
+/// The family's tilings — the single source of truth for the family.
+///
+/// Each entry is `(registry id, lattice-culling label, constructor)`:
+///
+/// - `register` calls every constructor in this order, so registration
+///   order is the table's order (the within-tab order the UIs render).
+/// - the census derives its expected id set from column 0.
+/// - `lattice_tilings()` reproduces the global lattice-culling entries
+///   from columns 1 and 2: the label is the message key the shared
+///   `lattice_culling_tests` battery uses (the tiling id for every
+///   entry — label == id throughout this family).
+///
+/// This is the uniform `TILINGS` const-array pattern adapted for a
+/// heap-bearing value type: [`LatticeTiling`] holds a `Vec<Cell>`, so it
+/// cannot be built in a `const` context — the table stores constructor
+/// `fn` pointers (which are const values) and each consumer calls them.
+/// The previous shape listed the same ids three times (`register`,
+/// `lattice_tilings()`, census `IDS`) plus a hard-coded count; only the
+/// count remains hand-edited now (review X1).
+pub(crate) const TILINGS: &[(&str, &str, fn() -> LatticeTiling)] = &[
+    ("basketweave", "basketweave", basketweave::basketweave),
+    ("herringbone", "herringbone", herringbone::herringbone),
+    ("running-bond", "running-bond", running_bond::running_bond),
+    ("stepped-hexominoes", "stepped-hexominoes", stepped_hexominoes::stepped_hexominoes),
+    ("trapezoid-courses", "trapezoid-courses", trapezoid_courses::trapezoid_courses),
+    ("glide-hexagon-strips", "glide-hexagon-strips", glide_hexagon_strips::glide_hexagon_strips),
+    ("shifted-trapezoid-courses", "shifted-trapezoid-courses", shifted_trapezoid_courses::shifted_trapezoid_courses),
+    ("wavy-courses", "wavy-courses", wavy_courses::wavy_courses),
+    ("chiral-cut-honeycomb", "chiral-cut-honeycomb", chiral_cut_honeycomb::chiral_cut_honeycomb),
+    ("split-triangle-grid", "split-triangle-grid", split_triangle_grid::split_triangle_grid),
+    ("alcove-cut-grid", "alcove-cut-grid", alcove_cut_grid::alcove_cut_grid),
+    ("stack-bond", "stack-bond", stack_bond::stack_bond),
+    ("herringbone-45", "herringbone-45", herringbone_45::herringbone_45),
+    ("basketweave-3", "basketweave-3", basketweave_3::basketweave_3),
+];
+
+/// The family's registry slice, in within-tab order (a by-value loop
+/// over [`TILINGS`] — one source of truth).
 pub fn register(mut r: Registry) -> Registry {
-        r = r.register(basketweave::basketweave());
-        r = r.register(herringbone::herringbone());
-        r = r.register(running_bond::running_bond());
-        r = r.register(stepped_hexominoes::stepped_hexominoes());
-        r = r.register(trapezoid_courses::trapezoid_courses());
-        r = r.register(glide_hexagon_strips::glide_hexagon_strips());
-        r = r.register(shifted_trapezoid_courses::shifted_trapezoid_courses());
-        r = r.register(wavy_courses::wavy_courses());
-        r = r.register(chiral_cut_honeycomb::chiral_cut_honeycomb());
-        r = r.register(split_triangle_grid::split_triangle_grid());
-        r = r.register(alcove_cut_grid::alcove_cut_grid());
-        r = r.register(stack_bond::stack_bond());
-        r = r.register(herringbone_45::herringbone_45());
-        r = r.register(basketweave_3::basketweave_3());
+    for (_, _, make) in TILINGS {
+        r = r.register(make());
+    }
     r
 }
 
@@ -146,25 +174,11 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
 }
 
 /// This family's entries for the global lattice-culling cross-check
-/// (`lattice_culling_tests` in `lib.rs`).
+/// (`lattice_culling_tests` in `lib.rs`), derived from [`TILINGS`]
+/// (columns 1 and 2) — one source of truth.
 #[cfg(test)]
-pub(crate) fn lattice_tilings() -> Vec<(&'static str, crate::lattice::LatticeTiling)> {
-    vec![
-            ("basketweave", basketweave::basketweave()),
-            ("herringbone", herringbone::herringbone()),
-            ("running-bond", running_bond::running_bond()),
-            ("stepped-hexominoes", stepped_hexominoes::stepped_hexominoes()),
-            ("trapezoid-courses", trapezoid_courses::trapezoid_courses()),
-            ("glide-hexagon-strips", glide_hexagon_strips::glide_hexagon_strips()),
-            ("shifted-trapezoid-courses", shifted_trapezoid_courses::shifted_trapezoid_courses()),
-            ("wavy-courses", wavy_courses::wavy_courses()),
-            ("chiral-cut-honeycomb", chiral_cut_honeycomb::chiral_cut_honeycomb()),
-            ("split-triangle-grid", split_triangle_grid::split_triangle_grid()),
-            ("alcove-cut-grid", alcove_cut_grid::alcove_cut_grid()),
-            ("stack-bond", stack_bond::stack_bond()),
-            ("herringbone-45", herringbone_45::herringbone_45()),
-            ("basketweave-3", basketweave_3::basketweave_3()),
-    ]
+pub(crate) fn lattice_tilings() -> Vec<(&'static str, LatticeTiling)> {
+    TILINGS.iter().map(|(_, label, make)| (*label, make())).collect()
 }
 
 #[cfg(test)]
@@ -172,28 +186,18 @@ mod census {
     use super::*;
     use std::collections::BTreeSet;
 
-    /// The family's registry ids — by construction also its
-    /// classification arm ids. Update alongside any membership change
-    /// (this test fails on drift in either direction: a tiling
-    /// registered but not classified, or classified but not
-    /// registered).
-    const IDS: &[&str] = &[
-        "stepped-hexominoes",
-        "trapezoid-courses",
-        "glide-hexagon-strips",
-        "shifted-trapezoid-courses",
-        "wavy-courses",
-        "split-triangle-grid",
-        "chiral-cut-honeycomb",
-        "alcove-cut-grid",
-        "running-bond",
-        "stack-bond",
-        "herringbone-45",
-        "basketweave-3",
-        "basketweave",
-        "herringbone",
-    ];
-
+    /// The family's registry ids, by construction also its
+    /// classification arm ids, derived from [`TILINGS`] column 0 (one
+    /// source of truth). Only the count below is hand-edited: update it
+    /// alongside any membership change. This test fails on drift in
+    /// either direction — a tiling registered but not classified, or
+    /// classified but not registered — and on a duplicated table id.
+    ///
+    /// The hand-written IDS this replaces listed the ids in
+    /// classification-arm order, not register order; the census only
+    /// ever consumed IDS as a set (membership) plus an arm-existence
+    /// loop, never in order, so deriving it in register order changes
+    /// nothing observable (review X1).
     #[test]
     fn family_census_matches() {
         let r = register(Registry::new());
@@ -202,13 +206,24 @@ mod census {
             14,
             "pavers family census — update when adding a tiling to this family"
         );
+        let ids: Vec<&str> = TILINGS.iter().map(|(id, _, _)| *id).collect();
+        assert_eq!(
+            r.len(),
+            ids.len(),
+            "pavers family census: register() len vs TILINGS len"
+        );
         let have: BTreeSet<&str> = r.iter().map(|t| t.id()).collect();
-        let want: BTreeSet<&str> = IDS.iter().copied().collect();
+        let want: BTreeSet<&str> = ids.iter().copied().collect();
         assert_eq!(
             have, want,
-            "pavers family membership drift: register() vs IDS"
+            "pavers family membership drift: register() vs TILINGS"
         );
-        for id in IDS {
+        assert_eq!(
+            want.len(),
+            ids.len(),
+            "pavers family census: TILINGS carries a duplicated id"
+        );
+        for id in &ids {
             assert!(
                 classification(id).is_some(),
                 "{id} has no classification arm in this family"
