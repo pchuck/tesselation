@@ -10,6 +10,7 @@ use tess_core::Registry;
 use tess_core::classify::TilingClass;
 
 use crate::classify::{hankin_pic, hankin_greedy};
+use crate::lattice::LatticeTiling;
 
 pub mod hexagram;
 pub mod zellige;
@@ -74,131 +75,299 @@ pub mod rosette_transform;
 #[cfg(feature = "quasiperiodic")]
 pub mod rosette_transform_penrose;
 
-/// The family's registry slice, in within-tab order.
+/// The family's constructor-result type — the [`TILINGS`] table stores
+/// constructor fn pointers, and this family mixes three constructor
+/// shapes: the 59 lattice cards are [`LatticeTiling`] data tables; the
+/// 11 direct unit-struct cards and the five [`ah_param`] θ-field cards
+/// implement `Tiling` directly (no lattice table). The enum lets one
+/// table carry all of them without changing any constructor's
+/// semantics: one variant per concrete payload type, exactly as each
+/// constructor produces it — no `Box<dyn Tiling>`, no tess-core API
+/// change (the pentagons/arrangements precedent, extended to this
+/// family's three-shape mix).
+pub(crate) enum Built {
+    /// A periodic lattice data table (the 59 lattice cards).
+    Lattice(LatticeTiling),
+    /// The zellige star-and-cross card (unit struct, {8/3}).
+    StarCross(zellige::StarCrossTiling),
+    /// The {8/2} star-and-cross sibling card (unit struct).
+    StarCross82(star_cross_8_2::StarCross82Tiling),
+    /// The hexagram card (unit struct).
+    Hexagram(hexagram::HexagramTiling),
+    /// The girih quasiperiodic card (unit struct, Darb-i Imam).
+    GirihQuasiperiodic(girih_qc::GirihQuasiperiodicTiling),
+    /// The girih decagon finite-patch card (unit struct).
+    GirihDecagonPatch(girih_decagon_patch::GirihDecagonPatchTiling),
+    /// The zellij star8+saft finite-patch card (unit struct).
+    ZellijStar8SaftPatch(zellij_star8_saft_patch::ZellijStar8SaftPatchTiling),
+    /// A parametric θ-field card (one of the five [`ah_param`] cards).
+    AhParam(ah_param::AhParamCard),
+    /// The andritz bowtie-hexagon card (unit struct).
+    AndritzBowtieHexagon(andritz_bowtie_hexagon::AndritzBowtieHexagonTiling),
+    /// The andritz bowtie-hexagon 10-gon-1 card (unit struct).
+    AndritzBowtieHexagon10gon1(andritz_bowtie_hexagon_10gon_1::AndritzBowtieHexagon10gon1Tiling),
+    /// The andritz bowtie-hexagon 10-gon-2 card (unit struct).
+    AndritzBowtieHexagon10gon2(andritz_bowtie_hexagon_10gon_2::AndritzBowtieHexagon10gon2Tiling),
+    /// The andritz bowtie-hexagon 10-gon-3 card (unit struct).
+    AndritzBowtieHexagon10gon3(andritz_bowtie_hexagon_10gon_3::AndritzBowtieHexagon10gon3Tiling),
+    /// T-9: the Penrose rosette-transform card (unit struct).
+    #[cfg(feature = "quasiperiodic")]
+    RosetteTransformPenrose(rosette_transform_penrose::RosetteTransformPenroseTiling),
+}
+
+/// The table constructors — one per entry, one line each, wrapping the
+/// module's constructor into the [`Built`] shape (the table itself holds no
+/// ids or order beyond [`TILINGS`]: adding a tiling means adding one wrapper
+/// and one [`TILINGS`] row).
+fn built_star_cross() -> Built { Built::StarCross(zellige::StarCrossTiling) }
+fn built_star_cross_8_2() -> Built { Built::StarCross82(star_cross_8_2::StarCross82Tiling) }
+fn built_hexagram() -> Built { Built::Hexagram(hexagram::HexagramTiling) }
+fn built_khatam_girih() -> Built { Built::Lattice(khatam_girih::khatam_girih()) }
+fn built_dodecagon_hexagram_honeycomb() -> Built { Built::Lattice(dodecagon_hexagram_honeycomb::dodecagon_hexagram_honeycomb()) }
+fn built_girih_w85() -> Built { Built::Lattice(girih_w85::girih_w85()) }
+fn built_girih_shesh_band() -> Built { Built::Lattice(girih::girih_shesh_band()) }
+fn built_girih_star_cross() -> Built { Built::Lattice(girih_sc::girih_star_cross()) }
+fn built_girih_bowtie() -> Built { Built::Lattice(girih_bowtie::girih_bowtie()) }
+fn built_girih_decagon() -> Built { Built::Lattice(girih_decagon::girih_decagon()) }
+fn built_girih_pentagon() -> Built { Built::Lattice(girih_pentagon::girih_pentagon()) }
+fn built_girih_rhombus() -> Built { Built::Lattice(girih_rhombus::girih_rhombus()) }
+fn built_girih_quasiperiodic() -> Built { Built::GirihQuasiperiodic(girih_qc::GirihQuasiperiodicTiling) }
+fn built_girih_decagon_patch() -> Built { Built::GirihDecagonPatch(girih_decagon_patch::GirihDecagonPatchTiling) }
+fn built_zellij_star8_saft_patch() -> Built { Built::ZellijStar8SaftPatch(zellij_star8_saft_patch::ZellijStar8SaftPatchTiling) }
+fn built_pic_4_8_8() -> Built { Built::Lattice(pic_4_8_8::pic_4_8_8()) }
+fn built_pic_3_6_3_6() -> Built { Built::Lattice(pic_3_6_3_6::pic_3_6_3_6()) }
+fn built_pic_3_12_12() -> Built { Built::Lattice(pic_3_12_12::pic_3_12_12()) }
+fn built_hankin_4_8_8_rosette() -> Built { Built::Lattice(hankin_4_8_8::hankin_4_8_8_rosette()) }
+fn built_hankin_4_6_12() -> Built { Built::Lattice(hankin_4_6_12::hankin_4_6_12()) }
+fn built_hankin_3_12_12() -> Built { Built::Lattice(hankin_3_12_12::hankin_3_12_12()) }
+fn built_hankin_3_6_3_6() -> Built { Built::Lattice(hankin_3_6_3_6::hankin_3_6_3_6()) }
+fn built_hankin_3_4_6_4() -> Built { Built::Lattice(hankin_3_4_6_4::hankin_3_4_6_4()) }
+fn built_hankin_3_3_3_4_4() -> Built { Built::Lattice(hankin_3_3_3_4_4::hankin_3_3_3_4_4()) }
+fn built_hankin_3_3_4_3_4() -> Built { Built::Lattice(hankin_3_3_4_3_4::hankin_3_3_4_3_4()) }
+fn built_hankin_hex_two_point() -> Built { Built::Lattice(hankin_hex::hankin_hex_two_point()) }
+fn built_hankin_square_two_point() -> Built { Built::Lattice(hankin_square_two_point::hankin_square_two_point()) }
+fn built_hankin_4_8_8_rosette_transform() -> Built { Built::Lattice(hankin_4_8_8_rosette_transform::hankin_4_8_8_rosette_transform()) }
+fn built_hankin_4_8_8_motifs() -> Built { Built::Lattice(hankin_4_8_8_motifs::hankin_4_8_8_motifs()) }
+fn built_hankin_hex_motifs() -> Built { Built::Lattice(hankin_hex_motifs::hankin_hex_motifs()) }
+fn built_hankin_hex_field_ah5() -> Built { Built::Lattice(hankin_hex_field_ah5::hankin_hex_field_ah5()) }
+fn built_ah_col_35_60() -> Built { Built::Lattice(hankin_hex_field_ah6::ah_col_35_60()) }
+fn built_ah_3col_30_45_60() -> Built { Built::Lattice(hankin_hex_field::ah_3col_30_45_60()) }
+fn built_ah_3col_45_60_67p5() -> Built { Built::Lattice(hankin_hex_field::ah_3col_45_60_67p5()) }
+fn built_ah_col_45_60() -> Built { Built::Lattice(hankin_hex_field::ah_col_45_60()) }
+fn built_ah_col_30_60() -> Built { Built::Lattice(hankin_hex_field::ah_col_30_60()) }
+fn built_ah_check_45_60() -> Built { Built::AhParam(ah_param::ah_check_45_60()) }
+fn built_ah_hsq_60_60() -> Built { Built::AhParam(ah_param::ah_hsq_60_60()) }
+fn built_ah_oct_50_70() -> Built { Built::Lattice(hankin_oct_field_cb::ah_oct_50_70()) }
+fn built_ah_oct_k70() -> Built { Built::AhParam(ah_param::ah_oct_k70()) }
+fn built_ah_oct_25() -> Built { Built::AhParam(ah_param::ah_oct_25()) }
+fn built_ah_oct_col_50_70() -> Built { Built::AhParam(ah_param::ah_oct_col_50_70()) }
+fn built_ah_oct_sp_cb_50_70() -> Built { Built::Lattice(hankin_oct_field_sp::ah_oct_sp_cb_50_70()) }
+fn built_ah_oct_sp_tri_50_70_50p0001() -> Built { Built::Lattice(hankin_oct_field_sp::ah_oct_sp_tri_50_70_50p0001()) }
+fn built_ah_dod_5() -> Built { Built::Lattice(hankin_dod_rescue::ah_dod_5()) }
+fn built_ah_dod_b_5() -> Built { Built::Lattice(hankin_dod_rescue::ah_dod_b_5()) }
+fn built_ah_dod_25_45() -> Built { Built::Lattice(hankin_dod_rescue::ah_dod_25_45()) }
+fn built_ah_dod_b_25_45() -> Built { Built::Lattice(hankin_dod_rescue::ah_dod_b_25_45()) }
+fn built_ah_dod_tri_25_45_65() -> Built { Built::Lattice(hankin_dod_rescue::ah_dod_tri_25_45_65()) }
+fn built_ah_dod_b_tri_20_30_45() -> Built { Built::Lattice(hankin_dod_rescue::ah_dod_b_tri_20_30_45()) }
+fn built_ah_dod_16() -> Built { Built::Lattice(hankin_dod_field::ah_dod_16()) }
+fn built_ah_dod_45() -> Built { Built::Lattice(hankin_dod_field::ah_dod_45()) }
+fn built_ah_dod_72() -> Built { Built::Lattice(hankin_dod_field::ah_dod_72()) }
+fn built_ah_dod_b_16() -> Built { Built::Lattice(hankin_dod_field::ah_dod_b_16()) }
+fn built_ah_dod_b_45() -> Built { Built::Lattice(hankin_dod_field::ah_dod_b_45()) }
+fn built_ah_dec_20() -> Built { Built::Lattice(hankin_dec_field::ah_dec_20()) }
+fn built_ah_dec_45() -> Built { Built::Lattice(hankin_dec_field::ah_dec_45()) }
+fn built_ah_dec_72() -> Built { Built::Lattice(hankin_dec_field::ah_dec_72()) }
+fn built_ah_dec_85() -> Built { Built::Lattice(hankin_dec_field::ah_dec_85()) }
+fn built_ah_dec_20_72() -> Built { Built::Lattice(hankin_dec_field::ah_dec_20_72()) }
+fn built_ah_dec_45_72() -> Built { Built::Lattice(hankin_dec_field::ah_dec_45_72()) }
+fn built_ah_dec_85_20() -> Built { Built::Lattice(hankin_dec_field::ah_dec_85_20()) }
+fn built_ah_dec_k75() -> Built { Built::Lattice(hankin_dec_field::ah_dec_k75()) }
+fn built_ah_dec_k80() -> Built { Built::Lattice(hankin_dec_field::ah_dec_k80()) }
+fn built_ah_dec_k85() -> Built { Built::Lattice(hankin_dec_field::ah_dec_k85()) }
+fn built_najm_63_2e_0_3e_ac() -> Built { Built::Lattice(najm::najm_63_2e_0_3e_ac()) }
+fn built_najm_44_3e_0_0_a() -> Built { Built::Lattice(najm::najm_44_3e_0_0_a()) }
+fn built_najm_44_2e_0_3e_ac() -> Built { Built::Lattice(najm::najm_44_2e_0_3e_ac()) }
+fn built_najm_63_3v_0_3e_ac() -> Built { Built::Lattice(najm::najm_63_3v_0_3e_ac()) }
+fn built_najm_63_motifs() -> Built { Built::Lattice(najm_63_motifs::najm_63_motifs()) }
+fn built_andritz_bowtie_hexagon() -> Built { Built::AndritzBowtieHexagon(andritz_bowtie_hexagon::AndritzBowtieHexagonTiling) }
+fn built_andritz_bowtie_hexagon_10gon_1() -> Built { Built::AndritzBowtieHexagon10gon1(andritz_bowtie_hexagon_10gon_1::AndritzBowtieHexagon10gon1Tiling) }
+fn built_andritz_bowtie_hexagon_10gon_2() -> Built { Built::AndritzBowtieHexagon10gon2(andritz_bowtie_hexagon_10gon_2::AndritzBowtieHexagon10gon2Tiling) }
+fn built_andritz_bowtie_hexagon_10gon_3() -> Built { Built::AndritzBowtieHexagon10gon3(andritz_bowtie_hexagon_10gon_3::AndritzBowtieHexagon10gon3Tiling) }
+#[cfg(feature = "quasiperiodic")]
+fn built_rosette_transform_penrose() -> Built { Built::RosetteTransformPenrose(rosette_transform_penrose::RosetteTransformPenroseTiling) }
+
+/// The family's tilings — the single source of truth for the family.
+///
+/// Each entry is `(registry id, lattice-culling label, constructor)`:
+///
+/// - `register` calls every constructor in this order, so registration
+///   order is the table's order (the within-tab order the UIs render).
+///   The historical section runs are preserved verbatim (the per-row
+///   comments carry the consolidation provenance).
+/// - the census derives its expected id set from column 0.
+/// - the label column is the lattice-culling message key for the 59
+///   members that carry a `LatticeTiling` table — two labels differ from
+///   their ids (`girih` ← girih-shesh-band, `girih-sc` ← girih-star-cross).
+///   The 16 non-lattice members carry their id as a placeholder: they
+///   are outside the lattice subset, so the label is never read. The
+///   subset itself is pinned by `LATTICE_ORDER` (historical order,
+///   not register order — see its doc).
+///
+/// This is the uniform `TILINGS` const-array pattern adapted for a
+/// heap-bearing value type: [`LatticeTiling`] holds a `Vec<Cell>`, so it
+/// cannot be built in a `const` context — the table stores constructor
+/// `fn` pointers (which are const values) and each consumer calls them.
+/// The previous shape listed the same ids three times (`register`,
+/// `lattice_tilings()`, census `IDS`) plus a hard-coded count; only the
+/// count remains hand-edited now (review X1). This family additionally
+/// mixes three constructor shapes (lattice data tables, direct unit
+/// structs, [`ah_param`] θ-field cards), so the constructor column
+/// returns [`Built`].
+pub(crate) const TILINGS: &[(&str, &str, fn() -> Built)] = &[
+    ("star-cross", "star-cross", built_star_cross),
+    ("star-cross-8-2", "star-cross-8-2", built_star_cross_8_2),
+    ("hexagram", "hexagram", built_hexagram),
+    ("khatam-girih", "khatam-girih", built_khatam_girih),
+    ("dodecagon-hexagram-honeycomb", "dodecagon-hexagram-honeycomb", built_dodecagon_hexagram_honeycomb),
+    ("girih-w85", "girih-w85", built_girih_w85),
+    ("girih-shesh-band", "girih", built_girih_shesh_band),
+    ("girih-star-cross", "girih-sc", built_girih_star_cross),
+    ("girih-bowtie", "girih-bowtie", built_girih_bowtie),
+    ("girih-decagon", "girih-decagon", built_girih_decagon),
+    ("girih-pentagon", "girih-pentagon", built_girih_pentagon),
+    ("girih-rhombus", "girih-rhombus", built_girih_rhombus),
+    ("girih-quasiperiodic", "girih-quasiperiodic", built_girih_quasiperiodic),
+    ("girih-decagon-patch", "girih-decagon-patch", built_girih_decagon_patch),
+    // The 22h(a) zellij piece-library foundation's one rendered
+    // example region (BRIEF §4/ODM-4): the exact 8-point star + 8
+    // safts finite patch, registered beside its girih finite-patch
+    // precedent.
+    ("zellij-star8-saft-patch", "zellij-star8-saft-patch", built_zellij_star8_saft_patch),
+    ("pic-4-8-8", "pic-4-8-8", built_pic_4_8_8),
+    ("pic-3-6-3-6", "pic-3-6-3-6", built_pic_3_6_3_6),
+    ("pic-3-12-12", "pic-3-12-12", built_pic_3_12_12),
+    ("hankin-4-8-8-rosette", "hankin-4-8-8-rosette", built_hankin_4_8_8_rosette),
+    ("hankin-4-6-12", "hankin-4-6-12", built_hankin_4_6_12),
+    ("hankin-3-12-12", "hankin-3-12-12", built_hankin_3_12_12),
+    ("hankin-3-6-3-6", "hankin-3-6-3-6", built_hankin_3_6_3_6),
+    ("hankin-3-4-6-4", "hankin-3-4-6-4", built_hankin_3_4_6_4),
+    ("hankin-3-3-3-4-4", "hankin-3-3-3-4-4", built_hankin_3_3_3_4_4),
+    ("hankin-3-3-4-3-4", "hankin-3-3-4-3-4", built_hankin_3_3_4_3_4),
+    ("hankin-hex-two-point", "hankin-hex-two-point", built_hankin_hex_two_point),
+    ("hankin-square-two-point", "hankin-square-two-point", built_hankin_square_two_point),
+    ("hankin-4-8-8-rosette-transform", "hankin-4-8-8-rosette-transform", built_hankin_4_8_8_rosette_transform),
+    ("hankin-4-8-8-motifs", "hankin-4-8-8-motifs", built_hankin_4_8_8_motifs),
+    ("hankin-hex-motifs", "hankin-hex-motifs", built_hankin_hex_motifs),
+    ("ah-col-20-80", "ah-col-20-80", built_hankin_hex_field_ah5),
+    ("ah-col-35-60", "ah-col-35-60", built_ah_col_35_60),
+    // The θ-field cards are §3 (Hankin greedy inference) constructions:
+    // they register at the END of the §3 run (before the §4 najm block)
+    // so the Islamic tab keeps its contiguous section runs.
+    ("ah-3col-30-45-60", "ah-3col-30-45-60", built_ah_3col_30_45_60),
+    ("ah-3col-45-60-67p5", "ah-3col-45-60-67p5", built_ah_3col_45_60_67p5),
+    ("ah-col-45-60", "ah-col-45-60", built_ah_col_45_60),
+    ("ah-col-30-60", "ah-col-30-60", built_ah_col_30_60),
+    ("ah-check-45-60", "ah-check-45-60", built_ah_check_45_60),
+    ("ah-hsq-60-60", "ah-hsq-60-60", built_ah_hsq_60_60),
+    ("ah-oct-50-70", "ah-oct-50-70", built_ah_oct_50_70),
+    // The uniform θ ladder (13 registers) and the two Kaplan-register
+    // cards were consolidated (2026-12-06 directive) into the two
+    // parametric cards below — θ/θK are editable parameters and the
+    // removed register geometries (ah-oct-30..85, ah-oct-k80) stay
+    // reachable at the merged cards' grid angles. The retained
+    // positions keep the tab order of the §3 run.
+    ("ah-oct-k70", "ah-oct-k70", built_ah_oct_k70),
+    ("ah-oct-25", "ah-oct-25", built_ah_oct_25),
+    // The octagon COLUMN-pair cards (octagon grid two-colored by
+    // the vertical-column parity m mod 2) — consolidated 2026-12-06
+    // into one parametric card (θa/θb editable; the removed
+    // ah-oct-col-45-65 geometry is reachable at θa = 45°, θb = 65°)
+    // — the §3 run's last member, after the uniform block and
+    // before the §4 najm block, keeping the section runs contiguous.
+    ("ah-oct-col-50-70", "ah-oct-col-50-70", built_ah_oct_col_50_70),
+    // The two SPACED octagon-field cards (interstitial gap width
+    // g = 0.25; USER DIRECTIVE #3 interstitial-program closers) —
+    // the §3 run's final two members, after the column-pair block
+    // and before the §4 najm block, keeping the section runs
+    // contiguous (census `lattice_tilings()` order matches).
+    ("ah-oct-sp-cb-50-70", "ah-oct-sp-cb-50-70", built_ah_oct_sp_cb_50_70),
+    ("ah-oct-sp-tri-50-70-50p0001", "ah-oct-sp-tri-50-70-50p0001", built_ah_oct_sp_tri_50_70_50p0001),
+    // The interior-gated dodecagon rescue cards (§3 Hankin greedy
+    // inference on the two uniform dodecagon substrates, shallow and
+    // class-resolved fields) continue the §3 run.
+    ("ah-dod-5", "ah-dod-5", built_ah_dod_5),
+    ("ah-dod-b-5", "ah-dod-b-5", built_ah_dod_b_5),
+    ("ah-dod-25-45", "ah-dod-25-45", built_ah_dod_25_45),
+    ("ah-dod-b-25-45", "ah-dod-b-25-45", built_ah_dod_b_25_45),
+    ("ah-dod-tri-25-45-65", "ah-dod-tri-25-45-65", built_ah_dod_tri_25_45_65),
+    ("ah-dod-b-tri-20-30-45", "ah-dod-b-tri-20-30-45", built_ah_dod_b_tri_20_30_45),
+    // The extended-ray dodecagon θ-field cards (hankin_dod_field:
+    // ah-dod-16/45/72 on 3.12.12, ah-dod-b-16/b-45 on 4.6.12,
+    // DOD-ONLY midpoint policy through build_cells_ray_lines)
+    // continue the §3 run after the interior-gated rescue block,
+    // before the §4 najm block.
+    ("ah-dod-16", "ah-dod-16", built_ah_dod_16),
+    ("ah-dod-45", "ah-dod-45", built_ah_dod_45),
+    ("ah-dod-72", "ah-dod-72", built_ah_dod_72),
+    ("ah-dod-b-16", "ah-dod-b-16", built_ah_dod_b_16),
+    ("ah-dod-b-45", "ah-dod-b-45", built_ah_dod_b_45),
+    // The AH-DEC girih-decagon θ-field cards (module hankin_dec_field)
+    // continue the §3 run after the extended-ray dodecagon block,
+    // before the §4 najm block (the original build anchored after
+    // ah-oct-50-70; the consolidated §3 tail has grown since).
+    ("ah-dec-20", "ah-dec-20", built_ah_dec_20),
+    ("ah-dec-45", "ah-dec-45", built_ah_dec_45),
+    ("ah-dec-72", "ah-dec-72", built_ah_dec_72),
+    ("ah-dec-85", "ah-dec-85", built_ah_dec_85),
+    // The AH-DEC RESCUE cards (interior-gate shallow Kaplan uniforms
+    // ah-dec-k75/k80/k85 + the cb supercell checkerboards
+    // ah-dec-20-72/45-72/85-20) are the §3 run's tail — placed at the
+    // END of §3 after the node-2 dec block, before the §4 najm block.
+    // The original build anchored after ah-oct-k80, which the M306
+    // consolidation (2026-12-06 directive) REMOVED into the parametric
+    // ah-oct-k70 card; the consolidated §3 tail has grown since.
+    ("ah-dec-20-72", "ah-dec-20-72", built_ah_dec_20_72),
+    ("ah-dec-45-72", "ah-dec-45-72", built_ah_dec_45_72),
+    ("ah-dec-85-20", "ah-dec-85-20", built_ah_dec_85_20),
+    ("ah-dec-k75", "ah-dec-k75", built_ah_dec_k75),
+    ("ah-dec-k80", "ah-dec-k80", built_ah_dec_k80),
+    ("ah-dec-k85", "ah-dec-k85", built_ah_dec_k85),
+    ("najm-63-2e-0-3e-ac", "najm-63-2e-0-3e-ac", built_najm_63_2e_0_3e_ac),
+    ("najm-44-3e-0-0-a", "najm-44-3e-0-0-a", built_najm_44_3e_0_0_a),
+    ("najm-44-2e-0-3e-ac", "najm-44-2e-0-3e-ac", built_najm_44_2e_0_3e_ac),
+    ("najm-63-3v-0-3e-ac", "najm-63-3v-0-3e-ac", built_najm_63_3v_0_3e_ac),
+    ("najm-63-motifs", "najm-63-motifs", built_najm_63_motifs),
+    ("andritz-bowtie-hexagon", "andritz-bowtie-hexagon", built_andritz_bowtie_hexagon),
+    ("andritz-bowtie-hexagon-10gon-1", "andritz-bowtie-hexagon-10gon-1", built_andritz_bowtie_hexagon_10gon_1),
+    ("andritz-bowtie-hexagon-10gon-2", "andritz-bowtie-hexagon-10gon-2", built_andritz_bowtie_hexagon_10gon_2),
+    ("andritz-bowtie-hexagon-10gon-3", "andritz-bowtie-hexagon-10gon-3", built_andritz_bowtie_hexagon_10gon_3),
+    // T-9: card module is quasiperiodic-gated (see the mod decl above);
+    // cfg-block pattern per `families::classify_into`.
+    #[cfg(feature = "quasiperiodic")]
+    ("rosette-transform-penrose", "rosette-transform-penrose", built_rosette_transform_penrose),
+];
+
+/// The family's registry slice, in within-tab order (a by-value loop
+/// over [`TILINGS`] — one source of truth).
 pub fn register(mut r: Registry) -> Registry {
-        r = r.register(zellige::StarCrossTiling);
-        r = r.register(star_cross_8_2::StarCross82Tiling);
-        r = r.register(hexagram::HexagramTiling);
-        r = r.register(khatam_girih::khatam_girih());
-        r = r.register(dodecagon_hexagram_honeycomb::dodecagon_hexagram_honeycomb());
-        r = r.register(girih_w85::girih_w85());
-        r = r.register(girih::girih_shesh_band());
-        r = r.register(girih_sc::girih_star_cross());
-        r = r.register(girih_bowtie::girih_bowtie());
-        r = r.register(girih_decagon::girih_decagon());
-        r = r.register(girih_pentagon::girih_pentagon());
-        r = r.register(girih_rhombus::girih_rhombus());
-        r = r.register(girih_qc::GirihQuasiperiodicTiling);
-        r = r.register(girih_decagon_patch::GirihDecagonPatchTiling);
-        // The 22h(a) zellij piece-library foundation's one rendered
-        // example region (BRIEF §4/ODM-4): the exact 8-point star + 8
-        // safts finite patch, registered beside its girih finite-patch
-        // precedent.
-        r = r.register(zellij_star8_saft_patch::ZellijStar8SaftPatchTiling);
-        r = r.register(pic_4_8_8::pic_4_8_8());
-        r = r.register(pic_3_6_3_6::pic_3_6_3_6());
-        r = r.register(pic_3_12_12::pic_3_12_12());
-        r = r.register(hankin_4_8_8::hankin_4_8_8_rosette());
-        r = r.register(hankin_4_6_12::hankin_4_6_12());
-        r = r.register(hankin_3_12_12::hankin_3_12_12());
-        r = r.register(hankin_3_6_3_6::hankin_3_6_3_6());
-        r = r.register(hankin_3_4_6_4::hankin_3_4_6_4());
-        r = r.register(hankin_3_3_3_4_4::hankin_3_3_3_4_4());
-        r = r.register(hankin_3_3_4_3_4::hankin_3_3_4_3_4());
-        r = r.register(hankin_hex::hankin_hex_two_point());
-        r = r.register(hankin_square_two_point::hankin_square_two_point());
-        r = r.register(hankin_4_8_8_rosette_transform::hankin_4_8_8_rosette_transform());
-        r = r.register(hankin_4_8_8_motifs::hankin_4_8_8_motifs());
-        r = r.register(hankin_hex_motifs::hankin_hex_motifs());
-        r = r.register(hankin_hex_field_ah5::hankin_hex_field_ah5());
-        r = r.register(hankin_hex_field_ah6::ah_col_35_60());
-        // The θ-field cards are §3 (Hankin greedy inference) constructions:
-        // they register at the END of the §3 run (before the §4 najm block)
-        // so the Islamic tab keeps its contiguous section runs.
-        r = r.register(hankin_hex_field::ah_3col_30_45_60());
-        r = r.register(hankin_hex_field::ah_3col_45_60_67p5());
-        r = r.register(hankin_hex_field::ah_col_45_60());
-        r = r.register(hankin_hex_field::ah_col_30_60());
-        r = r.register(ah_param::ah_check_45_60());
-        r = r.register(ah_param::ah_hsq_60_60());
-        r = r.register(hankin_oct_field_cb::ah_oct_50_70());
-        // The uniform θ ladder (13 registers) and the two Kaplan-register
-        // cards were consolidated (2026-12-06 directive) into the two
-        // parametric cards below — θ/θK are editable parameters and the
-        // removed register geometries (ah-oct-30..85, ah-oct-k80) stay
-        // reachable at the merged cards' grid angles. The retained
-        // positions keep the tab order of the §3 run.
-        r = r.register(ah_param::ah_oct_k70());
-        r = r.register(ah_param::ah_oct_25());
-        // The octagon COLUMN-pair cards (octagon grid two-colored by
-        // the vertical-column parity m mod 2) — consolidated 2026-12-06
-        // into one parametric card (θa/θb editable; the removed
-        // ah-oct-col-45-65 geometry is reachable at θa = 45°, θb = 65°)
-        // — the §3 run's last member, after the uniform block and
-        // before the §4 najm block, keeping the section runs contiguous.
-        r = r.register(ah_param::ah_oct_col_50_70());
-        // The two SPACED octagon-field cards (interstitial gap width
-        // g = 0.25; USER DIRECTIVE #3 interstitial-program closers) —
-        // the §3 run's final two members, after the column-pair block
-        // and before the §4 najm block, keeping the section runs
-        // contiguous (census `lattice_tilings()` order matches).
-        r = r.register(hankin_oct_field_sp::ah_oct_sp_cb_50_70());
-        r = r.register(hankin_oct_field_sp::ah_oct_sp_tri_50_70_50p0001());
-        // The interior-gated dodecagon rescue cards (§3 Hankin greedy
-        // inference on the two uniform dodecagon substrates, shallow and
-        // class-resolved fields) continue the §3 run.
-        r = r.register(hankin_dod_rescue::ah_dod_5());
-        r = r.register(hankin_dod_rescue::ah_dod_b_5());
-        r = r.register(hankin_dod_rescue::ah_dod_25_45());
-        r = r.register(hankin_dod_rescue::ah_dod_b_25_45());
-        r = r.register(hankin_dod_rescue::ah_dod_tri_25_45_65());
-        r = r.register(hankin_dod_rescue::ah_dod_b_tri_20_30_45());
-        // The extended-ray dodecagon θ-field cards (hankin_dod_field:
-        // ah-dod-16/45/72 on 3.12.12, ah-dod-b-16/b-45 on 4.6.12,
-        // DOD-ONLY midpoint policy through build_cells_ray_lines)
-        // continue the §3 run after the interior-gated rescue block,
-        // before the §4 najm block.
-        r = r.register(hankin_dod_field::ah_dod_16());
-        r = r.register(hankin_dod_field::ah_dod_45());
-        r = r.register(hankin_dod_field::ah_dod_72());
-        r = r.register(hankin_dod_field::ah_dod_b_16());
-        r = r.register(hankin_dod_field::ah_dod_b_45());
-        // The AH-DEC girih-decagon θ-field cards (module hankin_dec_field)
-        // continue the §3 run after the extended-ray dodecagon block,
-        // before the §4 najm block (the original build anchored after
-        // ah-oct-50-70; the consolidated §3 tail has grown since).
-        r = r.register(hankin_dec_field::ah_dec_20());
-        r = r.register(hankin_dec_field::ah_dec_45());
-        r = r.register(hankin_dec_field::ah_dec_72());
-        r = r.register(hankin_dec_field::ah_dec_85());
-        // The AH-DEC RESCUE cards (interior-gate shallow Kaplan uniforms
-        // ah-dec-k75/k80/k85 + the cb supercell checkerboards
-        // ah-dec-20-72/45-72/85-20) are the §3 run's tail — placed at the
-        // END of §3 after the node-2 dec block, before the §4 najm block.
-        // The original build anchored after ah-oct-k80, which the M306
-        // consolidation (2026-12-06 directive) REMOVED into the parametric
-        // ah-oct-k70 card; the consolidated §3 tail has grown since.
-        r = r.register(hankin_dec_field::ah_dec_20_72());
-        r = r.register(hankin_dec_field::ah_dec_45_72());
-        r = r.register(hankin_dec_field::ah_dec_85_20());
-        r = r.register(hankin_dec_field::ah_dec_k75());
-        r = r.register(hankin_dec_field::ah_dec_k80());
-        r = r.register(hankin_dec_field::ah_dec_k85());
-        r = r.register(najm::najm_63_2e_0_3e_ac());
-        r = r.register(najm::najm_44_3e_0_0_a());
-        r = r.register(najm::najm_44_2e_0_3e_ac());
-        r = r.register(najm::najm_63_3v_0_3e_ac());
-        r = r.register(najm_63_motifs::najm_63_motifs());
-        r = r.register(andritz_bowtie_hexagon::AndritzBowtieHexagonTiling);
-        r = r.register(andritz_bowtie_hexagon_10gon_1::AndritzBowtieHexagon10gon1Tiling);
-        r = r.register(andritz_bowtie_hexagon_10gon_2::AndritzBowtieHexagon10gon2Tiling);
-        r = r.register(andritz_bowtie_hexagon_10gon_3::AndritzBowtieHexagon10gon3Tiling);
-        // T-9: card module is quasiperiodic-gated (see the mod decl above);
-        // cfg-block pattern per `families::classify_into`.
-        #[cfg(feature = "quasiperiodic")]
-        {
-            r = r.register(rosette_transform_penrose::RosetteTransformPenroseTiling);
+    for (_, _, make) in TILINGS {
+        match make() {
+            Built::StarCross(t) => r = r.register(t),
+            Built::StarCross82(t) => r = r.register(t),
+            Built::Hexagram(t) => r = r.register(t),
+            Built::Lattice(t) => r = r.register(t),
+            Built::GirihQuasiperiodic(t) => r = r.register(t),
+            Built::GirihDecagonPatch(t) => r = r.register(t),
+            Built::ZellijStar8SaftPatch(t) => r = r.register(t),
+            Built::AhParam(t) => r = r.register(t),
+            Built::AndritzBowtieHexagon(t) => r = r.register(t),
+            Built::AndritzBowtieHexagon10gon1(t) => r = r.register(t),
+            Built::AndritzBowtieHexagon10gon2(t) => r = r.register(t),
+            Built::AndritzBowtieHexagon10gon3(t) => r = r.register(t),
+            #[cfg(feature = "quasiperiodic")]
+            Built::RosetteTransformPenrose(t) => r = r.register(t),
         }
+    }
     r
 }
 
@@ -698,81 +867,116 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
     })
 }
 
+/// The family's lattice-culling membership and order: the ids of the
+/// [`TILINGS`] rows that carry a `LatticeTiling` table (59 — the roster
+/// is feature-invariant: the gated rosette row is outside it), in the
+/// order the pre-X1 `lattice_tilings()` listed them.
+///
+/// Why a hand-pinned order list rather than the pentagons/arrangements
+/// `LATTICE_EXCLUDED` or the uniform/pavers filter-over-`TILINGS`
+/// shape: this family's lattice subset is neither a simple exclusion
+/// nor in register order — the 16 non-table members carry no lattice
+/// table: the 11 direct unit-struct cards — among them the
+/// feature-gated T-9 Penrose rosette — and the five [`ah_param`]
+/// θ-field cards, whose generate delegates to a temporary
+/// `LatticeTiling` (coverage proven in the field kits); two labels
+/// differ from their ids (`girih`, `girih-sc`); and the historical
+/// order is section-grouped (girih block, pic block, khatam/dodecagon,
+/// the §3 hankin run, the ah field cards, the §4 najm block). The label
+/// is the message key the shared `lattice_culling_tests` battery uses —
+/// preserved byte-for-byte. The census test pins this list against
+/// [`TILINGS`] in both directions (no stale id, no duplicate, strict
+/// subset, and every `Built::Lattice` row present), so it cannot go
+/// stale silently. Only the test-side consumers (the lattice-culling
+/// entries and the census pin) read it — the `allow(dead_code)` keeps
+/// the 0-warning bar outside `cfg(test)` (the pentagons/arrangements
+/// `LATTICE_EXCLUDED` precedent).
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) const LATTICE_ORDER: &[&str] = &[
+    "girih-shesh-band",
+    "girih-bowtie",
+    "girih-decagon",
+    "girih-pentagon",
+    "girih-rhombus",
+    "girih-star-cross",
+    "girih-w85",
+    "pic-4-8-8",
+    "pic-3-6-3-6",
+    "pic-3-12-12",
+    "khatam-girih",
+    "dodecagon-hexagram-honeycomb",
+    "hankin-4-8-8-rosette",
+    "hankin-4-6-12",
+    "hankin-hex-two-point",
+    "hankin-3-12-12",
+    "hankin-square-two-point",
+    "hankin-4-8-8-rosette-transform",
+    "hankin-3-6-3-6",
+    "hankin-3-4-6-4",
+    "hankin-3-3-3-4-4",
+    "hankin-3-3-4-3-4",
+    "hankin-4-8-8-motifs",
+    "hankin-hex-motifs",
+    "ah-col-20-80",
+    "ah-col-35-60",
+    "najm-63-motifs",
+    "najm-63-2e-0-3e-ac",
+    "najm-44-3e-0-0-a",
+    "najm-44-2e-0-3e-ac",
+    "najm-63-3v-0-3e-ac",
+    "ah-3col-30-45-60",
+    "ah-3col-45-60-67p5",
+    "ah-col-45-60",
+    "ah-col-30-60",
+    "ah-oct-50-70",
+    "ah-oct-sp-cb-50-70",
+    "ah-oct-sp-tri-50-70-50p0001",
+    "ah-dod-5",
+    "ah-dod-b-5",
+    "ah-dod-25-45",
+    "ah-dod-b-25-45",
+    "ah-dod-tri-25-45-65",
+    "ah-dod-b-tri-20-30-45",
+    "ah-dod-16",
+    "ah-dod-45",
+    "ah-dod-72",
+    "ah-dod-b-16",
+    "ah-dod-b-45",
+    "ah-dec-20",
+    "ah-dec-45",
+    "ah-dec-72",
+    "ah-dec-85",
+    "ah-dec-20-72",
+    "ah-dec-45-72",
+    "ah-dec-85-20",
+    "ah-dec-k75",
+    "ah-dec-k80",
+    "ah-dec-k85",
+];
+
 /// This family's entries for the global lattice-culling cross-check
-/// (`lattice_culling_tests` in `lib.rs`), one per islamic-family tiling
-/// that carries a `LatticeTiling` table. Dedicated tiling types with no
-/// table (e.g. hexagram, zellige star-cross, star-cross-8-2,
-/// girih-quasiperiodic,
-/// girih-decagon-patch, the andritz bowtie-hexagon set, the five
-/// parametric θ-field cards of [`ah_param`] — their generate delegates
-/// to a temporary `LatticeTiling`, coverage proven in the field kits)
-/// are out of scope by construction.
+/// (`lattice_culling_tests` in `lib.rs`), derived from [`TILINGS`]
+/// (columns 1 and 2) in [`LATTICE_ORDER`] order — labels and
+/// constructors come from the table; only membership/order is pinned
+/// above (see the [`LATTICE_ORDER`] doc for why this family cannot use
+/// the simpler patterns).
 #[cfg(test)]
-pub(crate) fn lattice_tilings() -> Vec<(&'static str, crate::lattice::LatticeTiling)> {
-    vec![
-            ("girih", girih::girih_shesh_band()),
-            ("girih-bowtie", girih_bowtie::girih_bowtie()),
-            ("girih-decagon", girih_decagon::girih_decagon()),
-            ("girih-pentagon", girih_pentagon::girih_pentagon()),
-            ("girih-rhombus", girih_rhombus::girih_rhombus()),
-            ("girih-sc", girih_sc::girih_star_cross()),
-            ("girih-w85", girih_w85::girih_w85()),
-            ("pic-4-8-8", pic_4_8_8::pic_4_8_8()),
-            ("pic-3-6-3-6", pic_3_6_3_6::pic_3_6_3_6()),
-            ("pic-3-12-12", pic_3_12_12::pic_3_12_12()),
-            ("khatam-girih", khatam_girih::khatam_girih()),
-            (
-                "dodecagon-hexagram-honeycomb",
-                dodecagon_hexagram_honeycomb::dodecagon_hexagram_honeycomb(),
-            ),
-            ("hankin-4-8-8-rosette", hankin_4_8_8::hankin_4_8_8_rosette()),
-            ("hankin-4-6-12", hankin_4_6_12::hankin_4_6_12()),
-            ("hankin-hex-two-point", hankin_hex::hankin_hex_two_point()),
-            ("hankin-3-12-12", hankin_3_12_12::hankin_3_12_12()),
-            ("hankin-square-two-point", hankin_square_two_point::hankin_square_two_point()),
-            ("hankin-4-8-8-rosette-transform", hankin_4_8_8_rosette_transform::hankin_4_8_8_rosette_transform()),
-            ("hankin-3-6-3-6", hankin_3_6_3_6::hankin_3_6_3_6()),
-            ("hankin-3-4-6-4", hankin_3_4_6_4::hankin_3_4_6_4()),
-            ("hankin-3-3-3-4-4", hankin_3_3_3_4_4::hankin_3_3_3_4_4()),
-            ("hankin-3-3-4-3-4", hankin_3_3_4_3_4::hankin_3_3_4_3_4()),
-            ("hankin-4-8-8-motifs", hankin_4_8_8_motifs::hankin_4_8_8_motifs()),
-            ("hankin-hex-motifs", hankin_hex_motifs::hankin_hex_motifs()),
-            ("ah-col-20-80", hankin_hex_field_ah5::hankin_hex_field_ah5()),
-            ("ah-col-35-60", hankin_hex_field_ah6::ah_col_35_60()),
-            ("najm-63-motifs", najm_63_motifs::najm_63_motifs()),
-            ("najm-63-2e-0-3e-ac", najm::najm_63_2e_0_3e_ac()),
-            ("najm-44-3e-0-0-a", najm::najm_44_3e_0_0_a()),
-            ("najm-44-2e-0-3e-ac", najm::najm_44_2e_0_3e_ac()),
-            ("najm-63-3v-0-3e-ac", najm::najm_63_3v_0_3e_ac()),
-            ("ah-3col-30-45-60", hankin_hex_field::ah_3col_30_45_60()),
-            ("ah-3col-45-60-67p5", hankin_hex_field::ah_3col_45_60_67p5()),
-            ("ah-col-45-60", hankin_hex_field::ah_col_45_60()),
-            ("ah-col-30-60", hankin_hex_field::ah_col_30_60()),
-            ("ah-oct-50-70", hankin_oct_field_cb::ah_oct_50_70()),
-            ("ah-oct-sp-cb-50-70", hankin_oct_field_sp::ah_oct_sp_cb_50_70()),
-            ("ah-oct-sp-tri-50-70-50p0001", hankin_oct_field_sp::ah_oct_sp_tri_50_70_50p0001()),
-            ("ah-dod-5", hankin_dod_rescue::ah_dod_5()),
-            ("ah-dod-b-5", hankin_dod_rescue::ah_dod_b_5()),
-            ("ah-dod-25-45", hankin_dod_rescue::ah_dod_25_45()),
-            ("ah-dod-b-25-45", hankin_dod_rescue::ah_dod_b_25_45()),
-            ("ah-dod-tri-25-45-65", hankin_dod_rescue::ah_dod_tri_25_45_65()),
-            ("ah-dod-b-tri-20-30-45", hankin_dod_rescue::ah_dod_b_tri_20_30_45()),
-            ("ah-dod-16", hankin_dod_field::ah_dod_16()),
-            ("ah-dod-45", hankin_dod_field::ah_dod_45()),
-            ("ah-dod-72", hankin_dod_field::ah_dod_72()),
-            ("ah-dod-b-16", hankin_dod_field::ah_dod_b_16()),
-            ("ah-dod-b-45", hankin_dod_field::ah_dod_b_45()),
-            ("ah-dec-20", hankin_dec_field::ah_dec_20()),
-            ("ah-dec-45", hankin_dec_field::ah_dec_45()),
-            ("ah-dec-72", hankin_dec_field::ah_dec_72()),
-            ("ah-dec-85", hankin_dec_field::ah_dec_85()),
-            ("ah-dec-20-72", hankin_dec_field::ah_dec_20_72()),
-            ("ah-dec-45-72", hankin_dec_field::ah_dec_45_72()),
-            ("ah-dec-85-20", hankin_dec_field::ah_dec_85_20()),
-            ("ah-dec-k75", hankin_dec_field::ah_dec_k75()),
-            ("ah-dec-k80", hankin_dec_field::ah_dec_k80()),
-            ("ah-dec-k85", hankin_dec_field::ah_dec_k85()),
-    ]
+pub(crate) fn lattice_tilings() -> Vec<(&'static str, LatticeTiling)> {
+    LATTICE_ORDER
+        .iter()
+        .map(|id| {
+            let (_, label, make) = *TILINGS
+                .iter()
+                .find(|(t, _, _)| *t == *id)
+                .unwrap_or_else(|| panic!("islamic lattice order carries unknown id {id}"));
+            match make() {
+                Built::Lattice(t) => (label, t),
+                _ => unreachable!(
+                    "id {id} carries no lattice table but is listed in LATTICE_ORDER"
+                ),
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -780,97 +984,26 @@ mod census {
     use super::*;
     use std::collections::BTreeSet;
 
-    /// The family's registry ids — by construction also its
-    /// classification arm ids. Update alongside any membership change
-    /// (this test fails on drift in either direction: a tiling
-    /// registered but not classified, or classified but not
-    /// registered).
-    const IDS: &[&str] = &[
-        "star-cross",
-        "star-cross-8-2",
-        "girih-shesh-band",
-        "girih-star-cross",
-        "girih-w85",
-        "girih-quasiperiodic",
-        "girih-decagon-patch",
-        "zellij-star8-saft-patch",
-        "andritz-bowtie-hexagon",
-        "andritz-bowtie-hexagon-10gon-1",
-        "andritz-bowtie-hexagon-10gon-2",
-        "andritz-bowtie-hexagon-10gon-3",
-        "pic-4-8-8",
-        "pic-3-6-3-6",
-        "pic-3-12-12",
-        "hankin-4-8-8-rosette",
-        "hankin-4-6-12",
-        "hankin-hex-two-point",
-        "hankin-square-two-point",
-        "hankin-4-8-8-rosette-transform",
-        "hankin-3-6-3-6",
-        "hankin-3-4-6-4",
-        "hankin-3-3-3-4-4",
-        "hankin-3-3-4-3-4",
-        "hankin-3-12-12",
-        "hankin-4-8-8-motifs",
-        "hankin-hex-motifs",
-        "ah-col-20-80",
-        "ah-col-35-60",
-        "khatam-girih",
-        "dodecagon-hexagram-honeycomb",
-        "najm-63-2e-0-3e-ac",
-        "najm-63-motifs",
-        "najm-44-3e-0-0-a",
-        "najm-44-2e-0-3e-ac",
-        "najm-63-3v-0-3e-ac",
-        "hexagram",
-        "girih-bowtie",
-        "girih-decagon",
-        "girih-pentagon",
-        "girih-rhombus",
-        // T-9: registers only with quasiperiodic on (see the gated mod decl).
-        #[cfg(feature = "quasiperiodic")]
-        "rosette-transform-penrose",
-        "ah-3col-30-45-60",
-        "ah-3col-45-60-67p5",
-        "ah-col-45-60",
-        "ah-col-30-60",
-        "ah-check-45-60",
-        "ah-hsq-60-60",
-        "ah-oct-50-70",
-        "ah-oct-k70",
-        "ah-oct-25",
-        "ah-oct-col-50-70",
-        "ah-oct-sp-cb-50-70",
-        "ah-oct-sp-tri-50-70-50p0001",
-        "ah-dod-5",
-        "ah-dod-b-5",
-        "ah-dod-25-45",
-        "ah-dod-b-25-45",
-        "ah-dod-tri-25-45-65",
-        "ah-dod-b-tri-20-30-45",
-        "ah-dod-16",
-        "ah-dod-45",
-        "ah-dod-72",
-        "ah-dod-b-16",
-        "ah-dod-b-45",
-        "ah-dec-20",
-        "ah-dec-45",
-        "ah-dec-72",
-        "ah-dec-85",
-        "ah-dec-20-72",
-        "ah-dec-45-72",
-        "ah-dec-85-20",
-        "ah-dec-k75",
-        "ah-dec-k80",
-        "ah-dec-k85",
-    ];
-
+    /// The family's registry ids, by construction also its
+    /// classification arm ids, derived from [`TILINGS`] column 0 (one
+    /// source of truth). Only the count below is hand-edited: update it
+    /// alongside any membership change. This test fails on drift in
+    /// either direction — a tiling registered but not classified, or
+    /// classified but not registered — and on a duplicated table id.
+    ///
+    /// The hand-written IDS this replaces listed the ids in a historical
+    /// classification-arm-like order — neither register order nor
+    /// lattice order; the census only ever consumed IDS as a set
+    /// (membership) plus an arm-existence loop, never in order, so
+    /// deriving it in register order changes nothing observable (the
+    /// pavers M353 / arrangements M356 precedent).
     #[test]
     fn family_census_matches() {
         let r = register(Registry::new());
         // T-9: rosette-transform-penrose registers only with quasiperiodic
         // on (cross-family PenroseTiling coupling), so the census count
-        // tracks the feature pair; under default features this is 75.
+        // tracks the feature pair; under default features (quasiperiodic
+        // on) this is 75.
         #[cfg(feature = "quasiperiodic")]
         const EXPECTED_LEN: usize = 75;
         #[cfg(not(feature = "quasiperiodic"))]
@@ -880,16 +1013,60 @@ mod census {
             EXPECTED_LEN,
             "islamic family census — update when adding a tiling to this family"
         );
+        let ids: Vec<&str> = TILINGS.iter().map(|(id, _, _)| *id).collect();
+        assert_eq!(
+            r.len(),
+            ids.len(),
+            "islamic family census: register() len vs TILINGS len"
+        );
         let have: BTreeSet<&str> = r.iter().map(|t| t.id()).collect();
-        let want: BTreeSet<&str> = IDS.iter().copied().collect();
+        let want: BTreeSet<&str> = ids.iter().copied().collect();
         assert_eq!(
             have, want,
-            "islamic family membership drift: register() vs IDS"
+            "islamic family membership drift: register() vs TILINGS"
         );
-        for id in IDS {
+        assert_eq!(
+            want.len(),
+            ids.len(),
+            "islamic family census: TILINGS carries a duplicated id"
+        );
+        for id in &ids {
             assert!(
                 classification(id).is_some(),
                 "{id} has no classification arm in this family"
+            );
+        }
+        // The lattice subset is a historical-order selection, not an
+        // exclusion list (see the LATTICE_ORDER doc), so these guards
+        // pin it against TILINGS in both directions: no stale id, no
+        // duplicate, strict subset, and every Built::Lattice row present
+        // (arrangements' LATTICE_EXCLUDED guards, adapted).
+        for id in LATTICE_ORDER {
+            assert!(
+                want.contains(id),
+                "islamic census: LATTICE_ORDER carries stale id {id} (not a TILINGS id)"
+            );
+        }
+        let lattice_ids: BTreeSet<&str> = LATTICE_ORDER.iter().copied().collect();
+        assert_eq!(
+            lattice_ids.len(),
+            LATTICE_ORDER.len(),
+            "islamic census: LATTICE_ORDER carries a duplicated id"
+        );
+        assert!(
+            LATTICE_ORDER.len() < ids.len(),
+            "islamic census: LATTICE_ORDER must be a strict subset of the TILINGS ids"
+        );
+        // Both directions over the table itself: a row whose constructor
+        // yields a LatticeTiling must be in LATTICE_ORDER (and vice
+        // versa — the stale check above), so the lattice battery can
+        // never silently lose or gain an entry.
+        for (id, _, make) in TILINGS {
+            let is_lattice = matches!(make(), Built::Lattice(_));
+            assert_eq!(
+                is_lattice,
+                LATTICE_ORDER.contains(id),
+                "islamic census: {id} lattice-table membership disagrees between TILINGS and LATTICE_ORDER"
             );
         }
     }
