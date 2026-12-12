@@ -19,7 +19,7 @@
 //! outranks a borrowed Hankin motif method), the first-appearance section
 //! order, and the contiguous on-tab runs.
 //!
-//! The pinned counts below track the live registry (75 family / 65 tab)
+//! The pinned counts below track the live registry (76 family / 65 tab)
 //! and are cross-guarded by the tess-tilings census
 //! `scope_gate_covers_exactly_the_75_islamic_ids`. When an islamic landing
 //! changes the family, update both here and that census.
@@ -142,10 +142,10 @@ fn islamic_browse_schema_follows_live_classification() {
     );
 
     // ---- pinned counts (live registry; replaces the frozen 54/48/33) -----
-    // Family total: 75 Islamic-family cards.
-    assert_eq!(cards.len(), 75, "the islamic family is 75 cards");
+    // Family total: 76 Islamic-family cards.
+    assert_eq!(cards.len(), 76, "the islamic family is 76 cards");
     // Full-family section partition §1/§2/§3/§4/Andritz.
-    assert_eq!(full, [8, 8, 50, 5, 4], "full-family section partition");
+    assert_eq!(full, [9, 8, 50, 5, 4], "full-family section partition");
     // On-tab (Islamic tab) total + partition. Andritz has no on-tab member.
     assert_eq!(isl.cards.len(), 65, "the Islamic tab is 65 cards");
     assert_eq!(on_tab, [6, 6, 48, 5, 0], "on-tab section partition");

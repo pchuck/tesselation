@@ -7,8 +7,8 @@ the Experimental staging tab joined —: **Uniform** (12) · **Two-Uniform** (20
 **Duals & variants** (112) · **Wallpaper** (17) · **Pentagon
 Types** (15) · **Isohedral** (81) · **Islamic** (65) · **Bonds & dissections** (8) ·
 **Quasiperiodic** (23) · **Aperiodic** (6) · **Nonperiodic** (19) ·
-**Experimental** (3) —
-381 memberships over the 286 implemented tilings; the 95 extra are
+**Experimental** (4) —
+382 memberships over the 287 implemented tilings; the 95 extra are
 secondary memberships. (Counts at this commit; the per-tab figures
 are pinned by `registry_groups_are_complete_and_canonically_ordered`.)
 
@@ -20,7 +20,10 @@ are pinned by `registry_groups_are_complete_and_canonically_ordered`.)
   islamic-family census still count it) plus the two CARD-11 spaced
   cards `ah-oct-sp-cb-50-70` / `ah-oct-sp-tri-50-70-50p0001`
   (Experimental-primary from birth, Islamic-*family* members via
-  classify, unproven pending user evaluation). A registry category, listed in
+  classify, unproven pending user evaluation), plus the Fig. 3.42d
+  Kaplan rule-2 rosette transform on the Ammann–Beenker A5 substrate
+  (`rosette-transform-ammann-beenker`, kinship-gated on `quasiperiodic`,
+  Experimental-primary pending user evaluation). A registry category, listed in
   `TilingCategory::ALL` after `Nonperiodic` and rendered as any other
   tab; **not** the TUI's trailing `EXPERIMENTAL` pane (M253), which is a
   curated table of unregistered design configurations and adds no card.

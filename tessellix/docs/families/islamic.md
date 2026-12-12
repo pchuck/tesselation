@@ -1,6 +1,6 @@
 # Islamic-geometric family
 
-Islamic-geometric constructions: star-and-cross, girih strapwork, the PIC/Hankin inference engines and their substrate tables, khatam, najm — plus the quasiperiodic members (girih Darb-i Imam, the decagon documentary patch, the Andritz fivefold substitutions, and the rosette-transformed Penrose P3).
+Islamic-geometric constructions: star-and-cross, girih strapwork, the PIC/Hankin inference engines and their substrate tables, khatam, najm — plus the quasiperiodic members (girih Darb-i Imam, the decagon documentary patch, the Andritz fivefold substitutions, and the rosette-transformed Penrose P3 and Ammann–Beenker A5).
 
 Code: `crates/tess-tilings/src/families/islamic/` — cargo feature `islamic` (default-on).
 Adding a tiling here touches only this family: `families/islamic.rs`
@@ -8,7 +8,7 @@ Adding a tiling here touches only this family: `families/islamic.rs`
 `lattice_tilings` entries) plus the new module and its doc row below.
 Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 
-## Implemented (75 tilings)
+## Implemented (76 tilings)
 
 ### 1. Classic compositions
 
@@ -120,6 +120,7 @@ These four cards are Andritz 2016 fivefold σ-frame-walk substitutions — they 
 | id | motif | notes |
 |---|---|---|
 | `rosette-transform-penrose` | rosette-transformed Penrose P3 rhomb (quasiperiodic) | aperiodic; Kaplan rosette transform (diss. §3.8, rule 2 — truncated perpendicular bisectors, Fig 3.31) applied per substrate tile to the `penrose` P3 5-D-lattice rhomb (inflation φ): each rhombus → 2 vertex quads + central octagon (4 of 6 bisector-pair intersections, one cluster), each acute 36-72-72 boundary triangle → 3 quads around its circumcenter (all 3 bisectors concur — Kaplan's cluster heuristic, R = s/(2 sin 72°)), each obtuse 36-36-108 boundary triangle → 2 base caps + 2 apex quads (side-bisector chords exit the base at its golden-section points, corner-to-exit = base/φ²); monochrome per substrate tile (seed 0 = thick rhombus / obtuse triangle, seed 1 = thin rhombus / acute triangle); the finite-patch substrate pairing is not conformal, so the transformed patch carries T-junctions on rhombus↔triangle seams (vertex degrees up to 11); strapwork δ=60: fill + interlace refuse the non-Eulerian wall map with an honest `DecorationError`, outline passes |
+| `rosette-transform-ammann-beenker` | rosette-transformed Ammann–Beenker A5 (quasiperiodic) | aperiodic; Kaplan rosette transform (diss. §3.8, rule 2 — truncated perpendicular bisectors, Fig 3.31; SURVEY §22 residual, Fig 3.42d) applied per substrate tile to the `ammann-beenker` A5 4-D-lattice patch (unit squares + 45° rhombi, inflation 1+√2): each unit square → 4 quadrant squares of side s/2 (all 4 bisectors concur at the centre — Kaplan's cluster heuristic, intersections 4 / clusters 1), each 45° rhombus → 2 convex vertex quads at the acute 45° corners (area (√2−1)/4 each) + one non-convex central octagon (area exactly ½; axis ratio cot 22.5° = 1+√2 > √3 so only 2 of the 6 bisector-pair intersections land in tile, and the tips at radius sin 22.5° are reflex vertices of the octagon), each lone boundary half-square (45-45-90, circumcentre on its hypotenuse) → 4 similar quarter-triangles (area ⅛ each, similar at ratio ½); monochrome per substrate tile (seed 0 = square / half-square, seed 1 = rhombus); the A5 substrate is edge-to-edge and every unit-length edge is halved at its midpoint, so the transformed patch is conformal — 0 T-junctions (unlike the Penrose sibling's 572); strapwork δ=60: fill refuses 2344 odd-degree vertices, interlace refuses 3096 open wall ends, outline passes |
 
 ## Build arcs
 
@@ -1220,6 +1221,7 @@ Each member's full specification — algorithm, exact geometry, verification, so
 - [`andritz-bowtie-hexagon-10gon-2`](../tilings/andritz-bowtie-hexagon-10gon-2.md) — Andritz 10gon-2 (quasiperiodic)
 - [`andritz-bowtie-hexagon-10gon-3`](../tilings/andritz-bowtie-hexagon-10gon-3.md) — Andritz 10gon-3 (quasiperiodic)
 - [`rosette-transform-penrose`](../tilings/rosette-transform-penrose.md) — Rosette Transform (Penrose P3)
+- [`rosette-transform-ammann-beenker`](../tilings/rosette-transform-ammann-beenker.md) — Rosette Transform (Ammann–Beenker)
 - [`ah-3col-30-45-60`](../tilings/ah-3col-30-45-60.md) — Hankin theta-field tricolor sweep (6³, 30/45/60)
 - [`ah-3col-45-60-67p5`](../tilings/ah-3col-45-60-67p5.md) — Hankin theta-field tricolor stars (6³, 45/60/67.5)
 - [`ah-col-45-60`](../tilings/ah-col-45-60.md) — Hankin theta-field duotone columns (6³, 45/60)

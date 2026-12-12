@@ -74,6 +74,11 @@ pub mod rosette_transform;
 // features the registration below is unchanged.
 #[cfg(feature = "quasiperiodic")]
 pub mod rosette_transform_penrose;
+// Same T-9 cross-family coupling gate: this card consumes
+// `families::quasiperiodic::ammann_beenker::AmmannBeenkerTiling`, so it
+// exists only when both features are on.
+#[cfg(feature = "quasiperiodic")]
+pub mod rosette_transform_ammann_beenker;
 
 /// The family's constructor-result type — the [`TILINGS`] table stores
 /// constructor fn pointers, and this family mixes three constructor
@@ -113,6 +118,11 @@ pub(crate) enum Built {
     /// T-9: the Penrose rosette-transform card (unit struct).
     #[cfg(feature = "quasiperiodic")]
     RosetteTransformPenrose(rosette_transform_penrose::RosetteTransformPenroseTiling),
+    /// Fig. 3.42d: the Ammann–Beenker rosette-transform card (unit struct).
+    #[cfg(feature = "quasiperiodic")]
+    RosetteTransformAmmannBeenker(
+        rosette_transform_ammann_beenker::RosetteTransformAmmannBeenkerTiling,
+    ),
 }
 
 /// The table constructors — one per entry, one line each, wrapping the
@@ -195,6 +205,8 @@ fn built_andritz_bowtie_hexagon_10gon_2() -> Built { Built::AndritzBowtieHexagon
 fn built_andritz_bowtie_hexagon_10gon_3() -> Built { Built::AndritzBowtieHexagon10gon3(andritz_bowtie_hexagon_10gon_3::AndritzBowtieHexagon10gon3Tiling) }
 #[cfg(feature = "quasiperiodic")]
 fn built_rosette_transform_penrose() -> Built { Built::RosetteTransformPenrose(rosette_transform_penrose::RosetteTransformPenroseTiling) }
+#[cfg(feature = "quasiperiodic")]
+fn built_rosette_transform_ammann_beenker() -> Built { Built::RosetteTransformAmmannBeenker(rosette_transform_ammann_beenker::RosetteTransformAmmannBeenkerTiling) }
 
 /// The family's tilings — the single source of truth for the family.
 ///
@@ -345,6 +357,10 @@ pub(crate) const TILINGS: &[(&str, &str, fn() -> Built)] = &[
     // cfg-block pattern per `families::classify_into`.
     #[cfg(feature = "quasiperiodic")]
     ("rosette-transform-penrose", "rosette-transform-penrose", built_rosette_transform_penrose),
+    // Fig. 3.42d: the 4-D-lattice half of the §22 rosette-transform
+    // residual, sibling of the row above (same module gate).
+    #[cfg(feature = "quasiperiodic")]
+    ("rosette-transform-ammann-beenker", "rosette-transform-ammann-beenker", built_rosette_transform_ammann_beenker),
 ];
 
 /// The family's registry slice, in within-tab order (a by-value loop
@@ -366,6 +382,8 @@ pub fn register(mut r: Registry) -> Registry {
             Built::AndritzBowtieHexagon10gon3(t) => r = r.register(t),
             #[cfg(feature = "quasiperiodic")]
             Built::RosetteTransformPenrose(t) => r = r.register(t),
+            #[cfg(feature = "quasiperiodic")]
+            Built::RosetteTransformAmmannBeenker(t) => r = r.register(t),
         }
     }
     r
@@ -863,6 +881,23 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             inflation: Some("φ (substrate)"),
             ..TilingClass::EMPTY
         },
+        // SURVEY §22 residual, Fig. 3.42d — the rosette transform of the
+        // 4-D lattice (Ammann–Beenker A5). The sibling of the card above:
+        // same Kaplan rule-2 decoration, different substrate shape set
+        // (unit square + 45° rhombus, inflation 1+√2), and the identical
+        // `method` string so the tess-gui `islamic_section_key` routes it
+        // to the same section as its sibling.
+        "rosette-transform-ammann-beenker" => TilingClass {
+            families: &["Islamic", "Quasiperiodic"],
+            method: Some("rosette transform (Kaplan §3.8, rule 2)"),
+            point_order: Some(8),
+            translational: Some("quasiperiodic"),
+            source: Some("Kaplan"),
+            year: Some("2010"),
+            base_tiling: Some("Ammann-Beenker (A5) (4-D lattice)"),
+            inflation: Some("1+√2 (substrate)"),
+            ..TilingClass::EMPTY
+        },
         _ => return None,
     })
 }
@@ -1000,12 +1035,12 @@ mod census {
     #[test]
     fn family_census_matches() {
         let r = register(Registry::new());
-        // T-9: rosette-transform-penrose registers only with quasiperiodic
-        // on (cross-family PenroseTiling coupling), so the census count
-        // tracks the feature pair; under default features (quasiperiodic
-        // on) this is 75.
+        // T-9: rosette-transform-penrose and rosette-transform-ammann-
+        // beenker register only with quasiperiodic on (cross-family
+        // substrate coupling), so the census count tracks the feature
+        // pair; under default features (quasiperiodic on) this is 76.
         #[cfg(feature = "quasiperiodic")]
-        const EXPECTED_LEN: usize = 75;
+        const EXPECTED_LEN: usize = 76;
         #[cfg(not(feature = "quasiperiodic"))]
         const EXPECTED_LEN: usize = 74;
         assert_eq!(
