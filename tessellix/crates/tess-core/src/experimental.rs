@@ -1318,8 +1318,8 @@ mod tests {
     use super::*;
 
     /// A shape-contract sample — NEVER a posted entry (it cites a
-    /// placeholder report and its `origin` line is a schema fixture,
-    /// not a ruling). The `export_args_shape` and
+    /// placeholder provenance string and its `origin` line is a schema
+    /// fixture, not a ruling). The `export_args_shape` and
     /// `schema_constructs_end_to_end` tests run against THIS, never
     /// against `entries()[0]`: the contracts must survive a posting
     /// batch or a ruled drop mutating the real table — including an
@@ -1329,7 +1329,7 @@ mod tests {
         title: "Sample two-machinery composition",
         tiling: "square",
         flags: "--strapwork 45 --decoration outline",
-        provenance: "exp-sample — .scratch/exp-sample/REPORT.md",
+        provenance: "exp-sample — schema fixture placeholder, no external report",
         origin: "sample composition of the strapwork and decoration \
                  layers; inherited: square substrate",
         note: "Shape-contract sample, never posted.",
