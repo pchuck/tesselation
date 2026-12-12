@@ -3667,6 +3667,23 @@ mod tests {
     /// scale-lockstep rescale re-enables the silent misdecision the
     /// pre-fix engine produced on exactly these elements, so an `Ok`
     /// here is a hard test failure, not a skip.
+    /// Local panic-payload extractor (self-contained test helper).
+    ///
+    /// Deliberately NOT delegated to `crate::sweep::panic_payload_message`:
+    /// that helper is islamic-gated, so the coupling made the F1 regression
+    /// pins fail to compile in partial-feature builds (T-9 regression found
+    /// by the status audit at M342). Keeping the extractor local keeps the
+    /// fields battery compilable under every feature subset.
+    fn panic_payload_message(payload: &Box<dyn std::any::Any + Send>) -> String {
+        if let Some(s) = payload.downcast_ref::<String>() {
+            s.clone()
+        } else if let Some(s) = payload.downcast_ref::<&'static str>() {
+            s.to_string()
+        } else {
+            "panic (unknown payload)".to_string()
+        }
+    }
+
     fn ksign_refusal<const D: usize>(x: [i64; D], m: &[i64], iso: &Iso) -> String {
         let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ksign(x, m, iso)));
         match res {
@@ -3675,7 +3692,7 @@ mod tests {
                  the scale-lockstep rescale regressed (the pre-fix engine \
                  misdecided exactly these elements)"
             ),
-            Err(payload) => crate::sweep::panic_payload_message(&payload),
+            Err(payload) => panic_payload_message(&payload),
         }
     }
 
