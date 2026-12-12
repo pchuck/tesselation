@@ -21,7 +21,7 @@ OUT    ?= tessellix.svg
 
 .DEFAULT_GOAL := help
 .PHONY: help build release check check-no-features clippy fmt fmt-check \
-        test fast-gate test-one gui tui list export clean
+        test fast-gate test-family test-one gui tui list export clean
 
 help: ## list available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -53,6 +53,10 @@ test: ## full suite (~2.7k tests, tens of minutes) — must stay green
 
 fast-gate: ## <5 min merge-cycle smoke (NOT insurance); FAST_FAMILY=<kit> for family smoke
 	scripts/fast_gate.sh $(FAST_FAMILY)
+
+test-family: ## per-family integration suite (FAST_FAMILY=<kit name>)
+	@test -n "$(FAST_FAMILY)" || { echo "usage: make test-family FAST_FAMILY=<kit>"; exit 1; }
+	$(CARGO) test -p tess-tilings --test $(FAST_FAMILY)
 
 test-one: ## run tests matching a name: make test-one T=square_covers_region
 	@test -n "$(T)" || { echo "usage: make test-one T=<test name>"; exit 1; }

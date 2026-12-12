@@ -22,6 +22,15 @@ cargo run -p tess-tui -- export --tiling ID --width 1200 --height 900 \
 cargo run -p tess-gui         # egui window — needs a display (headless containers: can't run)
 ```
 
+Per-family test lane: `make test-family FAST_FAMILY=<kit>` runs one
+integration binary from `crates/tess-tilings/tests/` at full strength
+(no smoke skips) — the honest per-family lane for impact-scoped
+verification. Kits are discovered live with
+`ls crates/tess-tilings/tests/*.rs` (the stem is the `<kit>` name).
+The smoke variant remains `scripts/fast_gate.sh FAST_FAMILY=<kit>`
+(equivalently `make fast-gate FAST_FAMILY=<kit>`), which skips the
+raster/byte/distinctness batteries.
+
 Visual verification without a display: `export --mode proto` (colors by
 prototile index, so tile classes are distinguishable) and inspect the SVG.
 `--scale 1.0` gives a 20-world-unit-tall view; use ~2.0 to zoom into one
