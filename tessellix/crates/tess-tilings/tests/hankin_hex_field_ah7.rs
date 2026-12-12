@@ -65,6 +65,7 @@
 use tess_core::Tiling;
 use tess_core::geometry::{BBox, Vec2};
 use tess_core::params::{ParamKind, ParamSet, ParamValue};
+use tess_core::previews::fnv1a64;
 use tess_core::tiling::{Query, Tile};
 use tess_core::view::ColorMode;
 use tess_tilings::lattice::{ROTATION_ID, SCALE_ID};
@@ -207,16 +208,6 @@ fn bare_render(id: &str) -> String {
         None,
         None,
     )
-}
-
-/// The pane's FNV-1a-64 convention.
-fn fnv1a64(data: &[u8]) -> u64 {
-    let mut h: u64 = 0xcbf29ce484222325;
-    for b in data {
-        h ^= *b as u64;
-        h = h.wrapping_mul(0x00000100000001b3);
-    }
-    h
 }
 
 // ---------------------------------------------------------------------------

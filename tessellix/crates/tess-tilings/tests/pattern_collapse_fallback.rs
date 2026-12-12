@@ -26,6 +26,7 @@ use std::collections::HashMap;
 use tess_core::geometry::{BBox, Vec2};
 use tess_core::params::ParamSet;
 use tess_core::paint::{pattern_class, rgb, tile_rgb, two_tone_slot, PatternGuard, PALETTE};
+use tess_core::previews::fnv1a64;
 use tess_core::raster::{self, BORDER, GAP};
 use tess_core::svg::render_svg;
 use tess_core::tiling::{Query, Tile};
@@ -92,15 +93,6 @@ const CONTROLS: [(&str, usize, usize, u64); 7] = [
     ("cairo-pentagonal", 945, 194637, 0x7194c55b40d587c0),
     ("square", 924, 162189, 0x838479392c21808e),
 ];
-
-fn fnv1a64(b: &[u8]) -> u64 {
-    let mut h = 0xcbf29ce484222325u64;
-    for &x in b {
-        h ^= x as u64;
-        h = h.wrapping_mul(0x100000001b3);
-    }
-    h
-}
 
 /// `rgb(r,g,b)` of PALETTE slot `i`, the exact fill value pass 1 of
 /// `svg::svg_body_aperiodic` paints tile paths with.

@@ -36,6 +36,7 @@
 use std::collections::HashMap;
 
 use tess_core::geometry::{BBox, Polygon, Vec2};
+use tess_core::previews::fnv1a64;
 use tess_core::strapwork::{
     plan_decoration, walls, Decoration, DecorationPlan,
 };
@@ -398,15 +399,6 @@ fn gate5_merged_partition_witnesses() {
 
 // ---- hashing ---------------------------------------------------------
 
-
-fn fnv1a64(bytes: &[u8]) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in bytes {
-        h ^= *b as u64;
-        h = h.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    h
-}
 
 /// Compact MD5 (RFC 1321) for the pin; test-only, no dependency.
 fn md5(bytes: &[u8]) -> String {

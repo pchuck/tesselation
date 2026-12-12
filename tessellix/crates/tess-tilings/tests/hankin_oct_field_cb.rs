@@ -43,6 +43,7 @@
 
 use tess_core::geometry::{BBox, Vec2};
 use tess_core::params::{ParamId, ParamSet, ParamValue};
+use tess_core::previews::fnv1a64;
 use tess_core::strapwork::{Decoration, plan_decoration, walls};
 use tess_core::tiling::{Query, Tile};
 use tess_core::view::ColorMode;
@@ -171,16 +172,6 @@ fn bare_render(id: &str) -> String {
 /// The plain-export route on the merged uniform card at `theta`.
 fn bare_render_theta(theta_e: f64) -> String {
     render_plain(&tiles_at_theta(theta_e))
-}
-
-/// The pane's FNV-1a-64 convention.
-fn fnv1a64(data: &[u8]) -> u64 {
-    let mut h: u64 = 0xcbf29ce484222325;
-    for b in data {
-        h ^= *b as u64;
-        h = h.wrapping_mul(0x00000100000001b3);
-    }
-    h
 }
 
 fn shoelace(pts: &[Vec2]) -> f64 {

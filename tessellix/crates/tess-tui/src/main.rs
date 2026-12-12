@@ -5125,6 +5125,7 @@ mod tests_export_contract {
 #[cfg(test)]
 mod tests {
     use super::parse_export;
+    use tess_core::previews::fnv1a64;
 
     fn args(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
@@ -5779,16 +5780,6 @@ mod tests {
                 "{flag} × --strapwork-bands must name both flags, got {err:?}"
             );
         }
-    }
-
-    /// FNV-1a 64 (offset basis 0xcbf29ce484222325, prime 0x100000001b3).
-    fn fnv1a64(bytes: &[u8]) -> u64 {
-        let mut h: u64 = 0xcbf29ce484222325;
-        for b in bytes {
-            h ^= *b as u64;
-            h = h.wrapping_mul(0x100000001b3);
-        }
-        h
     }
 
     // ── θ-freedom export route (--two-point-theta / --two-point-delta /

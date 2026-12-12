@@ -241,6 +241,7 @@ mod tests {
     use crate::medallion::rosette_m56::RosetteM56;
     use crate::medallion::{equal_edges, midpoints, qhalf, strictly_ccw, Contact};
     use std::cmp::Ordering;
+    use tess_core::previews::fnv1a64;
 
     fn zq(v: (i64, i64, i64)) -> Zq {
         Zq::new(v.0, v.1, 3, v.2)
@@ -376,19 +377,6 @@ mod tests {
     }
 
     // ── The K₁₂ rotated-placement gate (T2-A) on the landed rungs ──
-
-    /// FNV-1a 64 (offset basis 0xcbf29ce484222325, prime 0x100000001b3)
-    /// — the tess-tui pin pattern (tess-tui/src/main.rs), copied, not
-    /// imported (house rule: the pattern is re-implemented, never a
-    /// cross-crate dependency from a test).
-    fn fnv1a64(bytes: &[u8]) -> u64 {
-        let mut h: u64 = 0xcbf29ce484222325;
-        for b in bytes {
-            h ^= *b as u64;
-            h = h.wrapping_mul(0x100000001b3);
-        }
-        h
-    }
 
     /// One rational part, display-reduced per fraction (Zq::new reduces
     /// the (a, b, den) triple jointly, not each fraction, so the

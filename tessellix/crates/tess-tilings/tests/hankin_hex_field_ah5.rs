@@ -38,6 +38,7 @@
 use tess_core::geometry::{BBox, Vec2};
 use tess_core::params::{ParamSet, ParamValue};
 use tess_core::paint::{rgb, BACKGROUND, BORDER as BORDER_COLOR, PALETTE};
+use tess_core::previews::fnv1a64;
 use tess_core::raster::{raster, BORDER, GAP};
 use tess_core::symmetry::{LatticeKind, WallpaperGroup};
 use tess_core::tiling::{Query, Tiling};
@@ -275,15 +276,6 @@ fn cli_render() -> String {
         None,
         None,
     )
-}
-
-fn fnv1a64(data: &[u8]) -> u64 {
-    let mut h: u64 = 0xcbf29ce484222325;
-    for &b in data {
-        h ^= b as u64;
-        h = h.wrapping_mul(0x00000100000001b3);
-    }
-    h
 }
 
 /// Hand-rolled MD5 (no crate in the workspace; RFC 1321 §3.4). Self-checked
