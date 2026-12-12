@@ -719,9 +719,11 @@ fn append_symmetry_overlay(s: &mut String, ov: &SymmetryOverlay, bbox: &BBox) {
 
     // Rotation centers: rose filled circle + `fold` spokes at 2πk/fold.
     let mut centers = ov.centers.clone();
+    // M2 follow-up: `total_cmp` (total order, never panics on NaN) replaces
+    // `partial_cmp(..).unwrap()`; the ascending `.then_with` chain is unchanged.
     centers.sort_by(|a, b| {
-        a.point.x.partial_cmp(&b.point.x).unwrap()
-            .then_with(|| a.point.y.partial_cmp(&b.point.y).unwrap())
+        a.point.x.total_cmp(&b.point.x)
+            .then_with(|| a.point.y.total_cmp(&b.point.y))
             .then_with(|| a.fold.cmp(&b.fold))
     });
     for c in &centers {
@@ -752,9 +754,9 @@ fn append_symmetry_overlay(s: &mut String, ov: &SymmetryOverlay, bbox: &BBox) {
     mirrors.sort_by(|a, b| {
         let sa = a.point.dot(Vec2::new(-a.direction.y, a.direction.x));
         let sb = b.point.dot(Vec2::new(-b.direction.y, b.direction.x));
-        a.direction.x.partial_cmp(&b.direction.x).unwrap()
-            .then_with(|| a.direction.y.partial_cmp(&b.direction.y).unwrap())
-            .then_with(|| sa.partial_cmp(&sb).unwrap())
+        a.direction.x.total_cmp(&b.direction.x)
+            .then_with(|| a.direction.y.total_cmp(&b.direction.y))
+            .then_with(|| sa.total_cmp(&sb))
     });
     for m in &mirrors {
         if let Some((a, b)) = line_bbox_endpoints(m.point, m.direction, bbox) {
@@ -770,9 +772,9 @@ fn append_symmetry_overlay(s: &mut String, ov: &SymmetryOverlay, bbox: &BBox) {
     glides.sort_by(|a, b| {
         let sa = a.point.dot(Vec2::new(-a.direction.y, a.direction.x));
         let sb = b.point.dot(Vec2::new(-b.direction.y, b.direction.x));
-        a.direction.x.partial_cmp(&b.direction.x).unwrap()
-            .then_with(|| a.direction.y.partial_cmp(&b.direction.y).unwrap())
-            .then_with(|| sa.partial_cmp(&sb).unwrap())
+        a.direction.x.total_cmp(&b.direction.x)
+            .then_with(|| a.direction.y.total_cmp(&b.direction.y))
+            .then_with(|| sa.total_cmp(&sb))
     });
     let dash_on = (3.0 * stroke).max(0.001);
     let dash_off = (2.0 * stroke).max(0.001);
@@ -1688,6 +1690,44 @@ mod tests {
                 glide: Vec2::new(0.5, 0.0),
             }],
             scale: 1.0,
+        }
+    }
+
+    /// M2 follow-up (review-m2svg): the three production overlay sort
+    /// comparators in `append_symmetry_overlay` moved from
+    /// `f64::partial_cmp(..).unwrap()` (panics on NaN) to `f64::total_cmp`
+    /// (total order, never panics). This battery pins the equivalence over a
+    /// finite sample: the two orderings agree on every pair except the
+    /// signed-zero tie (-0.0 vs +0.0), where `partial_cmp` reports Equal and
+    /// `total_cmp` deliberately separates them (-0.0 < +0.0). That bounded
+    /// divergence is immaterial to rendering — the export byte-identity check
+    /// on square/triangle/hat confirms identical output.
+    #[test]
+    fn total_cmp_matches_partial_cmp_on_finite_sample() {
+        let sample: [f64; 12] = [
+            -7.0, -2.5, -1.0, -0.25, -0.0, 0.0, 0.25, 1.0, 1.0, 2.5, 7.0, 100.0,
+        ];
+        for &a in &sample {
+            for &b in &sample {
+                let legacy = a.partial_cmp(&b).unwrap();
+                let total = a.total_cmp(&b);
+                let signed_zero_tie =
+                    a == 0.0 && b == 0.0 && a.is_sign_negative() != b.is_sign_negative();
+                if signed_zero_tie {
+                    // Documented, bounded divergence: partial_cmp conflates
+                    // -0.0 and +0.0 (Equal); total_cmp orders -0.0 < +0.0.
+                    assert_eq!(legacy, std::cmp::Ordering::Equal, "a={a} b={b}");
+                    let expect = if a.is_sign_negative() {
+                        std::cmp::Ordering::Less
+                    } else {
+                        std::cmp::Ordering::Greater
+                    };
+                    assert_eq!(total, expect, "a={a} b={b}");
+                } else {
+                    // Every other finite pair: identical ordering.
+                    assert_eq!(legacy, total, "a={a} b={b}");
+                }
+            }
         }
     }
 
