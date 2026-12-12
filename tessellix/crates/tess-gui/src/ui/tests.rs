@@ -1,0 +1,4712 @@
+// The canvas fills each tile with a mesh whose index triples come from
+// a triangulation cached per prototile. Penrose is the only tiling that
+// emits 3-vertex tiles: a Robinson triangle whose twin was culled at
+// the view boundary (penrose.rs culls children per refinement step).
+// Such a triangle shares its proto (0/1) with 4-vertex rhombi, so the
+// cache must key on the vertex count as well: reusing a 4-vertex
+// triangulation on a 3-vertex mesh yields an out-of-range index (the
+// tessellator then panics — the crash-on-resize), and reusing a
+// 3-vertex one on a rhombus leaves half of it unfilled (the dark
+// sliver that reads as "dark-gray tiles" in mono mode).
+//
+// The metadata tests lock the side-panel contract: the probe region is a
+// tiny box at the origin and must produce tiles for every registered
+// tiling, and panel metadata must come from the cache, not from
+// view-sized generation.
+
+
+    use std::collections::HashMap;
+    use std::sync::OnceLock;
+
+    use super::layout_fingerprint;
+    use super::STRAPWORK_BANDS_GUI_DELTA_DEG;
+
+    /// Shared, process-wide browse-tabs fixture: built once per test
+    /// binary and reused by every test that needs the browser model.
+    /// The tabs are pure (registry + classification, no test state),
+    /// so sharing is behavior-identical to each test rebuilding them
+    /// (the expensive ~10 s `browse_tabs_with` copy).
+    static SHARED_TABS: OnceLock<Vec<tess_core::Tab>> = OnceLock::new();
+
+    fn shared_tabs() -> &'static Vec<tess_core::Tab> {
+        SHARED_TABS.get_or_init(|| {
+            tess_core::browse_tabs_with(
+                &tess_tilings::registry(),
+                tess_tilings::classification,
+            )
+        })
+    }
+
+    /// A fresh [`super::GuiApp`] with the shared tabs fixture, mirroring
+    /// `GuiApp::new()`'s field initialization exactly (the registry, the
+    /// selection, the active tab, and the zoom baseline are all rebuilt
+    /// per test, exactly as `new()` does). Private-field access is fine:
+    /// these tests are a child module of `ui`.
+    fn fresh_gui() -> super::GuiApp {
+        fresh_gui_with(tess_tilings::registry())
+    }
+
+    /// Variant of [`fresh_gui`] with a caller-supplied registry — used by
+    /// the `default_view_center` hook pin, which needs a single-tiling
+    /// registry so the override (and not the 246-tiling full registry's
+    /// first tiling) is what `App::new` seeds.
+    fn fresh_gui_with(registry: tess_core::Registry) -> super::GuiApp {
+        let app = tess_core::App::new(registry, 60.0);
+        // The zoom label's 100% baseline: the construction zoom.
+        let zoom_default = app.viewport.zoom;
+        // Rebuild the tabs from the shared fixture: cheap (one
+        // `Vec<CardMeta>` clone per tab; `CardMeta` is `Copy` and the
+        // `TilingCategory` is `Copy`, but `Tab` itself is not `Clone`).
+        let tabs: Vec<tess_core::Tab> = shared_tabs()
+            .iter()
+            .map(|t| tess_core::Tab {
+                category: t.category,
+                cards: t.cards.clone(),
+            })
+            .collect();
+        let selected = app.selected_id().to_string();
+        let active_tab = tabs
+            .iter()
+            .position(|t| t.cards.iter().any(|c| c.id == selected))
+            .unwrap_or(0);
+        let mut tab_selected = vec![None; tabs.len()];
+        tab_selected[active_tab] = Some(selected.clone());
+        super::GuiApp {
+            app,
+            mode: super::GuiMode::Browse,
+            params_open: true,
+            meta: None,
+            render_cache: None,
+            render_cache_misses: 0,
+            tabs,
+            active_tab,
+            tab_selected,
+            exp_tab: false,
+            exp_cursor: 0,
+            exp_render: None,
+            exp_param_err: None,
+            search_at_jump: String::new(),
+            last_highlighted: (active_tab, selected),
+            card_textures: HashMap::new(),
+            card_target_w: super::CARD_TARGET_W,
+            search: String::new(),
+            card_rects: Vec::new(),
+            card_grid_col_w: 0.0,
+            card_grid_cols: 0,
+            card_grid_avail: 0.0,
+            canvas_rect: None,
+            zoom_default,
+            about_open: false,
+            preview_mode: None,
+            highlight_reflected: false,
+            large_tile_outline: false,
+            tile_marks: false,
+            prototile_insets: false,
+            decoration: None,
+            medallion_weave: false,
+            interstitial_weave: None,
+            motif: None,
+            construction_lines: false,
+            construction_classes: None,
+            symmetry_overlay: false,
+            vertex_orbits: false,
+            dual_overlay: false,
+            strapwork: None,
+            strapwork_bands: false,
+            strapwork_delta_deg: STRAPWORK_BANDS_GUI_DELTA_DEG,
+            strapwork_palette: tess_core::svg::Palette::Classic,
+            preview_mode_rects: Vec::new(),
+            center_input: String::new(),
+            center_set_rect: None,
+            // The async fields stay in their test defaults: no pending
+            // tab load (the fixture tabs above are already loaded) and
+            // no worker pool (the pool start is `cfg!(test)`-gated), and
+            // no L2 store (F2 phase 2: the L2 read path is exercised by
+            // dedicated tests that inject one through the field).
+            tabs_rx: None,
+            in_flight: std::collections::HashSet::new(),
+            preview_txs: Vec::new(),
+            preview_rr: 0,
+            preview_rx: None,
+            preview_store: None,
+        }
+    }
+
+    #[test]
+    fn gui_app_new_seeds_viewport_from_default_view_center_hook() {
+        use tess_tilings::families::quasiperiodic::golden_rhomboid::GoldenRhomboidTiling;
+        let registry = tess_core::Registry::new().register(GoldenRhomboidTiling);
+        let gui = fresh_gui_with(registry);
+        assert_eq!(gui.app.selected_id(), "golden-rhomboid");
+        let c = gui.app.viewport.center;
+        assert!(
+            (c.x - 5.14).abs() < 1e-12 && (c.y - 3.67).abs() < 1e-12,
+            "GUI GuiApp::new must seed the hook, got {:?}",
+            c
+        );
+    }
+
+    #[test]
+    fn penrose_cache_valid_for_all_tiles() {
+        let mut app = tess_core::App::new(tess_tilings::registry(), 60.0);
+        app.select_id("penrose");
+        let result = app.result(800, 600);
+        assert!(result.message.is_none(), "{:?}", result.message);
+        let mut cache: HashMap<(u8, usize, u64), Vec<[u32; 3]>> = HashMap::new();
+        let mut n3 = 0usize;
+        for tile in &result.tiles {
+            let n = tile.poly.pts.len();
+            if n == 3 {
+                n3 += 1;
+            }
+            let tris = cache
+                .entry((tile.proto, n, layout_fingerprint(&tile.poly.pts)))
+                .or_insert_with(|| tile.poly.triangulate());
+            for [a, b, c] in tris {
+                assert!(
+                    (*a as usize) < n && (*b as usize) < n && (*c as usize) < n,
+                    "proto {} tile with {n} vertices got out-of-range cached index",
+                    tile.proto
+                );
+            }
+        }
+        assert!(
+            n3 > 0,
+            "expected 3-vertex boundary triangles in the default penrose view, got 0"
+        );
+    }
+
+    #[test]
+    fn metadata_probe_covers_every_tiling() {
+        let mut app = tess_core::App::new(tess_tilings::registry(), 60.0);
+        let probe = tess_core::BBox::new(
+            tess_core::Vec2::new(-0.5, -0.5),
+            tess_core::Vec2::new(0.5, 0.5),
+        );
+        let ids: Vec<&'static str> = app.registry().iter().map(|t| t.id()).collect();
+        for id in ids {
+            app.select_id(id);
+            let r = app.result_region(probe);
+            assert!(
+                !r.tiles.is_empty(),
+                "{id}: metadata probe region produced no tiles"
+            );
+        }
+    }
+
+    #[test]
+    fn metadata_cache_tracks_tiling_switch() {
+        let mut gui = fresh_gui();
+        let before = gui.metadata().symmetry.group;
+        gui.app.select_id("penrose");
+        let after = gui.metadata().symmetry.group;
+        assert_ne!(before, after, "metadata did not refresh on tiling switch");
+    }
+
+    /// The canvas fills each tile from a triangulation cached per
+    /// (proto, vertex-count) — the exact cache `draw_canvas` builds.
+    /// Simulate it for EVERY registered tiling at the default view and
+    /// assert the cached triangulation is complete (n − 2 triangles) and
+    /// valid (indices in range). This guards the whole class of
+    /// "some tiles render unfilled" bugs: a cache entry computed from a
+    /// polygon of a different shape, or a broken triangulation, shows up
+    /// here as a wrong triangle count or an out-of-range index.
+    /// A cached triangulation is only valid for a tile whose vertex list is
+/// directly similar (i↔i) to the tile that seeded the cache entry. The
+/// failure mode this guards against — the chair bug — is invisible to
+/// index-bounds and triangle-count checks: a fan triangulation computed
+/// for one orientation, applied to a rotated copy whose vertex 0 sits
+/// at a different structural corner, still yields n−2 in-range
+/// triangles but *overfills the concave notch*, and the fill bleeds
+/// across the tile walls. Overfill shows up as Σ|triangle areas| >
+/// polygon area, so every cache HIT is area-checked here; fresh
+/// entries are triangulated from the tile itself and covered by the
+/// tess-core triangulate tests.
+#[test]
+    fn tri_cache_valid_for_all_tilings() {
+        let mut app = tess_core::App::new(tess_tilings::registry(), 60.0);
+        let ids: Vec<&'static str> = app.registry().iter().map(|t| t.id()).collect();
+        for id in ids {
+            app.select_id(id);
+            let result = app.result(800, 600);
+            assert!(result.message.is_none(), "{id}: {:?}", result.message);
+            assert!(!result.tiles.is_empty(), "{id}: no tiles at default view");
+            let mut cache: HashMap<(u8, usize, u64), Vec<[u32; 3]>> = HashMap::new();
+            for tile in &result.tiles {
+                let n = tile.poly.pts.len();
+                assert!(n >= 3, "{id}: {n}-vertex tile");
+                let (tris, fresh) = match cache
+                    .entry((tile.proto, n, layout_fingerprint(&tile.poly.pts)))
+                {
+                    std::collections::hash_map::Entry::Occupied(e) => {
+                        (e.into_mut(), false)
+                    }
+                    std::collections::hash_map::Entry::Vacant(e) => {
+                        (e.insert(tile.poly.triangulate()), true)
+                    }
+                };
+                assert_eq!(tris.len(), n - 2, "{id}: {n}-gon triangulation size");
+                for [a, b, c] in tris.iter() {
+                    assert!(
+                        (*a as usize) < n && (*b as usize) < n && (*c as usize) < n,
+                        "{id}: out-of-range index for proto {} {n}-gon",
+                        tile.proto
+                    );
+                }
+                if !fresh {
+                    // Cached reuse: the seeded triangulation must still
+                    // cover exactly this tile's polygon.
+                    let pa = tile.poly.area();
+                    let ta: f64 = tris
+                        .iter()
+                        .map(|[a, b, c]| {
+                            let p = &tile.poly.pts[*a as usize];
+                            let q = &tile.poly.pts[*b as usize];
+                            let r = &tile.poly.pts[*c as usize];
+                            ((q.x - p.x) * (r.y - p.y)
+                                - (q.y - p.y) * (r.x - p.x))
+                                .abs()
+                                * 0.5
+                        })
+                        .sum();
+                    assert!(
+                        (ta - pa).abs() <= 1e-6 * pa,
+                        "{id}: cached triangulation for proto {} {n}-gon \
+                         covers {ta} != polygon {pa} (misaligned vertex \
+                         lists — fill would bleed across tile walls)",
+                        tile.proto
+                    );
+                }
+            }
+        }
+    }
+
+    /// The layout fingerprint must distinguish exactly the cases where
+    /// sharing a triangulation is valid: rotation/translation copies
+    /// hash equal (index correspondence survives), while cyclic shifts
+    /// and mirrors hash differently (they do not).
+    #[test]
+    fn layout_fingerprint_matches_only_aligned_copies() {
+        let v2 = |x: f64, y: f64| tess_core::Vec2::new(x, y);
+        // A concave L-shape (the chair prototile).
+        let a = [
+            v2(0.0, 0.0),
+            v2(2.0, 0.0),
+            v2(2.0, 1.0),
+            v2(1.0, 1.0),
+            v2(1.0, 2.0),
+            v2(0.0, 2.0),
+        ];
+        // 90° rotation + translation: every vertex maps i↔i — same key.
+        let rot: Vec<tess_core::Vec2> =
+            a.iter().map(|p| v2(-p.y + 5.0, p.x + 3.0)).collect();
+        assert_eq!(
+            layout_fingerprint(&a),
+            layout_fingerprint(&rot),
+            "rotation/translation copies must share a cache entry"
+        );
+        // Uniform scale: same key.
+        let scaled: Vec<tess_core::Vec2> = a.iter().map(|p| v2(p.x * 3.0, p.y * 3.0)).collect();
+        assert_eq!(layout_fingerprint(&a), layout_fingerprint(&scaled));
+        // Cyclic shift of the same polygon: vertex 0 sits at a different
+        // structural corner — must NOT share (this is exactly the chair
+        // failure mode).
+        let mut shifted = a[1..].to_vec();
+        shifted.push(a[0]);
+        assert_ne!(
+            layout_fingerprint(&a),
+            layout_fingerprint(&shifted),
+            "cyclically shifted lists must get their own triangulation"
+        );
+        // Mirror: conjugate ratios — must not share.
+        let mirrored: Vec<tess_core::Vec2> = a.iter().map(|p| v2(p.x, -p.y)).collect();
+        assert_ne!(layout_fingerprint(&a), layout_fingerprint(&mirrored));
+    }
+
+    // ---- Tab/card browser pure logic (UI-2) -------------------------
+
+    fn card_fix(
+        id: &'static str,
+        category: tess_core::TilingCategory,
+        group: Option<tess_core::WallpaperGroup>,
+        lattice: Option<tess_core::LatticeKind>,
+    ) -> tess_core::CardMeta {
+        tess_core::CardMeta {
+            id,
+            name: id,
+            description: "",
+            category,
+            group,
+            lattice,
+            notes: None,
+            params: 0,
+            class: tess_core::TilingClass::EMPTY,
+        }
+    }
+
+    /// Search matches on name, id, or description, case-insensitively;
+    /// an empty (whitespace) query matches everything.
+    #[test]
+    fn search_matches_fields_and_empty_query() {
+        let tabs = shared_tabs();
+        let real = tabs
+            .iter()
+            .find_map(|t| t.cards.iter().find(|c| c.id == "penrose"))
+            .expect("penrose card");
+        assert!(super::search_matches(real, ""), "empty query must match");
+        assert!(super::search_matches(real, "   "), "whitespace query must match");
+        let name = real.name.to_lowercase();
+        assert!(super::search_matches(real, &name), "name match");
+        assert!(
+            super::search_matches(real, real.name.to_uppercase().as_str()),
+            "case-insensitive name match"
+        );
+        assert!(super::search_matches(real, "PENROSE"), "id match (case-insensitive)");
+        // A description fragment (char-safe, not a byte slice).
+        let desc: String = real.description.chars().take(5).collect();
+        assert!(!desc.is_empty(), "penrose must have a description");
+        assert!(super::search_matches(real, &desc), "description match");
+        assert!(!super::search_matches(real, "zzz-no-match"), "no field contains it");
+        let other = card_fix("other", tess_core::TilingCategory::Uniform, None, None);
+        assert!(!super::search_matches(&other, "penrose"));
+    }
+
+    /// `tab_match_count` counts exactly the matching cards in a tab.
+    #[test]
+    fn tab_match_count_counts_only_matches() {
+        let cards = vec![
+            card_fix("a", tess_core::TilingCategory::Uniform, None, None),
+            card_fix(
+                "b",
+                tess_core::TilingCategory::Uniform,
+                None,
+                None,
+            ),
+        ];
+        let mut tab = tess_core::Tab {
+            category: tess_core::TilingCategory::Uniform,
+            cards,
+        };
+        tab.cards[1].name = "needle";
+        assert_eq!(super::tab_match_count(&tab, "needle"), 1);
+        assert_eq!(super::tab_match_count(&tab, ""), 2, "empty query: all");
+        assert_eq!(super::tab_match_count(&tab, "zzz"), 0);
+    }
+
+    /// The search jump target is the FIRST tab with a match, in tab
+    /// order; empty query or no match anywhere is `None`.
+    #[test]
+    fn first_matching_tab_is_the_first_tab_with_a_match() {
+        let mk = |cat: tess_core::TilingCategory, id: &'static str| tess_core::Tab {
+            category: cat,
+            cards: vec![card_fix(id, cat, None, None)],
+        };
+        let mut tabs = vec![
+            mk(tess_core::TilingCategory::Uniform, "alpha"),
+            mk(tess_core::TilingCategory::Laves, "beta"),
+            mk(
+                tess_core::TilingCategory::Quasiperiodic,
+                "gamma",
+            ),
+        ];
+        // Give tabs 1 and 2 a shared name fragment that tab 0 lacks.
+        tabs[1].cards[0].name = "betta-hunter";
+        tabs[2].cards[0].name = "betta-fighter";
+        assert_eq!(
+            super::first_matching_tab(&tabs, "betta"),
+            Some(1),
+            "first matching tab wins"
+        );
+        assert_eq!(super::first_matching_tab(&tabs, ""), None);
+        assert_eq!(super::first_matching_tab(&tabs, "zzz"), None);
+    }
+
+    /// Sectioning is by maximal runs of equal `section_key` in
+    /// first-appearance order (non-contiguous repeats get their own
+    /// runs), preserving card order.
+    #[test]
+    fn sectionize_runs_preserve_order_and_split_noncontiguous_keys() {
+        let wp = tess_core::TilingCategory::Wallpaper;
+        let p1 = tess_core::WallpaperGroup::P1;
+        let cmm = tess_core::WallpaperGroup::Cmm;
+        let cards = vec![
+            card_fix("o1", wp, Some(p1), Some(tess_core::LatticeKind::Oblique)),
+            card_fix("r1", wp, Some(tess_core::WallpaperGroup::Pm), Some(tess_core::LatticeKind::Rectangular)),
+            card_fix("c1", wp, Some(cmm), Some(tess_core::LatticeKind::CenteredRectangular)),
+            card_fix("r2", wp, Some(tess_core::WallpaperGroup::Pg), Some(tess_core::LatticeKind::Rectangular)),
+            card_fix("s1", wp, Some(tess_core::WallpaperGroup::P4m), Some(tess_core::LatticeKind::Square)),
+            card_fix("h1", wp, Some(tess_core::WallpaperGroup::P6m), Some(tess_core::LatticeKind::Hexagonal)),
+            card_fix(
+                "n1",
+                tess_core::TilingCategory::Uniform,
+                None,
+                None,
+            ),
+        ];
+        let sections = super::sectionize(wp, &cards);
+        let headers: Vec<&str> = sections.iter().map(|s| s.header).collect();
+        assert_eq!(
+            headers,
+            vec!["oblique", "rectangular", "centered", "rectangular", "square", "hexagonal", ""]
+        );
+        // Every card exactly once, in order.
+        let flat: Vec<&str> = sections
+            .iter()
+            .flat_map(|s| s.cards.iter())
+            .map(|c| c.id)
+            .collect();
+        assert_eq!(flat, vec!["o1", "r1", "c1", "r2", "s1", "h1", "n1"]);
+    }
+
+    /// On the real Wallpaper tab the sections are the crystal-system
+    /// runs in `browse_tabs` order; the first card of each section sets
+    /// the header, and every card is covered exactly once.
+    #[test]
+    fn sectionize_real_wallpaper_tab() {
+        let tabs = shared_tabs();
+        let wp = tabs
+            .iter()
+            .find(|t| t.category == tess_core::TilingCategory::Wallpaper)
+            .expect("wallpaper tab");
+        assert!(!wp.cards.is_empty(), "wallpaper tab must not be empty");
+        let sections = super::sectionize(tess_core::TilingCategory::Wallpaper, &wp.cards);
+        let mut covered = 0usize;
+        for s in &sections {
+            assert!(!s.cards.is_empty());
+            if !s.header.is_empty() {
+                assert_eq!(
+                    s.header,
+                    tess_core::section_key(tess_core::TilingCategory::Wallpaper, &s.cards[0]),
+                    "header must come from the section's first card"
+                );
+            }
+            covered += s.cards.len();
+        }
+        assert_eq!(covered, wp.cards.len());
+        // Crystal-system order: no section may re-appear before a later
+        // crystal system (oblique before rectangular before centered
+        // before square before hexagonal).
+        let rank = |h: &str| match h {
+            "" => 9,
+            "oblique" => 0,
+            "rectangular" => 1,
+            "centered" => 2,
+            "square" => 3,
+            "hexagonal" => 4,
+            _ => panic!("unexpected header {h:?}"),
+        };
+        let mut max_rank = 0u8;
+        for s in &sections {
+            let r = rank(s.header);
+            assert!(
+                r >= max_rank,
+                "section order violated: {:?}",
+                sections.iter().map(|x| x.header).collect::<Vec<_>>()
+            );
+            max_rank = r;
+        }
+    }
+
+    /// Entering a tab restores the remembered card if it is still in
+    /// the tab, else the first card.
+    #[test]
+    fn entry_selection_restores_remembered_or_first() {
+        let cat = tess_core::TilingCategory::Uniform;
+        let mut tab = tess_core::Tab {
+            category: cat,
+            cards: vec![
+                card_fix("first", cat, None, None),
+                card_fix("second", cat, None, None),
+            ],
+        };
+        assert_eq!(
+            super::entry_selection(&tab, Some("second")),
+            Some("second"),
+            "remembered card in tab is restored"
+        );
+        assert_eq!(
+            super::entry_selection(&tab, Some("missing")),
+            Some("first"),
+            "remembered card gone: fall back to first"
+        );
+        assert_eq!(super::entry_selection(&tab, None), Some("first"));
+        // A tab with no cards at all.
+        tab.cards.clear();
+        assert_eq!(super::entry_selection(&tab, None), None);
+    }
+
+    /// The texture cache key distinguishes (id, params, mode, size).
+    /// The mode component (the preview band's recolor) must not let a
+    /// mode change reuse a stale texture, and the size stays the last
+    /// `|WxH` segment the col-pruning relies on.
+    #[test]
+    fn card_key_distinguishes_id_params_mode_size() {
+        use tess_core::view::ColorMode;
+        assert_eq!(
+            super::card_key("chair", "scale=1", ColorMode::Proto, 120, 90),
+            "chair|scale=1|proto|120x90"
+        );
+        assert_ne!(super::card_key("chair", "scale=1", ColorMode::Proto, 120, 90), super::card_key("chair", "scale=2", ColorMode::Proto, 120, 90));
+        assert_ne!(super::card_key("chair", "scale=1", ColorMode::Proto, 120, 90), super::card_key("chair", "scale=1", ColorMode::Proto, 121, 90));
+        assert_ne!(super::card_key("chair", "scale=1", ColorMode::Proto, 120, 90), super::card_key("other", "scale=1", ColorMode::Proto, 120, 90));
+        // The new mode axis: same id/params/size, different mode → different key.
+        assert_ne!(super::card_key("chair", "scale=1", ColorMode::Proto, 120, 90), super::card_key("chair", "scale=1", ColorMode::Shape, 120, 90));
+        // The `|WxH` suffix contract the prune relies on survives the new segment.
+        assert!(super::card_key("chair", "scale=1", ColorMode::Orientation, 120, 90).ends_with("|120x90"));
+    }
+
+    /// The params component of the cache key is the preview's actual
+    /// values in declaration order — pinned so the preview cache key is
+    /// stable across runs (the determinism contract).
+    #[test]
+    fn preview_params_str_pinned() {
+        let registry = tess_tilings::registry();
+        let star = registry.get("star-cross").expect("star-cross registered");
+        let specs = star.params();
+        assert_eq!(specs.len(), 3);
+        assert_eq!(
+            specs.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+            vec!["scale", "rotation", "star_radius"]
+        );
+        let got = super::preview_params_str(specs, &tess_core::params::ParamSet::default_for(specs));
+        assert_eq!(got, "scale=1,rotation=0°,star_radius=0.50");
+        assert_eq!(
+            got,
+            super::preview_params_str(specs, &tess_core::params::ParamSet::default_for(specs)),
+            "deterministic"
+        );
+        // A parameterless declaration yields the empty params-string.
+        assert_eq!(
+            super::preview_params_str(&[], &tess_core::params::ParamSet::EMPTY),
+            ""
+        );
+    }
+
+    /// Truncation is char-safe (descriptions hold non-ASCII, e.g. the
+    /// en dash) and appends an ellipsis only when it cuts.
+    #[test]
+    fn truncate_text_char_safe() {
+        assert_eq!(super::truncate_text("abc", 5), "abc");
+        assert_eq!(super::truncate_text("abcd", 4), "abcd");
+        assert_eq!(super::truncate_text("abcdef", 4), "abc…");
+        assert_eq!(super::truncate_text("abcdef", 1), "…");
+        // The en dash in the Ammann–Beenker name: no byte-slice panic.
+        let s = "Ammann–Beenker tiling";
+        assert_eq!(super::truncate_text(s, 6), "Amman…");
+        assert_eq!(super::truncate_text(s, s.chars().count()), s);
+    }
+
+    // ---- Single-pane browser pure logic (UI-3) ----------------------
+
+    /// `columns_for_width` fits whole target-width cards with no
+    /// upper bound (the target width is the squash floor, not a
+    /// column cap), and degrades to a single column on degenerate
+    /// widths.
+    #[test]
+    fn columns_for_width_is_fully_dynamic() {
+        assert_eq!(super::columns_for_width(240.0, 240.0), 1, "exactly one target width");
+        assert_eq!(super::columns_for_width(239.0, 240.0), 1, "narrow → 1");
+        assert_eq!(super::columns_for_width(480.0, 240.0), 2, "exactly 2");
+        assert_eq!(super::columns_for_width(479.0, 240.0), 1);
+        assert_eq!(super::columns_for_width(640.0, 240.0), 2, "mid-size unchanged");
+        assert_eq!(super::columns_for_width(1200.0, 240.0), 5, "previously clamped to 4");
+        assert_eq!(super::columns_for_width(4000.0, 240.0), 16, "ultra-wide");
+        assert_eq!(super::columns_for_width(100_000.0, 240.0), 416, "no upper clamp");
+        assert_eq!(super::columns_for_width(0.0, 240.0), 1, "zero width");
+        assert_eq!(super::columns_for_width(f32::NAN, 240.0), 1, "non-finite width");
+        assert_eq!(super::columns_for_width(1000.0, 0.0), 1, "non-positive card width");
+    }
+
+    /// `walk_index` wraps at both ends, handles empty tabs, and
+    /// tolerates a missing or out-of-range cursor.
+    #[test]
+    fn walk_index_wraps_and_degrades() {
+        assert_eq!(super::walk_index(5, Some(0), -1), Some(4), "prev wraps to last");
+        assert_eq!(super::walk_index(5, Some(4), 1), Some(0), "next wraps to first");
+        assert_eq!(super::walk_index(5, Some(2), 1), Some(3));
+        assert_eq!(super::walk_index(5, Some(2), -1), Some(1));
+        assert_eq!(super::walk_index(1, Some(0), 1), Some(0), "single card: stays");
+        assert_eq!(super::walk_index(0, Some(0), 1), None, "empty tab");
+        assert_eq!(super::walk_index(5, None, 1), Some(1), "missing cursor starts at 0");
+        assert_eq!(super::walk_index(5, None, -1), Some(4));
+        assert_eq!(
+            super::walk_index(5, Some(9), 1),
+            Some(0),
+            "out-of-range cursor clamps to last, then wraps"
+        );
+    }
+
+    // ---- Browse grid width/height math (UI-4) -----------------------
+
+    /// The width math fills the window exactly: with
+    /// `col_w = card_col_w(avail, cols, GRID_SPX)` each card's outer
+    /// (grid-cell) width is exactly `col_w`, so
+    /// `cols·col_w + (cols−1)·GRID_SPX == avail` — this is what keeps
+    /// the right-most column from being clipped.
+    #[test]
+    fn card_grid_fills_the_width_exactly() {
+        for &avail in &[800.0, 960.0, 1280.0, 1920.0, 100_000.0] {
+            let cols = super::columns_for_width(avail, super::CARD_TARGET_W);
+            // Fully dynamic: the count is exactly the floor of
+            // `avail / CARD_TARGET_W` (≥1), not a clamped range.
+            assert_eq!(cols, (avail / super::CARD_TARGET_W).floor() as usize);
+            let col_w = super::card_col_w(avail, cols, super::GRID_SPX);
+            let cell_w = super::card_outer_w(
+                super::card_inner_w(col_w, super::CARD_INNER_MARGIN),
+                super::CARD_INNER_MARGIN,
+            );
+            let total = cols as f32 * cell_w + (cols - 1) as f32 * super::GRID_SPX;
+            assert!(
+                (total - avail).abs() < 1e-3,
+                "avail={avail} cols={cols}: total {total} must equal avail"
+            );
+        }
+    }
+
+    /// `card_inner_w` and `card_outer_w` are inverses (the inner
+    /// width clamps at zero when the column is narrower than the two
+    /// margins).
+    #[test]
+    fn card_width_inner_outer_round_trip() {
+        for &col_w in &[20.0, 100.0, 240.0, 230.5, 1000.0] {
+            let w = super::card_inner_w(col_w, super::CARD_INNER_MARGIN);
+            assert!(w >= 0.0);
+            assert!(
+                (super::card_outer_w(w, super::CARD_INNER_MARGIN) - col_w).abs() < 1e-6,
+                "col_w={col_w}"
+            );
+        }
+        // A column narrower than the two margins clamps the inner
+        // width to 0; the frame keeps its margins.
+        assert_eq!(super::card_inner_w(4.0, super::CARD_INNER_MARGIN), 0.0);
+        assert_eq!(
+            super::card_outer_w(0.0, super::CARD_INNER_MARGIN),
+            2.0 * super::CARD_INNER_MARGIN
+        );
+    }
+
+    /// The preview image scales linearly with the card target width
+    /// (default → the historical 120×90) and keeps the 4:3 preview
+    /// aspect at every zoom level.
+    #[test]
+    fn card_img_size_scales_with_target() {
+        assert_eq!(super::card_img_size(super::CARD_TARGET_W), (120, 90));
+        assert_eq!(super::card_img_size(super::CARD_W_MAX), (240, 180));
+        assert_eq!(super::card_img_size(super::CARD_W_MIN), (75, 56));
+        assert_eq!(super::card_img_size(192.0), (96, 72));
+        for &t in &[
+            super::CARD_W_MIN,
+            192.0,
+            super::CARD_TARGET_W,
+            300.0,
+            super::CARD_W_MAX,
+        ] {
+            let (w, h) = super::card_img_size(t);
+            assert_eq!(h, w * super::CARD_IMG_H / super::CARD_IMG_W, "4:3 at {t}");
+        }
+    }
+
+    /// The card-size control clamps to [`super::CARD_W_MIN,
+    /// super::CARD_W_MAX`] and, on every actual change, prunes preview
+    /// textures of other sizes (the cache is keyed by exact pixel
+    /// size, so stale-size textures are dead weight under continuous
+    /// wheel zoom). Pruning is exercised through a real headless pass:
+    /// textures are generated at the default size, resizing drops
+    /// them, and the next pass regenerates at the new size.
+    #[test]
+    fn set_card_target_w_clamps_and_prunes_textures() {
+        let ctx = egui::Context::default();
+        let mut gui = fresh_gui();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 900.0));
+        let pass = |gui: &mut super::GuiApp| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt("browser")
+                        .show(ui, |ui| gui.draw_card_grid(ctx, ui));
+                });
+            });
+        };
+        for _ in 0..2 {
+            pass(&mut gui);
+        }
+        assert!(
+            gui.card_textures.keys().any(|k| k.ends_with("|120x90")),
+            "default pass generates 120x90 textures"
+        );
+        // Resize: every stale-size texture is pruned immediately (the
+        // new size regenerates on the next draw pass).
+        gui.set_card_target_w(360.0);
+        assert_eq!(gui.card_target_w, 360.0);
+        assert!(
+            gui.card_textures.is_empty(),
+            "120x90 textures pruned on resize"
+        );
+        pass(&mut gui);
+        assert!(
+            gui.card_textures.keys().all(|k| k.ends_with("|180x135")),
+            "zoomed pass regenerates at the new size"
+        );
+        // Clamps: way past the max lands exactly on it, way below the
+        // min on it.
+        gui.set_card_target_w(10_000.0);
+        assert_eq!(gui.card_target_w, super::CARD_W_MAX);
+        gui.set_card_target_w(0.0);
+        assert_eq!(gui.card_target_w, super::CARD_W_MIN);
+    }
+
+    /// PRUNE-ON-TARGET-CHANGE (phase-2a recon hardening): while target
+    /// A (the default 120x90 preview) is active, textures are generated
+    /// and cached; switching the target width prunes every stale-size
+    /// entry at the moment of the change (the `retain` in
+    /// `set_card_target_w_impl`) — the next generation under B never
+    /// reuses A's textures. Distinct from the headless-pass prune pin:
+    /// this one drives the production cache directly and pins the
+    /// synchronous (not lazy, not next-pass) prune semantics.
+    #[test]
+    fn card_texture_cache_pruned_on_target_change() {
+        let ctx = egui::Context::default();
+        let mut gui = fresh_gui();
+        let card = card_fix(
+            "penrose",
+            tess_core::TilingCategory::Uniform,
+            None,
+            None,
+        );
+        // While target A is active: generate (the default 120x90 size).
+        let _a_handle = gui.card_texture(&ctx, &card, 120, 90);
+        assert_eq!(
+            gui.card_textures.len(), 1,
+            "A's texture generated and cached"
+        );
+        assert!(
+            gui.card_textures.keys().all(|k| k.ends_with("|120x90")),
+            "A-size textures under the default target"
+        );
+        // Switch target A → B (360.0 → 180x135): A's entries are dropped
+        // synchronously, before any regeneration pass runs.
+        gui.set_card_target_w(360.0);
+        assert_eq!(
+            gui.card_textures.len(), 0,
+            "A's entries pruned at the target-change moment"
+        );
+        // Generate under target B: only B-size entries exist; A's stay gone.
+        let _b_handle = gui.card_texture(&ctx, &card, 180, 135);
+        assert_eq!(gui.card_textures.len(), 1);
+        assert!(
+            gui.card_textures.keys().all(|k| k.ends_with("|180x135")),
+            "B's textures regenerated at the new size"
+        );
+    }
+
+    /// KEY SENSITIVITY (phase-2a recon hardening): the card-texture cache
+    /// is keyed by (id, params_str, mode, size) — `card_key`. Same id + same
+    /// params + same size through the real production path = a HIT (no
+    /// regeneration; the same texture handle is reused). The same id at
+    /// the same size with a different params_str keys to a DIFFERENT
+    /// entry, so the cache never silently reuses a stale texture across
+    /// a params change. The production card path always renders at the
+    /// tiling's default params (the TUI card semantics), so the
+    /// params_str-change side is pinned via the production `card_key`
+    /// plus the real map entry count — no production counter is needed.
+    #[test]
+    fn card_texture_cache_key_sensitive_to_params_str() {
+        let ctx = egui::Context::default();
+        let mut gui = fresh_gui();
+        let card = card_fix(
+            "star-cross",
+            tess_core::TilingCategory::Uniform,
+            None,
+            None,
+        );
+        // Same id + same params + same size → HIT.
+        let h1 = gui.card_texture(&ctx, &card, 120, 90);
+        let entries = gui.card_textures.len();
+        let h2 = gui.card_texture(&ctx, &card, 120, 90);
+        assert_eq!(
+            gui.card_textures.len(), entries,
+            "same key must hit (no regeneration)"
+        );
+        assert!(h1 == h2, "the hit reuses the same texture handle");
+        // Same id + same size + different params_str → different key.
+        let specs = gui
+            .app
+            .registry()
+            .get(card.id)
+            .expect("star-cross is registered")
+            .params();
+        let default_str = super::preview_params_str(
+            specs,
+            &tess_core::params::ParamSet::default_for(specs),
+        );
+        let changed_str = "scale=2,rotation=0°,star_radius=0.50";
+        assert_ne!(default_str, changed_str);
+        let k_default = super::card_key(card.id, &default_str, tess_core::view::ColorMode::Proto, 120, 90);
+        let k_changed = super::card_key(card.id, &changed_str, tess_core::view::ColorMode::Proto, 120, 90);
+        assert_ne!(
+            k_default, k_changed,
+            "params_str must be part of the cache key — otherwise a params change reuses a stale texture"
+        );
+    }
+
+    /// Per-size keying (phase-2a recon hardening): the same card id at
+    /// two sizes is two distinct map entries — the cache is keyed by the
+    /// exact pixel size, so one size never silently reuses another's
+    /// texture.
+    #[test]
+    fn card_texture_cache_keyed_per_size() {
+        let ctx = egui::Context::default();
+        let mut gui = fresh_gui();
+        let card = card_fix(
+            "penrose",
+            tess_core::TilingCategory::Uniform,
+            None,
+            None,
+        );
+        let _h120 = gui.card_texture(&ctx, &card, 120, 90);
+        let _h180 = gui.card_texture(&ctx, &card, 180, 135);
+        assert_eq!(
+            gui.card_textures.len(), 2,
+            "one entry per exact (id, params, size)"
+        );
+        assert!(gui.card_textures.keys().any(|k| k.ends_with("|120x90")));
+        assert!(gui.card_textures.keys().any(|k| k.ends_with("|180x135")));
+    }
+
+    // ---- F2 phase 2: L2 disk store (card previews) -------------------
+
+    /// A per-test temp dir for L2 store fixtures. Never inside the repo
+    /// (a stray `resolve()` walk-up must not see it), and per-test by
+    /// name so parallel tests in this binary don't share rows.
+    fn temp_store_dir(name: &str) -> std::path::PathBuf {
+        let mut dir = std::env::temp_dir();
+        dir.push(format!("tess-gui-l2-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp store dir");
+        dir
+    }
+
+    /// Store the canonical row for `star-cross`'s default card under
+    /// the production key law (the same defaults → preview params →
+    /// params_str → preview mode chain `tess-tui warm` uses) and return
+    /// the (store dir, params_str, mode) the tests assert on.
+    fn store_star_cross_row(dir: &std::path::Path) -> (String, tess_core::view::ColorMode) {
+        let registry = tess_tilings::registry();
+        let tiling = registry.get("star-cross").expect("star-cross registered");
+        let defaults = tess_core::params::ParamSet::default_for(tiling.params());
+        let effective = super::preview_params(&defaults, "star-cross");
+        let params_str = super::preview_params_str(tiling.params(), &effective);
+        let mode = tiling.default_color_mode().preview_mode();
+        let render = tess_core::previews::render_canonical(tiling, &effective, &defaults, mode);
+        let store = tess_core::previews::PreviewStore::at_dir(dir);
+        store
+            .store_render("star-cross", &params_str, mode, &render)
+            .expect("store_render");
+        (params_str, mode)
+    }
+
+    /// A canonical row stored under the exact `(id, params_str, mode)`
+    /// triple serves any card size by downscale — no generation — with
+    /// the same ramp mapping as the live pipeline, at the exact size.
+    #[test]
+    fn l2_store_hit_serves_downscaled_image() {
+        let dir = temp_store_dir("hit");
+        let (params_str, mode) = store_star_cross_row(&dir);
+        let store = tess_core::previews::PreviewStore::at_dir(&dir);
+        let img =
+            super::preview_image_from_store(&store, "star-cross", &params_str, mode, 120, 90)
+                .expect("L2 hit must serve the card");
+        assert_eq!(img.size, [120, 90]);
+        let mut distinct: std::collections::HashSet<[u8; 3]> = std::collections::HashSet::new();
+        for y in 0..90usize {
+            for x in 0..120usize {
+                let px = img.pixels[y * 120 + x];
+                distinct.insert([px.r(), px.g(), px.b()]);
+            }
+        }
+        assert!(
+            distinct.len() >= 3,
+            "the canonical content must downscale to a real pattern (got {} colors)",
+            distinct.len()
+        );
+        // The grout network (downscale transfers canonical BORDER
+        // pixels as BORDER, exactly as the live boundary pass paints
+        // it) must survive the downscale.
+        let (br, bgr, bb) = tess_core::paint::rgb(tess_core::paint::BORDER);
+        assert!(
+            distinct.contains(&[br, bgr, bb]),
+            "the grout color must survive the downscale"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An empty store is a clean miss (the live fallback runs).
+    #[test]
+    fn l2_store_absent_entry_is_miss() {
+        let dir = temp_store_dir("absent");
+        let store = tess_core::previews::PreviewStore::at_dir(&dir);
+        assert!(
+            super::preview_image_from_store(
+                &store,
+                "star-cross",
+                "scale=1,rotation=0°,star_radius=0.50",
+                tess_core::view::ColorMode::Proto,
+                120,
+                90
+            )
+            .is_none(),
+            "an empty store must miss"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The params key is part of the store lookup: a row stored under
+    /// one params string is invisible under another (a stale-params
+    /// file is a miss, never a wrong image).
+    #[test]
+    fn l2_store_wrong_params_key_is_miss() {
+        let dir = temp_store_dir("wrongparams");
+        let (params_str, mode) = store_star_cross_row(&dir);
+        let store = tess_core::previews::PreviewStore::at_dir(&dir);
+        assert_eq!(
+            params_str, "scale=1,rotation=0°,star_radius=0.50",
+            "the default row's key (pinned by preview_params_str_pinned)"
+        );
+        assert!(
+            super::preview_image_from_store(
+                &store,
+                "star-cross",
+                "scale=2,rotation=0°,star_radius=0.50",
+                mode,
+                120,
+                90
+            )
+            .is_none(),
+            "a different params string must miss"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Aspects outside the canonical coverage range [0.5, 2.0] can't
+    /// be served by the stored square: the downscale containment test
+    /// fails and the caller falls back to live generation.
+    #[test]
+    fn l2_store_aspect_out_of_range_is_miss() {
+        let dir = temp_store_dir("aspect");
+        let (params_str, mode) = store_star_cross_row(&dir);
+        let store = tess_core::previews::PreviewStore::at_dir(&dir);
+        // In-range (the card's 4:3): hit.
+        assert!(
+            super::preview_image_from_store(&store, "star-cross", &params_str, mode, 120, 90)
+                .is_some(),
+            "4:3 is inside the canonical coverage"
+        );
+        // Aspect 10 and 0.1: both outside [0.5, 2.0] → miss.
+        assert!(
+            super::preview_image_from_store(&store, "star-cross", &params_str, mode, 200, 20)
+                .is_none(),
+            "aspect 10 must miss"
+        );
+        assert!(
+            super::preview_image_from_store(&store, "star-cross", &params_str, mode, 20, 200)
+                .is_none(),
+            "aspect 0.1 must miss"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The pool's per-job body on a MISS: the displayed image comes
+    /// from the live pipeline (byte-identical to the F1 path), and the
+    /// store self-heals — the canonical row now validates on disk, so
+    /// the next job for the same card is a HIT served byte-identical
+    /// to the store downscale (no re-render, no live generation).
+    #[test]
+    fn run_preview_job_miss_self_heals_store() {
+        let registry = tess_tilings::registry();
+        let tiling = registry.get("star-cross").expect("star-cross registered");
+        let defaults = tess_core::params::ParamSet::default_for(tiling.params());
+        let effective = super::preview_params(&defaults, "star-cross");
+        let params_str = super::preview_params_str(tiling.params(), &effective);
+        let mode = tiling.default_color_mode().preview_mode();
+        let dir = temp_store_dir("selfheal");
+        let store = tess_core::previews::PreviewStore::at_dir(&dir);
+        let job = super::PreviewJob {
+            key: super::card_key("star-cross", &params_str, mode, 120, 90),
+            id: "star-cross",
+            mode,
+            w: 120,
+            h: 90,
+            params_str: params_str.clone(),
+        };
+        // The miss: live image out, canonical healed in.
+        let img = super::run_preview_job(Some(&store), &registry, &job);
+        assert_eq!(img.size, [120, 90]);
+        assert_eq!(
+            &img.pixels,
+            &super::preview_image(&registry, "star-cross", mode, 120, 90).pixels,
+            "the miss's displayed image is the F1 live pipeline"
+        );
+        assert!(
+            store.load("star-cross", &params_str, mode).is_some(),
+            "the self-heal must have stored a valid canonical row"
+        );
+        // The hit: served byte-identical to the store downscale (a
+        // live re-render would not be byte-identical to it).
+        let img2 = super::run_preview_job(Some(&store), &registry, &job);
+        let from_store =
+            super::preview_image_from_store(&store, "star-cross", &params_str, mode, 120, 90)
+                .expect("the healed row must validate");
+        assert_eq!(
+            &img2.pixels,
+            &from_store.pixels,
+            "a hit serves the store downscale, not a live re-render"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The pool's per-job body with NO store (test builds): the exact
+    /// F1 live pipeline, byte-identical.
+    #[test]
+    fn run_preview_job_without_store_is_f1_live_path() {
+        let registry = tess_tilings::registry();
+        let job = super::PreviewJob {
+            key: String::new(),
+            id: "star-cross",
+            mode: tess_core::view::ColorMode::Proto,
+            w: 120,
+            h: 90,
+            params_str: String::new(),
+        };
+        let got = super::run_preview_job(None, &registry, &job);
+        assert_eq!(
+            &got.pixels,
+            &super::preview_image(&registry, "star-cross", tess_core::view::ColorMode::Proto, 120, 90)
+                .pixels,
+            "no store → the byte-identical F1 live pipeline"
+        );
+    }
+
+    /// The SYNC path (card grid no-pool fallback + the EXPERIMENTAL
+    /// pane): with an injected store, a stored card and an unstored
+    /// card both get exactly one cache entry each (L2-first, live
+    /// fallback) and repeated calls are L1 cache hits.
+    #[test]
+    fn preview_texture_sync_path_reads_store_then_falls_back() {
+        let dir = temp_store_dir("synccall");
+        let _row = store_star_cross_row(&dir);
+        let ctx = egui::Context::default();
+        let mut gui = fresh_gui();
+        gui.preview_store = Some(tess_core::previews::PreviewStore::at_dir(&dir));
+        // The stored card: served (L2 or live fallback — either way a
+        // single cache entry) and cached.
+        let h1 = gui.preview_texture(&ctx, "star-cross", 120, 90);
+        assert_eq!(gui.card_textures.len(), 1);
+        let h2 = gui.preview_texture(&ctx, "star-cross", 120, 90);
+        assert!(h1 == h2, "the L1 hit reuses the handle");
+        assert_eq!(gui.card_textures.len(), 1, "L1 hit — no regeneration");
+        // An unstored card: the live fallback still renders.
+        let _h3 = gui.preview_texture(&ctx, "penrose", 120, 90);
+        assert_eq!(
+            gui.card_textures.len(),
+            2,
+            "the unstored card falls back to live generation"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Headless full-registry card sweep — the trilogy-closing
+    /// generation test: every built-in tiling, driven through the
+    /// production `card_texture` path at the default card size
+    /// (120x90): probe → shrink-retry window → raster → texture
+    /// handle. Generation must not panic, and exactly one texture
+    /// handle must be cached per registry id. The count assert is
+    /// pinned to 285, so a registry change fails loudly right here.
+    #[test]
+    fn card_generation_sweep_covers_full_registry() {
+        let registry = tess_tilings::registry();
+        let ids: Vec<&'static str> = registry.iter().map(|t| t.id()).collect();
+        assert_eq!(
+            ids.len(),
+            285,
+            "sweep must enumerate the full registry — {} ids, expected 285",
+            ids.len()
+        );
+
+        // The real cards from the canonical browse model — the same
+        // source the production card grid passes to the card path.
+        let tabs =
+            tess_core::browse_tabs_with(&registry, tess_tilings::classification);
+        let mut cards: HashMap<&'static str, tess_core::CardMeta> = HashMap::new();
+        for tab in &tabs {
+            for card in &tab.cards {
+                cards.insert(card.id, *card);
+            }
+        }
+
+        let ctx = egui::Context::default();
+        let mut gui = super::GuiApp::new();
+        let (w, h) = (120, 90);
+        let mut family_times: HashMap<String, (usize, std::time::Duration)> = HashMap::new();
+        let mut slowest: (&'static str, std::time::Duration) = ("", std::time::Duration::ZERO);
+        let t0 = std::time::Instant::now();
+        for id in &ids {
+            let card = cards
+                .get(id)
+                .unwrap_or_else(|| panic!("{id}: no card in browse tabs"));
+            let s = std::time::Instant::now();
+            let _handle = gui.card_texture(&ctx, card, w, h);
+            let dt = s.elapsed();
+            if dt > slowest.1 {
+                slowest = (*id, dt);
+            }
+            let cat = registry
+                .get(id)
+                .map(|t| format!("{:?}", t.category()))
+                .unwrap_or_else(|| "?".into());
+            let entry = family_times.entry(cat).or_default();
+            entry.0 += 1;
+            entry.1 += dt;
+        }
+        let elapsed = t0.elapsed();
+
+        // (a) reaching this point means generation completed for every
+        // id — the production path returned a handle without panicking.
+        // (b) the cache now holds exactly one keyed entry per id, and
+        // every entry is at the fixed card size.
+        assert_eq!(
+            gui.card_textures.len(),
+            ids.len(),
+            "one texture handle per registry id"
+        );
+        assert!(
+            gui.card_textures
+                .keys()
+                .all(|k| k.ends_with("|120x90")),
+            "all textures at the fixed card size"
+        );
+        eprintln!(
+            "card_generation_sweep: {} ids in {:?} | slowest: {} {:?} | per-family: {}",
+            ids.len(),
+            elapsed,
+            slowest.0,
+            slowest.1,
+            family_times
+                .iter()
+                .map(|(cat, (n, sum))| format!("{cat}={n}x{:?}", sum))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+
+        // Semantic spot-assert (kept inside the sweep so the new
+        // test count is exactly +1, not +2): at the 120x90 card
+        // scale, "square" generates exactly the pinned tile count
+        // through the same probe window the production card path
+        // derives, proving the sweep's "generation succeeds" is not
+        // vacuously green.
+        let square = registry.get("square").expect("square is registered");
+        let params = tess_core::params::ParamSet::default_for(square.params());
+        let probe = square.generate(
+            &params,
+            &tess_core::Query {
+                region: tess_core::BBox::new(
+                    tess_core::Vec2::new(-10.0, -10.0),
+                    tess_core::Vec2::new(10.0, 10.0),
+                ),
+            },
+        );
+        let window = tess_core::app::preview_window(
+            probe.periodic,
+            tess_core::app::mean_tile_side(&probe.tiles),
+            120.0 / 90.0,
+        );
+        let result = square.generate(&params, &tess_core::Query { region: window });
+        assert!(
+            result.message.is_none(),
+            "square should not refuse at card scale: {:?}",
+            result.message
+        );
+        assert_eq!(
+            result.tiles.len(),
+            16,
+            "pinned square tile count at 120x90 card scale"
+        );
+    }
+
+    /// `card_target_for_cols` is the exact inverse of
+    /// `columns_for_width` at the regime edge: for a sweep of
+    /// width/cols pairs the round trip reproduces `cols` — the
+    /// guarantee that makes column stepping land on a visible reflow
+    /// every press. The cols=0 guard returns the min width.
+    #[test]
+    fn card_target_for_cols_round_trips_columns() {
+        for &avail in &[320.0_f32, 901.0, 1280.0, 2560.0] {
+            for cols in 1..=12 {
+                let target = super::card_target_for_cols(avail, cols);
+                assert_eq!(
+                    super::columns_for_width(avail, target),
+                    cols,
+                    "avail {avail}, cols {cols}: target {target}"
+                );
+            }
+        }
+        assert_eq!(super::card_target_for_cols(901.0, 0), super::CARD_W_MIN);
+    }
+
+    /// The `−`/`+` card-size controls step exactly one column per
+    /// press (each step lands the target on the new regime's edge),
+    /// clamp at the 1-column and squash-floor column counts, and no-op
+    /// before the first grid pass records the geometry.
+    #[test]
+    fn step_card_columns_steps_one_column_and_clamps() {
+        let mut gui = fresh_gui();
+        let avail = 901.0_f32;
+        gui.card_grid_avail = avail;
+        gui.card_target_w = super::card_target_for_cols(avail, 5);
+
+        gui.step_card_columns(-1); // bigger cards: 5 -> 4 columns
+        assert_eq!(gui.card_target_w, super::card_target_for_cols(avail, 4));
+        gui.step_card_columns(1); // smaller cards: back to 5
+        assert_eq!(gui.card_target_w, super::card_target_for_cols(avail, 5));
+
+        // Clamp at one column.
+        for _ in 0..10 {
+            gui.step_card_columns(-1);
+        }
+        assert_eq!(gui.card_target_w, super::card_target_for_cols(avail, 1));
+
+        // ...and at the column count of the squash floor (the same
+        // ceiling the wheel path's CARD_W_MIN clamp induces).
+        let max_cols = super::columns_for_width(avail, super::CARD_W_MIN);
+        for _ in 0..max_cols + 5 {
+            gui.step_card_columns(1);
+        }
+        assert_eq!(
+            super::columns_for_width(avail, gui.card_target_w),
+            max_cols,
+            "stepping + never goes below the squash-floor column count"
+        );
+
+        // The no-op path only reads `card_grid_avail` (0.0 = no grid
+        // pass yet): force that state and expect no change.
+        let before = gui.card_target_w;
+        gui.card_grid_avail = 0.0;
+        gui.step_card_columns(1);
+        gui.step_card_columns(-1);
+        assert_eq!(gui.card_target_w, before);
+    }
+
+    /// The render zoom cluster: `+`/`−` multiply/divide the viewport
+    /// zoom by exactly [`super::RENDER_ZOOM_STEP`], the label reads the
+    /// percentage of the construction baseline, and clicking it resets
+    /// to 100% (center untouched).
+    #[test]
+    fn render_zoom_steps_label_and_reset() {
+        let mut gui = fresh_gui();
+        assert_eq!(gui.zoom_label(), "100%");
+        gui.zoom_by_step(1);
+        assert!(
+            (gui.app.viewport.zoom - 60.0 * super::RENDER_ZOOM_STEP).abs() < 1e-9,
+            "one + step is one RENDER_ZOOM_STEP"
+        );
+        gui.zoom_by_step(-1);
+        assert!((gui.app.viewport.zoom - 60.0).abs() < 1e-9);
+        gui.app.viewport.zoom = 180.0;
+        assert_eq!(gui.zoom_label(), "300%");
+        gui.zoom_reset();
+        assert_eq!(gui.app.viewport.zoom, 60.0);
+        assert_eq!(gui.zoom_label(), "100%");
+    }
+
+    /// A real headless pass at a zoomed card size: every card
+    /// allocates the zoomed cell (width = the pass's column width,
+    /// height = [`super::card_total_h`] of the zoomed preview), and
+    /// the grid still fills the window width exactly — the dynamic
+    /// height path end-to-end, not just arithmetic.
+    #[test]
+    fn headless_pass_at_zoomed_card_size() {
+        let ctx = egui::Context::default();
+        let mut gui = fresh_gui();
+        gui.set_card_target_w(360.0);
+        let (_iw, ih) = super::card_img_size(360.0);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 900.0));
+        let mut col_w = 0.0;
+        for _ in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt("browser")
+                        .show(ui, |ui| gui.draw_card_grid(ctx, ui));
+                });
+            });
+            col_w = gui.card_grid_col_w;
+        }
+        assert!(!gui.card_rects.is_empty(), "cards painted");
+        for r in &gui.card_rects {
+            assert!(
+                (r.width() - col_w).abs() <= 1.0,
+                "card width {} != col_w {col_w}",
+                r.width()
+            );
+            assert!(
+                (r.height() - super::card_total_h(ih)).abs() <= 0.01,
+                "card height {} != card_total_h({ih}) {}",
+                r.height(),
+                super::card_total_h(ih)
+            );
+        }
+    }
+
+    /// The fixed card height is factored purely from constants:
+    /// image, the two-line title, description, symmetry line, and the
+    /// four row spacings, with the line heights ordered name ≥
+    /// description ≥ symmetry. The pinned literal catches a
+    /// card-height formula edited without re-deriving the sum.
+    #[test]
+    fn card_inner_h_is_factored_from_constants() {
+        assert_eq!(
+            super::card_inner_h(super::CARD_IMG_H),
+            super::CARD_IMG_H as f32
+                + 2.0 * super::CARD_NAME_LINE_H
+                + super::CARD_DESC_LINE_H
+                + super::CARD_SYM_LINE_H
+                + 4.0 * super::CARD_ROW_SPX
+        );
+        // The default size keeps the historical constant's value.
+        assert_eq!(super::card_inner_h(super::CARD_IMG_H), 168.0);
+        assert!(
+            super::card_inner_h(super::CARD_IMG_H) > super::CARD_IMG_H as f32,
+            "text rows must add height below the image"
+        );
+        // Ordering of the line heights (local copies keep the
+        // comparison non-const, so this is a real runtime check).
+        let (name_h, desc_h, sym_h) =
+            (super::CARD_NAME_LINE_H, super::CARD_DESC_LINE_H, super::CARD_SYM_LINE_H);
+        assert!(name_h >= desc_h, "name row is the tallest text row");
+        assert!(desc_h >= sym_h);
+    }
+
+    /// The line-height constants must cover the actual galley row
+    /// heights at the card's font sizes; otherwise the text content
+    /// would exceed the fixed card height and the cards would no
+    /// longer be uniform. The default font is the embedded
+    /// Ubuntu-Light, so the comparison is deterministic.
+    #[test]
+    fn card_line_heights_cover_the_galley_rows() {
+        let ctx = egui::Context::default();
+        let _ = ctx.run(egui::RawInput::default(), |_| {});
+        let row_h = |size: f32| ctx.fonts(|f| f.row_height(&egui::FontId::proportional(size)));
+        assert!(
+            super::CARD_NAME_LINE_H >= row_h(16.0),
+            "name line {} < galley row height at 16 px",
+            super::CARD_NAME_LINE_H
+        );
+        assert!(
+            super::CARD_DESC_LINE_H >= row_h(13.0),
+            "description line {} < galley row height at 13 px",
+            super::CARD_DESC_LINE_H
+        );
+        assert!(
+            super::CARD_SYM_LINE_H >= row_h(12.0),
+            "symmetry line {} < galley row height at 12 px",
+            super::CARD_SYM_LINE_H
+        );
+    }
+
+    /// Global-space rects of all painted text. In epaint 0.29 a galley
+    /// is painted as `Shape::Text` whose `galley.rect` is relative to
+    /// the shape's `pos`; `Shape::Vec` is walked recursively for
+    /// robustness.
+    fn painted_text_rects(shapes: &[egui::epaint::ClippedShape]) -> Vec<egui::Rect> {
+        fn walk(shape: &egui::Shape, out: &mut Vec<egui::Rect>) {
+            match shape {
+                egui::Shape::Text(ts) => out.push(ts.galley.rect.translate(ts.pos.to_vec2())),
+                egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        for cs in shapes {
+            walk(&cs.shape, &mut out);
+        }
+        out
+    }
+
+    /// The full (un-elided) text of every painted galley, one entry
+    /// per text shape, following the same walk as
+    /// [`painted_text_rects`]. In egui 0.29 a galley's `text()` is
+    /// the full non-elided job text — exactly what an attribution
+    /// assertion wants (an ellipsis would hide the line's tail).
+    fn painted_text(shapes: &[egui::epaint::ClippedShape]) -> Vec<String> {
+        fn walk(shape: &egui::Shape, out: &mut Vec<String>) {
+            match shape {
+                egui::Shape::Text(ts) => out.push(ts.galley.text().to_string()),
+                egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        for cs in shapes {
+            walk(&cs.shape, &mut out);
+        }
+        out
+    }
+
+    /// Run the real browse grid through real headless egui passes at
+    /// `w`×`h`; return the LAST pass's `FullOutput` plus the card rects
+    /// and column width that pass recorded.
+    ///
+    /// The Grid runs an invisible sizing pass and `request_discard`s on
+    /// its first frame (`ctx.run` loops internally up to `max_passes`,
+    /// default 2, and `FullOutput::append` keeps only the newest pass's
+    /// shapes) — three whole runs anyway, so every asserted pass is far
+    /// past any first-frame sizing behavior. `GuiApp::new()` is
+    /// display-free (pure `tess_core` browser state), and the card
+    /// textures raster through `tess_core::raster` +
+    /// `ctx.load_texture` — all fine with no window.
+    fn headless_grid_at(w: f32, h: f32) -> (egui::FullOutput, Vec<egui::Rect>, f32) {
+        let ctx = egui::Context::default();
+        let mut gui = super::GuiApp::new();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h));
+        let mut out = egui::FullOutput::default();
+        for _ in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            out = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::ScrollArea::vertical().id_salt("browser").show(ui, |ui| {
+                        gui.draw_card_grid(ctx, ui);
+                    });
+                });
+            });
+        }
+        (out, gui.card_rects.clone(), gui.card_grid_col_w)
+    }
+
+    /// The owner's complaints — rows overflowing the window, and the
+    /// description rendering as "…" to the right of the name instead of
+    /// below it — came from egui's Grid handing the card a left-to-right
+    /// layout that `Frame::show`'s content child inherited. Arithmetic
+    /// property tests failed twice to predict egui, so this test runs a
+    /// REAL headless egui pass (no model of egui's layout math) and
+    /// asserts on the actually-painted geometry at three window sizes —
+    /// including a wide one (~10 columns), the regression guard for a
+    /// fully dynamic column count at high counts:
+    ///
+    /// 1. No horizontal overflow: no painted shape's visible rect
+    ///    (clipped) crosses the screen's right edge (+1 px slack).
+    /// 2. Orthogonal grid: all recorded card rects share one width and
+    ///    one height (±0.5), the exact allocated [`CARD_TOTAL_H`], and
+    ///    a width equal to the pass's column width (±1.0).
+    /// 3. Text stacks vertically: every galley centered inside a card
+    ///    ends at or before the card's right edge (+1 px), and at least
+    ///    one card holds ≥3 galleys whose left edges sit at the inner
+    ///    left margin with strictly increasing min.y — name above
+    ///    description above symmetry line (an LTR flow puts only the
+    ///    name at the margin and drags the rest rightward).
+    #[test]
+    fn headless_egui_pass_grid_geometry() {
+        for &(w, h) in &[(1200.0f32, 900.0f32), (640.0, 800.0), (2560.0, 900.0)] {
+            let (out, card_rects, col_w) = headless_grid_at(w, h);
+            let tag = format!("{w}x{h}");
+
+            // (1) Nothing paints beyond the screen's right edge.
+            for cs in &out.shapes {
+                let vis = cs.clip_rect.intersect(cs.shape.visual_bounding_rect());
+                assert!(
+                    !vis.is_positive() || vis.right() <= w + 1.0,
+                    "{tag}: shape paints past the screen's right edge: {:?}",
+                    cs.shape
+                );
+            }
+
+            // (2) Uniform, exactly-sized cards.
+            assert!(
+                card_rects.len() >= 3,
+                "{tag}: the default tab shows several cards, got {}",
+                card_rects.len()
+            );
+            let first = card_rects[0];
+            for r in &card_rects {
+                assert!(
+                    (r.width() - first.width()).abs() <= 0.5
+                        && (r.height() - first.height()).abs() <= 0.5,
+                    "{tag}: card rects are not uniform: {first:?} vs {r:?}"
+                );
+                assert!(
+                    (r.width() - col_w).abs() <= 1.0,
+                    "{tag}: card width {} != col_w {col_w}",
+                    r.width()
+                );
+                assert!(
+                    (r.height() - super::card_total_h(super::CARD_IMG_H)).abs() <= 0.01,
+                    "{tag}: card height {} != card_total_h(IMG_H) {}",
+                    r.height(),
+                    super::card_total_h(super::CARD_IMG_H)
+                );
+            }
+
+            // (3) Text stacks vertically inside each card. Two parts:
+            // every galley that lies in a card ends at/before its right
+            // edge, AND — the stacking proof — each card shows ≥3
+            // galleys whose left edge sits at the inner-left margin
+            // (TopDown+LEFT puts every row there; an LTR-inherited flow
+            // puts the name there and drags the description/symmetry
+            // line to its right, where they truncate to "…") and whose
+            // vertical center lies in the card, at strictly increasing
+            // min.y: name above description above symmetry line.
+            let galleys = painted_text_rects(&out.shapes);
+            let mut cards_stacked = 0;
+            for cr in &card_rects {
+                let contained: Vec<egui::Rect> = galleys
+                    .iter()
+                    .copied()
+                    .filter(|g| cr.contains(g.center()))
+                    .collect();
+                for g in &contained {
+                    assert!(
+                        g.right() <= cr.right() + 1.0,
+                        "{tag}: text galley {g:?} sticks out right of card {cr:?}"
+                    );
+                    // No-clipping at the two-line-title budget: every
+                    // card's text must fit the card height (the
+                    // 2-line name grew the budget; a stale formula
+                    // would clip the symmetry line below the card).
+                    assert!(
+                        g.bottom() <= cr.bottom() + 1.0,
+                        "{tag}: text galley {g:?} is clipped below card {cr:?} (CARD_INNER_H budget too small)"
+                    );
+                    assert!(
+                        g.top() >= cr.top() - 1.0,
+                        "{tag}: text galley {g:?} is clipped above card {cr:?}"
+                    );
+                }
+                let left_rows: Vec<egui::Rect> = galleys
+                    .iter()
+                    .copied()
+                    .filter(|g| {
+                        g.left() >= cr.left() - 0.5
+                            && g.left() <= cr.left() + super::CARD_INNER_MARGIN + 1.0
+                            && g.center().y > cr.top()
+                            && g.center().y < cr.bottom()
+                    })
+                    .collect();
+                if left_rows.len() >= 3 {
+                    cards_stacked += 1;
+                    let mut tops: Vec<f32> = left_rows.iter().map(|g| g.min.y).collect();
+                    tops.sort_by(|a, b| a.total_cmp(b));
+                    for pair in tops.windows(2) {
+                        assert!(
+                            pair[0] < pair[1],
+                            "{tag}: text rows are not stacked: min.y {} !< {}",
+                            pair[0],
+                            pair[1]
+                        );
+                    }
+                }
+            }
+            assert!(
+                cards_stacked >= 1,
+                "{tag}: no card stacks the name/description/symmetry lines\
+                 at its inner-left margin ({} cards, {} galleys painted)",
+                card_rects.len(),
+                galleys.len()
+            );
+
+            // Wide case only: with a fully dynamic column count the
+            // wide window runs ~10 columns — the tab's cards must
+            // span more than one row of them (the `chunks(cols)`
+            // path exercised at high column counts).
+            if w >= 2560.0 {
+                let cols = super::columns_for_width(w, super::CARD_TARGET_W);
+                assert!(
+                    card_rects.len() > cols,
+                    "{tag}: {} cards do not span >1 row of {cols} columns",
+                    card_rects.len()
+                );
+            }
+        }
+    }
+
+    /// Render-mode prev/next walks the selected tiling's tab order and
+    /// updates the per-tab selection memory, wrapping — so returning
+    /// to Browse lands on the walked card (mirrors the TUI's `walk`).
+    /// Also pins the mode switch on card selection.
+    #[test]
+    fn walk_render_walks_tab_order_and_updates_memory() {
+        let mut gui = fresh_gui();
+        let at = gui.active_tab;
+        // Copy the &'static str ids out first: the walks below need
+        // `&mut gui`, so no borrow of `gui.tabs` may survive.
+        let (n, first_id, second_id, last_id): (usize, &'static str, &'static str, &'static str) =
+            (
+                gui.tabs[at].cards.len(),
+                gui.tabs[at].cards[0].id,
+                gui.tabs[at].cards[1].id,
+                gui.tabs[at].cards.last().unwrap().id,
+            );
+        assert!(n >= 3, "initial tab has several cards");
+
+        // Clicking a card enters Render mode with the panel expanded.
+        gui.select_card(first_id);
+        assert_eq!(gui.mode, super::GuiMode::Render);
+        assert!(gui.params_open);
+        assert_eq!(gui.app.selected_id(), first_id);
+
+        // Walk forward: the selection and the tab memory follow.
+        gui.walk_render(1);
+        assert_eq!(gui.app.selected_id(), second_id, "next card in tab order");
+        assert_eq!(gui.tab_selected[at].as_deref(), Some(second_id));
+
+        // Step back, then walk all the way to the last card and
+        // across the wrap to the first.
+        gui.walk_render(-1);
+        assert_eq!(gui.app.selected_id(), first_id);
+        for _ in 1..n {
+            gui.walk_render(1);
+        }
+        assert_eq!(gui.app.selected_id(), last_id, "walked to the last card");
+        gui.walk_render(1);
+        assert_eq!(gui.app.selected_id(), first_id, "wraps to the first card");
+        assert_eq!(gui.tab_selected[at].as_deref(), Some(first_id));
+    }
+
+    /// The canvas result cache, driven headlessly through `draw_canvas`
+    /// itself — the same path the render loop takes. First draw on a
+    /// view = exactly one miss; an unchanged view = zero more; zoom,
+    /// pan, param change, selection change and canvas resize each add
+    /// exactly one (the one-to-one correspondence between a trigger and
+    /// a regeneration is the whole point of the cache).
+    #[test]
+    fn canvas_cache_tracks_view_params_and_selection() {
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let mut gui = fresh_gui();
+        let pass = |gui: &mut super::GuiApp, screen: egui::Rect| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                gui.draw_canvas(ctx);
+            });
+        };
+
+        pass(&mut gui, screen);
+        assert_eq!(gui.render_cache_misses, 1, "first draw generates");
+        pass(&mut gui, screen);
+        assert_eq!(gui.render_cache_misses, 1, "same view stays cached");
+
+        // Zoom (the zoom label/button path mutates the viewport; the
+        // cache key reads it fresh each pass).
+        gui.app.viewport.zoom = 120.0;
+        pass(&mut gui, screen);
+        assert_eq!(gui.render_cache_misses, 2, "zoom regenerates");
+
+        // Pan, restoring the baseline zoom first so this pass's miss is
+        // the pan itself.
+        gui.app.viewport.zoom = 60.0;
+        gui.app.pan(7.0, 3.0);
+        pass(&mut gui, screen);
+        assert_eq!(gui.render_cache_misses, 3, "pan regenerates");
+
+        // Parameter change (square tiling's `scale` param).
+        let scale = tess_core::params::ParamId::new("scale");
+        gui.app.set_param_value(scale, tess_core::params::ParamValue::Float(2.0));
+        pass(&mut gui, screen);
+        assert_eq!(gui.render_cache_misses, 4, "param change regenerates");
+
+        // Selection change.
+        gui.app.select_id("penrose");
+        pass(&mut gui, screen);
+        assert_eq!(gui.render_cache_misses, 5, "selection change regenerates");
+
+        // Canvas resize (a different screen rect is a different key).
+        let screen2 = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 500.0));
+        pass(&mut gui, screen2);
+        assert_eq!(gui.render_cache_misses, 6, "canvas resize regenerates");
+        pass(&mut gui, screen2);
+        assert_eq!(gui.render_cache_misses, 6, "same resized view stays cached");
+    }
+
+    /// The canvas cache stores a MAX_TILES refusal like any other
+    /// result: two passes at a view that refuses (far-zoomed-out) draw
+    /// it once, not once per frame.
+    #[test]
+    fn canvas_cache_caches_max_tiles_refusals() {
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let mut gui = fresh_gui();
+        // Tiny zoom → a huge world region → a refused generation.
+        gui.app.viewport.zoom = 0.01;
+        let pass = |gui: &mut super::GuiApp| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                gui.draw_canvas(ctx);
+            });
+        };
+        pass(&mut gui);
+        assert_eq!(gui.render_cache_misses, 1, "first draw generates (refusal)");
+        assert!(
+            gui.render_cache.as_ref().unwrap().result.message.is_some(),
+            "zoom 0.01 at this canvas size refuses"
+        );
+        pass(&mut gui);
+        assert_eq!(gui.render_cache_misses, 1, "refusal cached across frames");
+    }
+
+    /// Canvas z-order regression (the taylor-socolar "strap-eating" bug):
+    /// the painter must emit every tile fill before every outline. A
+    /// `closed_line` stroke (1.0 px) straddles its polygon edge — half a
+    /// pixel pokes into EVERY neighbor — so an interleaved per-tile pass
+    /// lets a later-drawn neighbor's fill cover the earlier tile's
+    /// outline half along their shared edge. For taylor-socolar, whose
+    /// hexagons are partitioned into 8 convex pieces including thin
+    /// chord strips (the "straps"), a strip loses its grout border on
+    /// every side shared with a later-drawn piece and visually merges
+    /// into the surrounding hexagon. The identical bug and two-pass fix
+    /// are documented for SVG export in
+    /// `crates/tess-core/src/svg.rs` (L15-31). Pinned headlessly for
+    /// taylor-socolar (the reported tiling) and chair (non-convex
+    /// L-tromino pieces).
+    #[test]
+    fn canvas_paints_all_fills_before_all_outlines() {
+        /// Walk a `ClippedShape` tree recursively, keeping everything in
+        /// order (the canvas emits no nested Vec shapes in this path,
+        /// but the walk mirrors `painted_text_rects` for robustness).
+        fn walk(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
+            match shape {
+                egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
+                s => out.push(s.clone()),
+            }
+        }
+
+        for id in ["taylor-socolar", "chair"] {
+            let ctx = egui::Context::default();
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+            let mut gui = super::GuiApp::new();
+            gui.app.select_id(id);
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let out = ctx.run(input, |ctx| {
+                gui.draw_canvas(ctx);
+            });
+
+            let (message, expect) = {
+                let r = &gui.render_cache.as_ref().unwrap().result;
+                (
+                    r.message,
+                    r.tiles.iter().filter(|t| t.poly.pts.len() >= 3).count(),
+                )
+            };
+            assert!(
+                message.is_none(),
+                "{id}: default view refused: {message:?}"
+            );
+            assert!(expect >= 1, "{id}: expected at least one painted tile");
+
+            let mut shapes = Vec::new();
+            for cs in &out.shapes {
+                walk(&cs.shape, &mut shapes);
+            }
+
+            // (a) The two-pass invariant: once the first outline appears,
+            // no mesh may follow it (otherwise fills are interleaved with
+            // outlines and later fills eat earlier outlines).
+            let first_outline = shapes
+                .iter()
+                .position(|s| matches!(s, egui::Shape::Path(p) if p.closed));
+            if let Some(pos) = first_outline {
+                for s in shapes.iter().skip(pos + 1) {
+                    assert!(
+                        !matches!(s, egui::Shape::Mesh(_)),
+                        "{id}: mesh painted after the first closed outline — \
+                         fills and outlines are interleaved"
+                    );
+                }
+            }
+
+            // (b) One mesh and one outline per non-degenerate tile.
+            let meshes = shapes
+                .iter()
+                .filter(|s| matches!(s, egui::Shape::Mesh(_)))
+                .count();
+            let outlines = shapes
+                .iter()
+                .filter(|s| matches!(s, egui::Shape::Path(p) if p.closed))
+                .count();
+            assert_eq!(meshes, expect, "{id}: fill count != non-degenerate tile count");
+            assert_eq!(outlines, expect, "{id}: outline count != non-degenerate tile count");
+        }
+    }
+
+    /// Landing B canvas toggles, pinned headlessly on the emitted shape
+    /// list (off = the exact pre-Landing-B list; on = the documented
+    /// addition): `highlight_reflected` lightens reflected tiles' mesh
+    /// fills by the spec blend without touching geometry, and
+    /// `large_tile_outline` appends one orange 2-px `closed_line` per
+    /// marked tile after ALL grout (mirroring the SVG pass order). An
+    /// untagged, unreflected card keeps the identical shape list even
+    /// with both on. The browse thumbnails are deliberately untouched by
+    /// both toggles (documented call — the cards are identity previews).
+    #[test]
+    fn canvas_aperiodic_toggles_shape_list() {
+        fn walk(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
+            match shape {
+                egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
+                s => out.push(s.clone()),
+            }
+        }
+        let accent32 = {
+            let (r, g, b) = super::paint::rgb(tess_core::svg::LARGE_TILE_ACCENT);
+            egui::Color32::from_rgb(r, g, b)
+        };
+        let pass = |gui: &mut super::GuiApp| -> Vec<egui::Shape> {
+            let ctx = egui::Context::default();
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let out = ctx.run(input, |ctx| gui.draw_canvas(ctx));
+            let mut shapes = Vec::new();
+            for cs in &out.shapes {
+                walk(&cs.shape, &mut shapes);
+            }
+            shapes
+        };
+        // Per-mesh fill color (all vertices of one mesh share it).
+        let mesh_colors = |shapes: &[egui::Shape]| -> Vec<egui::Color32> {
+            shapes
+                .iter()
+                .filter_map(|s| match s {
+                    egui::Shape::Mesh(m) => m.vertices.first().map(|v| v.color),
+                    _ => None,
+                })
+                .collect()
+        };
+
+        let mut gui = super::GuiApp::new();
+        assert!(
+            !gui.highlight_reflected && !gui.large_tile_outline,
+            "both canvas toggles default off"
+        );
+        gui.app.select_id("hat");
+        let off = pass(&mut gui);
+        let (expect, marked) = {
+            let r = &gui.render_cache.as_ref().unwrap().result;
+            assert!(r.message.is_none(), "default hat view refused: {:?}", r.message);
+            (
+                r.tiles.iter().filter(|t| t.poly.pts.len() >= 3).count(),
+                r.tiles
+                    .iter()
+                    .filter(|t| t.poly.pts.len() >= 3 && tess_core::svg::large_tile_outlined(t))
+                    .count(),
+            )
+        };
+        assert!(expect > 0, "hat view must paint tiles");
+        assert_eq!(
+            off.iter().filter(|s| matches!(s, egui::Shape::Mesh(_))).count(),
+            expect
+        );
+        assert!(
+            !off.iter().any(|s| matches!(s, egui::Shape::Path(p) if p.stroke.color == egui::epaint::ColorMode::Solid(accent32))),
+            "no accent stroke while the outline toggle is off"
+        );
+
+        // Outline on: one accent path per marked tile, trailing all grout,
+        // at 2× the base 1.0 px stroke; fills byte-identical.
+        gui.large_tile_outline = true;
+        let on_o = pass(&mut gui);
+        let accents: Vec<usize> = on_o
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| matches!(s, egui::Shape::Path(p) if p.stroke.color == egui::epaint::ColorMode::Solid(accent32)))
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(accents.len(), marked, "{marked} marked tiles must carry accent strokes");
+        let last_base = on_o
+            .iter()
+            .rposition(|s| matches!(s, egui::Shape::Path(p) if p.stroke.color != egui::epaint::ColorMode::Solid(accent32)))
+            .unwrap();
+        assert!(
+            accents.iter().all(|&i| i > last_base),
+            "accents must paint after every grout line"
+        );
+        for &i in &accents {
+            if let egui::Shape::Path(p) = &on_o[i] {
+                assert!(p.closed, "accent is a closed outline");
+                assert_eq!(p.stroke.width, 2.0, "accent is 2× the base grout width");
+            }
+        }
+        assert_eq!(
+            mesh_colors(&off),
+            mesh_colors(&on_o),
+            "the outline toggle must not move any fill"
+        );
+
+        // Highlight on: fills follow the spec blend, geometry untouched.
+        gui.large_tile_outline = false;
+        gui.highlight_reflected = true;
+        let on_f = pass(&mut gui);
+        let (co, cf) = (mesh_colors(&off), mesh_colors(&on_f));
+        assert_eq!(co.len(), cf.len(), "highlight adds/removes no meshes");
+        let blend = |v: u8| (v as u32 + ((255 - v as u32) * 140 + 127) / 255) as u8;
+        let changed = co.iter().zip(&cf).filter(|(a, b)| a != b).count();
+        assert!(changed > 0, "the hat view contains reflected (H1) hats");
+        for (a, b) in co.iter().zip(&cf) {
+            if a != b {
+                assert_eq!(
+                    *b,
+                    egui::Color32::from_rgb(blend(a.r()), blend(a.g()), blend(a.b())),
+                    "highlighted fill is not the spec blend"
+                );
+            }
+        }
+
+        // Untagged, unreflected card: both on is the identical shape list.
+        gui.app.select_id("square");
+        gui.highlight_reflected = false;
+        gui.large_tile_outline = false;
+        let sq_off = pass(&mut gui);
+        gui.highlight_reflected = true;
+        gui.large_tile_outline = true;
+        let sq_on = pass(&mut gui);
+        assert_eq!(mesh_colors(&sq_off), mesh_colors(&sq_on), "square: no fill moves");
+        assert_eq!(sq_off.len(), sq_on.len(), "square: no shape is added");
+        assert!(
+            !sq_on.iter().any(|s| matches!(s, egui::Shape::Path(p) if p.stroke.color == egui::epaint::ColorMode::Solid(accent32))),
+            "square: no accent strokes"
+        );
+    }
+
+    /// C4 canvas marks, pinned headlessly on the emitted shape list:
+    /// `tile_marks` off = the exact pre-toggle list; on = one open (never
+    /// closed) `Shape::line` per mark trailing every other shape, in each
+    /// mark's own color at the shared `TILE_MARK_STROKE_FACTOR` width. The
+    /// addition matches the shared `Tiling::tile_marks` hook exactly —
+    /// one identity model, two renderers, so the canvas can never diverge
+    /// from the SVG in *which* marks exist — and an untagged card adds
+    /// nothing at all.
+    #[test]
+    fn canvas_tile_marks_shape_list() {
+        fn walk(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
+            match shape {
+                egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
+                s => out.push(s.clone()),
+            }
+        }
+        let pass = |gui: &mut super::GuiApp| -> Vec<egui::Shape> {
+            let ctx = egui::Context::default();
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let out = ctx.run(input, |ctx| gui.draw_canvas(ctx));
+            let mut shapes = Vec::new();
+            for cs in &out.shapes {
+                walk(&cs.shape, &mut shapes);
+            }
+            shapes
+        };
+
+        let mut gui = super::GuiApp::new();
+        assert!(!gui.tile_marks, "the marks toggle defaults off");
+        gui.app.select_id("ih1-p1-hexagon");
+        let off = pass(&mut gui);
+        // The shared hook's own output over the very same cached result —
+        // the cross-renderer count-and-order authority.
+        let marks = {
+            let r = &gui.render_cache.as_ref().unwrap().result;
+            assert!(r.message.is_none(), "default ih1 view refused: {:?}", r.message);
+            gui.app.tiling().tile_marks(&r.tiles, gui.app.params())
+        };
+        let expect = marks.iter().filter(|m| m.pts.len() >= 2).count();
+        assert!(expect > 0, "the ih1 view must place marks");
+        let glyphs = marks
+            .iter()
+            .filter(|m| matches!(m.kind, tess_core::svg::TileMarkKind::Glyph))
+            .count();
+        assert!(glyphs > 0, "the census must include glyphs");
+
+        gui.tile_marks = true;
+        let on = pass(&mut gui);
+        assert_eq!(on.len(), off.len() + expect, "one open polyline per mark");
+        assert_eq!(
+            &on[..off.len()],
+            &off[..],
+            "the marks must be a pure append: nothing before them changes"
+        );
+        for s in &on[off.len()..] {
+            match s {
+                egui::Shape::Path(p) => {
+                    assert!(!p.closed, "marks are open polylines");
+                    assert_eq!(
+                        p.stroke.width,
+                        tess_core::svg::TILE_MARK_STROKE_FACTOR as f32,
+                        "shared stroke factor"
+                    );
+                }
+                other => panic!("the marks layer adds only line shapes, got {other:?}"),
+            }
+        }
+        // Colors ride in document order, straight from each mark.
+        let got: Vec<egui::epaint::ColorMode> = on[off.len()..]
+            .iter()
+            .map(|s| match s {
+                egui::Shape::Path(p) => p.stroke.color.clone(),
+                _ => unreachable!(),
+            })
+            .collect();
+        let want: Vec<egui::epaint::ColorMode> = marks
+            .iter()
+            .filter(|m| m.pts.len() >= 2)
+            .map(|m| {
+                let (r, g, b) = super::paint::rgb(m.color);
+                egui::epaint::ColorMode::Solid(egui::Color32::from_rgb(r, g, b))
+            })
+            .collect();
+        assert_eq!(got, want, "mark colors must match the hook, in order");
+
+        // Untagged card: the toggle is a canvas no-op.
+        gui.app.select_id("square");
+        gui.tile_marks = false;
+        let sq_off = pass(&mut gui);
+        gui.tile_marks = true;
+        let sq_on = pass(&mut gui);
+        assert_eq!(sq_on, sq_off, "square: no copy identity, no shapes");
+    }
+
+    /// D4 canvas insets, pinned headlessly on the emitted shape list:
+    /// `prototile_insets` off = the exact pre-toggle list; on = one CLOSED
+    /// `Shape::line` per substitution child trailing every other shape, in
+    /// the shared violet `PROTOTILE_INSET_ACCENT` at the shared
+    /// `PROTOTILE_INSET_STROKE_FACTOR` width. The addition matches the
+    /// shared `Tiling::prototile_insets` hook exactly — one dissection
+    /// model, two renderers, so the canvas can never diverge from the SVG
+    /// in *which* children exist — and a degenerate card adds nothing at
+    /// all.
+    #[test]
+    fn canvas_prototile_insets_shape_list() {
+        fn walk(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
+            match shape {
+                egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
+                s => out.push(s.clone()),
+            }
+        }
+        let pass = |gui: &mut super::GuiApp| -> Vec<egui::Shape> {
+            let ctx = egui::Context::default();
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let out = ctx.run(input, |ctx| gui.draw_canvas(ctx));
+            let mut shapes = Vec::new();
+            for cs in &out.shapes {
+                walk(&cs.shape, &mut shapes);
+            }
+            shapes
+        };
+
+        let mut gui = super::GuiApp::new();
+        assert!(!gui.prototile_insets, "the insets toggle defaults off");
+        gui.app.select_id("chair");
+        let off = pass(&mut gui);
+        // The shared hook's own output over the very same cached result —
+        // the cross-renderer count-and-order authority.
+        let insets = {
+            let r = &gui.render_cache.as_ref().unwrap().result;
+            assert!(r.message.is_none(), "default chair view refused: {:?}", r.message);
+            gui.app.tiling().prototile_insets(&r.tiles, gui.app.params())
+        };
+        let expect = insets.iter().filter(|i| i.poly.pts.len() >= 3).count();
+        assert!(expect > 0, "the chair view must place insets");
+
+        gui.prototile_insets = true;
+        let on = pass(&mut gui);
+        assert_eq!(on.len(), off.len() + expect, "one closed polyline per child");
+        assert_eq!(
+            &on[..off.len()],
+            &off[..],
+            "the insets must be a pure append: nothing before them changes"
+        );
+        let (r, g, b) = super::paint::rgb(tess_core::svg::PROTOTILE_INSET_ACCENT);
+        let want_color = egui::epaint::ColorMode::Solid(egui::Color32::from_rgb(r, g, b));
+        for s in &on[off.len()..] {
+            match s {
+                egui::Shape::Path(p) => {
+                    assert!(p.closed, "insets are closed polylines");
+                    assert_eq!(
+                        p.stroke.width,
+                        tess_core::svg::PROTOTILE_INSET_STROKE_FACTOR as f32,
+                        "shared stroke factor"
+                    );
+                    assert_eq!(
+                        p.stroke.color, want_color,
+                        "insets are the shared violet accent"
+                    );
+                }
+                other => panic!("the insets layer adds only line shapes, got {other:?}"),
+            }
+        }
+
+        // Degenerate card: the toggle is a canvas no-op.
+        gui.app.select_id("domino");
+        gui.prototile_insets = false;
+        let dm_off = pass(&mut gui);
+        gui.prototile_insets = true;
+        let dm_on = pass(&mut gui);
+        assert_eq!(dm_on, dm_off, "domino: no child table, no shapes");
+    }
+
+    /// `strapwork_bands` — the canvas twin of the TUI's `--strapwork-bands`
+    /// mode (M245): off → byte-identical shape list; on an ever-clean
+    /// islamic card → one concave-safe mesh per wall-map face, vertex-
+    /// coloured in the 3-tone palette (star lapis / petal ochre /
+    /// background) and purely appended after the base canvas; on the
+    /// never-clean card (girih-shesh-band, never-clean at every δ — F2
+    /// TABLE §2) or a non-islamic card → one honest centered error text,
+    /// zero face shapes.
+    #[test]
+    fn canvas_strapwork_bands_shape_list() {
+        fn walk(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
+            match shape {
+                egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
+                s => out.push(s.clone()),
+            }
+        }
+        fn text_of(shape: &egui::Shape) -> Option<String> {
+            match shape {
+                egui::Shape::Text(t) => Some(t.galley.text().to_string()),
+                _ => None,
+            }
+        }
+        let pass = |gui: &mut super::GuiApp| -> Vec<egui::Shape> {
+            let ctx = egui::Context::default();
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let out = ctx.run(input, |ctx| gui.draw_canvas(ctx));
+            let mut shapes = Vec::new();
+            for cs in &out.shapes {
+                walk(&cs.shape, &mut shapes);
+            }
+            shapes
+        };
+
+        let mut gui = super::GuiApp::new();
+        assert!(!gui.strapwork_bands, "the toggle defaults off");
+
+        // Ever-clean islamic card at the canonical 60°: girih-star-cross
+        // is ever-clean at every δ (F2 TABLE), and the zoomed-in view
+        // (800×600 @120 → ±3.33×±2.5 world at scale 2.0 — tile-space
+        // ±1.67×±1.25) keeps the region strictly inside the r=5 battery
+        // window where the wall map is Eulerian.
+        gui.app.select_id("girih-star-cross");
+        gui.app.reset_view(); // islamic cards carry no center override → origin
+        gui.app.set_param_value(
+            tess_core::params::ParamId::new("scale"),
+            tess_core::params::ParamValue::Float(2.0),
+        );
+        gui.app.viewport.zoom = 120.0;
+        let off = pass(&mut gui);
+
+        gui.strapwork_bands = true;
+        let on = pass(&mut gui);
+
+        // The plan the toggle drove — the same model the SVG consumes,
+        // the cross-renderer count authority.
+        let plan = gui
+            .render_cache
+            .as_ref()
+            .unwrap()
+            .strapwork
+            .as_ref()
+            .expect("the on-state cache entry carries the plan")
+            .as_ref()
+            .expect("girih-star-cross at the canonical 60° is ever-clean");
+        let want: usize = plan
+            .faces
+            .iter()
+            .filter(|(ring, _)| {
+                ring.len() >= 3
+                    && ring
+                        .iter()
+                        .all(|p| p.x.is_finite() && p.y.is_finite())
+            })
+            .count();
+        assert!(want > 0, "the girih-star-cross view must place faces");
+
+        assert_eq!(
+            on.len(),
+            off.len() + want,
+            "one mesh per face, purely appended after the base canvas"
+        );
+        assert_eq!(
+            &on[..off.len()],
+            &off[..],
+            "nothing before the faces changes"
+        );
+
+        // The 3-tone palette: every appended face mesh is vertex-coloured
+        // in star (lapis) / petal (ochre) / background only — and the
+        // view contains both star and petal faces (never the two-tone
+        // bone, never a fabricated tone).
+        let (sr, sg, sb) = super::paint::rgb(tess_core::svg::DECOR_FACE_STAR);
+        let (pr, pg, pb) = super::paint::rgb(tess_core::svg::DECOR_FACE_PETAL);
+        let (gr, gg, gb) = super::paint::rgb(tess_core::svg::DECOR_FACE_BG);
+        let star = egui::Color32::from_rgb(sr, sg, sb);
+        let petal = egui::Color32::from_rgb(pr, pg, pb);
+        let ground = egui::Color32::from_rgb(gr, gg, gb);
+        let (mut n_star, mut n_petal) = (0usize, 0usize);
+        for s in &on[off.len()..] {
+            let egui::Shape::Mesh(mesh) = s else {
+                panic!("the bands layer adds only meshes, got {s:?}");
+            };
+            assert!(!mesh.indices.is_empty(), "each face mesh carries triangles");
+            for v in &mesh.vertices {
+                match v.color {
+                    c if c == star => n_star += 1,
+                    c if c == petal => n_petal += 1,
+                    c if c == ground => {}
+                    other => panic!("face vertex carries a non-3-tone colour {other:?}"),
+                }
+            }
+        }
+        assert!(n_star > 0, "the view must contain star (class 0) faces");
+        assert!(n_petal > 0, "the view must contain petal (class 1) faces");
+
+        // Off again: the canvas is byte-identical to the first off state
+        // (the pure-append law, in both directions).
+        gui.strapwork_bands = false;
+        let off2 = pass(&mut gui);
+        assert_eq!(off2, off, "toggling off restores the byte-identical canvas");
+
+        // Never-clean card: girih-shesh-band is never-clean at every δ
+        // (F2 TABLE §2) — an honest centered error, zero face shapes.
+        gui.app.select_id("girih-shesh-band");
+        gui.app.reset_view();
+        let sc_off = pass(&mut gui);
+        gui.strapwork_bands = true;
+        let sc_on = pass(&mut gui);
+        assert_eq!(
+            sc_on.len(),
+            sc_off.len() + 1,
+            "the honest error adds exactly one text shape"
+        );
+        assert_eq!(
+            &sc_on[..sc_off.len()],
+            &sc_off[..],
+            "the base canvas is untouched on the never-clean path"
+        );
+        let err = text_of(sc_on.last().unwrap()).expect("the appended shape is the error text");
+        assert!(
+            err.contains("odd-degree"),
+            "the never-clean error names the gate: {err:?}"
+        );
+
+        // Non-islamic card: the scope refusal is named, and nothing is
+        // painted (no silent 2-tone).
+        gui.strapwork_bands = false;
+        gui.app.select_id("square");
+        gui.app.reset_view();
+        let sq_off = pass(&mut gui);
+        gui.strapwork_bands = true;
+        let sq_on = pass(&mut gui);
+        assert_eq!(
+            sq_on.len(),
+            sq_off.len() + 1,
+            "the refusal adds exactly one text shape"
+        );
+        assert_eq!(
+            &sq_on[..sq_off.len()],
+            &sq_off[..],
+            "the base canvas is untouched on the scope-refusal path"
+        );
+        let err = text_of(sq_on.last().unwrap()).expect("the appended shape is the refusal text");
+        assert!(
+            err.contains("islamic"),
+            "the refusal names the scope: {err:?}"
+        );
+    }
+
+    /// The pane render fix — flag application: opening a pane entry
+    /// sets the canvas-carried toggles (and the bands twin's δ/palette)
+    /// from the entry's flags, walking re-applies the NEXT entry's
+    /// flags, Escape runs the REAL exit path and clears the derived
+    /// state (it never leaks into a registry render).
+    #[test]
+    fn pane_open_applies_entry_flags_and_clears_on_exit() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let id_pos = |s: &str| {
+            tess_core::experimental::entries()
+                .iter()
+                .position(|e| e.id == s)
+                .unwrap_or_else(|| panic!("{s} posted"))
+        };
+        let mut gui = fresh_gui();
+        gui.exp_tab = true;
+        // exp-penrose-motif22e-orbits: the delta-driven motif arm is
+        // canvas-live (motif 22e + vertex-orbits; --strapwork 60
+        // drives the wall map and records the twin's angle).
+        gui.exp_cursor = id_pos("exp-penrose-motif22e-orbits");
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Enter, egui::Modifiers::NONE)]);
+        assert_eq!(gui.mode, super::GuiMode::Render);
+        assert_eq!(gui.exp_render, Some(id_pos("exp-penrose-motif22e-orbits")));
+        assert_eq!(gui.motif.as_deref(), Some("22e"), "the motif arm applies");
+        assert!(gui.vertex_orbits, "the vertex-orbits overlay applies");
+        assert_eq!(gui.strapwork, Some(60.0), "the delta-driven wall-map angle");
+        assert_eq!(gui.strapwork_delta_deg, 60.0);
+        assert_eq!(gui.strapwork_palette, tess_core::svg::Palette::Classic);
+        assert!(!gui.highlight_reflected && !gui.large_tile_outline);
+        assert!(!gui.medallion_weave && gui.interstitial_weave.is_none());
+        assert!(gui.decoration.is_none() && !gui.construction_lines);
+        assert!(!gui.tile_marks && !gui.prototile_insets && !gui.strapwork_bands);
+        // Walk → the first flag-free AH entry (exp-ah-col-20-80): the
+        // θ-field is baked into the card's per-class seeds, so the
+        // entry carries NO flags — the penrose-derived state (motif,
+        // vertex-orbits, wall-map angle) drops back to the base
+        // tiling only.
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
+        assert_eq!(gui.exp_render, Some(id_pos("exp-ah-col-20-80")));
+        assert!(
+            gui.motif.is_none(),
+            "the flag-free entry drops the motif arm's state"
+        );
+        assert!(!gui.vertex_orbits, "the flag-free entry drops vertex-orbits");
+        assert_eq!(gui.strapwork, None, "the flag-free entry drops the wall-map angle");
+        assert_eq!(gui.strapwork_delta_deg, STRAPWORK_BANDS_GUI_DELTA_DEG);
+        assert_eq!(gui.strapwork_palette, tess_core::svg::Palette::Classic);
+        assert!(!gui.highlight_reflected && !gui.large_tile_outline);
+        assert!(!gui.medallion_weave && gui.interstitial_weave.is_none());
+        assert!(gui.decoration.is_none() && !gui.construction_lines);
+        assert!(!gui.tile_marks && !gui.prototile_insets && !gui.strapwork_bands);
+        // Walk the rest of the flag-free roster (seventeen more
+        // steps, through to the LAST entry,
+        // exp-zellij-star8-saft-patch): the
+        // canvas stays on the base tiling the whole way — no entry
+        // re-applies a derived state.
+        for _ in 0..17 {
+            pane_out(
+                &mut gui,
+                &ectx,
+                screen,
+                vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)],
+            );
+        }
+        assert_eq!(
+            gui.exp_render,
+            Some(id_pos("exp-zellij-star8-saft-patch"))
+        );
+        assert!(gui.motif.is_none() && !gui.vertex_orbits);
+        assert_eq!(gui.strapwork, None);
+        assert!(!gui.medallion_weave && gui.interstitial_weave.is_none());
+        // A final Right wraps to the FIRST entry (penrose): the
+        // delta-driven motif arm re-applies on the wrap.
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
+        assert_eq!(gui.exp_render, Some(id_pos("exp-penrose-motif22e-orbits")));
+        assert_eq!(gui.motif.as_deref(), Some("22e"), "the motif arm re-applies on the wrap");
+        assert!(gui.vertex_orbits, "the vertex-orbits overlay re-applies");
+        assert_eq!(gui.strapwork, Some(60.0), "the wall-map angle re-applies");
+        assert_eq!(gui.strapwork_delta_deg, 60.0);
+        assert!(!gui.highlight_reflected && !gui.large_tile_outline);
+        assert!(!gui.medallion_weave && gui.interstitial_weave.is_none());
+        assert!(!gui.tile_marks && !gui.prototile_insets && !gui.strapwork_bands);
+        // Walk back: the flag-free entry drops the motif arm's state
+        // again — the 2026-12-02 roster carries no fused-weave or
+        // aperiodic-pair entry, so that machinery coverage below runs
+        // through test-only fixtures, never a posted entry.
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
+        assert_eq!(
+            gui.exp_render,
+            Some(id_pos("exp-zellij-star8-saft-patch"))
+        );
+        assert!(gui.motif.is_none(), "the flag-free entry drops the motif arm's state");
+        assert!(!gui.vertex_orbits);
+        assert_eq!(gui.strapwork, None);
+        // Escape (the real exit path): the derived state clears — no
+        // leak into a registry render.
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Escape, egui::Modifiers::NONE)]);
+        assert_eq!(gui.exp_render, None);
+        assert!(!gui.highlight_reflected && !gui.large_tile_outline);
+        assert!(gui.motif.is_none() && !gui.vertex_orbits);
+        assert_eq!(gui.strapwork, None);
+        // The bands twin and the weave angle recording, driven
+        // PROGRAMMATICALLY through the same `apply_exp_flags` mapping
+        // the pane-open path uses (the bands/weave postings were
+        // removed by the 2026-12-01 curation ruling — no pane entry
+        // stands in for them; the fixtures below are test-only, never
+        // posted): a bands entry's flags light the twin with its own
+        // angle and the classic palette.
+        let bands_fix = tess_core::experimental::ExpEntry {
+            id: "exp-test-bands-fixture",
+            title: "test fixture",
+            tiling: "dodecagon-hexagram-honeycomb",
+            flags: "--strapwork 60 --construction-lines --strapwork-bands --palette invert",
+            provenance: "test fixture",
+            origin: "test fixture",
+            note: "test fixture",
+            status: tess_core::experimental::EXPERIMENTAL_STATUS,
+        };
+        gui.apply_exp_flags(&bands_fix);
+        assert!(gui.strapwork_bands, "the bands flag applies on the GUI");
+        assert_eq!(gui.strapwork_delta_deg, 60.0);
+        assert_eq!(
+            gui.strapwork_palette,
+            tess_core::svg::Palette::Invert,
+            "--palette invert reaches the canvas state"
+        );
+        assert!(gui.construction_lines, "the construction render applies");
+        // The weave set at δ=75: the angle is RECORDED for the bands
+        // twin, but bands stays off — the set's render is a weave
+        // export, and the canvas must not misrepresent it.
+        let weave_fix = tess_core::experimental::ExpEntry {
+            id: "exp-test-weave-fixture",
+            title: "test fixture",
+            tiling: "dodecagon-hexagram-honeycomb",
+            flags: "--medallion-weave --strapwork 75 --decoration outline \
+                    --interstitial-weave star:26",
+            provenance: "test fixture",
+            origin: "test fixture",
+            note: "test fixture",
+            status: tess_core::experimental::EXPERIMENTAL_STATUS,
+        };
+        gui.apply_exp_flags(&weave_fix);
+        assert!(!gui.strapwork_bands, "a weave set never lights the bands twin");
+        assert_eq!(
+            gui.strapwork_delta_deg, 75.0,
+            "the set's --strapwork 75 is the pane's angle"
+        );
+        assert_eq!(gui.strapwork_palette, tess_core::svg::Palette::Classic);
+        // The aperiodic pair (--highlight-reflected --large-tile-
+        // outline): the last entry that carried it (exp-hat-hl-
+        // outline-orbits) left the pane in the 2026-12-02 surgery;
+        // the coverage stays, now through a test-only fixture.
+        let aperiodic_fix = tess_core::experimental::ExpEntry {
+            id: "exp-test-aperiodic-fixture",
+            title: "test fixture",
+            tiling: "hat",
+            flags: "--highlight-reflected --large-tile-outline",
+            provenance: "test fixture",
+            origin: "test fixture",
+            note: "test fixture",
+            status: tess_core::experimental::EXPERIMENTAL_STATUS,
+        };
+        gui.apply_exp_flags(&aperiodic_fix);
+        assert!(
+            gui.highlight_reflected && gui.large_tile_outline,
+            "the aperiodic pair applies"
+        );
+        assert!(gui.motif.is_none() && !gui.vertex_orbits);
+        assert_eq!(gui.strapwork, None);
+        assert!(!gui.medallion_weave && gui.interstitial_weave.is_none());
+        assert!(!gui.strapwork_bands);
+        // A registry-opened render: the derived flags clear
+        // (select_card's exit path).
+        gui.select_card("square");
+        assert!(!gui.strapwork_bands);
+        assert_eq!(gui.strapwork_delta_deg, STRAPWORK_BANDS_GUI_DELTA_DEG);
+        assert_eq!(gui.strapwork_palette, tess_core::svg::Palette::Classic);
+        assert_eq!(gui.exp_render, None);
+    }
+
+    /// The 2026-12-06 parametric consolidation on the GUI: opening a
+    /// redirected pane entry (exp-ah-oct-70 → carrier ah-oct-25 with
+    /// `--param theta=70`) lands the override on the LIVE App — the
+    /// open order select → flags → params — walking re-applies the
+    /// next entry's overrides, and the param-failure caption contract
+    /// holds (a valid entry never captions; a named failure does; the
+    /// exit clears it).
+    #[test]
+    fn pane_open_applies_entry_params_to_app() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let id_pos = |s: &str| {
+            tess_core::experimental::entries()
+                .iter()
+                .position(|e| e.id == s)
+                .unwrap_or_else(|| panic!("{s} posted"))
+        };
+        let mut gui = fresh_gui();
+        gui.exp_tab = true;
+        // exp-ah-oct-70: the carrier ah-oct-25 at --param theta=70.
+        gui.exp_cursor = id_pos("exp-ah-oct-70");
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Enter, egui::Modifiers::NONE)]);
+        assert_eq!(gui.mode, super::GuiMode::Render);
+        assert_eq!(gui.exp_render, Some(id_pos("exp-ah-oct-70")));
+        assert_eq!(
+            gui.app.selected_id(),
+            "ah-oct-25",
+            "the parametric carrier is the selection"
+        );
+        assert_eq!(
+            gui.app
+                .param_value(tess_core::params::ParamId::new("theta")),
+            Some(tess_core::params::ParamValue::Float(70.0)),
+            "the --param theta=70 override lands on the live App"
+        );
+        assert_eq!(gui.exp_param_err, None, "a valid override never captions an error");
+        // Walk to the NEXT entry (exp-ah-oct-80): the same carrier,
+        // the override moves to theta=80 (walk re-applies, the open
+        // order holds).
+        pane_out(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)],
+        );
+        assert_eq!(gui.exp_render, Some(id_pos("exp-ah-oct-80")));
+        assert_eq!(
+            gui.app
+                .param_value(tess_core::params::ParamId::new("theta")),
+            Some(tess_core::params::ParamValue::Float(80.0)),
+            "the walk re-applies the next entry's override"
+        );
+        // The failure path (test-only fixture — the live table carries
+        // valid ids only): an unknown param id on the carrier captions
+        // the NAMED error, and the exit clears it.
+        let bad_fix = tess_core::experimental::ExpEntry {
+            id: "exp-test-bad-param",
+            title: "test fixture",
+            tiling: "ah-oct-25",
+            flags: "--param theta_nope=1",
+            provenance: "test fixture",
+            origin: "test fixture",
+            note: "test fixture",
+            status: tess_core::experimental::EXPERIMENTAL_STATUS,
+        };
+        gui.select_id_synced(bad_fix.tiling);
+        gui.apply_exp_flags(&bad_fix);
+        gui.exp_param_err =
+            tess_core::experimental::apply_pane_params(&mut gui.app, bad_fix.flags).err();
+        let err = gui.exp_param_err
+            .as_deref()
+            .expect("the unknown id captions a named error");
+        assert!(err.contains("unknown parameter 'theta_nope'"), "{err}");
+        assert!(err.contains("ah-oct-25"), "the error names the carrier: {err}");
+        // The exit path clears the caption (clear_exp_flags is the
+        // shared exit reset — Escape, back and select_card all run it).
+        gui.clear_exp_flags();
+        assert_eq!(gui.exp_param_err, None);
+    }
+
+    /// The bands twin's δ/palette parameterization (the pane render
+    /// fix, class (b)): the pane-carried angle RE-PLANS the wall map
+    /// (δ is geometry — it enters the RenderKey), and the palette
+    /// re-roles the face colours at paint time (no re-plan — same
+    /// cached DecorationPlan, swapped vertex colours).
+    #[test]
+    fn bands_twin_replans_at_pane_delta_and_repaints_at_pane_palette() {
+        fn walk(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
+            match shape {
+                egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
+                s => out.push(s.clone()),
+            }
+        }
+        let pass = |gui: &mut super::GuiApp| -> Vec<egui::Shape> {
+            let ctx = egui::Context::default();
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let out = ctx.run(input, |ctx| gui.draw_canvas(ctx));
+            let mut shapes = Vec::new();
+            for cs in &out.shapes {
+                walk(&cs.shape, &mut shapes);
+            }
+            shapes
+        };
+        let (sr, sg, sb) = super::paint::rgb(tess_core::svg::DECOR_FACE_STAR);
+        let (or_, og, ob) = super::paint::rgb(tess_core::svg::DECOR_BAND);
+        let star = egui::Color32::from_rgb(sr, sg, sb);
+        let ochre = egui::Color32::from_rgb(or_, og, ob);
+
+        // girih-star-cross is ever-clean at every δ (F2 TABLE).
+        let mut gui = super::GuiApp::new();
+        gui.app.select_id("girih-star-cross");
+        gui.app.reset_view();
+        gui.app.set_param_value(
+            tess_core::params::ParamId::new("scale"),
+            tess_core::params::ParamValue::Float(2.0),
+        );
+        gui.app.viewport.zoom = 120.0;
+        let off = pass(&mut gui);
+        let misses_off = gui.render_cache_misses;
+
+        // Bands on at the canonical δ: the appended tail is the face
+        // mesh layer (pure-append law, proven by the shape-list test).
+        gui.strapwork_bands = true;
+        let on60 = pass(&mut gui);
+        assert_eq!(gui.render_cache_misses, misses_off + 1, "δ60 re-plans");
+        let plan_60 = gui
+            .render_cache
+            .as_ref()
+            .unwrap()
+            .strapwork
+            .as_ref()
+            .expect("ever-clean at the canonical angle")
+            .as_ref()
+            .expect("plan ok")
+            .clone();
+        let count_color = |shapes: &[egui::Shape], color: egui::Color32| -> usize {
+            shapes[off.len()..]
+                .iter()
+                .filter_map(|s| match s {
+                    egui::Shape::Mesh(m) => Some(m.vertices.iter().map(|v| v.color)),
+                    _ => None,
+                })
+                .flatten()
+                .filter(|c| *c == color)
+                .count()
+        };
+        let n_star_classic = count_color(&on60, star);
+        let n_ochre_classic = count_color(&on60, ochre);
+        assert!(n_star_classic > 0, "classic: class-0 faces paint lapis");
+        assert!(n_ochre_classic > 0, "classic: class-1 faces paint ochre");
+
+        // Palette-only change (the pane-open state for --palette
+        // invert): paint-time role swap at the SAME cached plan — no
+        // re-plan, the arm pair swaps voices.
+        gui.strapwork_palette = tess_core::svg::Palette::Invert;
+        let painted = pass(&mut gui);
+        assert_eq!(
+            gui.render_cache_misses,
+            misses_off + 1,
+            "palette is a paint-time role swap: the cache holds"
+        );
+        let n_star_invert = count_color(&painted, star);
+        let n_ochre_invert = count_color(&painted, ochre);
+        assert_eq!(
+            n_star_invert, n_ochre_classic,
+            "invert: the petal arm re-roles to lapis (the arm swap, not a delete)"
+        );
+        assert_eq!(
+            n_ochre_invert, n_star_classic,
+            "invert: the star arm re-roles to ochre"
+        );
+
+        // δ = 75 (the pane-open state for a --strapwork 75 entry): the
+        // key changes → exactly one regeneration → a DIFFERENT plan
+        // (the δ pin is gone: the canvas twin honors the entry angle).
+        gui.strapwork_palette = tess_core::svg::Palette::Classic;
+        gui.strapwork_delta_deg = 75.0;
+        let _on75 = pass(&mut gui);
+        assert_eq!(
+            gui.render_cache_misses,
+            misses_off + 2,
+            "δ is geometry: it enters the RenderKey and re-plans"
+        );
+        let plan_75 = gui
+            .render_cache
+            .as_ref()
+            .unwrap()
+            .strapwork
+            .as_ref()
+            .expect("ever-clean at 75 too")
+            .as_ref()
+            .expect("plan ok")
+            .clone();
+        assert_ne!(
+            plan_60, plan_75,
+            "the wall maps at 60° and 75° are different plans"
+        );
+    }
+
+    /// `cache_key` is exactly the geometry the generator reads —
+    /// stable under identical reads, divergent on zoom/pan/size/param/
+    /// selection, and deliberately blind to color mode (painting reads
+    /// it fresh every frame).
+    #[test]
+    fn cache_key_is_stable_and_sensitive() {
+        let mut gui = fresh_gui();
+        let key = gui.cache_key(800, 600);
+        assert_eq!(key, gui.cache_key(800, 600), "stable across identical reads");
+
+        let baseline_zoom = gui.app.viewport.zoom;
+        gui.app.viewport.zoom = 120.0;
+        assert_ne!(key, gui.cache_key(800, 600), "zoom enters the key");
+        gui.app.viewport.zoom = baseline_zoom;
+        assert_eq!(key, gui.cache_key(800, 600), "zoom restore");
+
+        let baseline_center = gui.app.viewport.center;
+        gui.app.viewport.center = tess_core::Vec2::new(1.0, -2.0);
+        assert_ne!(key, gui.cache_key(800, 600), "center enters the key");
+        gui.app.viewport.center = baseline_center;
+        assert_eq!(key, gui.cache_key(800, 600), "center restore");
+
+        assert_ne!(key, gui.cache_key(801, 600), "width enters the key");
+        assert_ne!(key, gui.cache_key(800, 601), "height enters the key");
+
+        let scale = tess_core::params::ParamId::new("scale");
+        let old_scale = gui.app.param_value(scale).unwrap();
+        gui.app.set_param_value(scale, tess_core::params::ParamValue::Float(2.0));
+        assert_ne!(key, gui.cache_key(800, 600), "params enter the key");
+        gui.app.set_param_value(scale, old_scale);
+        assert_eq!(key, gui.cache_key(800, 600), "param restore");
+
+        gui.app.select_id("penrose");
+        assert_ne!(key, gui.cache_key(800, 600), "selection enters the key");
+        gui.app.select_id("square");
+        assert_eq!(key, gui.cache_key(800, 600), "selection restore");
+
+        gui.app.cycle_color_mode();
+        assert_eq!(key, gui.cache_key(800, 600), "color mode is excluded");
+    }
+
+    /// Fresh `should_regen` is the miss; same key is the hit — the
+    /// exact decision `draw_canvas` makes per frame.
+    #[test]
+    fn should_regen_mirrors_cache_freshness() {
+        let mut gui = fresh_gui();
+        assert!(gui.should_regen(&gui.cache_key(800, 600)), "empty cache: regen");
+        let key = gui.cache_key(800, 600);
+        let result = gui.app.result(800, 600);
+        gui.render_cache =
+            Some(super::RenderCache { key: key.clone(), result, strapwork: None, exp: None });
+        assert!(!gui.should_regen(&key), "same key: hit");
+        gui.app.viewport.zoom = 120.0;
+        assert!(gui.should_regen(&gui.cache_key(800, 600)), "new key: regen");
+    }
+
+    /// COLOR-MODE FAST PATH (phase-2a safety net): the geometry cache is
+    /// blind to color mode — painting reads it live every frame and it
+    /// never affects the generated geometry. Pinned through the headless
+    /// `draw_canvas` pass itself: one pass generates, then cycling the
+    /// paint-time state and re-running the pass reuses the stored result
+    /// (misses unchanged, stored RenderKey identical, result verbatim).
+    /// This is the contract the phase-2a off-thread generation must
+    /// preserve — color must never become a regeneration trigger.
+    ///
+    /// The honest observable here is `render_cache_misses` plus the stored
+    /// key identity (RenderCache exposes no generation counter or texture
+    /// handle): a regeneration would both increment the miss counter and
+    /// produce a fresh stored key.
+    #[test]
+    fn canvas_cache_recolors_without_regeneration() {
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let mut gui = fresh_gui();
+        let pass = |gui: &mut super::GuiApp, screen: egui::Rect| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                gui.draw_canvas(ctx);
+            });
+        };
+
+        pass(&mut gui, screen);
+        assert_eq!(gui.render_cache_misses, 1, "first draw generates");
+        let mode_before = gui.app.color_mode;
+        let key_before = gui.render_cache.as_ref().unwrap().key.clone();
+        let tiles_before = gui.render_cache.as_ref().unwrap().result.tiles.len();
+
+        // A color-mode change is paint-time state, not a generation trigger.
+        gui.app.cycle_color_mode();
+        assert_ne!(gui.app.color_mode, mode_before, "color mode actually changed");
+
+        pass(&mut gui, screen);
+        assert_eq!(gui.render_cache_misses, 1, "color-mode change must not regenerate");
+        let after = gui.render_cache.as_ref().unwrap();
+        assert_eq!(after.key, key_before, "same stored RenderKey after a color-mode-only change");
+        assert_eq!(after.result.tiles.len(), tiles_before, "cached result reused verbatim");
+    }
+
+    /// SELECTION-CHANGE POLICY (phase-2a safety net): switching the
+    /// tiling id regenerates exactly once and REPLACES the stored entry —
+    /// a single slot, wholesale replacement — with no multi-entry retain.
+    /// Pinned through the headless `draw_canvas` pass: select A, then B,
+    /// then re-select A — misses go 1 -> 2 -> 3, and the re-selected A
+    /// regenerates the identical key (state is not retained across the
+    /// switch).
+    #[test]
+    fn canvas_cache_selection_change_is_wholesale_replacement() {
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let mut gui = fresh_gui();
+        let pass = |gui: &mut super::GuiApp, screen: egui::Rect| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                gui.draw_canvas(ctx);
+            });
+        };
+
+        pass(&mut gui, screen);
+        assert_eq!(gui.render_cache_misses, 1, "first draw generates");
+        let key_a = gui.render_cache.as_ref().unwrap().key.clone();
+
+        gui.app.select_id("penrose");
+        pass(&mut gui, screen);
+        assert_eq!(gui.render_cache_misses, 2, "selection change regenerates exactly once");
+        let key_b = gui.render_cache.as_ref().unwrap().key.clone();
+        assert_ne!(key_b, key_a, "stored entry replaced by the new selection's key");
+        assert_eq!(key_b.id, "penrose", "stored key is the new selection's");
+
+        // Re-selecting regenerates from scratch — no multi-entry retain.
+        gui.app.select_id("square");
+        pass(&mut gui, screen);
+        assert_eq!(gui.render_cache_misses, 3, "re-selecting regenerates");
+        let key_a2 = gui.render_cache.as_ref().unwrap().key.clone();
+        assert_eq!(key_a2, key_a, "re-selection re-generates the identical key (no retained state)");
+    }
+
+    /// PER-AXIS SIZE KEY (phase-2a safety net): a width-only or height-only
+    /// change is a distinct key — pinning that the canvas-size fields are
+    /// individually sensitive, not just jointly (existing one-to-one
+    /// pin changes both axes together).
+    #[test]
+    fn canvas_cache_size_change_regenerates_per_axis() {
+        let ctx = egui::Context::default();
+        let mut gui = fresh_gui();
+        let pass = |gui: &mut super::GuiApp, w: f32, h: f32| {
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h));
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                gui.draw_canvas(ctx);
+            });
+        };
+
+        pass(&mut gui, 800.0, 600.0);
+        assert_eq!(gui.render_cache_misses, 1, "first draw generates");
+        pass(&mut gui, 800.0, 600.0);
+        assert_eq!(gui.render_cache_misses, 1, "same size stays cached");
+
+        pass(&mut gui, 801.0, 600.0);
+        assert_eq!(gui.render_cache_misses, 2, "width-only change regenerates");
+        pass(&mut gui, 801.0, 600.0);
+        assert_eq!(gui.render_cache_misses, 2, "same resized view stays cached");
+
+        pass(&mut gui, 801.0, 599.0);
+        assert_eq!(gui.render_cache_misses, 3, "height-only change regenerates");
+
+        pass(&mut gui, 800.0, 600.0);
+        assert_eq!(gui.render_cache_misses, 4, "both-axis restore regenerates");
+    }
+
+    /// The About panel's headless pin: closed, nothing attribution-flavored
+    /// paints; open, the app name + version, both attribution lines, and
+    /// the docs pointer all paint. Driven through the same
+    /// `draw_about` the render loop calls — attribution presence/absence
+    /// is the whole contract (the H toggle / title-bar button live in
+    /// `update`, untestable headlessly, as the other key handlers are).
+    ///
+    /// A window first does a sizing pass (invisible, no shapes painted)
+    /// and the real paint lands on a later pass, so each state is run
+    /// a few passes like the other headless window-adjacent tests —
+    /// `pass` drives one `ctx.run`, mirroring the `headless_grid_at`
+    /// loop.
+    #[test]
+    fn about_panel_attribution_text_toggles() {
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 700.0));
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            ..Default::default()
+        };
+        let mut gui = fresh_gui();
+        // Open toggles the state; the panel itself is drawn from a
+        // fresh `draw_about` per pass. `out` is the last pass's output
+        // (egui paints only the newest pass's shapes).
+        let pass = |gui: &mut super::GuiApp, input: egui::RawInput| {
+            let mut last = egui::FullOutput::default();
+            for _ in 0..4 {
+                last = ctx.run(input.clone(), |ctx| gui.draw_about(ctx));
+            }
+            last
+        };
+        assert!(!gui.about_open);
+        let out = pass(&mut gui, input.clone());
+        let text = painted_text(&out.shapes).join("\n");
+        assert!(!text.contains("Tactile"), "closed panel painted a Tactile line: {text:?}");
+        assert!(!text.contains("Jeandel"), "closed panel painted a Jeandel–Rao line: {text:?}");
+        assert!(!text.contains("docs/tilings"), "closed panel painted the docs pointer: {text:?}");
+        assert!(!text.contains(env!("CARGO_PKG_VERSION")), "closed panel painted its version line: {text:?}");
+
+        // Open: every line paints.
+        gui.about_open = true;
+        let out = pass(&mut gui, input);
+        let text = painted_text(&out.shapes).join("\n");
+        for needle in [
+            "tessellix",
+            env!("CARGO_PKG_VERSION"),
+            "Kaplan/Tactile",
+            "isohedral",
+            "Jeandel–Rao",
+            "arXiv:1506.06492",
+            "docs/tilings/*.md",
+        ] {
+            assert!(text.contains(needle), "open panel missing {needle:?}: {text:?}");
+        }
+    }
+
+    // ---- preview color-mode band (the Browse selector re-color job) ----
+
+    /// Drive one egui pass of the preview band's mode row through the
+    /// production `draw_preview_mode_row`, optionally injecting a
+    /// primary-button press+release at `click_at` (hovered first) —
+    /// the headless click recipe; the M199 About test's pass-loop
+    /// pattern, single pass per state.
+    fn preview_row_pass(
+        gui: &mut super::GuiApp,
+        ectx: &egui::Context,
+        screen: egui::Rect,
+        click_at: Option<egui::Pos2>,
+    ) -> egui::FullOutput {
+        let mut events: Vec<egui::Event> = Vec::new();
+        if let Some(pos) = click_at {
+            events.push(egui::Event::PointerMoved(pos));
+            events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            });
+            events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            events,
+            ..Default::default()
+        };
+        ectx.run(input, |ectx| {
+            egui::CentralPanel::default().show(ectx, |ui| gui.draw_preview_mode_row(ui));
+        })
+    }
+
+    /// The band paints `default` plus the eleven [`ColorMode::ALL`] labels
+    /// and records twelve hit rects — the same option list as the
+    /// Render detail panel through the shared `mode_selector_row`
+    /// (whose render variant, without `include_default`, pins eleven).
+    #[test]
+    fn preview_mode_row_lists_default_plus_eleven_modes() {
+        use tess_core::view::ColorMode;
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+        let out = preview_row_pass(&mut gui, &ectx, screen, None);
+        assert_eq!(gui.preview_mode_rects.len(), ColorMode::ALL.len() + 1);
+        let text = painted_text(&out.shapes).join(" ");
+        assert!(text.contains("default"), "band missing the default label: {text:?}");
+        for m in ColorMode::ALL {
+            assert!(text.contains(m.label()), "band missing mode label {:?}: {text:?}", m.label());
+        }
+        // The shared row's render-site variant (include_default = false,
+        // as `draw_render` calls it) offers exactly the eleven modes.
+        let out = ectx.run(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |_ectx| {
+                egui::CentralPanel::default().show(_ectx, |ui| {
+                    let picks = super::mode_selector_row(ui, None, false);
+                    assert_eq!(picks.len(), ColorMode::ALL.len());
+                    assert!(picks.iter().all(|(m, ..)| m.is_some()), "render variant must not offer default");
+                });
+            },
+        );
+        let text = painted_text(&out.shapes).join(" ");
+        assert!(!text.contains("default"), "render variant offered a default label: {text:?}");
+    }
+
+    /// Real headless clicks on the band drive the shared state: picking
+    /// `shape` sets the override AND the canvas mode (`app.color_mode`),
+    /// picking `default` clears the override and returns the canvas to
+    /// the selected tiling's own default mode.
+    #[test]
+    fn preview_mode_row_clicks_drive_shared_state() {
+        use tess_core::view::ColorMode;
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+        // Pass 1: record the hit rects.
+        preview_row_pass(&mut gui, &ectx, screen, None);
+        let pos_of = |want: Option<ColorMode>| -> egui::Pos2 {
+            gui.preview_mode_rects
+                .iter()
+                .find(|(m, _)| *m == want)
+                .map(|(_, r)| *r)
+                .expect("label rect recorded")
+                .center()
+        };
+        let p_shape = pos_of(Some(ColorMode::Shape));
+        let p_role = pos_of(Some(ColorMode::Role));
+        let p_default = pos_of(None);
+        let tiling_default = gui.app.tiling().default_color_mode();
+        // Click "shape": preview override + canvas move together.
+        preview_row_pass(&mut gui, &ectx, screen, Some(p_shape));
+        assert_eq!(gui.preview_mode, Some(ColorMode::Shape));
+        assert_eq!(gui.app.color_mode, ColorMode::Shape);
+        // Click "role": the override follows, canvas stays in lockstep.
+        preview_row_pass(&mut gui, &ectx, screen, Some(p_role));
+        assert_eq!(gui.preview_mode, Some(ColorMode::Role));
+        assert_eq!(gui.app.color_mode, ColorMode::Role);
+        // Click "default": override cleared, canvas back to the
+        // selected tiling's default mode.
+        preview_row_pass(&mut gui, &ectx, screen, Some(p_default));
+        assert_eq!(gui.preview_mode, None);
+        assert_eq!(gui.app.color_mode, tiling_default);
+    }
+
+    /// The funnel's state contract, headless and direct (the click
+    /// wiring above already proves the band reaches it):
+    /// * `set_preview_mode(Some(m))` drives `app.color_mode = m`;
+    /// * a real change clears the card-texture cache (keys embed the
+    ///   effective mode, so previews regenerate in the new colors);
+    /// * `card_preview_mode` is the override while set, else the
+    ///   tiling's own default;
+    /// * `select_id_synced` keeps an override across selection (where
+    ///   bare `select_id` would reset the canvas mode), and with no
+    ///   override reproduces the historical per-tiling default.
+    #[test]
+    fn preview_mode_funnel_state_and_selection_flow() {
+        use tess_core::view::ColorMode;
+        let mut gui = fresh_gui();
+        let penrose_default = gui
+            .app
+            .registry()
+            .get("penrose")
+            .expect("penrose registered")
+            .default_color_mode();
+        let square_default = gui
+            .app
+            .registry()
+            .get("square")
+            .expect("square registered")
+            .default_color_mode();
+        // No override: each tiling previews in its own default mode.
+        let penrose = gui.app.registry().get("penrose").expect("penrose");
+        let square = gui.app.registry().get("square").expect("square");
+        assert_eq!(gui.card_preview_mode(penrose), penrose_default);
+        assert_eq!(gui.card_preview_mode(square), square_default);
+        // Override: every tiling previews in the chosen mode, and the
+        // canvas reads it live.
+        gui.set_preview_mode(Some(ColorMode::Orientation));
+        let penrose = gui.app.registry().get("penrose").expect("penrose");
+        let square = gui.app.registry().get("square").expect("square");
+        assert_eq!(gui.card_preview_mode(penrose), ColorMode::Orientation);
+        assert_eq!(gui.card_preview_mode(square), ColorMode::Orientation);
+        assert_eq!(gui.app.color_mode, ColorMode::Orientation);
+        // Selection must NOT drop an explicit override (bare
+        // `App::select_id` resets the canvas mode; the synced wrapper
+        // re-applies it).
+        gui.select_id_synced("square");
+        assert_eq!(gui.app.selected_id(), "square");
+        assert_eq!(gui.app.color_mode, ColorMode::Orientation);
+        // Clearing the override returns the canvas to the CURRENT
+        // tiling's default...
+        gui.set_preview_mode(None);
+        assert_eq!(gui.app.color_mode, square_default);
+        // ...and selection then behaves historically (per-tiling default).
+        gui.select_id_synced("penrose");
+        assert_eq!(gui.app.color_mode, penrose_default);
+    }
+
+    /// End-to-end recolor through the production `card_texture` path:
+    /// the default preview keys under the tiling's own default mode;
+    /// picking Shape re-keys (and, by the funnel's clear, regenerates)
+    /// the texture in shape colors — the user's report that previews
+    /// could not be re-colored at all.
+    #[test]
+    fn card_texture_rekeys_under_preview_mode_override() {
+        use tess_core::view::ColorMode;
+        let ectx = egui::Context::default();
+        let mut gui = fresh_gui();
+        let card = card_fix(
+            "penrose",
+            tess_core::TilingCategory::Uniform,
+            None,
+            None,
+        );
+        let default_mode = gui
+            .app
+            .registry()
+            .get("penrose")
+            .expect("penrose registered")
+            .default_color_mode()
+            .preview_mode();
+        let _h = gui.card_texture(&ectx, &card, 120, 90);
+        assert_eq!(gui.card_textures.len(), 1);
+        let key0 = super::card_key("penrose", "", default_mode, 120, 90);
+        // Whatever the default, it is NOT shape mode here (penrose's
+        // default is not Shape, else this test's contrast collapses).
+        assert_ne!(default_mode, ColorMode::Shape);
+        assert!(
+            gui.card_textures.keys().any(|k| k.split('|').last() == key0.split('|').last()
+                && k.split('|').nth(2) == Some(default_mode.label())),
+            "default preview keyed under the default mode: {:?}",
+            gui.card_textures.keys().collect::<Vec<_>>()
+        );
+        // Picking Shape clears the cache and re-keys the next generation.
+        gui.set_preview_mode(Some(ColorMode::Shape));
+        assert_eq!(gui.card_textures.len(), 0, "override change drops stale-mode textures");
+        let _h2 = gui.card_texture(&ectx, &card, 120, 90);
+        assert_eq!(gui.card_textures.len(), 1);
+        let k = gui.card_textures.keys().next().unwrap().clone();
+        assert_eq!(k.split('|').nth(2), Some(ColorMode::Shape.label()));
+        assert!(k.ends_with("|120x90"), "size stays the final |WxH segment for pruning");
+    }
+
+    /// Drain the pending texture upload for `handle` from the headless
+    /// `egui::Context`'s texture-manager delta queue. `card_texture` is
+    /// test-only exercised without painting; the delta is the only
+    /// channel through which the production pixel buffer can be read.
+    fn drain_card_texture_bytes(ctx: &egui::Context, handle: &egui::TextureHandle) -> Vec<u8> {
+        let id = handle.id();
+        let delta = ctx.tex_manager().write().take_delta();
+        let mut out = Vec::new();
+        for (tid, img) in delta.set {
+            if tid == id {
+                if let egui::ImageData::Color(c) = img.image {
+                    for p in c.pixels.iter() {
+                        out.extend_from_slice(&[p.r(), p.g(), p.b(), p.a()]);
+                    }
+                }
+            }
+        }
+        assert!(!out.is_empty(), "texture {id:?} must appear in the delta");
+        out
+    }
+
+    /// Render one card in a given preview mode through the production
+    /// `card_texture` path and return its raw RGBA bytes. Each call uses
+    /// a fresh `GuiApp` so the cache starts empty and every mode pays
+    /// the full rasterize+upload path (the M215 precedent).
+    fn card_bytes(mode: tess_core::view::ColorMode) -> Vec<u8> {
+        let ectx = egui::Context::default();
+        let mut gui = fresh_gui();
+        let card = card_fix(
+            "penrose",
+            tess_core::TilingCategory::Uniform,
+            None,
+            None,
+        );
+        gui.set_preview_mode(Some(mode));
+        let handle = gui.card_texture(&ectx, &card, 120, 90);
+        drain_card_texture_bytes(&ectx, &handle)
+    }
+
+    /// b2b4-hazard-verify HAZARD 2 pin, resolved by the ramp-selection
+    /// fix: the mode-aware card path.
+    ///
+    /// `card_texture` classifies tiles with the effective preview mode
+    /// (`mode = self.card_preview_mode(tiling).preview_mode()`) — the
+    /// same classification indexes every mode of the SAME index-space
+    /// group (`Pattern`/`PatternGray`/`Role` all classify as `seed % 8`) —
+    /// and now maps each index through the mode's OWN ramp. The
+    /// pre-fix pin asserted byte-identity across that group (both
+    /// palettes were the same hardcoded rainbow `PALETTE`); the fix
+    /// flips the pin: the same card in `Pattern`, `Role` and
+    /// `PatternGray` now produces DIFFERENT buffers even though the
+    /// classification index is identical — the three modes promise
+    /// different ramps (`PALETTE` rainbow vs `ROLE_PALETTE` earth tones
+    /// vs `PATTERN_GRAY_PALETTE` grays) and the card must show them.
+    /// Same-ramp modes stay byte-identical: `Pattern` vs `Single`
+    /// (Single falls back to `Proto` via `preview_mode` and the penrose
+    /// card's `seed == proto`, so both render `PALETTE[seed % 8]`).
+    /// The pre-fix `Pattern`/`Role` byte-identity was evidence of the
+    /// mode-blind cop-out and is no longer a valid invariant.
+    #[test]
+    fn card_texture_pixels_differ_across_same_index_space_modes() {
+        use tess_core::view::ColorMode;
+        let pattern = card_bytes(ColorMode::Pattern);
+        let role = card_bytes(ColorMode::Role);
+        let pattern_gray = card_bytes(ColorMode::PatternGray);
+        let single = card_bytes(ColorMode::Single);
+        assert_ne!(pattern, role, "Pattern vs Role must differ (same index space, different ramps)");
+        assert_ne!(pattern, pattern_gray, "Pattern vs PatternGray must differ (same index space, different ramps)");
+        assert_eq!(pattern, single, "Pattern vs Single must stay byte-identical (same identity ramp; Single falls back to Proto)");
+        // Non-vacuous: the card is not a solid block — the preview
+        // genuinely contains more than one distinct color.
+        let distinct: std::collections::HashSet<u32> = pattern
+            .chunks_exact(4)
+            .map(|c| u32::from_le_bytes([c[0], c[1], c[2], 0]))
+            .collect();
+        assert!(distinct.len() >= 2, "card should contain ≥2 distinct colors, got {}", distinct.len());
+    }
+
+    /// The same card in a mode whose classification actually differs
+    /// (`Shape`: polygon-derived similarity class, not seed%8) must
+    /// produce a byte-DIFFERENT buffer — the contrast pin shows the
+    /// same-index-space pin cannot be vacuous: differing indices really
+    /// land in this buffer, not just identical ramps.
+    #[test]
+    fn card_texture_pixel_bytes_differ_across_classification_modes() {
+        use tess_core::view::ColorMode;
+        let pattern = card_bytes(ColorMode::Pattern);
+        let shape = card_bytes(ColorMode::Shape);
+        assert_ne!(pattern, shape, "Pattern vs Shape must differ (different classification)");
+    }
+
+    // ---- F1+F3 detail view: four parts + Islamic parameters block ----
+    //
+    // These pins drive the production `draw_detail_view` headlessly
+    // through the same shape as the M199 About and M215 band tests: a
+    // factory-built `fresh_gui`, a single `ectx.run`, `painted_text` on
+    // the returned shapes. The M215 click recipe (hover + press +
+    // release in one pass, hover first) is reused for the stepper.
+
+    /// One headless egui pass of the detail view, optionally injecting
+    /// a primary-button press+release at `click_at` (hovered first).
+    fn detail_view_pass(
+        gui: &mut super::GuiApp,
+        ectx: &egui::Context,
+        screen: egui::Rect,
+        click_at: Option<egui::Pos2>,
+    ) -> egui::FullOutput {
+        let mut events: Vec<egui::Event> = Vec::new();
+        if let Some(pos) = click_at {
+            events.push(egui::Event::PointerMoved(pos));
+            events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            });
+            events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            events,
+            ..Default::default()
+        };
+        ectx.run(input, |ectx| {
+            egui::CentralPanel::default().show(ectx, |ui| gui.draw_detail_view(ui));
+        })
+    }
+
+    fn detail_view_text(gui: &mut super::GuiApp, screen: egui::Rect) -> String {
+        let ectx = egui::Context::default();
+        let out = detail_view_pass(gui, &ectx, screen, None);
+        painted_text(&out.shapes).join("\n")
+    }
+
+    fn detail_screen() -> egui::Rect {
+        egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 480.0))
+    }
+
+    /// The text-rect of a painted galley whose label is exactly `want`.
+    /// `painted_text_rects` and `painted_text` walk the same shapes in
+    /// the same order, so the zip is aligned.
+    fn galley_rect(out: &egui::FullOutput, want: &str) -> Option<egui::Rect> {
+        let rects = painted_text_rects(&out.shapes);
+        let texts = painted_text(&out.shapes);
+        rects
+            .iter()
+            .zip(texts.iter())
+            .find(|(_, t)| t.as_str() == want)
+            .map(|(r, _)| *r)
+    }
+
+    #[test]
+    fn detail_view_paints_part1_and_part2_for_known_card() {
+        let screen = detail_screen();
+        let mut gui = fresh_gui();
+        gui.select_card("square");
+        let ectx = egui::Context::default();
+        let out = detail_view_pass(&mut gui, &ectx, screen, None);
+        let text = painted_text(&out.shapes).join("\n");
+        assert!(text.contains("prototiles: not declared"), "square missing prototiles line: {text:?}");
+        assert!(text.contains("tile set: not declared"), "square missing tile-set line: {text:?}");
+        assert!(text.contains("vertex config: 4⁴"), "square missing vertex config: {text:?}");
+        assert!(text.contains("doc: docs/tilings/square.md"), "doc path missing: {text:?}");
+        assert!(!text.contains("source:"), "square declares no source; got a source line: {text:?}");
+        assert!(!text.contains("substitution depth"), "square has no depth param; got a depth row: {text:?}");
+        assert!(!text.contains("islamic family"), "square is not Islamic; got the F3 block: {text:?}");
+    }
+
+    #[test]
+    fn detail_view_paints_source_and_islamic_block_for_girih_decagon_patch() {
+        // The one islamic-family card that declares a source/year pair.
+        let screen = detail_screen();
+        let mut gui = fresh_gui();
+        gui.select_card("girih-decagon-patch");
+        let ectx = egui::Context::default();
+        let out = detail_view_pass(&mut gui, &ectx, screen, None);
+        let text = painted_text(&out.shapes).join("\n");
+        assert!(text.contains("prototiles: 3"), "girih-decagon-patch missing prototiles: {text:?}");
+        assert!(
+            text.contains("tile set: girih decagon + bow-tie closed-cluster infill"),
+            "girih-decagon-patch missing tile set: {text:?}"
+        );
+        assert!(text.contains("source: Lu & Steinhardt (2007)"), "source/year line wrong: {text:?}");
+        assert!(text.contains("doc: docs/tilings/girih-decagon-patch.md"), "doc path missing: {text:?}");
+        assert!(
+            text.contains("islamic family: §2 — Girih tiles · docs/families/islamic.md"),
+            "F3 section line missing: {text:?}"
+        );
+        assert!(
+            !text.contains("θK/δ:"),
+            "girih-decagon-patch declares no contact angle; got a placeholder: {text:?}"
+        );
+    }
+
+    #[test]
+    fn detail_view_paints_part3_reference_for_param_bearing_card() {
+        let screen = detail_screen();
+        let mut gui = fresh_gui();
+        gui.select_card("glb-binary-n7");
+        let text = detail_view_text(&mut gui, screen);
+        assert!(
+            text.contains("parameters: 3 declared"),
+            "glb-binary-n7 (3 params) missing the PART 3 reference: {text:?}"
+        );
+        assert!(text.contains("substitution depth"), "missing depth stepper: {text:?}");
+    }
+
+    #[test]
+    fn detail_view_depth_stepper_click_advances_param_via_shared_funnel() {
+        use tess_tilings::families::quasiperiodic::glb_binary_n7::DEPTH_ID;
+        let screen = detail_screen();
+        let mut gui = fresh_gui();
+        gui.select_card("glb-binary-n7");
+        let ectx = egui::Context::default();
+        // Pass 1: paint and locate the "+" button galley.
+        let out = detail_view_pass(&mut gui, &ectx, screen, None);
+        assert_eq!(
+            gui.app.param_value(DEPTH_ID).and_then(|v| v.as_i64()),
+            Some(0),
+            "glb-binary-n7 depth default must be 0"
+        );
+        let plus = galley_rect(&out, "+").expect("+ button galley painted");
+        // Pass 2: a real headless click on "+".
+        detail_view_pass(&mut gui, &ectx, screen, Some(plus.center()));
+        assert_eq!(
+            gui.app.param_value(DEPTH_ID).and_then(|v| v.as_i64()),
+            Some(1),
+            "+ click must advance the depth by one (shared step_by + set_param_value funnel)"
+        );
+    }
+
+    #[test]
+    fn detail_view_depth_stepper_present_for_golden_bee() {
+        let screen = detail_screen();
+        let mut gui = fresh_gui();
+        gui.select_card("golden-bee");
+        let text = detail_view_text(&mut gui, screen);
+        assert!(text.contains("substitution depth"), "golden-bee missing depth stepper: {text:?}");
+        assert!(text.contains("parameters: 3 declared"), "golden-bee missing PART 3: {text:?}");
+    }
+
+    #[test]
+    fn detail_view_f3_block_shows_contact_angle_for_pic_4_8_8() {
+        let screen = detail_screen();
+        let mut gui = fresh_gui();
+        gui.select_card("pic-4-8-8");
+        let text = detail_view_text(&mut gui, screen);
+        assert!(text.contains("θK/δ: θK 45°"), "pic-4-8-8 missing verbatim contact angle: {text:?}");
+        assert!(
+            text.contains("islamic family: §3 — Hankin constructions"),
+            "pic-4-8-8 missing section label: {text:?}"
+        );
+        assert!(text.contains("docs/families/islamic.md"), "family doc cross-link missing: {text:?}");
+    }
+
+    #[test]
+    fn detail_view_f3_block_omits_contact_angle_when_undeclared() {
+        // hexagram declares nothing but the family tag — the F3 block
+        // must still paint the section label, never a placeholder angle.
+        let screen = detail_screen();
+        let mut gui = fresh_gui();
+        gui.select_card("hexagram");
+        let text = detail_view_text(&mut gui, screen);
+        assert!(
+            text.contains("islamic family: §1 — Classic compositions"),
+            "hexagram missing section label: {text:?}"
+        );
+        assert!(text.contains("docs/families/islamic.md"), "family doc cross-link missing: {text:?}");
+        assert!(!text.contains("θK/δ:"), "hexagram declares no contact angle; got a placeholder: {text:?}");
+    }
+
+    #[test]
+    fn islamic_section_keys_partition_the_registry() {
+        // The tess-core derivation must partition the live islamic-family
+        // cards exactly — the full 75-card family across the five
+        // sections (classic 8 / girih 8 / hankin 50 / najm 5 / andritz
+        // 4), and the 65 primary-Islamic cards on the Islamic tab across
+        // the four on-tab sections (classic 6 / girih 6 / hankin 48 /
+        // najm 5). Live-registry counterpart of the tess-core fixture
+        // tests; the label the F3 block prints can never drift from the
+        // section the browse grid sorts under.
+        let app = tess_core::App::new(tess_tilings::registry(), 60.0);
+        let ids: Vec<&'static str> = app.registry().iter().map(|t| t.id()).collect();
+        let islamic: Vec<&'static str> = ids
+            .iter()
+            .copied()
+            .filter(|id| tess_tilings::classification(id).families.contains(&"Islamic"))
+            .collect();
+        assert_eq!(islamic.len(), 75, "expected 75 islamic-family tilings");
+
+        // Full-family partition over the live browse model: every
+        // Islamic-family card, wherever its primary tab is (the 9
+        // off-tab members sit under Quasiperiodic / Nonperiodic /
+        // Experimental — the two spaced cards ah-oct-sp-* are
+        // Experimental-primary since the CARD-11 landing, pending user
+        // evaluation).
+        let tabs = shared_tabs();
+        let islamic_cards: Vec<&tess_core::CardMeta> = tabs
+            .iter()
+            .flat_map(|t| t.cards.iter())
+            .filter(|c| c.class.families.contains(&"Islamic"))
+            .collect();
+        assert_eq!(islamic_cards.len(), 75, "the browse model carries all 75 islamic cards");
+        let mut browse_ids: Vec<&'static str> = islamic_cards.iter().map(|c| c.id).collect();
+        let mut sorted_live = islamic.clone();
+        sorted_live.sort_unstable();
+        browse_ids.sort_unstable();
+        assert_eq!(
+            browse_ids, sorted_live,
+            "browse-model islamic ids == live-registry islamic ids"
+        );
+        let mut counts: std::collections::BTreeMap<&'static str, usize> = std::collections::BTreeMap::new();
+        for c in &islamic_cards {
+            *counts.entry(tess_core::browse::islamic_section_key(c)).or_insert(0) += 1;
+        }
+        assert_eq!(counts.get("§1 — Classic compositions"), Some(&8), "§1 must hold 8 ids");
+        assert_eq!(counts.get("§2 — Girih tiles"), Some(&8), "§2 must hold 8 ids");
+        assert_eq!(counts.get("§3 — Hankin constructions"), Some(&50), "§3 must hold 50 ids");
+        assert_eq!(counts.get("§4 — Najm templates"), Some(&5), "§4 must hold 5 ids");
+        assert_eq!(counts.get("Andritz σ-frame walks"), Some(&4), "Andritz must hold 4 ids");
+        assert_eq!(counts.values().sum::<usize>(), 75, "full family partitions to 75");
+
+        // On-tab partition over the Islamic tab alone: the 10 off-tab
+        // family members (incl. rosette-transform-penrose, the two
+        // spaced cards ah-oct-sp-*, primary Experimental since the M254
+        // re-home / CARD-11 landing, and this finite zellij patch,
+        // primary Nonperiodic) drop out, and the Andritz section
+        // has no on-tab member.
+        let isl = tabs
+            .iter()
+            .find(|t| t.category == tess_core::TilingCategory::Islamic)
+            .expect("Islamic tab exists");
+        assert_eq!(isl.cards.len(), 65, "the Islamic tab holds the 65 primary-Islamic cards");
+        let mut on_counts: std::collections::BTreeMap<&'static str, usize> = std::collections::BTreeMap::new();
+        for c in &isl.cards {
+            *on_counts.entry(tess_core::section_key(tess_core::TilingCategory::Islamic, c)).or_insert(0) += 1;
+        }
+        assert_eq!(on_counts.get("§1 — Classic compositions"), Some(&6), "on-tab §1");
+        assert_eq!(on_counts.get("§2 — Girih tiles"), Some(&6), "on-tab §2");
+        assert_eq!(on_counts.get("§3 — Hankin constructions"), Some(&48), "on-tab §3");
+        assert_eq!(on_counts.get("§4 — Najm templates"), Some(&5), "on-tab §4");
+        assert_eq!(on_counts.len(), 4, "on-tab has exactly four sections (Andritz is off-tab only)");
+        assert_eq!(on_counts.values().sum::<usize>(), 65, "on-tab partitions to 65");
+    }
+
+    // ---- E13: citations move to the detail view -------------------------
+    //
+    // The per-tiling citation (source/year) is the one schema segment
+    // the card no longer paints: it lives in the detail view's PART 2
+    // source line (and the Islamic F3 block). The card-side mechanism is
+    // a post-filter on the composed summary — tess-core is untouched.
+
+    /// One headless egui pass of the card grid for an already-configured
+    /// `gui` (the `headless_grid_at` helper builds its own `GuiApp`;
+    /// this one takes a caller-configured one, so an E13 pin can switch
+    /// tabs/selection before the pass).
+    fn card_grid_pass(
+        gui: &mut super::GuiApp,
+        screen: egui::Rect,
+    ) -> egui::FullOutput {
+        let ctx = egui::Context::default();
+        let mut out = egui::FullOutput::default();
+        for _ in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            out = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::ScrollArea::vertical().id_salt("browser").show(ui, |ui| {
+                        gui.draw_card_grid(ctx, ui);
+                    });
+                });
+            });
+        }
+        out
+    }
+
+    #[test]
+    fn citation_segment_builds_source_and_year_pair() {
+        let mut card = card_fix("demo", tess_core::TilingCategory::Aperiodic, None, None);
+        card.class = tess_core::TilingClass {
+            source: Some("Lu & Steinhardt"),
+            year: Some("2007"),
+            ..tess_core::TilingClass::EMPTY
+        };
+        assert_eq!(
+            super::citation_segment(&card).as_deref(),
+            Some("Lu & Steinhardt 2007"),
+            "source+year must compose as one segment"
+        );
+    }
+
+    #[test]
+    fn citation_segment_source_only_year_only_and_absent() {
+        let mut card = card_fix("demo", tess_core::TilingCategory::Aperiodic, None, None);
+        card.class = tess_core::TilingClass {
+            source: Some("Reinhardt"),
+            ..tess_core::TilingClass::EMPTY
+        };
+        assert_eq!(
+            super::citation_segment(&card).as_deref(),
+            Some("Reinhardt"),
+            "source-only must compose as the bare source"
+        );
+        card.class = tess_core::TilingClass {
+            year: Some("1987"),
+            ..tess_core::TilingClass::EMPTY
+        };
+        assert_eq!(
+            super::citation_segment(&card).as_deref(),
+            Some("1987"),
+            "year-only must compose as the bare year"
+        );
+        card.class = tess_core::TilingClass::EMPTY;
+        assert_eq!(
+            super::citation_segment(&card),
+            None,
+            "no citation declared at all -> no segment"
+        );
+    }
+
+    #[test]
+    fn citation_segment_blank_source_is_none() {
+        let mut card = card_fix("demo", tess_core::TilingCategory::Aperiodic, None, None);
+        card.class = tess_core::TilingClass {
+            source: Some("   "),
+            ..tess_core::TilingClass::EMPTY
+        };
+        assert_eq!(
+            super::citation_segment(&card),
+            None,
+            "a blank source trims to Nothing and must not paint a segment"
+        );
+    }
+
+    #[test]
+    fn citation_segment_skipped_when_name_echoes_the_citation() {
+        // The skip rule (mirroring summary_line's push): a card whose
+        // name already echoes the citation must not paint a segment.
+        let mut card = card_fix(
+            "lu-steinhardt-2007",
+            tess_core::TilingCategory::Aperiodic,
+            None,
+            None,
+        );
+        card.name = "Lu & Steinhardt 2007";
+        card.class = tess_core::TilingClass {
+            source: Some("Lu & Steinhardt"),
+            year: Some("2007"),
+            ..tess_core::TilingClass::EMPTY
+        };
+        assert_eq!(
+            super::citation_segment(&card),
+            None,
+            "the name already echoes the citation; no segment is passed"
+        );
+    }
+
+    #[test]
+    fn strip_citation_drops_only_the_citation_segment() {
+        let s = "substitution · φ · 2 prototiles · Lu & Steinhardt 2007 · self-dual";
+        assert_eq!(
+            super::strip_citation(s, Some("Lu & Steinhardt 2007")),
+            "substitution · φ · 2 prototiles · self-dual",
+            "the citation segment must be dropped; every other segment survives"
+        );
+        // No citation -> untouched.
+        assert_eq!(super::strip_citation(s, None), s);
+        // The citation is the only segment -> empty string (the caller
+        // falls back to the description fragment).
+        assert_eq!(super::strip_citation("Lu & Steinhardt 2007", Some("Lu & Steinhardt 2007")), "");
+    }
+
+    #[test]
+    fn card_summary_strips_the_citation_and_keeps_the_other_segments() {
+        let mut card = card_fix("demo", tess_core::TilingCategory::Aperiodic, None, None);
+        card.class = tess_core::TilingClass {
+            method: Some("substitution"),
+            inflation: Some("φ"),
+            prototiles: Some(2),
+            source: Some("Lu & Steinhardt"),
+            year: Some("2007"),
+            ..tess_core::TilingClass::EMPTY
+        };
+        // The real summary, composed by tess-core (untouched by this job).
+        let (_sym, summary) = tess_core::browse::attr_lines(&card);
+        assert!(
+            summary.contains("Lu & Steinhardt 2007"),
+            "the composed summary must contain the citation: {summary:?}"
+        );
+        let stripped = super::strip_citation(&summary, super::citation_segment(&card).as_deref());
+        assert!(
+            !stripped.contains("Lu & Steinhardt"),
+            "the citation must be dropped from the card summary: {stripped:?}"
+        );
+        assert!(stripped.contains("substitution"), "method segment survives: {stripped:?}");
+        assert!(stripped.contains("φ"), "inflation segment survives: {stripped:?}");
+        assert!(stripped.contains("2 prototiles"), "prototiles segment survives: {stripped:?}");
+    }
+
+    #[test]
+    fn card_grid_paints_no_citation_but_keeps_the_other_segments() {
+        // girih-decagon-patch is the one islamic card that declares a
+        // source/year pair; its grid card must paint no citation, while
+        // the method/inflation/prototiles/tile-set segments survive.
+        let mut gui = super::GuiApp::new();
+        let tab_idx = gui
+            .tabs
+            .iter()
+            .position(|t| t.cards.iter().any(|c| c.id == "girih-decagon-patch"))
+            .expect("girih-decagon-patch card in some tab");
+        gui.active_tab = tab_idx;
+        gui.select_id_synced("girih-decagon-patch");
+        gui.tab_selected[tab_idx] = Some("girih-decagon-patch".to_string());
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0));
+        let out = card_grid_pass(&mut gui, screen);
+        let text = painted_text(&out.shapes).join("\n");
+        assert!(
+            !text.contains("Lu & Steinhardt"),
+            "card grid must not paint the citation: {text:?}"
+        );
+        assert!(!text.contains("2007"), "card grid must not paint the year: {text:?}");
+        assert!(
+            text.contains("Darb-i Imam substitution"),
+            "method segment must survive on the card: {text:?}"
+        );
+        assert!(
+            text.contains("3 prototiles"),
+            "prototiles segment must survive on the card: {text:?}"
+        );
+        // The detail view still owns the citation.
+        let screen = detail_screen();
+        let detail = detail_view_text(&mut gui, screen);
+        assert!(
+            detail.contains("source: Lu & Steinhardt (2007)"),
+            "detail view must still paint the source line: {detail:?}"
+        );
+    }
+
+    // -----------------------------------------------------------------
+    // G4+G5 — the Browse keyboard model, and G2a — the user-specified
+    // viewport center. Headless key injection: one `ctx.run` per
+    // frame, events ride `RawInput::events` (egui empties them after
+    // the run's first internal pass, so each injected key fires
+    // exactly once). The guard-swallowed branch gets the two-pass
+    // treatment: pass 1 establishes focus, pass 2 injects the keys
+    // and asserts nothing moved.
+    // -----------------------------------------------------------------
+
+    /// A `pressed: true` key event (egui 0.29 `Event::Key` shape).
+    fn key_ev(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }
+    }
+
+    /// One real headless frame of whichever mode `gui` is in (the
+    /// same dispatch `update()` performs), with injected events.
+    fn kbd_pass(
+        gui: &mut super::GuiApp,
+        ectx: &egui::Context,
+        screen: egui::Rect,
+        events: Vec<egui::Event>,
+    ) {
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            events,
+            ..Default::default()
+        };
+        let _ = ectx.run(input, |ectx| match gui.mode {
+            super::GuiMode::Browse => gui.draw_browse(ectx),
+            super::GuiMode::Render => gui.draw_render(ectx),
+        });
+    }
+
+    /// Park the cursor (selection) at filtered index `i` of the active
+    /// tab, exactly the way the walk leaves it, and run one warm pass
+    /// so `card_grid_cols` is the real grid's column count (0 before
+    /// the first grid pass; the walk's `max(1)` fallback is a cold-
+    /// startup detail no user hits).
+    fn park_cursor(gui: &mut super::GuiApp, ectx: &egui::Context, screen: egui::Rect, i: usize) {
+        let ids = gui.browse_filtered_ids();
+        gui.select_id_synced(ids[i]);
+        gui.tab_selected[gui.active_tab] = Some(ids[i].to_string());
+        kbd_pass(gui, ectx, screen, Vec::new());
+    }
+
+    /// The G2a parse: the CLI `--center` shape (split on the first
+    /// comma, both components finite `f64`) plus GUI trimming. Rejects
+    /// everything the CLI's `split_once(',')` + `finite()` rejects —
+    /// including `inf`/`NaN`, which parse but are not finite.
+    #[test]
+    fn parse_center_input_accepts_cli_shape_and_rejects_junk() {
+        assert_eq!(super::parse_center_input("3.5,-2.25"), Some((3.5, -2.25)));
+        // GUI-only refinement: a text box collects spaces argv never sees.
+        assert_eq!(super::parse_center_input(" -0.5 , 4 "), Some((-0.5, 4.0)));
+        assert_eq!(super::parse_center_input("0,0"), Some((0.0, 0.0)));
+        assert_eq!(super::parse_center_input("3.5"), None, "no comma");
+        assert_eq!(super::parse_center_input("1,2,3"), None, "second component not a number");
+        assert_eq!(super::parse_center_input("a,b"), None);
+        assert_eq!(super::parse_center_input(""), None);
+        assert_eq!(super::parse_center_input("inf,0"), None, "inf parses but is not finite (the CLI finite() check)");
+        assert_eq!(super::parse_center_input("0,nan"), None);
+    }
+
+    /// Guard branch A (no widget owns the keyboard): arrows and the
+    /// lowercase vim keys walk the FILTERED grid, and the walk moves
+    /// the selection itself — so `tab_selected` memory follows by
+    /// construction (the cursor/`tab_selected` drift constraint is
+    /// satisfied structurally, not by a sync call). `h` walks left
+    /// only WITHOUT Shift (egui keys carry no case; Shift+H stays the
+    /// About toggle handled in `update()`).
+    #[test]
+    fn browse_walk_keys_move_selection_and_tab_memory() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0));
+        let mut gui = fresh_gui();
+        let ids = gui.browse_filtered_ids();
+        assert!(ids.len() > 3, "tab 0 needs a walkable grid");
+        park_cursor(&mut gui, &ectx, screen, 0);
+        let cols = gui.card_grid_cols;
+        assert!(cols >= 1, "a real grid pass must record the column count");
+
+        // Right / left along the row.
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
+        assert_eq!(gui.app.selected_id(), ids[1], "ArrowRight steps one card");
+        assert_eq!(gui.tab_selected[0].as_deref(), Some(ids[1]), "tab memory moves with the cursor");
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::L, egui::Modifiers::NONE)]);
+        assert_eq!(gui.app.selected_id(), ids[2], "l steps right (TUI vim key)");
+
+        // Lowercase h steps left; Shift+H must NOT (it belongs to the
+        // About panel — the deliberate case split over the TUI).
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::H, egui::Modifiers::NONE)]);
+        assert_eq!(gui.app.selected_id(), ids[1], "plain h steps left");
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::H, egui::Modifiers::SHIFT)]);
+        assert_eq!(gui.app.selected_id(), ids[1], "Shift+H must not walk (About panel territory)");
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
+        assert_eq!(gui.app.selected_id(), ids[0], "ArrowLeft steps back");
+
+        // Row stepping uses the real recorded column count; k returns.
+        let row = cols % ids.len();
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowDown, egui::Modifiers::NONE)]);
+        assert_eq!(gui.app.selected_id(), ids[row], "ArrowDown steps one row (cols recorded by the grid pass)");
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::K, egui::Modifiers::NONE)]);
+        assert_eq!(gui.app.selected_id(), ids[0], "k steps back up one row");
+
+        // Wrapping both ways (walk_index's rem_euclid, the TUI ceiling
+        // semantics): left from 0 lands on the last card, right from
+        // there returns.
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
+        assert_eq!(gui.app.selected_id(), ids[ids.len() - 1], "walking left at 0 wraps to the last card");
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
+        assert_eq!(gui.app.selected_id(), ids[0], "walking right at the end wraps to the first");
+    }
+
+    /// G4: `Enter` opens the cursor's card through the EXACT click
+    /// path (`select_card`) — selection + tab memory + Render mode +
+    /// re-expanded params, the TUI's `open_render` mirror. `Space`
+    /// opens identically.
+    #[test]
+    fn browse_enter_and_space_open_the_cursor_card_like_a_click() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0));
+        let mut gui = fresh_gui();
+        let ids = gui.browse_filtered_ids();
+        park_cursor(&mut gui, &ectx, screen, 1);
+
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Enter, egui::Modifiers::NONE)]);
+        assert_eq!(gui.mode, super::GuiMode::Render, "Enter opens the cursor card");
+        assert_eq!(gui.app.selected_id(), ids[1], "Enter opens the cursor, not the neighbor");
+        assert_eq!(gui.tab_selected[gui.active_tab].as_deref(), Some(ids[1]));
+        assert!(gui.params_open, "opening re-expands the params panel, like a click");
+
+        // Back to Browse (Escape, no focus), move, open with Space.
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Escape, egui::Modifiers::NONE)]);
+        assert_eq!(gui.mode, super::GuiMode::Browse);
+        park_cursor(&mut gui, &ectx, screen, 3);
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Space, egui::Modifiers::NONE)]);
+        assert_eq!(gui.mode, super::GuiMode::Render, "Space opens like Enter");
+        assert_eq!(gui.app.selected_id(), ids[3]);
+    }
+
+    /// G5: `1`–`9`/`0` jump tabs (the TUI's Browse digits: `'1'..='9'`
+    /// → index − 1, `'0'` → 9; no tab past the tenth keeps a digit and
+    /// no digit reaches past `tabs.len()`). The jumped tab restores its
+    /// remembered card — `select_tab`, the click path — and the cursor
+    /// (derived from the selection) is inside the new tab.
+    #[test]
+    fn browse_digit_keys_jump_tabs_within_bounds() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0));
+        let mut gui = fresh_gui();
+        assert_eq!(
+            super::BROWSE_TAB_KEYS.len(),
+            10,
+            "digits 1-9/0: ten keys, twelve tabs"
+        );
+        kbd_pass(&mut gui, &ectx, screen, Vec::new());
+
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Num3, egui::Modifiers::NONE)]);
+        assert_eq!(gui.active_tab, 2, "Num3 selects the third tab");
+        assert!(
+            gui.tabs[2].card_index_of(gui.app.selected_id()).is_some(),
+            "the jumped tab's selection must live in it"
+        );
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Num0, egui::Modifiers::NONE)]);
+        assert_eq!(gui.active_tab, 9, "Num0 selects the tenth tab (the TUI's rule)");
+        // Remembered-card restore rides along: visit 4 with a cursor,
+        // leave, come back.
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Num5, egui::Modifiers::NONE)]);
+        let ids4 = gui.browse_filtered_ids();
+        gui.select_id_synced(ids4[1]);
+        gui.tab_selected[4] = Some(ids4[1].to_string());
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Num2, egui::Modifiers::NONE)]);
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Num5, egui::Modifiers::NONE)]);
+        assert_eq!(gui.app.selected_id(), ids4[1], "the tab's remembered card comes back");
+    }
+
+    /// G5 + guard branch B: `/` focuses the search field (through
+    /// `request_focus` on its explicit id), and while the field owns
+    /// the keyboard the whole walk/open/digit set is SWALLOWED — the
+    /// exact `+`/`−` guard — while typed characters still land in the
+    /// field (the failure mode this guards: typing `j`, digits, or
+    /// `/` into a search would silently move the cursor or switch tabs).
+    #[test]
+    fn browse_slash_focuses_search_and_focused_field_swallows_the_keys() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0));
+        let mut gui = fresh_gui();
+        let ids = gui.browse_filtered_ids();
+        park_cursor(&mut gui, &ectx, screen, 0);
+        assert_eq!(ectx.memory(|m| m.focused()), None);
+
+        // Guard branch A: `/` presses focus the search field.
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Slash, egui::Modifiers::NONE)]);
+        assert_eq!(
+            ectx.memory(|m| m.focused()),
+            Some(super::browse_search_id()),
+            "/ must focus the search field via its explicit id"
+        );
+        ectx.memory_mut(|m| m.surrender_focus(super::browse_search_id()));
+        kbd_pass(&mut gui, &ectx, screen, Vec::new());
+
+        // The real backend pairs the Slash press with `Text("/")` in
+        // the same frame, and a TextEdit processes text on the frame
+        // it gains focus — `/` must not open the field already
+        // filtered on "/". browse_keys drops the paired character.
+        kbd_pass(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![
+                key_ev(egui::Key::Slash, egui::Modifiers::NONE),
+                egui::Event::Text("/".to_string()),
+            ],
+        );
+        assert_eq!(
+            ectx.memory(|m| m.focused()),
+            Some(super::browse_search_id()),
+            "the paired-text Slash must also focus the field"
+        );
+        assert_eq!(gui.search, "", "the paired '/' character must not reach the field");
+
+        // Guard branch B: the full walk/open/digit barrage arrives
+        // while the field is focused — nothing may move. The
+        // `Text("z")` rides FIRST: egui's own TextEdit stops its
+        // event loop at Enter (singleline surrenders focus there),
+        // so a text char queued after Enter would never land — the
+        // real keyboard pairs text with its key the same frame.
+        kbd_pass(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![
+                key_ev(egui::Key::ArrowDown, egui::Modifiers::NONE),
+                key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE),
+                key_ev(egui::Key::Num3, egui::Modifiers::NONE),
+                egui::Event::Text("z".to_string()),
+                key_ev(egui::Key::Enter, egui::Modifiers::NONE),
+            ],
+        );
+        assert_eq!(gui.app.selected_id(), ids[0], "arrows must not move the cursor while the field is focused");
+        assert_eq!(gui.active_tab, 0, "digits must not jump tabs while the field is focused");
+        assert_eq!(gui.mode, super::GuiMode::Browse, "Enter must not open while the field is focused");
+        assert_eq!(gui.search, "z", "the typed character must land in the field");
+        // Search now reads "z" — a filtered grid. The cursor derives
+        // through the FILTERED list: on an all-filtered-out tab it is
+        // None (no panic, no drift into filtered-out cards); on a tab
+        // with matches it is a valid index into what is visible.
+        let filtered = gui.browse_filtered_ids();
+        let cur = gui.browse_cursor_index();
+        if filtered.is_empty() {
+            assert_eq!(cur, None, "an all-filtered-out tab has no cursor");
+        } else {
+            let cur = cur.expect("a non-empty filtered list has a cursor");
+            assert!(cur < filtered.len(), "the cursor must index the filtered list");
+        }
+    }
+
+    /// G2a + guard: the center field is a TextEdit whose focus-lock
+    /// filter claims Left/Right (egui's `set_focus_lock_filter`), but
+    /// egui does NOT consume the events — so the render view's arrow
+    /// walk must sit behind the keyboard guard or it would change
+    /// tilings mid-edit. Escape is never swallowed: egui surrenders
+    /// the focus in `begin_pass` (memory/mod.rs), before the frame
+    /// runs, so the Escape press that ends the edit also exits
+    /// Render here. After the field lets go, the arrows walk again
+    /// (positive control).
+    #[test]
+    fn render_walk_keys_swallowed_while_center_field_focused() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let mut gui = fresh_gui();
+        gui.mode = super::GuiMode::Render;
+        let before = gui.app.selected_id().to_string();
+        kbd_pass(&mut gui, &ectx, screen, Vec::new());
+
+        // Focus the field and let one pass draw it focused — that is
+        // what installs the arrow filter (a real click does the same).
+        ectx.memory_mut(|m| m.request_focus(super::center_input_id()));
+        kbd_pass(&mut gui, &ectx, screen, Vec::new());
+        assert!(ectx.wants_keyboard_input(), "the center field owns the keyboard");
+
+        kbd_pass(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![
+                key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE),
+                key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE),
+            ],
+        );
+        assert_eq!(gui.app.selected_id(), before, "Left/Right must not walk tilings mid-edit");
+        assert_eq!(gui.mode, super::GuiMode::Render, "the field keeps focus on arrows");
+
+        // Escape: egui surrenders the focus in begin_pass; with the
+        // keyboard free again the same press exits Render (Escape is
+        // never swallowed).
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Escape, egui::Modifiers::NONE)]);
+        assert_eq!(ectx.memory(|m| m.focused()), None, "Escape surrenders the field's focus");
+        assert_eq!(gui.mode, super::GuiMode::Browse, "the Escape that leaves the edit also exits Render");
+
+        // Positive control: back in Render with no focus, Left walks.
+        gui.mode = super::GuiMode::Render;
+        kbd_pass(&mut gui, &ectx, screen, Vec::new());
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
+        assert_ne!(gui.app.selected_id(), before, "Left walks once the field is gone");
+    }
+
+    /// G2a apply, `set` button path: a real headless click on the
+    /// recorded button rect writes `viewport.center` EXACTLY (binary-
+    /// exact inputs), regenerates the canvas cache (the center is in
+    /// the RenderKey), and touches nothing else — zoom, selection and
+    /// tab memory all survive (the M220 invariant: this is a pan-
+    /// shaped write, never a `select_id`/`reset_view`/hook re-seed).
+    /// A malformed field is a silent no-op.
+    #[test]
+    fn center_set_button_click_writes_center_and_regens() {
+        let ectx = egui::Context::default();
+        // A toolbar-wide window: the render bar's right-to-left cluster
+        // overruns leftward into the name-label slack on narrow windows
+        // (its existing quirk), so the click test runs at a width where
+        // every control has clear space, like the default 1024×640 app.
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0));
+        let mut gui = fresh_gui();
+        gui.mode = super::GuiMode::Render;
+        gui.center_input = "3.5,-2.25".to_string();
+        kbd_pass(&mut gui, &ectx, screen, Vec::new());
+        let base = gui.render_cache_misses;
+        assert!(base >= 1, "the first render pass generates");
+        let rect = gui.center_set_rect.expect("the render bar must record the set button rect");
+
+        let c = rect.center();
+        kbd_pass(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![
+                egui::Event::PointerMoved(c),
+                egui::Event::PointerButton {
+                    pos: c,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                egui::Event::PointerButton {
+                    pos: c,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        assert_eq!(gui.app.viewport.center, tess_core::Vec2::new(3.5, -2.25), "the set click writes the center exactly");
+        assert_eq!(gui.render_cache_misses, base + 1, "the center enters the RenderKey: the canvas regenerates exactly once (the one-to-one cache trigger, not first-frame layout settling)");
+
+        // The write is pan-shaped: zoom, selection and memory survive
+        // (M220: only App::new and ⟲ reset re-seed; select_id never
+        // touches the camera).
+        let zoom = gui.app.viewport.zoom;
+        let selected = gui.app.selected_id().to_string();
+        assert!(zoom > 0.0);
+        gui.center_input = "0,0".to_string();
+        kbd_pass(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![
+                egui::Event::PointerMoved(c),
+                egui::Event::PointerButton {
+                    pos: c,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                egui::Event::PointerButton {
+                    pos: c,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        assert_eq!(gui.app.viewport.center, tess_core::Vec2::new(0.0, 0.0));
+        assert_eq!(gui.app.viewport.zoom, zoom, "setting the center never rescales");
+        assert_eq!(gui.app.selected_id(), selected, "setting the center never re-selects (no M220 re-seed)");
+
+        // Malformed input: the user's framing survives a typo.
+        gui.center_input = "3.5".to_string();
+        let misses_before = gui.render_cache_misses;
+        kbd_pass(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![
+                egui::Event::PointerMoved(c),
+                egui::Event::PointerButton {
+                    pos: c,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                egui::Event::PointerButton {
+                    pos: c,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        assert_eq!(gui.app.viewport.center, tess_core::Vec2::new(0.0, 0.0), "a malformed field must not move the center");
+        assert_eq!(gui.render_cache_misses, misses_before, "a no-op must not regenerate");
+    }
+
+    /// G2a apply, Enter path: Enter in the focused center field
+    /// commits identically (TextEdit surrenders focus and egui does
+    /// NOT consume the Enter event — lost_focus + key_pressed is the
+    /// documented pairing), and focus release hands the keys back to
+    /// the walk on the next press.
+    #[test]
+    fn center_field_enter_commits_and_hands_keys_back() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let mut gui = fresh_gui();
+        gui.mode = super::GuiMode::Render;
+        gui.center_input = "-12.75,0.5".to_string();
+        kbd_pass(&mut gui, &ectx, screen, Vec::new());
+        let base = gui.render_cache_misses;
+        assert!(base >= 1, "the first render pass generates");
+
+        ectx.memory_mut(|m| m.request_focus(super::center_input_id()));
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Enter, egui::Modifiers::NONE)]);
+        assert_eq!(gui.app.viewport.center, tess_core::Vec2::new(-12.75, 0.5), "Enter in the field applies exactly like the set button");
+        assert_eq!(gui.render_cache_misses, base + 1, "and regenerates exactly once (center is in the RenderKey)");
+        assert_eq!(ectx.memory(|m| m.focused()), None, "Enter surrenders the field's focus");
+
+        // Keys handed back: Left walks now.
+        let before = gui.app.selected_id().to_string();
+        kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowLeft, egui::Modifiers::NONE)]);
+        assert_ne!(gui.app.selected_id(), before, "after Enter commits, the walk keys work again");
+    }
+
+    // ---- EXPERIMENTAL pane (the curated-surface port) ----
+
+    /// One real headless frame of whichever mode `gui` is in (the exact
+    /// `kbd_pass` dispatch — so `draw_browse` routes into the pane when
+    /// `exp_tab`), returning the pass's `FullOutput` so text assertions
+    /// can read the painted galleys.
+    fn pane_out(
+        gui: &mut super::GuiApp,
+        ectx: &egui::Context,
+        screen: egui::Rect,
+        events: Vec<egui::Event>,
+    ) -> egui::FullOutput {
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            events,
+            ..Default::default()
+        };
+        ectx.run(input, |ectx| match gui.mode {
+            super::GuiMode::Browse => gui.draw_browse(ectx),
+            super::GuiMode::Render => gui.draw_render(ectx),
+        })
+    }
+
+    /// The painted galleys of a pass, joined for `contains` assertions.
+    fn text_of(out: &egui::FullOutput) -> String {
+        painted_text(&out.shapes).join("\n")
+    }
+
+    /// The rect of the first painted galley containing `needle`
+    /// (panics when absent — the caller asserts existence by
+    /// `text_of().contains` first when it wants a nicer message).
+    fn painted_rect_containing(out: &egui::FullOutput, needle: &str) -> egui::Rect {
+        painted_text_rects(&out.shapes)
+            .into_iter()
+            .zip(painted_text(&out.shapes))
+            .find(|(_, t)| t.contains(needle))
+            .map(|(r, _)| r)
+            .unwrap_or_else(|| panic!("no painted galley contains {needle:?}"))
+    }
+
+    /// The headless click recipe (hover + press + release at `pos`, the
+    /// `preview_row_pass` precedent: the three events land in one pass
+    /// and `clicked()` fires).
+    fn click_at(pos: egui::Pos2) -> Vec<egui::Event> {
+        vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]
+    }
+
+    /// The band carries BOTH names side by side (ODM-4): the trailing
+    /// yellow `EXPERIMENTAL PANE (N)` pill with N = the entry table's
+    /// size, and the registry's own `Experimental` card tab — and the
+    /// pill's count is never search-scoped. The pill's hover tooltip
+    /// names the surface ("curated postings — not a registry
+    /// category"). Clicking the pill opens the pane and the next pass
+    /// paints the entry list.
+    #[test]
+    fn experimental_band_pill_coexists_with_registry_tab_and_click_opens_pane() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+        assert!(!gui.exp_tab);
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        let texts = painted_text(&out.shapes);
+        let entries = tess_core::experimental::entries();
+        let pane_needle = format!("EXPERIMENTAL PANE ({})", entries.len());
+        let reg_tab = tess_core::TilingCategory::Experimental;
+        let reg = gui
+            .tabs
+            .iter()
+            .find(|t| t.category == reg_tab)
+            .expect("registry keeps an Experimental tab");
+        let reg_needle = format!("{} ({})", reg_tab, reg.card_count());
+        assert!(
+            texts.iter().any(|t| t == &pane_needle),
+            "trailing EXPERIMENTAL PANE pill missing from the band: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|t| t == &reg_needle),
+            "the registry's Experimental card tab must keep its own pill: {texts:?}"
+        );
+        // Search never scopes the pane (trap 5): with a registry filter
+        // that matches nothing, the pill still reports the full table.
+        gui.search = "zzz-no-such-card".to_string();
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        assert!(
+            painted_text(&out.shapes)
+                .iter()
+                .any(|t| t == &pane_needle),
+            "the pane label is the table count, never a search-match count"
+        );
+        gui.search.clear();
+        // The pill's tooltip (pane render fix): hover over the pill and
+        // the cue text paints — the surface distinction is stated, not
+        // implied by color alone.
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        let pill_r = painted_rect_containing(&out, &pane_needle);
+        let hover = vec![egui::Event::PointerMoved(pill_r.center())];
+        let _ = pane_out(&mut gui, &ectx, screen, hover.clone());
+        let out = pane_out(&mut gui, &ectx, screen, hover);
+        assert!(
+            text_of(&out).contains("curated postings — not a registry category"),
+            "the pane pill must tooltip its surface distinction"
+        );
+        // Click the pill → the pane opens; the next pass paints the
+        // entry list, not the registry grid.
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        let r = painted_rect_containing(&out, &pane_needle);
+        pane_out(&mut gui, &ectx, screen, click_at(r.center()));
+        assert!(gui.exp_tab, "the pill click opens the pane");
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        assert!(
+            text_of(&out).contains(entries[0].id),
+            "the opened pane must list the curated entries"
+        );
+    }
+
+    /// A registry pill click leaves the pane and restores that tab's
+    /// selection memory: even when the index is UNCHANGED (the
+    /// `select_tab` early-return would strand the pane's base-tiling
+    /// selection in another tab's domain), the grid lands back on the
+    /// tab's remembered card.
+    #[test]
+    fn registry_pill_click_leaves_pane_and_restores_tab_memory() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+        let uni = gui
+            .tabs
+            .iter()
+            .position(|t| t.category == tess_core::TilingCategory::Uniform)
+            .unwrap();
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        let uni_label = format!(
+            "{} ({})",
+            tess_core::TilingCategory::Uniform,
+            gui.tabs[uni].card_count()
+        );
+        let r = painted_rect_containing(&out, &uni_label);
+        let p = r.center();
+        gui.exp_tab = true;
+        pane_out(&mut gui, &ectx, screen, Vec::new());
+        // Same-index click while in the pane: leave + force-restore.
+        pane_out(&mut gui, &ectx, screen, click_at(p));
+        assert!(!gui.exp_tab, "a registry pill click leaves the pane");
+        assert_eq!(gui.active_tab, uni);
+        assert!(gui
+            .tabs
+            .iter()
+            .any(|t| t.cards.iter().any(|c| c.id == gui.app.selected_id())),
+            "the selection must be a registered card again");
+        assert_eq!(
+            gui.tab_selected[uni].as_deref(),
+            Some(gui.app.selected_id()),
+            "the tab's memory and the selection are in lockstep"
+        );
+    }
+
+    /// The pane lists every curated entry (`[EXP]`-marked, cursor
+    /// arrow on the selected row) and the detail card carries the
+    /// honest full surface: title, id, status, base tiling, the
+    /// monospace export command, provenance, the ORIGIN line, the note
+    /// and the per-entry caption split (the pane render fix: what the
+    /// canvas carries, what stays export-only). The lazy preview
+    /// rasterizes at the pane's OWN cache-key size. Digits are ignored
+    /// in the pane.
+    #[test]
+    fn experimental_pane_lists_and_details_entries() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+        gui.exp_tab = true;
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        let text = text_of(&out);
+        let entries = tess_core::experimental::entries();
+        for e in entries {
+            assert!(
+                text.contains(e.id) && text.contains(e.title),
+                "entry {} must be listed with its title",
+                e.id
+            );
+        }
+        assert!(text.contains("[EXP]"), "entries must be [EXP]-marked");
+        assert!(text.contains('▶'), "the cursor row must be marked");
+        let e = entries[0];
+        for needle in [
+            &format!("id: {}", e.id)[..],
+            &format!("status: {}", e.status)[..],
+            &format!("base tiling: {}", e.tiling)[..],
+            "provenance:",
+            "origin:",
+            "Kaplan",
+            "tess-tui export",
+            "--motif 22e",
+            // The per-entry caption split (the pane render fix): the
+            // motif-22e entry's canvas carries the motif layer, the
+            // delta-driven contact angle and the vertex-orbits
+            // overlay; nothing stays export-only on the GUI.
+            "canvas: + motif 22e, strapwork 60°, vertex-orbits",
+        ] {
+            assert!(
+                text.contains(needle),
+                "the detail card must carry {needle:?}: {text}"
+            );
+        }
+        // The lazy preview entered the shared cache under the PANE's
+        // own size — never a re-used card-grid texture.
+        assert!(
+            gui.card_textures.keys().any(|k| k.starts_with(&format!("{}|", e.tiling))
+                && k.ends_with(&format!(
+                    "|{}x{}",
+                    super::EXP_PREVIEW_W,
+                    super::EXP_PREVIEW_H
+                ))),
+            "the pane must rasterize its preview at its own key size: {:?}",
+            gui.card_textures.keys().collect::<Vec<_>>()
+        );
+        // Digits stay registry-only: the pane ignores tab jumps.
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Num1, egui::Modifiers::NONE)]);
+        assert_eq!(gui.exp_cursor, 0, "digits must not move the pane cursor");
+        // Down moves the cursor; the detail card follows.
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowDown, egui::Modifiers::NONE)]);
+        assert_eq!(gui.exp_cursor, 1);
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        assert!(
+            text_of(&out).contains(&format!("id: {}", entries[1].id)),
+            "the detail card must follow the cursor"
+        );
+    }
+
+    /// The pane's key model: arrows/`hjkl` wrap the cursor (through
+    /// both ends), `Enter` opens the entry into the full Render surface
+    /// with the yellow `[EXPERIMENTAL <id>]` marker, Left/Right walk
+    /// the ENTRY list, and Escape returns to Browse with the entry
+    /// identity dropped but `exp_tab` HELD — while a registry-opened
+    /// render was never in the pane.
+    #[test]
+    fn experimental_pane_enter_renders_walks_entries_esc_returns_to_pane() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+        gui.exp_tab = true;
+        pane_out(&mut gui, &ectx, screen, Vec::new());
+        let n = tess_core::experimental::entries().len();
+        // Wrap forward through the last entry.
+        gui.exp_cursor = n - 1;
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::J, egui::Modifiers::NONE)]);
+        assert_eq!(gui.exp_cursor, 0, "the entry cursor wraps forward");
+        // Wrap backward through the first entry.
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::K, egui::Modifiers::NONE)]);
+        assert_eq!(gui.exp_cursor, n - 1, "the entry cursor wraps backward");
+        // Open entry 0: Render mode, the selection is the base tiling,
+        // the render is pane-owned.
+        gui.exp_cursor = 0;
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Enter, egui::Modifiers::NONE)]);
+        assert_eq!(gui.mode, super::GuiMode::Render);
+        assert_eq!(gui.exp_render, Some(0));
+        assert_eq!(gui.app.selected_id(), tess_core::experimental::entries()[0].tiling);
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        assert!(
+            text_of(&out).contains(&format!(
+                "[EXPERIMENTAL {}]",
+                tess_core::experimental::entries()[0].id
+            )),
+            "the render bar must mark the pane-opened entry"
+        );
+        // Right walks the ENTRY list, not a registry tab.
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
+        assert_eq!(gui.exp_render, Some(1));
+        assert_eq!(gui.exp_cursor, 1, "the pane cursor follows the walk");
+        // Escape: Browse, entry identity dropped, the pane is held.
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Escape, egui::Modifiers::NONE)]);
+        assert_eq!(gui.mode, super::GuiMode::Browse);
+        assert_eq!(gui.exp_render, None);
+        assert!(gui.exp_tab, "a pane-opened render escapes back to the pane");
+        // The registry path: a registry-opened render must NOT land in
+        // the pane.
+        gui.exp_tab = false;
+        gui.select_card("penrose");
+        assert_eq!(gui.exp_render, None, "a registry render is never pane-owned");
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Escape, egui::Modifiers::NONE)]);
+        assert_eq!(gui.mode, super::GuiMode::Browse);
+        assert!(!gui.exp_tab, "the registry render's Escape returns to the grid");
+    }
+
+    /// `/` is the pane→browse bridge: it leaves the pane AND focuses
+    /// the search field, and the paired `/` Text never pre-types the
+    /// filter (the exact `browse_keys` behavior).
+    #[test]
+    fn pane_slash_leaves_pane_and_focuses_search() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+        gui.exp_tab = true;
+        pane_out(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![
+                key_ev(egui::Key::Slash, egui::Modifiers::NONE),
+                egui::Event::Text("/".to_string()),
+            ],
+        );
+        assert!(!gui.exp_tab, "`/` leaves the pane");
+        assert_eq!(
+            ectx.memory(|m| m.focused()),
+            Some(super::browse_search_id()),
+            "`/` focuses the search field"
+        );
+    }
+
+    /// ODM-1: Tab/BackTab walk the band domain — every registry pill
+    /// then the trailing pane, wrapping both ways (the TUI's
+    /// `switch_tab` parity) — from the registry grid and out of the
+    /// pane.
+    #[test]
+    fn tab_keys_wrap_through_the_experimental_pane() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+        pane_out(&mut gui, &ectx, screen, Vec::new());
+        // Pin the start: walk from the first registry pill.
+        gui.active_tab = 0;
+        // Forward: every registry tab then the pane, and the pane wraps
+        // back to tab 0.
+        for i in 0..gui.tabs.len() {
+            assert_eq!(gui.active_tab, i, "walking the pills in order (pos {i})");
+            assert!(!gui.exp_tab);
+            pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Tab, egui::Modifiers::NONE)]);
+        }
+        assert!(gui.exp_tab, "Tab past the last registry tab opens the pane");
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Tab, egui::Modifiers::NONE)]);
+        assert!(!gui.exp_tab, "Tab past the pane returns to the registry");
+        assert_eq!(gui.active_tab, 0);
+        // Backward: BackTab from tab 0 wraps into the pane; BackTab out
+        // lands on the last registry tab.
+        pane_out(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![key_ev(egui::Key::Tab, egui::Modifiers::SHIFT)],
+        );
+        assert!(gui.exp_tab, "BackTab from the first tab wraps into the pane");
+        pane_out(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![key_ev(egui::Key::Tab, egui::Modifiers::SHIFT)],
+        );
+        assert!(!gui.exp_tab);
+        assert_eq!(gui.active_tab, gui.tabs.len() - 1);
+    }
+
+    /// ODM-1 LIVE regression (F8 Phase A, 2026-12-01): the real
+    /// `eframe::App::update` paints the title bar BEFORE `draw_browse`,
+    /// and a focusable widget painted before the keyboard guard wedges
+    /// the band walk — on a Tab frame egui auto-focuses the first
+    /// focusable widget it draws (or native-cycles a held focus),
+    /// `wants_keyboard_input()` goes true, and `browse_keys` /
+    /// `pane_keys` (both behind the guard) never run, so Tab silently
+    /// does nothing. Every other Tab test passes headlessly because
+    /// `pane_out` draws no title bar; the live app's title-bar button
+    /// wedged every Tab press (recon 2026-12-01: 13 presses, zero
+    /// walk frames). This one paints the live ordering — a title bar
+    /// with a focusable button first, then the mode surface — and
+    /// asserts the walk still runs: from a clean state, on the second
+    /// press (the first frame may leave focus behind), and out of the
+    /// pane (whose `pane_keys` sits behind the same guard).
+    #[test]
+    fn tab_band_walk_survives_a_focusable_titlebar_widget() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+
+        // The live `update()` ordering: title bar first (with a
+        // focusable button — the wedge), then the mode surface.
+        fn pass_with_titlebar(
+            gui: &mut super::GuiApp,
+            ectx: &egui::Context,
+            screen: egui::Rect,
+            events: Vec<egui::Event>,
+        ) {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            let _ = ectx.run(input, |ectx| {
+                egui::TopBottomPanel::top("titlebar").show(ectx, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.heading("tessellix");
+                        let _ = ui.button("About"); // focusable by default — the wedge
+                    });
+                });
+                match gui.mode {
+                    super::GuiMode::Browse => gui.draw_browse(ectx),
+                    super::GuiMode::Render => gui.draw_render(ectx),
+                }
+            });
+        }
+
+        gui.active_tab = 0;
+        // Clean state: the first Tab must walk despite the focusable
+        // title-bar button (pre-fix: the button auto-focuses before the
+        // guard is evaluated and the walk is skipped for good).
+        pass_with_titlebar(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![key_ev(egui::Key::Tab, egui::Modifiers::NONE)],
+        );
+        assert_eq!(gui.active_tab, 1, "Tab walks the band from a clean state");
+        assert!(!gui.exp_tab);
+        // Second press: the first frame may have left focus behind; the
+        // next Tab frame has to release it and walk again.
+        pass_with_titlebar(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![key_ev(egui::Key::Tab, egui::Modifiers::NONE)],
+        );
+        assert_eq!(gui.active_tab, 2, "Tab walks on the next press too");
+
+        // Out of the pane: `pane_keys` sits behind the same guard, so
+        // the same wedge killed Tab there.
+        gui.exp_tab = true;
+        pass_with_titlebar(
+            &mut gui,
+            &ectx,
+            screen,
+            vec![key_ev(egui::Key::Tab, egui::Modifiers::NONE)],
+        );
+        assert!(!gui.exp_tab, "Tab out of the pane reaches the registry");
+        assert_eq!(gui.active_tab, 0, "wrapping past the pane lands on tab 0");
+    }
+
+    /// Coexistence in the walk path: rendering and walking curated
+    /// entries touches NO registry tab-selection memory — the pane
+    /// lives outside `tab_selected`'s indexing domain (the same rule
+    /// the TUI pins).
+    #[test]
+    fn pane_render_walk_never_touches_registry_tab_memory() {
+        let ectx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+        pane_out(&mut gui, &ectx, screen, Vec::new());
+        let before = gui.tab_selected.clone();
+        let at = gui.active_tab;
+        gui.exp_tab = true;
+        pane_out(&mut gui, &ectx, screen, Vec::new());
+        pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Enter, egui::Modifiers::NONE)]);
+        assert_eq!(gui.mode, super::GuiMode::Render);
+        // A full lap (one step per entry) wraps back to the first
+        // entry — walk semantics at any table size.
+        let n = tess_core::experimental::entries().len();
+        for _ in 0..n {
+            pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
+        }
+        assert_eq!(gui.exp_render, Some(0), "the walk stepped through the entry list");
+        assert_eq!(gui.exp_cursor, 0, "the pane cursor follows the walk");
+        assert_eq!(gui.active_tab, at, "the registry tab is untouched");
+        assert_eq!(gui.tab_selected, before, "per-tab memory is untouched");
+    }
+
+    /// §8.3.8 registry resolution (the GUI-side copy of the tess-tui
+    /// test): every curated entry's base `tiling` resolves in the GUI's
+    /// own registry — the pane previews and renders through
+    /// `registry().get(id)`, so an unresolvable id would panic the
+    /// detail card, not just mislabel it.
+    #[test]
+    fn every_pane_entry_tiling_resolves_in_the_registry() {
+        let gui = fresh_gui();
+        let entries = tess_core::experimental::entries();
+        assert!(!entries.is_empty(), "the pane boots with postings");
+        for e in entries {
+            assert!(
+                gui.app.registry().get(e.tiling).is_some(),
+                "pane entry {} must point at a registered tiling (got {})",
+                e.id,
+                e.tiling
+            );
+        }
+    }
+
+    /// The production registry swap (`new_lazy` → `poll_async_work`):
+    /// the one-card seed `App` is replaced by the worker's full registry
+    /// WITHOUT resetting the placeholder-frame user state (`App::new`
+    /// would reset viewport zoom/center, color mode, search and the
+    /// param cursor to defaults). Two cheap Archimedean cards stand in
+    /// for the loaded registry so the test never pays the eager build.
+    #[test]
+    fn lazy_registry_swap_carries_the_placeholder_frame_state() {
+        let mut gui = super::GuiApp::new_unloaded(super::GuiApp::seed_registry());
+        let loaded = tess_core::Registry::new()
+            .register(tess_tilings::families::uniform::square::spec())
+            .register(tess_tilings::families::uniform::hexagon::spec());
+        gui.app.viewport.zoom = 91.5;
+        gui.app.viewport.center = tess_core::Vec2::new(1.5, -2.5);
+        gui.app.color_mode = tess_core::ColorMode::Pattern;
+        gui.app.search = "carry".to_string();
+        gui.app.param_cursor = 1;
+        let tabs = tess_core::browse_tabs_with(&loaded, tess_tilings::classification);
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send((loaded, tabs)).expect("swap send");
+        gui.tabs_rx = Some(rx);
+        let ctx = egui::Context::default();
+        gui.poll_async_work(&ctx);
+        assert_eq!(gui.app.registry().len(), 2, "the loaded registry replaced the seed");
+        assert_eq!(gui.app.selected_id(), "square", "seed and full first card agree");
+        assert_eq!(gui.app.search, "carry");
+        assert_eq!(gui.app.color_mode, tess_core::ColorMode::Pattern);
+        assert_eq!(gui.app.param_cursor, 1);
+        assert_eq!(gui.app.viewport.zoom, 91.5);
+        assert_eq!(gui.app.viewport.center, tess_core::Vec2::new(1.5, -2.5));
+        assert_eq!(gui.tabs.len(), 12, "the 12-category tab table is assembled");
+        let uniform = gui
+            .tabs
+            .iter()
+            .find(|t| t.category == tess_core::TilingCategory::Uniform)
+            .expect("the Uniform tab assembles");
+        assert_eq!(
+            uniform.cards.len(),
+            2,
+            "both loaded Archimedean cards land in the Uniform tab"
+        );
+    }
+
