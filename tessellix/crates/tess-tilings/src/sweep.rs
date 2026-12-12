@@ -1353,13 +1353,30 @@ fn json_str(s: &str) -> String {
     out
 }
 
-/// 10-decimal formatting for every finite number in the output (byte-
-/// deterministic across runs and platforms); non-finite → null.
+/// Render one f64 as a JSON value. FINITE values keep the exact
+/// `format!("{:.10}", x)` bytes (10-decimal, byte-deterministic across
+/// runs and platforms — unchanged by the F5 fix: every certified workload
+/// is finite-by-construction, so its emitted bytes are untouched). NON-
+/// FINITE values (NaN/±∞) render as the JSON *strings* `"NaN"`,
+/// `"Infinity"`, `"-Infinity"`: JSON has no numeric literal for these, so
+/// a string is the only valid-JSON representation. Crucially these tokens
+/// are NOT `null` — `null` is RESERVED for refusal/absence (the `None`
+/// arms of [`json_str_opt`]/[`json_bool_opt`] and the score `None` arm),
+/// so a measured-but-non-finite value can never be conflated with a
+/// refused one (M8 residual F5 — the sweep twin of the theta_search fix,
+/// M355; pre-fix, non-finite rendered as `"null"`, byte-identical to a
+/// refused score). Note: sweep's finite formatting (`{:.10}`) deliberately
+/// differs from theta_search's (`{v}` Display) — only the non-finite
+/// branch changed here.
 fn json_f(x: f64) -> String {
     if x.is_finite() {
         format!("{:.10}", x)
+    } else if x.is_nan() {
+        "\"NaN\"".to_string()
+    } else if x.is_sign_negative() {
+        "\"-Infinity\"".to_string()
     } else {
-        "null".to_string()
+        "\"Infinity\"".to_string()
     }
 }
 
@@ -2392,5 +2409,402 @@ mod tests {
             th_grid.contains(&60.0),
             "truncated-hexagonal base grid must still carry 60°: {th_grid:?}"
         );
+    }
+
+    // ------------------------------------------------------------------
+    // M8 residual F5 (sweep twin, follow-up to M355) — json_f non-finite
+    // tokens must not collide with the refusal/absence `null` (the score
+    // `None` arm; also json_str_opt / json_bool_opt)
+    // ------------------------------------------------------------------
+
+    /// Tiny hand-rolled JSON value validator — the parse check that
+    /// stands here (serde_json is NOT a dependency of tess-tilings, and
+    /// tess-core ships no JSON helper; verified: tess-core's Cargo.toml
+    /// has no dependencies). Accepts exactly one complete JSON value per
+    /// input — `null`, string, number, `true`/`false`, array, object —
+    /// the grammar subset the leaderboard emitter produces. Mirrors the
+    /// M355 validator in theta_search.rs's test module (same hand-rolled
+    /// parse-check stand, no serde dep).
+    fn json_value_valid(s: &str) -> bool {
+        let b = s.as_bytes();
+        let mut i = 0usize;
+        json_value_at(b, &mut i) && i == b.len()
+    }
+
+    fn json_ws(b: &[u8], i: &mut usize) {
+        while matches!(b.get(*i), Some(b' ') | Some(b'\t') | Some(b'\n') | Some(b'\r')) {
+            *i += 1;
+        }
+    }
+
+    fn json_value_at(b: &[u8], i: &mut usize) -> bool {
+        json_ws(b, i);
+        match b.get(*i) {
+            Some(b'n') => {
+                if b[*i..].starts_with(b"null") {
+                    *i += 4;
+                    true
+                } else {
+                    false
+                }
+            }
+            Some(b't') => {
+                if b[*i..].starts_with(b"true") {
+                    *i += 4;
+                    true
+                } else {
+                    false
+                }
+            }
+            Some(b'f') => {
+                if b[*i..].starts_with(b"false") {
+                    *i += 5;
+                    true
+                } else {
+                    false
+                }
+            }
+            Some(b'"') => json_string_at(b, i),
+            Some(b'[') => {
+                *i += 1;
+                json_ws(b, i);
+                if b.get(*i) == Some(&b']') {
+                    *i += 1;
+                    return true;
+                }
+                loop {
+                    if !json_value_at(b, i) {
+                        return false;
+                    }
+                    json_ws(b, i);
+                    match b.get(*i) {
+                        Some(&c) if c == b',' => *i += 1,
+                        Some(&c) if c == b']' => {
+                            *i += 1;
+                            return true;
+                        }
+                        _ => return false,
+                    }
+                }
+            }
+            Some(b'{') => {
+                *i += 1;
+                json_ws(b, i);
+                if b.get(*i) == Some(&b'}') {
+                    *i += 1;
+                    return true;
+                }
+                loop {
+                    json_ws(b, i);
+                    if !json_string_at(b, i) {
+                        return false;
+                    }
+                    json_ws(b, i);
+                    if b.get(*i) != Some(&b':') {
+                        return false;
+                    }
+                    *i += 1;
+                    if !json_value_at(b, i) {
+                        return false;
+                    }
+                    json_ws(b, i);
+                    match b.get(*i) {
+                        Some(&c) if c == b',' => *i += 1,
+                        Some(&c) if c == b'}' => {
+                            *i += 1;
+                            return true;
+                        }
+                        _ => return false,
+                    }
+                }
+            }
+            Some(&c) if c == b'-' || c.is_ascii_digit() => json_number_at(b, i),
+            _ => false,
+        }
+    }
+
+    fn json_string_at(b: &[u8], i: &mut usize) -> bool {
+        if b.get(*i) != Some(&b'"') {
+            return false;
+        }
+        *i += 1;
+        while let Some(&c) = b.get(*i) {
+            *i += 1;
+            match c {
+                b'"' => return true,
+                b'\\' => {
+                    if b.get(*i).is_none() {
+                        return false;
+                    }
+                    *i += 1;
+                }
+                _ => {}
+            }
+        }
+        false // unterminated
+    }
+
+    fn json_number_at(b: &[u8], i: &mut usize) -> bool {
+        if b.get(*i) == Some(&b'-') {
+            *i += 1;
+        }
+        // int part: `0` | `[1-9][0-9]*`
+        match b.get(*i) {
+            Some(&b'0') => *i += 1,
+            Some(&c) if c.is_ascii_digit() => {
+                while matches!(b.get(*i), Some(&c) if c.is_ascii_digit()) {
+                    *i += 1;
+                }
+            }
+            _ => return false,
+        }
+        // optional fraction
+        if b.get(*i) == Some(&b'.') {
+            *i += 1;
+            let mut digits = 0;
+            while matches!(b.get(*i), Some(&c) if c.is_ascii_digit()) {
+                *i += 1;
+                digits += 1;
+            }
+            if digits == 0 {
+                return false;
+            }
+        }
+        // optional exponent
+        if matches!(b.get(*i), Some(&b'e') | Some(&b'E')) {
+            *i += 1;
+            if matches!(b.get(*i), Some(&b'+') | Some(&b'-')) {
+                *i += 1;
+            }
+            let mut digits = 0;
+            while matches!(b.get(*i), Some(&c) if c.is_ascii_digit()) {
+                *i += 1;
+                digits += 1;
+            }
+            if digits == 0 {
+                return false;
+            }
+        }
+        true
+    }
+    #[test]
+    fn json_f_finite_rendering_unchanged() {
+        // Finite values keep the exact `format!("{:.10}", x)` bytes (the
+        // pre-fix finite path, byte-for-byte). Sweep's 10-decimal
+        // formatting differs from theta_search's Display form by design —
+        // only the non-finite branch changed in the F5 fix.
+        for v in [
+            0.0,
+            -0.0, // `{:.10}` → "-0.0000000000" (finite; stays a number token)
+            1.0,
+            45.0,
+            0.5,
+            -2.25,
+            1.0 / 3.0,
+            1e-7,
+            1e100,
+            f64::MAX / 4.0,
+        ] {
+            assert_eq!(json_f(v), format!("{:.10}", v), "finite bytes for {v}");
+            assert!(
+                json_value_valid(&json_f(v)),
+                "finite token must be valid JSON: {}",
+                json_f(v)
+            );
+        }
+        // Explicit byte pins (guard against a silent rounding drift
+        // changing the certified bytes):
+        assert_eq!(json_f(0.0), "0.0000000000");
+        assert_eq!(json_f(-0.0), "-0.0000000000");
+        assert_eq!(json_f(1.0), "1.0000000000");
+        assert_eq!(json_f(0.5), "0.5000000000");
+        assert_eq!(json_f(-2.25), "-2.2500000000");
+        assert_eq!(json_f(45.0), "45.0000000000");
+    }
+
+    #[test]
+    fn json_f_non_finite_tokens_are_distinct_valid_json_strings() {
+        // Parser self-check first (a validator that accepts garbage
+        // would make every green assert below meaningless):
+        assert!(!json_value_valid(""));
+        assert!(!json_value_valid("NaN")); // bare NaN is NOT valid JSON
+        assert!(!json_value_valid("Infinity")); // bare Infinity is NOT valid JSON
+        assert!(!json_value_valid("nulll"));
+        assert!(!json_value_valid("\"unterminated"));
+        assert!(!json_value_valid("01")); // leading zero
+        assert!(!json_value_valid("{\"a\": 1,}")); // trailing comma
+        assert!(json_value_valid("null"));
+        assert!(json_value_valid("\"NaN\""));
+        assert!(json_value_valid("-0"));
+        // NaN/±∞ → JSON strings (JSON has no numeric literal for them),
+        // each distinct from the refusal/absence `null`.
+        assert_eq!(json_f(f64::NAN), "\"NaN\"");
+        assert_eq!(json_f(f64::INFINITY), "\"Infinity\"");
+        assert_eq!(json_f(f64::NEG_INFINITY), "\"-Infinity\"");
+        for tok in [
+            json_f(f64::NAN),
+            json_f(f64::INFINITY),
+            json_f(f64::NEG_INFINITY),
+        ] {
+            assert_ne!(tok, "null", "non-finite must not collide with refusal null");
+            assert!(
+                tok.starts_with('"') && tok.ends_with('"') && tok.len() > 2,
+                "string-literal shape required: {tok}"
+            );
+            assert!(json_value_valid(&tok), "non-finite token must be valid JSON: {tok}");
+        }
+    }
+
+    #[test]
+    fn non_finite_row_json_stays_valid_json() {
+        // Row-level consequence: a measured row carrying non-finite
+        // feature slots + score still emits a complete, parseable JSON
+        // object with the new string tokens — never null. Absence
+        // (generation_message/fold_note/mirror_invariant None) remains
+        // null, and a refused row's score stays null (the distinction the
+        // pre-fix conflation destroyed).
+        let mut f = SweepFeatures::default();
+        f.min_face_area = f64::NAN;
+        f.strap_density = f64::INFINITY;
+        f.crossing_density = f64::NEG_INFINITY;
+        f.envelope_angles = Some(vec![45.0, f64::NAN]); // non-finite inside an angle list
+        let row = DeltaRow {
+            substrate_id: "synthetic".to_string(),
+            delta_deg: 45.0,
+            features: f,
+            score: Some(f64::NAN),
+            rank: 1,
+        };
+        let j = delta_row_json(&row);
+        assert!(json_value_valid(&j), "row JSON must parse: {j}");
+        assert!(j.contains("\"score\": \"NaN\""), "score token: {j}");
+        assert!(
+            j.contains("\"min_face_area\": \"NaN\""),
+            "min_face_area token: {j}"
+        );
+        assert!(
+            j.contains("\"strap_density\": \"Infinity\""),
+            "strap_density token: {j}"
+        );
+        assert!(
+            j.contains("\"crossing_density\": \"-Infinity\""),
+            "crossing_density token: {j}"
+        );
+        assert!(
+            j.contains("\"envelope_angles\": [45.0000000000, \"NaN\"]"),
+            "angle-list token: {j}"
+        );
+        // Absence stays null (measured-but-non-finite ≠ refused).
+        assert!(
+            j.contains("\"generation_message\": null"),
+            "absence stays null: {j}"
+        );
+        assert!(j.contains("\"fold_note\": null"), "absence stays null: {j}");
+        assert!(
+            j.contains("\"mirror_invariant\": null"),
+            "unchecked stays null: {j}"
+        );
+
+        // θ axis: same treatment.
+        let mut tf = ThetaFeatures::default();
+        tf.max_partition_error = f64::INFINITY;
+        tf.min_face_area = f64::NEG_INFINITY;
+        tf.total_area = f64::NAN;
+        tf.partition_complete = true;
+        let trow = ThetaRow {
+            substrate_id: "synthetic".to_string(),
+            theta_offset_deg: 5.0,
+            features: tf,
+            score: Some(f64::INFINITY),
+            rank: 1,
+        };
+        let tj = theta_row_json(&trow);
+        assert!(json_value_valid(&tj), "θ row JSON must parse: {tj}");
+        assert!(tj.contains("\"score\": \"Infinity\""), "score token: {tj}");
+        assert!(
+            tj.contains("\"max_partition_error\": \"Infinity\""),
+            "partition-error token: {tj}"
+        );
+        assert!(
+            tj.contains("\"min_face_area\": \"-Infinity\""),
+            "min_face_area token: {tj}"
+        );
+        assert!(tj.contains("\"total_area\": \"NaN\""), "total_area token: {tj}");
+        assert!(
+            tj.contains("\"theta_offset_deg\": 5.0000000000"),
+            "finite slot unchanged: {tj}"
+        );
+        assert!(
+            tj.contains("\"feasibility_reason\": null"),
+            "absence stays null: {tj}"
+        );
+
+        // A refused row still sinks to null — with its reason.
+        let mut rf = SweepFeatures::default();
+        rf.generation_message = Some("synthetic refusal");
+        let refused = DeltaRow {
+            substrate_id: "synthetic".to_string(),
+            delta_deg: 25.0,
+            features: rf,
+            score: None,
+            rank: 0,
+        };
+        let rj = delta_row_json(&refused);
+        assert!(json_value_valid(&rj), "refused row JSON must parse: {rj}");
+        assert!(rj.contains("\"score\": null"), "refused score stays null: {rj}");
+        assert!(
+            rj.contains("\"generation_message\": \"synthetic refusal\""),
+            "refusal message present: {rj}"
+        );
+        assert!(
+            rj.contains("\"feasibility\": \"refused: synthetic refusal\""),
+            "refusal feasibility present: {rj}"
+        );
+    }
+
+    #[test]
+    fn leaderboard_json_non_finite_document_stays_valid_json() {
+        // Document-level consequence: the full leaderboard document
+        // (leaderboard_json) mixing a non-finite measured row and a
+        // refused row stays ONE parseable JSON document; the finite
+        // region slots keep their exact 10-decimal bytes.
+        let mut f = SweepFeatures::default();
+        f.strap_density = f64::NAN;
+        let delta = DeltaRow {
+            substrate_id: "synthetic".to_string(),
+            delta_deg: 45.0,
+            features: f,
+            score: Some(f64::NEG_INFINITY),
+            rank: 1,
+        };
+        let theta = ThetaRow {
+            substrate_id: "synthetic".to_string(),
+            theta_offset_deg: 0.0,
+            features: ThetaFeatures::default(),
+            score: None,
+            rank: 0,
+        };
+        let outcome = SweepOutcome {
+            substrate_id: "synthetic".to_string(),
+            delta_rows: vec![delta],
+            theta_rows: vec![theta],
+            delta_tiles: vec![],
+        };
+        let doc = leaderboard_json(&outcome);
+        assert!(json_value_valid(&doc), "document must parse: {doc}");
+        assert!(doc.contains("\"strap_density\": \"NaN\""), "feature token: {doc}");
+        assert!(
+            doc.contains("\"score\": \"-Infinity\""),
+            "δ score token: {doc}"
+        );
+        // Refused θ row sinks to null; finite region bytes unchanged:
+        assert!(doc.contains("\"score\": null"), "refused score stays null: {doc}");
+        assert!(
+            doc.contains(
+                "\"region\": {\"min\": [-10.0000000000, -10.0000000000], \"max\": [10.0000000000, 10.0000000000]}"
+            ),
+            "region bytes unchanged: {doc}"
+        );
+        assert!(doc.contains("\"refused_count\": 1"), "refused count: {doc}");
     }
 }
