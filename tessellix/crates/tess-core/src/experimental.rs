@@ -79,9 +79,10 @@ pub struct ExpEntry {
     pub status: &'static str,
 }
 
-/// The curated surface (18 entries): the penrose flagship
-/// composition plus the seventeen flag-free AH θ-field postings. The
-/// 2026-12-02 pane-surgery ruling cleared the pane to the penrose
+/// The curated surface (19 entries): the penrose flagship
+/// composition plus the seventeen flag-free AH θ-field postings and
+/// the finite Moroccan zellij posting. The 2026-12-02 pane-surgery
+/// ruling cleared the pane to the penrose
 /// residue (pane 4 → 1 — the armchair and hat three-machinery
 /// triples and the girih-qp prototype-1 posting were removed; their
 /// machineries stay shipped) and posted the six per-class θ-field
@@ -93,8 +94,12 @@ pub struct ExpEntry {
 /// (the user's 2026-12-03 octagon directive — the 4.8.8 substrate
 /// with rays extended inside AND outside each octagon: three uniform
 /// registers 45/60/30 + the higher registers 70/80 + the 50/70
-/// true-2-color checkerboard; pane 12 → 18). Every AH posting was
-/// flag-free AT POSTING TIME — the θ-field was baked into the cards'
+/// true-2-color checkerboard; pane 12 → 18); the 2026-12-11 zellij
+/// posting added the finite Moroccan card of the 22h(a) piece-library
+/// foundation (M314) — the card IS the REGION-SPIKE §1–§3 pinned
+/// 9-tile example region, so the posting is flag-free at posting time
+/// too (pane 18 → 19). Every AH posting was flag-free AT POSTING TIME —
+/// the θ-field was baked into the cards'
 /// per-class seeds, so a plain `tess-tui export --tiling <id>` WAS
 /// the θ-field render (`--strapwork` on these cards re-fires a
 /// uniform angle and does NOT portray the field). The 2026-12-06
@@ -691,6 +696,54 @@ pub const ENTRIES: &[ExpEntry] = &[
                  70), 0.9668 (vs 80), 0.9583 (vs 45).",
         status: EXPERIMENTAL_STATUS,
     },
+    // --- exp-zellij-star8-saft-patch: the finite Moroccan zellij card
+    // of the 22h(a) piece-library foundation (M314). The card IS the
+    // REGION-SPIKE §1–§3 pinned 9-tile example region (1 star8 + 8
+    // safts), so the posting is flag-free: the default render IS the
+    // design. (.scratch/22ha-moroccan/zellij-kit/REPORT.md)
+    ExpEntry {
+        id: "exp-zellij-star8-saft-patch",
+        title: "Zellij star-8 + 8 safts (finite 9-tile patch)",
+        tiling: "zellij-star8-saft-patch",
+        flags: "",
+        provenance: "zellij-kit — .scratch/22ha-moroccan/zellij-kit/REPORT.md",
+        origin: "Creative derivation — the finite 9-tile zellij \
+                 composition (1 star-8 + 8 safts, the REGION-SPIKE \
+                 §1–§3 pinned example region) posted as the rendered \
+                 evaluation surface of the 22h(a) piece-library \
+                 foundation: the \
+                 star's cusp radius √(2−√2) and tip→cusp side √2−1 \
+                 are derived from the two-overlapping-squares \
+                 construction, and the saft proportions (s = 2−√2, \
+                 h = s/2) are undocumented in the open sources — \
+                 pinned here as a derived choice, never claimed as \
+                 Castéra's inventory; inherited: the \
+                 medallion::zellij_kit piece machinery (exact Q(√2) \
+                 pieces/edges/batteries), the published 8-point/45° \
+                 skeleton family (Kaplan 2022, Castéra 2010), and the \
+                 finite-patch data-table precedent \
+                 (girih-decagon-patch). Unproven — pending user \
+                 evaluation.",
+        note: "Flag-free 480×480: 2,651 B / FNV 7c38adf830de273b \
+                 (8951095540882220859) / md5 \
+                 b7721e244fb69306dd0c6387990e9788 (double export \
+                 byte-identical). The default render IS the design — \
+                 the card is the REGION-SPIKE §1–§3 pinned 9-tile \
+                 example region: \
+                 1 star8 (R = 1, cusp radius √(2−√2) = \
+                 0.76536686…, every side √2−1 = 0.41421356…) + 8 \
+                 safts (s = 2−√2, h = s/2 — derived proportions); \
+                 exact Q(√2) edge-to-edge disk: 52 unique segments, \
+                 12 shared (8 star–saft diagonal legs + 4 saft–saft \
+                 long edges), 40 boundary segments; area \
+                 80 − 52√2 = 6.4608947565990…; the kit's exact \
+                 batteries certify every shared edge mates (opposite \
+                 directions), zero overlaps, and the nine piece areas \
+                 sum to the boundary area exactly. δ=60 Fill refuses \
+                 honestly (odd gate, 128 odd-degree vertices in the \
+                 ±5 census region).",
+        status: EXPERIMENTAL_STATUS,
+    },
 ];
 
 /// The curated table.
@@ -1283,7 +1336,7 @@ mod tests {
         status: EXPERIMENTAL_STATUS,
     };
 
-    /// This surface's OWN count assert: the pane lists exactly 18
+    /// This surface's OWN count assert: the pane lists exactly 19
     /// curated entries with these stable ids, in this order (the
     /// 2026-12-02 pane-surgery roster — the penrose flagship plus the
     /// six flag-free AH θ-field postings; the armchair and hat
@@ -1293,12 +1346,14 @@ mod tests {
     /// ah-hsq ×2 orthogonal-hexagon family, pane 7 → 12; the
     /// 2026-12-03 pass C posted the AHO ×6 extended-ray octagon
     /// family — 45/60/30 + 70/80 + the 50-70 checkerboard —
-    /// pane 12 → 18).
+    /// pane 12 → 18; the 2026-12-11 zellij posting added the finite
+    /// Moroccan card of the 22h(a) piece-library foundation,
+    /// pane 18 → 19).
     /// Separate from — and never merged into — the built-ins census.
     /// Updated at every posting/drop micro-landing.
     #[test]
     fn entry_count_and_ids() {
-        assert_eq!(entries().len(), 18);
+        assert_eq!(entries().len(), 19);
         let ids: Vec<&str> = entries().iter().map(|e| e.id).collect();
         assert_eq!(
             ids,
@@ -1321,6 +1376,7 @@ mod tests {
                 "exp-ah-oct-70",
                 "exp-ah-oct-80",
                 "exp-ah-oct-50-70",
+                "exp-zellij-star8-saft-patch",
             ]
         );
     }
