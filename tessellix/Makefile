@@ -29,8 +29,8 @@ build: ## debug build of all crates
 release: ## optimized build (opt-level 2)
 	$(CARGO) build --release
 
-check: ## repo bar: cargo check --workspace, must stay warning-free
-	$(CARGO) check --workspace
+check: ## repo bar: cargo check --workspace --all-targets, must stay warning-free
+	$(CARGO) check --workspace --all-targets
 
 check-no-features: ## build tess-tilings with every feature off (gating hygiene)
 	$(CARGO) check -p tess-tilings --no-default-features

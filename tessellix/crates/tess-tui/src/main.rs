@@ -1578,7 +1578,7 @@ fn export(args: &[String]) -> Result<(), String> {
         )
     } else {
         match a.strapwork {
-            Some(delta) if a.construction_lines => {
+            Some(_) if a.construction_lines => {
                 // The C2 construction render (islamic expansion,
                 // phase 2): the medallion chord layer as full
                 // supporting lines clipped to the view bbox,
@@ -3250,16 +3250,6 @@ mod tests_theta_contract {
         include_str!("../../../docs/USAGE.md").to_string()
     }
 
-    /// FNV-1a 64 (offset basis 0xcbf29ce484222325, prime 0x100000001b3).
-    fn fnv1a64(bytes: &[u8]) -> u64 {
-        let mut h: u64 = 0xcbf29ce484222325;
-        for b in bytes {
-            h ^= *b as u64;
-            h = h.wrapping_mul(0x100000001b3);
-        }
-        h
-    }
-
     #[test]
     fn usage_theta_flag_set_matches_code() {
         let doc = usage_doc();
@@ -3378,23 +3368,19 @@ mod tests_theta_contract {
     }
 
     #[test]
-    fn theta_v2_document_matches_the_banked_bytes() {
-        // B2 (in-suite surrogate): the emitted document is pinned to the
-        // banked artifact's bytes — .scratch/theta-search-ext/v2_final.json
-        // (137,591 B, sha256 dedebfc60452b6c1d1d617c0622507f9891c7375c22c
-        // 07b17f235b327b274217, FNV-1a-64 0x1a807fe9b7013ece, 18 refined
-        // rows), produced by the landed caller-computed path this
-        // subcommand reuses, so the CLI route (theta → theta_v2_document)
-        // emits exactly these bytes by construction; the full-sha256 CLI
-        // equality is re-measured at landing in the job report.
+    fn theta_v2_document_structure_gate() {
+        // B2 (in-suite gate, made portable per review 2026-12-12 T-1):
+        // the absolute pins on the banked artifact (137,591 B + FNV-1a-64
+        // 0x1a807fe9b7013ece, sha256 dedebfc6…4217) were dropped —
+        // full-precision float serialization differs across
+        // toolchains/machines, so an absolute byte identity only holds
+        // on the banking host. The portable bar stays: the structural
+        // assertions below (refined row count + schema/region prefix)
+        // plus the two-run byte-identity gate above
+        // (theta_v2_document_is_two_run_byte_identical), which re-runs
+        // the full pipeline and compares bytes.
         let (json, refined_n) = theta_v2_document();
         assert_eq!(refined_n, 18, "refined row count");
-        assert_eq!(json.len(), 137_591, "banked byte length");
-        assert_eq!(
-            fnv1a64(json.as_bytes()),
-            0x1a807fe9b7013ece,
-            "banked FNV-1a-64"
-        );
         assert!(
             json.starts_with("{\"schema\": \"theta-search-leaderboard/v2\", \"region\":"),
             "schema + region must lead the document"

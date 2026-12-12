@@ -10,33 +10,86 @@
 # to a whole-workspace run.
 #
 # Usage:
-#   scripts/impacted_tests.sh [BASE_REV]          # print suggested commands
-#   BASE_REV=scripts/impacted_tests.sh --run      # run them sequentially
-#   scripts/impacted_tests.sh --run [BASE_REV]
+#   scripts/impacted_tests.sh [BASE_REV] [--paths f1 f2 ...]  # print commands
+#   scripts/impacted_tests.sh --run [BASE_REV] [--paths ...]  # run them
 #
-# BASE_REV defaults to no argument (unstaged + staged changes). Cross-cutting
-# census/doc/registry sweeps are listed as candidates when registry census
-# surfaces move; workers select the ones their change actually touches.
+#   BASE_REV   First positional argument in a git checkout; diffed against
+#              the working tree. Defaults to unstaged + staged changes.
+#   --paths f1 f2 ...
+#              Explicit changed-path list, used verbatim (git diff skipped).
+#              In a git-less checkout (no .git / git unavailable — review
+#              T-3a) positional arguments are read as changed paths instead
+#              of BASE_REV, so the tool never dies on a non-git export.
+#
+# Cross-cutting census/doc/registry sweeps are listed as candidates when
+# registry census surfaces move; workers select the ones their change actually
+# touches. The command list lives at a unique per-invocation path under
+# /tmp/opencode (review T-3b) — parallel fleet workers never collide.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)          # tessellix crate root
-REPO=$(git rev-parse --show-toplevel)
 
 RUN=0
 BASE=""
-for arg in "$@"; do
+PATHS=()
+POSITIONAL=()
+while [ $# -gt 0 ]; do
+  arg="$1"; shift
   case "$arg" in
     --run|-r) RUN=1 ;;
-    *) BASE="$arg" ;;
+    --paths)
+      while [ $# -gt 0 ]; do
+        case "$1" in --*) break ;; esac
+        PATHS+=("$1"); shift
+      done
+      ;;
+    --)
+      while [ $# -gt 0 ]; do PATHS+=("$1"); shift; done
+      ;;
+    --*) echo "impacted_tests.sh: unknown flag '$arg'" >&2; exit 2 ;;
+    *) POSITIONAL+=("$arg") ;;
   esac
 done
 
-cd "$REPO"
-if [ -n "$BASE" ]; then
-  CHANGED=$(git diff --name-only "$BASE" --)
+# Git detection (review T-3a): a git-less checkout must degrade to explicit
+# changed-path arguments with a clear message, not die at rev-parse.
+GITOK=0
+if REPO=$(git rev-parse --show-toplevel 2>/dev/null); then
+  GITOK=1
+fi
+
+if [ "$GITOK" = 1 ] && [ ${#PATHS[@]} -eq 0 ]; then
+  # Git checkout without explicit paths: the first positional stays BASE_REV
+  # (historical behavior); further positionals ride along as changed paths.
+  if [ ${#POSITIONAL[@]} -gt 0 ]; then
+    BASE="${POSITIONAL[0]}"
+    PATHS+=("${POSITIONAL[@]:1}")
+  fi
 else
-  CHANGED=$( { git diff --name-only; git diff --cached --name-only; } | sort -u )
+  # Git-less (or explicit paths supplied): every positional is a changed path.
+  PATHS+=("${POSITIONAL[@]}")
+fi
+
+if [ ${#PATHS[@]} -gt 0 ]; then
+  CHANGED=$(printf '%s\n' "${PATHS[@]}")
+  if [ "$GITOK" = 1 ]; then
+    echo "note: explicit changed paths supplied; git diff skipped" >&2
+  fi
+else
+  if [ "$GITOK" != 1 ]; then
+    echo "impacted_tests.sh: not a git checkout (or git unavailable) — cannot derive changed files automatically." >&2
+    echo "Pass the changed files explicitly, e.g.:" >&2
+    echo "  scripts/impacted_tests.sh --paths crates/tess-tui/src/main.rs docs/USAGE.md" >&2
+    echo "  scripts/impacted_tests.sh crates/tess-tilings/src/theta_search.rs   (positional paths)" >&2
+    exit 0
+  fi
+  cd "$REPO"
+  if [ -n "$BASE" ]; then
+    CHANGED=$(git diff --name-only "$BASE" --)
+  else
+    CHANGED=$( { git diff --name-only; git diff --cached --name-only; } | sort -u )
+  fi
 fi
 
 if [ -z "$CHANGED" ]; then
@@ -44,10 +97,18 @@ if [ -z "$CHANGED" ]; then
   exit 0
 fi
 
-CHANGED="$CHANGED" python3 - <<'PY' > /tmp/opencode/impacted-test-commands.txt
+# Unique per-invocation command list (review T-3b): mktemp under
+# /tmp/opencode, never a fixed path — parallel workers' lists cannot
+# overwrite each other, and --run consumes exactly this invocation's list.
+LIST_DIR=/tmp/opencode
+mkdir -p "$LIST_DIR"
+CMDLIST=$(mktemp "$LIST_DIR/impacted-test-commands.XXXXXX")
+trap 'rm -f "$CMDLIST"' EXIT
+echo "command list: $CMDLIST" >&2
+
+CHANGED="$CHANGED" python3 - <<'PY' > "$CMDLIST"
 import os, sys, re
 
-root = os.environ.get("CHANGED_ROOT", "")
 changed = os.environ["CHANGED"].splitlines()
 # Normalize: repo-relative paths, strip the tessellix/ prefix.
 files = []
@@ -67,6 +128,49 @@ def add(cmd):
         seen.add(cmd)
         cmds.append(cmd)
 
+def note(msg):
+    print("# " + msg, file=sys.stderr)
+
+# Named doc/census guard filters (review T-3): the honest, explicitly named
+# surface for lib.rs and docs/ changes — replaces the `--lib 'tests::'`
+# over-select, which pulled in every lib test instead of the guards a
+# registry/docs change can actually break.
+DOC_GUARD_FILTERS = [
+    "family_docs_match_registrations",
+    "tiling_docs_match_registry",
+    "readme_matches_registry",
+    "census_surface_docs_match_registry",
+    "tiling_docs_metadata_tokens_match_registry",
+    "registry_groups_are_complete_and_canonically_ordered",
+    "census_m_ledger_matches_changelog",
+]
+
+# Cross-cutting census binaries: candidates only — the worker selects the
+# touched set; never auto-emitted (they are registry-constructing sweeps).
+CENSUS_BINARIES = [
+    "family_tag_survival_census",
+    "polygon_type_census",
+    "per_family_palette_census",
+    "orbit_mode_census",
+    "shape_separation",
+    "orientation_separation",
+    "level_separation",
+    "browse_parallel_identity",
+    "palette_index_reachability",
+    "view_center_hook",
+]
+
+def emit_census_candidates():
+    global _census_noted
+    if _census_noted:
+        return
+    _census_noted = True
+    note("census-owner candidate binaries (select the touched set):")
+    for b in CENSUS_BINARIES:
+        note("  cargo test -p tess-tilings --test " + b)
+
+_census_noted = False
+
 # Per-module prefix for tess-tilings source files.
 def tilings_prefix(path):
     rel = path[len("crates/tess-tilings/src/"):]
@@ -84,70 +188,108 @@ def tilings_prefix(path):
         return "medallion::" + "::".join(parts[1:])
     return parts[-1]
 
-CENSUS_BINARIES = [
-    "family_tag_survival_census",
-    "polygon_type_census",
-    "per_family_palette_census",
-    "orbit_mode_census",
-    "shape_separation",
-    "orientation_separation",
-    "level_separation",
-    "browse_parallel_identity",
-    "palette_index_reachability",
-    "view_center_hook",
-]
+# Rust module path for a tess-core source file (review M1): nested modules
+# keep their full path (svg/foo.rs → svg::foo); a module-root mod.rs owns its
+# parent module with a boundary suffix (abs/mod.rs → "abs::"), so the filter
+# selects the parent's test set and nothing outside it. lib.rs is handled by
+# the caller.
+def core_prefix(path):
+    rel = path[len("crates/tess-core/src/"):]
+    stem = rel[:-3] if rel.endswith(".rs") else rel
+    parts = stem.split("/")
+    if parts[-1] == "mod":
+        parts = parts[:-1]
+        return "::".join(parts) + "::" if parts else ""
+    return "::".join(parts)
 
+# UI crates are bin-only (review T-3c): tess-gui/tess-tui have no library
+# target, so `--lib` filters are invalid there — every src file maps to the
+# bin's test surface with `--bin <crate>`.
+UI_CRATES = {"tess-gui": "crates/tess-gui/", "tess-tui": "crates/tess-tui/"}
+
+unowned = []
 for path in files:
     if path.startswith("crates/tess-tilings/src/"):
         stem = path[len("crates/tess-tilings/src/"):]
         if stem == "lib.rs":
-            add("cargo test -p tess-tilings --lib tests::")
-            # Cross-cutting census guards live as integration binaries; the
-            # worker selects only those their registry/docs change touches.
-            print("# census-owner candidate binaries (select the touched set):", file=sys.stderr)
-            for b in CENSUS_BINARIES:
-                print("#   cargo test -p tess-tilings --test " + b, file=sys.stderr)
+            # Root doc/census guards by name (review T-3) + census candidates.
+            for g in DOC_GUARD_FILTERS:
+                add("cargo test -p tess-tilings --lib '" + g + "'")
+            emit_census_candidates()
         else:
             prefix = tilings_prefix(path)
             add("cargo test -p tess-tilings --lib '" + prefix + "'")
     elif path.startswith("crates/tess-tilings/tests/"):
-        stem = os.path.basename(path)[:-3] if path.endswith(".rs") else os.path.basename(path)
-        add("cargo test -p tess-tilings --test " + stem)
+        rel = path[len("crates/tess-tilings/tests/"):]
+        parts = rel.split("/")
+        if len(parts) == 1:
+            stem = parts[0][:-3] if parts[0].endswith(".rs") else parts[0]
+            add("cargo test -p tess-tilings --test " + stem)
+        else:
+            # Nested file (review M2): cargo's integration target is the
+            # top-level entry — tests/hankin_dod_rescue/faces.rs belongs to
+            # --test hankin_dod_rescue, never to a `faces` target.
+            add("cargo test -p tess-tilings --test " + parts[0])
     elif path.startswith("crates/tess-core/src/"):
-        # Core lib tests are module-prefixed by source module name
-        # (registry::tests::…, paint::…, svg::…).
-        stem = os.path.basename(path)[:-3] if path.endswith(".rs") else os.path.basename(path)
-        add("cargo test -p tess-core --lib '" + stem + "'")
+        stem = path[len("crates/tess-core/src/"):]
+        if stem == "lib.rs":
+            # Honest root mapping (review M3): tess-core's lib.rs only declares
+            # modules — there are no root-level tests to select, so no lib
+            # filter is emitted; module changes are covered by their own
+            # module-owner filters below.
+            note("tess-core lib.rs declares modules only (no root-level tests);"
+                 " module-owner filters cover per-module changes")
+        else:
+            prefix = core_prefix(path)
+            add("cargo test -p tess-core --lib '" + prefix + "'")
     elif path.startswith("crates/tess-core/tests/"):
-        stem = os.path.basename(path)[:-3] if path.endswith(".rs") else os.path.basename(path)
-        add("cargo test -p tess-core --test " + stem)
-    elif path.startswith("crates/tess-gui/src/"):
+        rel = path[len("crates/tess-core/tests/"):]
+        parts = rel.split("/")
+        if len(parts) == 1:
+            stem = parts[0][:-3] if parts[0].endswith(".rs") else parts[0]
+            add("cargo test -p tess-core --test " + stem)
+        else:
+            add("cargo test -p tess-core --test " + parts[0])
+    elif path.startswith("crates/tess-gui/src/") or path.startswith("crates/tess-tui/src/"):
+        crate = "tess-gui" if path.startswith("crates/tess-gui/") else "tess-tui"
         stem = os.path.basename(path)[:-3] if path.endswith(".rs") else os.path.basename(path)
         if stem == "main":
-            # Production wiring file; the GUI suite is the honest surface.
-            add("cargo test -p tess-gui")
+            if crate == "tess-gui":
+                # Production wiring file; the GUI bin's full test surface is
+                # the honest one.
+                add("cargo test -p tess-gui --bin tess-gui")
+            else:
+                # CLI/tests surface lives in main.rs under several named test
+                # mods (tests_shared holds helpers only — no tests to select).
+                for f in ("tests::", "tests_export_contract::", "tests_explore_contract::",
+                          "tests_explore::", "tests_theta_contract::"):
+                    add("cargo test -p tess-tui --bin tess-tui '" + f + "'")
         else:
-            add("cargo test -p tess-gui --lib '" + stem + "'")
-    elif path.startswith("crates/tess-gui/tests/"):
-        stem = os.path.basename(path)[:-3] if path.endswith(".rs") else os.path.basename(path)
-        add("cargo test -p tess-gui --test " + stem)
-    elif path.startswith("crates/tess-tui/src/"):
-        stem = os.path.basename(path)[:-3] if path.endswith(".rs") else os.path.basename(path)
-        if stem == "main":
-            # CLI/tests surface lives in main.rs under several named test mods.
-            for f in ("tests::", "tests_export_contract::", "tests_explore_contract::",
-                      "tests_explore::", "tests_theta_contract::"):
-                add("cargo test -p tess-tui --lib '" + f + "'")
+            # Bin-only crate (review T-3c): --bin, never --lib.
+            add("cargo test -p " + crate + " --bin " + crate + " '" + stem + "'")
+    elif path.startswith("crates/tess-gui/tests/") or path.startswith("crates/tess-tui/tests/"):
+        crate = "tess-gui" if path.startswith("crates/tess-gui/") else "tess-tui"
+        rel = path.split("tests/", 1)[1]
+        parts = rel.split("/")
+        if len(parts) == 1:
+            stem = parts[0][:-3] if parts[0].endswith(".rs") else parts[0]
+            add("cargo test -p " + crate + " --test " + stem)
         else:
-            add("cargo test -p tess-tui --lib '" + stem + "'")
-    elif path.startswith("crates/tess-tui/tests/"):
-        stem = os.path.basename(path)[:-3] if path.endswith(".rs") else os.path.basename(path)
-        add("cargo test -p tess-tui --test " + stem)
+            add("cargo test -p " + crate + " --test " + parts[0])
     elif path.startswith("docs/"):
-        # Doc census/link guards run through the tilings lib test module.
-        add("cargo test -p tess-tilings --lib tests::")
-    # workspace-level files (AGENTS, Cargo.toml, scripts) have no direct test
-    # ownership; they are covered by the async insurance pool only.
+        # Doc census/link guards run through the tilings lib test module —
+        # by name (review T-3), not via the `tests::` over-select.
+        for g in DOC_GUARD_FILTERS:
+            add("cargo test -p tess-tilings --lib '" + g + "'")
+        emit_census_candidates()
+    else:
+        # Workspace-level files (AGENTS, Cargo.toml, scripts, Makefile) have
+        # no direct test ownership; they are covered by the async insurance
+        # pool only.
+        unowned.append(path)
+
+if unowned:
+    note("no direct test ownership (async insurance pool): " + ", ".join(unowned))
 
 print("# Impact-scoped test commands (run only these):")
 
@@ -180,7 +322,7 @@ for c in emitted:
     print(c)
 PY
 
-cat /tmp/opencode/impacted-test-commands.txt
+cat "$CMDLIST"
 
 if [ "$RUN" = "1" ]; then
   echo
@@ -192,5 +334,5 @@ if [ "$RUN" = "1" ]; then
     esac
     echo "== $cmd"
     eval "$cmd"
-  done < /tmp/opencode/impacted-test-commands.txt
+  done < "$CMDLIST"
 fi
