@@ -63,8 +63,16 @@ pub(crate) mod testkit;
 mod fields;
 // M8 (FIELDS-AUDIT rec #2): the shared /64 girih field adapter — the
 // single implementation of the Q(2cos(π/10)) /64 convention consumed by
-// girih_qc / girih_decagon_patch (i64) and girih_infer / hostgirih
-// (i128, search heights past the certified i64 range).
+// girih_qc / girih_decagon_patch (i64, islamic feature) and girih_infer /
+// hostgirih (i128, search heights past the certified i64 range,
+// quasiperiodic feature).
+//
+// M369 (STATUS-AUDIT-4 lane hygiene): gate the adapter by its consumer
+// features. M367 declared it unconditionally, so a build with neither
+// feature enabled carried nine dead-code warnings (the adapter, its
+// `GirihCoeff` trait and its kadd/ksub/kmul/kmul_raw/kval64 items) —
+// while default and single-feature lanes were clean.
+#[cfg(any(feature = "islamic", feature = "quasiperiodic"))]
 mod girih_field;
 pub mod medallion;
 // M86/M93: Taylor-Socolar and Jeandel-Rao deliberately carry no per-tiling
