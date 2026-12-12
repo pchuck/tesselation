@@ -118,6 +118,8 @@
             preview_mode_rects: Vec::new(),
             center_input: String::new(),
             center_set_rect: None,
+            toggle_rects: Vec::new(),
+            param_widgets: Vec::new(),
             // The async fields stay in their test defaults: no pending
             // tab load (the fixture tabs above are already loaded) and
             // no worker pool (the pool start is `cfg!(test)`-gated), and
@@ -2782,7 +2784,13 @@
         let key = gui.cache_key(800, 600);
         let result = gui.app.result(800, 600);
         gui.render_cache =
-            Some(super::RenderCache { key: key.clone(), result, strapwork: None, exp: None });
+            Some(super::RenderCache {
+                key: key.clone(),
+                result,
+                strapwork: None,
+                caps: super::ToggleCaps::default(),
+                exp: None,
+            });
         assert!(!gui.should_regen(&key), "same key: hit");
         gui.app.viewport.zoom = 120.0;
         assert!(gui.should_regen(&gui.cache_key(800, 600)), "new key: regen");
@@ -4710,3 +4718,285 @@
         );
     }
 
+
+    // -----------------------------------------------------------------
+    // Render-pane overlay visibility, stale-toggle reset, second-row
+    // placement, and the compound Hankin θ sliders (2026-12-12 render-
+    // pane fix). All headless and programmatic: the emitted widget rects
+    // and the `param_widgets` diagnostics are the evidence, never a
+    // visual screenshot.
+    // -----------------------------------------------------------------
+
+    /// The overlay labels emitted by the SECOND render row, in
+    /// declaration order — after TWO passes: pass 1 regenerates the
+    /// canvas (caps land on the cache), pass 2 reads them into the row
+    /// (`current_caps` withholds the stale-cache frame).
+    fn emitted_toggles(gui: &mut super::GuiApp, screen: egui::Rect) -> Vec<String> {
+        pane_out(gui, &egui::Context::default(), screen, Vec::new());
+        pane_out(gui, &egui::Context::default(), screen, Vec::new());
+        gui.toggle_rects.iter().map(|(label, _)| label.clone()).collect()
+    }
+
+    /// Visibility matrix: each toggle is emitted only when its honest
+    /// capability is true for the selection — square hides all five,
+    /// hat shows reflected + outline, an IH card shows marks, a reptile
+    /// shows insets, an islamic card shows bands. The cached
+    /// [`super::ToggleCaps`] booleans are asserted beside the emitted
+    /// rects (the capability record and the UI agree).
+    #[test]
+    fn render_toggles_visibility_matrix_is_capability_honest() {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+        let labels_sorted = |labels: Vec<String>| {
+            let mut v = labels;
+            v.sort();
+            v
+        };
+        let want = |labels: &[&str]| {
+            let mut v: Vec<String> = labels.iter().map(|s| s.to_string()).collect();
+            v.sort();
+            v
+        };
+
+        // Periodic square: all five inert — no second row, no checkbox.
+        gui.select_card("square");
+        let got = emitted_toggles(&mut gui, screen);
+        assert!(got.is_empty(), "square must hide every overlay toggle: {got:?}");
+        let caps = gui.current_caps().expect("square caps cached after two passes");
+        assert!(
+            !caps.any(),
+            "square has no overlay capability: {caps:?}"
+        );
+        assert!(
+            !caps.strapwork_bands
+                && !caps.large_tile_outline
+                && !caps.highlight_reflected
+                && !caps.tile_marks
+                && !caps.prototile_insets,
+            "square capability matrix must be all-false: {caps:?}"
+        );
+
+        // Hat: reflected highlight + large-tile outline only.
+        gui.select_card("hat");
+        let got = emitted_toggles(&mut gui, screen);
+        assert_eq!(
+            labels_sorted(got),
+            want(&["highlight reflected", "large-tile outline"]),
+            "hat shows exactly the reflected/outline pair"
+        );
+        let caps = gui.current_caps().unwrap();
+        assert!(
+            caps.highlight_reflected && caps.large_tile_outline,
+            "hat emits reflected copies and outlined tiles"
+        );
+        assert!(
+            !caps.strapwork_bands && !caps.tile_marks && !caps.prototile_insets,
+            "hat has no bands/marks/insets: {caps:?}"
+        );
+
+        // Isohedral card: tile marks only.
+        gui.select_card("ih1-p1-hexagon");
+        assert_eq!(
+            labels_sorted(emitted_toggles(&mut gui, screen)),
+            want(&["tile marks"]),
+            "an IH card shows only tile marks"
+        );
+        let caps = gui.current_caps().unwrap();
+        assert!(caps.tile_marks && !caps.prototile_insets && !caps.strapwork_bands);
+        assert!(!caps.large_tile_outline && !caps.highlight_reflected);
+
+        // Reptile dissection: prototile insets only.
+        gui.select_card("chair");
+        assert_eq!(
+            labels_sorted(emitted_toggles(&mut gui, screen)),
+            want(&["prototile insets"]),
+            "a reptile dissection card shows only prototile insets"
+        );
+        let caps = gui.current_caps().unwrap();
+        assert!(caps.prototile_insets && !caps.tile_marks && !caps.strapwork_bands);
+
+        // Islamic card: strapwork bands only (girih-star-cross is ever-
+        // clean, so the toggle paints instead of refusing).
+        gui.select_card("girih-star-cross");
+        assert_eq!(
+            labels_sorted(emitted_toggles(&mut gui, screen)),
+            want(&["strapwork bands"]),
+            "an islamic card shows only strapwork bands"
+        );
+        let caps = gui.current_caps().unwrap();
+        assert!(
+            caps.strapwork_bands
+                && !caps.large_tile_outline
+                && !caps.highlight_reflected
+                && !caps.tile_marks
+                && !caps.prototile_insets,
+            "girih-star-cross capability matrix: {caps:?}"
+        );
+    }
+
+    /// Stale-toggle reset: the reflected/outline flags set on the hat are
+    /// cleared when the selection moves to the square — the regeneration
+    /// detects the new result's capabilities and resets the stale fields,
+    /// so no hidden state survives into a card that cannot honor it (and
+    /// the second row disappears with it).
+    #[test]
+    fn switching_from_hat_to_square_resets_stale_overlay_toggles() {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+        gui.select_card("hat");
+        pane_out(&mut gui, &egui::Context::default(), screen, Vec::new());
+        pane_out(&mut gui, &egui::Context::default(), screen, Vec::new());
+        assert!(gui.current_caps().unwrap().highlight_reflected);
+        assert!(gui.current_caps().unwrap().large_tile_outline);
+
+        // The user turns both overlays on (paint-time toggles: no key
+        // change, so the hat cache stays valid).
+        gui.highlight_reflected = true;
+        gui.large_tile_outline = true;
+
+        // Selection change WITHOUT the pane-exit clear (`select_card`
+        // would drop the flags for its own reasons): the regeneration's
+        // capability detection is what must reset them.
+        gui.select_id_synced("square");
+        assert_eq!(gui.mode, super::GuiMode::Render);
+        pane_out(&mut gui, &egui::Context::default(), screen, Vec::new());
+        assert!(
+            !gui.highlight_reflected,
+            "square cannot honor reflected flags: the stale toggle resets"
+        );
+        assert!(
+            !gui.large_tile_outline,
+            "square cannot honor large-tile outlines: the stale toggle resets"
+        );
+        let caps = gui.current_caps().expect("square caps cached after regeneration");
+        assert!(!caps.any(), "square capability matrix is all-false: {caps:?}");
+
+        pane_out(&mut gui, &egui::Context::default(), screen, Vec::new());
+        assert!(
+            gui.toggle_rects.is_empty(),
+            "no overlay checkbox is emitted on the square: {:?}",
+            gui.toggle_rects
+        );
+    }
+
+    /// Row placement: the overlay checkboxes live on the SECOND top row,
+    /// beneath the back/prev/next/params/center/zoom/reset strip. The
+    /// recorded rects prove the geometry: every toggle rect starts below
+    /// the row-one `⌖ set` button's bottom edge (no overlap with the
+    /// name label or the zoom cluster).
+    #[test]
+    fn render_toggles_second_row_below_the_zoom_row() {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+        gui.select_card("hat");
+        pane_out(&mut gui, &egui::Context::default(), screen, Vec::new());
+        pane_out(&mut gui, &egui::Context::default(), screen, Vec::new());
+        let row_one = gui
+            .center_set_rect
+            .expect("the row-one center-set button records its rect");
+        assert_eq!(gui.toggle_rects.len(), 2, "hat emits its two overlays");
+        for (label, rect) in &gui.toggle_rects {
+            assert!(
+                rect.min.y > row_one.max.y,
+                "{label} rect {rect:?} must sit in the second row below row one ({row_one:?})"
+            );
+        }
+        // And the two rects are side by side on that one row (same band).
+        let ys: Vec<f32> = gui.toggle_rects.iter().map(|(_, r)| r.min.y).collect();
+        assert!(
+            ys.windows(2).all(|w| (w[0] - w[1]).abs() < 0.5),
+            "both overlay checkboxes share the second-row band: {ys:?}"
+        );
+    }
+
+    /// The compound Hankin θ sliders: every adjustable-θ `AhParamCard`
+    /// renders its θ Float params as `egui::Slider` at the declared
+    /// ParamSpec envelope (or the measured tightening for
+    /// `ah-hsq-60-60` θK_hex: closes ≤70°, refuses ≥75°), with the
+    /// declared step. Non-θ Float/Angle/Int params stay on DragValue
+    /// (square pinned as the generic-case witness). Sliders show their
+    /// value (`show_value(true)`), proven by the painted numeric galley.
+    #[test]
+    fn theta_params_render_as_sliders_with_honest_bounds() {
+        fn params_pass(gui: &mut super::GuiApp, screen: egui::Rect) -> egui::FullOutput {
+            let ectx = egui::Context::default();
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            ectx.run(input, |ectx| {
+                egui::CentralPanel::default().show(ectx, |ui| gui.draw_params(ui));
+            })
+        }
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 480.0));
+        let mut gui = fresh_gui();
+        // (card, param id, tightened/declared min, max, step)
+        let cases = [
+            ("ah-oct-25", "theta", 25.0, 85.0, 5.0),
+            ("ah-oct-k70", "theta_k", 70.0, 80.0, 10.0),
+            ("ah-oct-col-50-70", "theta_a", 0.0, 90.0, 5.0),
+            ("ah-oct-col-50-70", "theta_b", 0.0, 90.0, 5.0),
+            ("ah-hsq-60-60", "theta_k_hex", 0.0, 70.0, 5.0),
+            ("ah-hsq-60-60", "theta_k_sq", 0.0, 90.0, 5.0),
+            ("ah-check-45-60", "theta_k_island", 0.0, 90.0, 5.0),
+            ("ah-check-45-60", "theta_k_ring", 0.0, 90.0, 5.0),
+        ];
+        for (card, id, min, max, step) in cases {
+            gui.select_id_synced(card);
+            params_pass(&mut gui, screen);
+            let row = gui
+                .param_widgets
+                .iter()
+                .find(|(pid, _, _, _, _)| pid == id)
+                .unwrap_or_else(|| panic!("{card}: θ param {id} not rendered"));
+            assert_eq!(row.1, "slider", "{card}: {id} must render as a slider");
+            assert_eq!(row.2, min, "{card}: {id} slider min");
+            assert_eq!(row.3, max, "{card}: {id} slider max");
+            assert_eq!(row.4, step, "{card}: {id} slider step");
+        }
+
+        // θK_hex tightening is UI-only: the registry ParamSpec stays 0..90.
+        gui.select_id_synced("ah-hsq-60-60");
+        let spec = gui
+            .app
+            .tiling()
+            .params()
+            .iter()
+            .find(|s| s.id.as_str() == "theta_k_hex")
+            .expect("the registry ParamSpec exists");
+        match spec.kind {
+            tess_core::params::ParamKind::Float { min, max, .. } => {
+                assert_eq!(
+                    (min, max),
+                    (0.0, 90.0),
+                    "the registry ParamSpec must stay untouched (0..90); the slider UI \
+                     alone carries the measured closing envelope ≤70°"
+                );
+            }
+            _ => panic!("theta_k_hex must stay a Float ParamSpec"),
+        }
+
+        // Slider value visibility: the default ah-oct-25 θ is 25; the
+        // painted galley set carries the numeric value.
+        gui.select_id_synced("ah-oct-25");
+        let out = params_pass(&mut gui, screen);
+        let text = painted_text(&out.shapes).join("\n");
+        assert!(
+            text.contains("25"),
+            "the θ slider must paint its value (expected 25): {text:?}"
+        );
+
+        // Generic case untouched: square's non-θ Float/Angle params stay
+        // DragValues (no broad UI churn).
+        gui.select_id_synced("square");
+        params_pass(&mut gui, screen);
+        let widgets = &gui.param_widgets;
+        assert!(
+            widgets.iter().any(|(id, kind, _, _, _)| id == "scale" && *kind == "dragvalue"),
+            "square's scale Float must stay a DragValue: {widgets:?}"
+        );
+        assert!(
+            widgets.iter().any(|(id, kind, _, _, _)| id == "rotation" && *kind == "dragvalue"),
+            "square's rotation Angle must stay a DragValue: {widgets:?}"
+        );
+    }

@@ -5,7 +5,7 @@ use tess_core::params::{ParamKind, ParamSet, ParamValue};
 use tess_core::tiling::Tiling;
 use tess_core::view::ColorMode;
 
-use super::{ExpCache, GuiApp, GuiMode, Meta, RenderCache, RenderKey};
+use super::{ExpCache, GuiApp, GuiMode, Meta, RenderCache, RenderKey, ToggleCaps};
 use super::{layout_fingerprint, line_bbox_endpoints};
 use super::cards::*;
 use super::layout::*;
@@ -119,6 +119,8 @@ impl GuiApp {
             preview_mode_rects: Vec::new(),
             center_input: String::new(),
             center_set_rect: None,
+            toggle_rects: Vec::new(),
+            param_widgets: Vec::new(),
             tabs_rx: None,
             in_flight: std::collections::HashSet::new(),
             preview_txs: Vec::new(),
@@ -1160,6 +1162,9 @@ impl GuiApp {
     /// next / params / reset), the full-window canvas, and the
     /// collapsible bottom params / color-mode / symmetry panel.
     pub(super) fn draw_render(&mut self, ctx: &egui::Context) {
+        // Overlay-visibility diagnostics: cleared at the top so the rect
+        // list describes exactly this pass's emitted second-row toggles.
+        self.toggle_rects.clear();
         // Escape returns to Browse exactly as left (same tab +
         // selection), and Left/Right walk the tab order (the TUI's
         // render-mode prev/next). All three sit behind the Browse
@@ -1279,43 +1284,11 @@ impl GuiApp {
                         self.app.reset_view();
                     }
                     ui.separator();
-                    // Landing B aperiodic canvas toggles (right-to-left
-                    // layout: declared after the zoom cluster, they land
-                    // left of it). Off states draw the canvas exactly as
-                    // before; each hover explains the family law.
-                    ui.checkbox(&mut self.large_tile_outline, "large-tile outline")
-                        .on_hover_text(
-                            "Outline the large tiles of an aperiodic family card \
-                             (all hats / all spectres / the turtle prototile) in orange — \
-                             the canvas twin of --large-tile-outline",
-                        );
-                    ui.checkbox(&mut self.highlight_reflected, "highlight reflected")
-                        .on_hover_text(
-                            "Fill reflected (mirror-image) tiles in a lightened accent of \
-                             their own mode color — the canvas twin of --highlight-reflected",
-                        );
-                    ui.checkbox(&mut self.tile_marks, "tile marks")
-                        .on_hover_text(
-                            "Dot the isohedral (IH) cards with their copies map: an aspect-class \
-                             glyph per copy plus an arrow per edge naming the copy across it — \
-                             the canvas twin of --tile-marks (same identity model as the SVG)",
-                        );
-                    ui.checkbox(&mut self.prototile_insets, "prototile insets")
-                        .on_hover_text(
-                            "Inside each parent tile of the 14 shaped Nonperiodic cards, draw \
-                             the substitution children's outlines at child scale in violet — \
-                             the canvas twin of --prototile-insets (same dissection model \
-                             as the SVG)",
-                        );
-                    ui.checkbox(&mut self.strapwork_bands, "strapwork bands")
-                        .on_hover_text(
-                            "Islamic strapwork mode: paint the wall map's face classes with the \
-                             restrained islamic 3-tone palette (star / petal / background) — the \
-                             canvas twin of --strapwork-bands (same DecorationPlan model as the \
-                             SVG); non-islamic and never-clean cards surface an honest canvas \
-                             error instead of painting",
-                        );
-                    ui.separator();
+                    // The five overlay checkboxes have MOVED to their own
+                    // second row below this strip (narrow windows cannot
+                    // hold both clusters — see the `render_toggles` panel
+                    // after this block). This right-to-left cluster now
+                    // carries only reset and the physical zoom cluster.
                     // Physical zoom cluster (wheel/pinch don't arrive on
                     // every desktop): +/− step around the canvas center,
                     // the percentage label doubles as zoom-reset.
@@ -1335,6 +1308,91 @@ impl GuiApp {
                 });
             });
         });
+
+        // The overlay row (the layout fix): a SECOND top panel beneath
+        // `render_bar` — the existing bottom `render_params` panel is
+        // the second-row precedent. A top panel's strip is wide enough
+        // to hold the five labels on narrow windows without
+        // wrapping over the tiling name, and the zoom/reset cluster
+        // stays on row one. Each toggle is emitted ONLY when its honest
+        // capability is true for the current selection (see
+        // [`GuiApp::current_caps`] / [`ToggleCaps`]): an inert card
+        // shows no silent no-op checkbox, and a card with no overlays
+        // costs no second row at all.
+        if let Some(caps) = self.current_caps().copied() {
+            if caps.any() {
+                egui::TopBottomPanel::top("render_toggles").show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        // Declaration order keeps the historical visual
+                        // order (large-tile outline, highlight reflected,
+                        // tile marks, prototile insets, strapwork bands).
+                        // Hover texts name the family law and the CLI flag
+                        // twin exactly as before (parser parity).
+                        if caps.large_tile_outline {
+                            let resp = ui
+                                .checkbox(&mut self.large_tile_outline, "large-tile outline")
+                                .on_hover_text(
+                                    "Outline the large tiles of an aperiodic family card \
+                                     (all hats / all spectres / the turtle prototile) in orange — \
+                                     the canvas twin of --large-tile-outline. Shown only when the \
+                                     card emits outlined tiles (Hat / Spectre / Turtle).",
+                                );
+                            self.toggle_rects
+                                .push(("large-tile outline".to_string(), resp.rect));
+                        }
+                        if caps.highlight_reflected {
+                            let resp = ui
+                                .checkbox(&mut self.highlight_reflected, "highlight reflected")
+                                .on_hover_text(
+                                    "Fill reflected (mirror-image) tiles in a lightened accent of \
+                                     their own mode color — the canvas twin of --highlight-reflected. \
+                                     Shown only when the card emits reflected copies (the hat today).",
+                                );
+                            self.toggle_rects
+                                .push(("highlight reflected".to_string(), resp.rect));
+                        }
+                        if caps.tile_marks {
+                            let resp = ui
+                                .checkbox(&mut self.tile_marks, "tile marks")
+                                .on_hover_text(
+                                    "Dot the isohedral (IH) cards with their copies map: an aspect-class \
+                                     glyph per copy plus an arrow per edge naming the copy across it — \
+                                     the canvas twin of --tile-marks (same identity model as the SVG). \
+                                     Shown only when the card's tile_marks hook places marks.",
+                                );
+                            self.toggle_rects.push(("tile marks".to_string(), resp.rect));
+                        }
+                        if caps.prototile_insets {
+                            let resp = ui
+                                .checkbox(&mut self.prototile_insets, "prototile insets")
+                                .on_hover_text(
+                                    "Inside each parent tile of the shaped Nonperiodic cards, draw \
+                                     the substitution children's outlines at child scale in violet — \
+                                     the canvas twin of --prototile-insets (same dissection model \
+                                     as the SVG). Shown only when the card's prototile_insets hook \
+                                     places children.",
+                                );
+                            self.toggle_rects
+                                .push(("prototile insets".to_string(), resp.rect));
+                        }
+                        if caps.strapwork_bands {
+                            let resp = ui
+                                .checkbox(&mut self.strapwork_bands, "strapwork bands")
+                                .on_hover_text(
+                                    "Islamic strapwork mode: paint the wall map's face classes with the \
+                                     restrained islamic 3-tone palette (star / petal / background) — the \
+                                     canvas twin of --strapwork-bands (same DecorationPlan model as the \
+                                     SVG); non-islamic and never-clean cards surface an honest canvas \
+                                     error instead of painting. Shown only for islamic-family cards \
+                                     (never-clean cards keep the honest centered refusal at δ).",
+                                );
+                            self.toggle_rects
+                                .push(("strapwork bands".to_string(), resp.rect));
+                        }
+                    });
+                });
+            }
+        }
 
         if self.params_open {
             egui::TopBottomPanel::bottom("render_params").show(ctx, |ui| {
@@ -2796,6 +2854,55 @@ impl GuiApp {
         .map_err(|e| e.to_string())
     }
 
+    /// The honest overlay capabilities for the CURRENT selection, from
+    /// the cached result — `Some` only when the cache was regenerated
+    /// for exactly this tiling id and parameter fingerprint (a
+    /// selection/param edit makes the cached caps stale, so the row is
+    /// withheld for the one frame before regeneration rather than
+    /// showing a checkbox the new card cannot honor). Derived from the
+    /// freshly regenerated result by [`GuiApp::capabilities`] — no new
+    /// trait API (E3).
+    pub(super) fn current_caps(&self) -> Option<&ToggleCaps> {
+        let cache = self.render_cache.as_ref()?;
+        if cache.key.id == self.app.selected_id() && cache.key.params == self.params_fingerprint() {
+            Some(&cache.caps)
+        } else {
+            None
+        }
+    }
+
+    /// The honest capability booleans for a freshly regenerated result —
+    /// the zero-new-API detection (E3): islamic classification for
+    /// strapwork bands, the `svg::large_tile_outlined` per-tile law for
+    /// the outline, observed `Tile.reflected` flags for the reflection
+    /// highlight, and the non-emptiness of the existing `tile_marks` /
+    /// `prototile_insets` hooks over this very result. Computed once per
+    /// regeneration and stored on [`RenderCache`], so visibility never
+    /// pays a per-frame hook cost.
+    pub(super) fn capabilities(
+        &self,
+        result: &tess_core::TilingResult,
+        tiling_id: &str,
+    ) -> ToggleCaps {
+        ToggleCaps {
+            strapwork_bands: tess_tilings::families::classify_into(tiling_id)
+                .map(|c| c.families.contains(&"Islamic"))
+                .unwrap_or(false),
+            large_tile_outline: result.tiles.iter().any(tess_core::svg::large_tile_outlined),
+            highlight_reflected: result.tiles.iter().any(|t| t.reflected),
+            tile_marks: !self
+                .app
+                .tiling()
+                .tile_marks(&result.tiles, self.app.params())
+                .is_empty(),
+            prototile_insets: !self
+                .app
+                .tiling()
+                .prototile_insets(&result.tiles, self.app.params())
+                .is_empty(),
+        }
+    }
+
     /// Whether the cached canvas result is stale for `key` (never seen,
     /// or any component differs). A cheap field-wise comparison — the
     /// whole point of the cache is that this, not the generator, decides
@@ -2869,8 +2976,18 @@ impl GuiApp {
         // change any of those reuse the stored result — otherwise every
         // queued X11 event during a slow-frame would kick off another
         // multi-second generation (the OS "not responding" storm).
-        let key = self.cache_key(w, h);
+        let mut key = self.cache_key(w, h);
         if self.should_regen(&key) {
+            // Selection/params change: the stale-toggle reset trigger (a
+            // toggle that was live on the previous card must not survive
+            // into a card whose capability is false — never hidden stale
+            // state). A paint-time toggle flip alone is NOT a trigger:
+            // it does not change `id`/`params`, so the direct-state
+            // refusal paths (non-islamic bands, never-clean cards) keep
+            // their honest responses unchanged.
+            let selection_or_params_changed = self.render_cache.as_ref().map_or(true, |c| {
+                c.key.id != key.id || c.key.params != key.params
+            });
             let result = self.app.result(w, h);
             self.render_cache_misses += 1;
             // The experimental passes: the fused wall map, the symmetry
@@ -2880,6 +2997,33 @@ impl GuiApp {
             // recompute) and stored on the cache entry. `None` when no
             // experimental flag is on — the canvas stays byte-identical.
             let tiling_id = self.app.selected_id().to_string();
+            // Honest capability detection from the freshly regenerated
+            // result (zero new trait API — E3). Cached on the entry so
+            // the render bar's second row reads one stored record; a
+            // regeneration refreshes it by construction (same key).
+            let caps = self.capabilities(&result, &tiling_id);
+            if selection_or_params_changed {
+                // Reset every stale overlay toggle whose capability is
+                // false on the new tiling/params. `strapwork_bands` is
+                // the expensive keyed toggle, so the key is repaired to
+                // match (the reset itself is not a regeneration trigger).
+                if !caps.strapwork_bands {
+                    self.strapwork_bands = false;
+                }
+                if !caps.large_tile_outline {
+                    self.large_tile_outline = false;
+                }
+                if !caps.highlight_reflected {
+                    self.highlight_reflected = false;
+                }
+                if !caps.tile_marks {
+                    self.tile_marks = false;
+                }
+                if !caps.prototile_insets {
+                    self.prototile_insets = false;
+                }
+                key.strapwork_bands = self.strapwork_bands;
+            }
             let region = self.app.viewport.world_bbox(w, h);
             let exp = self.compute_exp(&result, &tiling_id, &region);
             // M245 strapwork-bands: the decoration plan is computed once
@@ -2904,7 +3048,7 @@ impl GuiApp {
                 None
             };
             self.render_cache =
-                Some(RenderCache { key, result, strapwork, exp });
+                Some(RenderCache { key, result, strapwork, exp, caps });
         }
         let cache = self.render_cache.as_ref().unwrap();
         let result = &cache.result;
@@ -3583,27 +3727,125 @@ impl GuiApp {
         }
     }
 
+    /// Whether a Float param is one of the editable Hankin θ angles —
+    /// the nine ids of the five `AhParamCard`s (`theta`, `theta_k`,
+    /// `theta_a`, `theta_b`, `theta_k_hex`, `theta_k_sq`,
+    /// `theta_k_island`, `theta_k_ring`; every one starts with `theta`).
+    fn is_theta_param(id: &str) -> bool {
+        id.starts_with("theta")
+    }
+
+    /// The slider envelope for a θ Float param. Declared [`ParamSpec`]
+    /// bounds by default; the one measured tightening: `ah-hsq-60-60`'s
+    /// `theta_k_hex` closes ≤70° and refuses ≥75° (measured 2026-12-07
+    /// on the full 5° grid), so the UI constrains to the closing
+    /// envelope while the registry ParamSpec stays untouched.
+    fn theta_slider_bounds(card: &str, id: &str, min: f64, max: f64) -> (f64, f64) {
+        if card == "ah-hsq-60-60" && id == "theta_k_hex" {
+            (min, 70.0)
+        } else {
+            (min, max)
+        }
+    }
+
+    /// The honest hover note for a θ slider — the measured operating
+    /// facts beside the editable bound (sliders show the value; this
+    /// explains where the closure gate refuses).
+    fn theta_hover(id: &str) -> &'static str {
+        match id {
+            "theta" => {
+                "θe (engine field angle): the whole 25..85° ladder closes (measured \
+                 2026-12-07, incl. off-grid probes); 86..90° refuse through the closure gate."
+            }
+            "theta_k" => {
+                "θK (Kaplan contact angle): 70..80° closes through the engine's \
+                 interior gate k=3 (engine θe = 90° − θK)."
+            }
+            "theta_a" | "theta_b" => {
+                "Per-class engine field angle over the declared 0..90° square; the \
+                 closure gate refuses most pairs honestly. Measured closing pairs \
+                 (θa, θb): (50,70), (45,65), (55,70), (30,80)."
+            }
+            "theta_k_hex" => {
+                "θK_hex closes ≤70° and refuses ≥75° (measured 2026-12-07, 5° grid); \
+                 this slider is constrained to the measured closing envelope — the \
+                 registry ParamSpec bound stays 0..90°."
+            }
+            "theta_k_sq" => {
+                "θK_sq does not bind the closure gate; the hexagon angle decides whether \
+                 a pair closes."
+            }
+            "theta_k_island" | "theta_k_ring" => {
+                "Island/ring Kaplan contact angles: every pair on the full 5° grid \
+                 (361 pairs, measured 2026-12-07) closes — this card never reaches the \
+                 refusal path."
+            }
+            _ => "Hankin θ angle (deg) — editable within the declared envelope; the \
+                  closure gate answers honestly when a value is refused.",
+        }
+    }
+
     pub(super) fn draw_params(&mut self, ui: &mut egui::Ui) {
+        // θ-slider diagnostics: refreshed every pass so tests see exactly
+        // the widgets this card emitted.
+        self.param_widgets.clear();
         ui.label("Parameters");
         let specs = self.app.tiling().params();
         if specs.is_empty() {
             ui.label("(none)");
             return;
         }
+        let card = self.app.selected_id().to_string();
         for spec in specs {
             let cur = self
                 .app
                 .param_value(spec.id)
                 .unwrap_or_else(|| spec.default_value());
+            let id = spec.id.as_str();
             let next = ui
                 .horizontal(|ui| {
                     ui.label(spec.label);
                     match spec.kind {
+                        // θ Float params render as SLIDERS (the five
+                        // AhParamCards' adjustable set), with the declared
+                        // ParamSpec bounds/step (or the measured tightening
+                        // for `ah-hsq-60-60` θK_hex) and an honest hover
+                        // note. Sliders always show their value.
+                        ParamKind::Float { min, max, step, .. }
+                            if Self::is_theta_param(id) =>
+                        {
+                            let mut f = cur.as_f64().unwrap_or(0.0);
+                            let (smin, smax) = Self::theta_slider_bounds(&card, id, min, max);
+                            let changed = ui
+                                .add(
+                                    egui::Slider::new(&mut f, smin..=smax)
+                                        .step_by(step)
+                                        .show_value(true),
+                                )
+                                .on_hover_text(Self::theta_hover(id))
+                                .changed();
+                            self.param_widgets.push((
+                                id.to_string(),
+                                "slider",
+                                smin,
+                                smax,
+                                step,
+                            ));
+                            changed.then_some(ParamValue::Float(f))
+                        }
+                        // Non-θ Float stays on DragValue (no broad UI churn).
                         ParamKind::Float { min, max, step, .. } => {
                             let mut f = cur.as_f64().unwrap_or(0.0);
                             let changed = ui
                                 .add(egui::DragValue::new(&mut f).range(min..=max).speed(step))
                                 .changed();
+                            self.param_widgets.push((
+                                id.to_string(),
+                                "dragvalue",
+                                min,
+                                max,
+                                step,
+                            ));
                             changed.then_some(ParamValue::Float(f))
                         }
                         ParamKind::Angle { min, max, step, .. } => {
@@ -3611,6 +3853,13 @@ impl GuiApp {
                             let changed = ui
                                 .add(egui::DragValue::new(&mut f).range(min..=max).speed(step))
                                 .changed();
+                            self.param_widgets.push((
+                                id.to_string(),
+                                "dragvalue",
+                                min,
+                                max,
+                                step,
+                            ));
                             changed.then_some(ParamValue::Angle(f))
                         }
                         ParamKind::Int { min, max, step, .. } => {
@@ -3622,11 +3871,20 @@ impl GuiApp {
                                         .speed(step as f64),
                                 )
                                 .changed();
+                            self.param_widgets.push((
+                                id.to_string(),
+                                "dragvalue",
+                                min as f64,
+                                max as f64,
+                                step as f64,
+                            ));
                             changed.then_some(ParamValue::Int(i))
                         }
                         ParamKind::Bool { default } => {
                             let mut b = cur.as_bool().unwrap_or(default);
                             let changed = ui.checkbox(&mut b, "").changed();
+                            self.param_widgets
+                                .push((id.to_string(), "checkbox", 0.0, 0.0, 0.0));
                             changed.then_some(ParamValue::Bool(b))
                         }
                     }

@@ -384,6 +384,25 @@ pub struct GuiApp {
     /// `card_rects` precedent — production never reads it).
     #[cfg_attr(not(test), allow(dead_code))]
     center_set_rect: Option<egui::Rect>,
+    /// Diagnostics for the headless overlay tests: the `(label, rect)`
+    /// pairs emitted by the last render-bar pass's SECOND row (the
+    /// toggle row below `render_bar`). Cleared at the top of
+    /// `draw_render`, pushed per emitted checkbox — a toggle whose
+    /// capability is false never appears here (visibility matrix
+    /// evidence) and row placement is the rect's `min.y` beneath the
+    /// row-one widgets (`center_set_rect`). Production never reads it.
+    #[cfg_attr(not(test), allow(dead_code))]
+    toggle_rects: Vec<(String, egui::Rect)>,
+    /// Diagnostics for the headless θ-slider test: one entry per
+    /// parameter editor emitted by the last `draw_params` pass —
+    /// `(id, widget, min, max, step)`, `widget` ∈ `{"slider",
+    /// "dragvalue", "checkbox"}` (`min`/`max`/`step` are `0.0` for the
+    /// Bool checkbox). Proves the five AhParamCards' θ Float params
+    /// render as sliders at the declared (or measured-tightened)
+    /// envelope, while every non-θ Float/Angle/Int stays on DragValue.
+    /// Production never reads it.
+    #[cfg_attr(not(test), allow(dead_code))]
+    param_widgets: Vec<(String, &'static str, f64, f64, f64)>,
 }
 
 
@@ -443,16 +462,60 @@ struct RenderKey {
     dual_overlay: bool,
 }
 
+/// Honest per-tiling capability booleans for the five render-bar
+/// overlays, derived from the freshly regenerated result (never a new
+/// trait method — E3's "no new trait API" directive). They gate
+/// VISIBILITY: a toggle whose capability is false is not emitted at all
+/// (`GuiApp::current_caps`), so an inert card can never carry a silent
+/// no-op checkbox. Cached alongside [`RenderCache`], keyed by the same
+/// [`RenderKey`] so every regeneration refreshes them.
+///
+/// Derivation (no API change in tess-core / tess-tilings):
+/// * `strapwork_bands` — the existing islamic classification predicate
+///   (`families::classify_into(id).families.contains("Islamic")`);
+/// * `large_tile_outline` — any generated tile for which
+///   `tess_core::svg::large_tile_outlined(tile)` is true
+///   (Hat / Spectre / Turtle law);
+/// * `highlight_reflected` — any generated tile with `tile.reflected`
+///   (the hat today; any future reflected emitter is detected freely);
+/// * `tile_marks` — the `Tiling::tile_marks` hook returning a non-empty
+///   vec over this result's tiles (the isohedral cards today);
+/// * `prototile_insets` — the `Tiling::prototile_insets` hook returning
+///   a non-empty vec (the 14 dissection cards today).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct ToggleCaps {
+    strapwork_bands: bool,
+    large_tile_outline: bool,
+    highlight_reflected: bool,
+    tile_marks: bool,
+    prototile_insets: bool,
+}
+
+impl ToggleCaps {
+    /// True when at least one overlay is relevant for this tiling — the
+    /// second render-bar row is emitted only then (a card with no
+    /// overlays costs no vertical space).
+    fn any(&self) -> bool {
+        self.strapwork_bands
+            || self.large_tile_outline
+            || self.highlight_reflected
+            || self.tile_marks
+            || self.prototile_insets
+    }
+}
+
 /// The cached canvas result. Stored so the canvas repaints the same
 /// geometry instead of regenerating on every frame; `render_cache_misses`
 /// counts the regenerations. `strapwork` is `Some` only when the
 /// `strapwork_bands` toggle is on (matching the key) — the islamic
 /// decoration plan (or the honest refusal string) computed once per
-/// regeneration.
+/// regeneration. `caps` holds the honest overlay-capability booleans for
+/// the result under `key` (see [`ToggleCaps`]).
 struct RenderCache {
     key: RenderKey,
     result: tess_core::TilingResult,
     strapwork: Option<std::result::Result<tess_core::strapwork::DecorationPlan, String>>,
+    caps: ToggleCaps,
     /// The experimental wall-map / overlay / decoration / dual state,
     /// computed once per regeneration (the walls + medallion context are
     /// shared by the bands twin and the decoration pass — one wall map,
