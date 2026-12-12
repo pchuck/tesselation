@@ -10,20 +10,47 @@ use tess_core::Registry;
 use tess_core::classify::TilingClass;
 
 use crate::classify::{laves};
+use crate::lattice::LatticeTiling;
 
 pub mod cairo;
 pub mod laves;
 
-/// The family's registry slice, in within-tab order.
+/// The family's tilings — the single source of truth for the family.
+///
+/// Each entry is `(registry id, lattice-culling label, constructor)`:
+///
+/// - `register` calls every constructor in this order, so registration
+///   order is the table's order (the within-tab order the UIs render).
+/// - the census derives its expected id set from column 0.
+/// - `lattice_tilings()` reproduces the global lattice-culling entries
+///   from columns 1 and 2: the label is the message key the shared
+///   `lattice_culling_tests` battery uses (the cairo pentagonal's label
+///   is the short "cairo"; every other entry's label equals its id).
+///
+/// This is the uniform `TILINGS` const-array pattern adapted for a
+/// heap-bearing value type: [`LatticeTiling`] holds a `Vec<Cell>`, so it
+/// cannot be built in a `const` context — the table stores constructor
+/// `fn` pointers (which are const values) and each consumer calls them.
+/// The previous shape listed the same ids three times (`register`,
+/// `lattice_tilings()`, census `IDS`) plus a hard-coded count; only the
+/// count remains hand-edited now (review X1).
+pub(crate) const TILINGS: &[(&str, &str, fn() -> LatticeTiling)] = &[
+    ("cairo-pentagonal", "cairo", cairo::cairo_pentagonal),
+    ("tetrakis-square", "tetrakis-square", laves::tetrakis_square),
+    ("rhombille", "rhombille", laves::rhombille),
+    ("triakis-triangular", "triakis-triangular", laves::triakis_triangular),
+    ("deltoidal-trihexagonal", "deltoidal-trihexagonal", laves::deltoidal_trihexagonal),
+    ("kisrhombille", "kisrhombille", laves::kisrhombille),
+    ("prismatic-pentagonal", "prismatic-pentagonal", laves::prismatic_pentagonal),
+    ("floret-pentagonal", "floret-pentagonal", laves::floret_pentagonal),
+];
+
+/// The family's registry slice, in within-tab order (a by-value loop
+/// over [`TILINGS`] — one source of truth).
 pub fn register(mut r: Registry) -> Registry {
-        r = r.register(cairo::cairo_pentagonal());
-        r = r.register(laves::tetrakis_square());
-        r = r.register(laves::rhombille());
-        r = r.register(laves::triakis_triangular());
-        r = r.register(laves::deltoidal_trihexagonal());
-        r = r.register(laves::kisrhombille());
-        r = r.register(laves::prismatic_pentagonal());
-        r = r.register(laves::floret_pentagonal());
+    for (_, _, make) in TILINGS {
+        r = r.register(make());
+    }
     r
 }
 
@@ -55,19 +82,11 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
 }
 
 /// This family's entries for the global lattice-culling cross-check
-/// (`lattice_culling_tests` in `lib.rs`).
+/// (`lattice_culling_tests` in `lib.rs`), derived from [`TILINGS`]
+/// (columns 1 and 2) — one source of truth.
 #[cfg(test)]
-pub(crate) fn lattice_tilings() -> Vec<(&'static str, crate::lattice::LatticeTiling)> {
-    vec![
-            ("cairo", cairo::cairo_pentagonal()),
-            ("tetrakis-square", laves::tetrakis_square()),
-            ("rhombille", laves::rhombille()),
-            ("triakis-triangular", laves::triakis_triangular()),
-            ("deltoidal-trihexagonal", laves::deltoidal_trihexagonal()),
-            ("kisrhombille", laves::kisrhombille()),
-            ("prismatic-pentagonal", laves::prismatic_pentagonal()),
-            ("floret-pentagonal", laves::floret_pentagonal()),
-    ]
+pub(crate) fn lattice_tilings() -> Vec<(&'static str, LatticeTiling)> {
+    TILINGS.iter().map(|(_, label, make)| (*label, make())).collect()
 }
 
 #[cfg(test)]
@@ -75,22 +94,12 @@ mod census {
     use super::*;
     use std::collections::BTreeSet;
 
-    /// The family's registry ids — by construction also its
-    /// classification arm ids. Update alongside any membership change
-    /// (this test fails on drift in either direction: a tiling
-    /// registered but not classified, or classified but not
-    /// registered).
-    const IDS: &[&str] = &[
-        "tetrakis-square",
-        "rhombille",
-        "triakis-triangular",
-        "deltoidal-trihexagonal",
-        "kisrhombille",
-        "prismatic-pentagonal",
-        "floret-pentagonal",
-        "cairo-pentagonal",
-    ];
-
+    /// The family's registry ids, by construction also its
+    /// classification arm ids, derived from [`TILINGS`] column 0 (one
+    /// source of truth). Only the count below is hand-edited: update it
+    /// alongside any membership change. This test fails on drift in
+    /// either direction — a tiling registered but not classified, or
+    /// classified but not registered — and on a duplicated table id.
     #[test]
     fn family_census_matches() {
         let r = register(Registry::new());
@@ -99,13 +108,24 @@ mod census {
             8,
             "laves family census — update when adding a tiling to this family"
         );
+        let ids: Vec<&str> = TILINGS.iter().map(|(id, _, _)| *id).collect();
+        assert_eq!(
+            r.len(),
+            ids.len(),
+            "laves family census: register() len vs TILINGS len"
+        );
         let have: BTreeSet<&str> = r.iter().map(|t| t.id()).collect();
-        let want: BTreeSet<&str> = IDS.iter().copied().collect();
+        let want: BTreeSet<&str> = ids.iter().copied().collect();
         assert_eq!(
             have, want,
-            "laves family membership drift: register() vs IDS"
+            "laves family membership drift: register() vs TILINGS"
         );
-        for id in IDS {
+        assert_eq!(
+            want.len(),
+            ids.len(),
+            "laves family census: TILINGS carries a duplicated id"
+        );
+        for id in &ids {
             assert!(
                 classification(id).is_some(),
                 "{id} has no classification arm in this family"
