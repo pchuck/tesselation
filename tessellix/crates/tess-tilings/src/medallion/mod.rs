@@ -46,6 +46,7 @@ pub mod motif_aa;
 pub mod rosette_m56;
 pub mod weave;
 pub mod wis_m158;
+pub mod zellij_kit;
 
 use std::cmp::Ordering;
 

@@ -661,14 +661,29 @@ mod tests {
         //   θe 15/10/5 and 1762/1717/1780 at the cb pairs
         //   (20,72)/(45,72)/(85,20) in the ±5 region — see the dec-rescue
         //   job report).
+        //  22h(a) ZELLIJ-KIT landing (2026-12-11, zellij-kit worktree;
+        //  frozen deliverable): the Moroccan zellij piece library
+        //  (medallion::zellij_kit — pieces/edges/batteries + the honest-
+        //  origin module doc) plus its one rendered example region as a
+        //  finite-patch card zellij-star8-saft-patch (8-point star R = 1
+        //  + eight safts, 9 tiles, exact Q(√2) edge-to-edge disk: 52
+        //  segments / 12 shared / 40 boundary / area 80 − 52√2).
+        //  Islamic family 74 -> 75, Nonperiodic tab 18 -> 19, built-ins
+        //  284 -> 285, memberships 379 -> 380, NEVER_CLEAN_60 70 -> 71
+        //  (the new card named "odd": 128 odd-degree vertices at δ=60 on
+        //  the ±5 census region, measured per card). The Islamic tab
+        //  stays 65 (the card is Nonperiodic-primary; its Islamic
+        //  membership rides the classify families check, exactly the
+        //  girih-decagon-patch precedent). No M-number at this frozen
+        //  commit.
         let sizes: Vec<usize> = tabs.iter().map(|t| t.cards.len()).collect();
         assert_eq!(
             sizes,
-            vec![11, 20, 112, 17, 15, 81, 65, 8, 23, 6, 18, 3],
+            vec![11, 20, 112, 17, 15, 81, 65, 8, 23, 6, 19, 3],
             "per-tab census (update when adding tilings)"
         );
-        assert_eq!(r.len(), 284, "built-in tiling count (update when adding tilings)");
-        assert_eq!(memberships, 379, "membership census (update when adding tilings)");
+        assert_eq!(r.len(), 285, "built-in tiling count (update when adding tilings)");
+        assert_eq!(memberships, 380, "membership census (update when adding tilings)");
 
         // The Wallpaper tab is the group catalog: exactly one card per
         // represented group, and the represented groups are precisely
@@ -1090,10 +1105,10 @@ mod tests {
             "docs/INDEX.md (line {line_no}): eleven-families-with-doc-links word form"
         );
 
-        // "284 files" — the per-tiling-documents count.
+        // "285 files" — the per-tiling-documents count.
         let anchor_pos = unique_anchor(
             &index,
-            "284 files",
+            "285 files",
             "docs/INDEX.md: per-tiling-documents total pin",
         );
         let line_no = anchor_line(&index, anchor_pos);
@@ -1532,7 +1547,7 @@ mod tests {
     /// both tokens. Pinned against the registry, never against a
     /// hand-maintained table: a doc that loses a token, an extra token, or a
     /// stale token (or a registry symmetry change that no doc reflects)
-    /// fails here with the id and the mismatch. Covers all 284 registered
+    /// fails here with the id and the mismatch. Covers all 285 registered
     /// tilings.
     #[test]
     fn tiling_docs_metadata_tokens_match_registry() {
@@ -1541,7 +1556,7 @@ mod tests {
         let r = super::registry();
         assert_eq!(
             r.len(),
-            284,
+            285,
             "registry census (this tier covers all registered docs)"
         );
         let n_docs = std::fs::read_dir(&docs_dir)
@@ -3308,11 +3323,11 @@ mod strapwork_bands_on_state_census {
         BBox::new(Vec2::new(-r, -r), Vec2::new(r, r))
     }
 
-    /// The islamic family census — 74 ids (registration order within
+    /// The islamic family census — 75 ids (registration order within
     /// the ah-oct run matters only to the docs; this list is sorted
     /// before comparison), drift-guarded against
-    /// the live registry by `scope_gate_covers_exactly_the_74_islamic_ids`).
-    const ISLAMIC_IDS: [&str; 74] = [
+    /// the live registry by `scope_gate_covers_exactly_the_75_islamic_ids`).
+    const ISLAMIC_IDS: [&str; 75] = [
         "star-cross",
         "star-cross-8-2",
         "girih-shesh-band",
@@ -3324,6 +3339,7 @@ mod strapwork_bands_on_state_census {
         "girih-w85",
         "girih-quasiperiodic",
         "girih-decagon-patch",
+        "zellij-star8-saft-patch",
         "andritz-bowtie-hexagon",
         "andritz-bowtie-hexagon-10gon-1",
         "andritz-bowtie-hexagon-10gon-2",
@@ -3502,12 +3518,13 @@ mod strapwork_bands_on_state_census {
     /// 1408 / 1410 / 1404 odd vertices at θe 15 / 10 / 5 and 1762 / 1717 /
     /// 1780 at the checkerboard pairs (20,72) / (45,72) / (85,20) in the
     /// ±5 census region; the live kit gate re-asserts every refusal).
-    const NEVER_CLEAN_60: [(&str, &str); 70] = [
+    const NEVER_CLEAN_60: [(&str, &str); 71] = [
         ("star-cross", "odd"),
         ("star-cross-8-2", "odd"),
         ("girih-shesh-band", "odd"),
         ("girih-quasiperiodic", "odd"),
         ("girih-decagon-patch", "odd"),
+        ("zellij-star8-saft-patch", "odd"),
         ("andritz-bowtie-hexagon", "odd"),
         ("andritz-bowtie-hexagon-10gon-1", "odd"),
         ("andritz-bowtie-hexagon-10gon-2", "odd"),
@@ -3670,7 +3687,7 @@ mod strapwork_bands_on_state_census {
     /// exactly the 74-card census — no other registry card claims the
     /// "Islamic" family (the string appears only in islamic.rs's arms).
     #[test]
-    fn scope_gate_covers_exactly_the_74_islamic_ids() {
+    fn scope_gate_covers_exactly_the_75_islamic_ids() {
         let registry = crate::registry();
         for id in ISLAMIC_IDS {
             assert!(
@@ -3678,7 +3695,7 @@ mod strapwork_bands_on_state_census {
                 "census id missing from the live registry: {id}"
             );
         }
-        assert_eq!(ISLAMIC_IDS.len(), 74);
+        assert_eq!(ISLAMIC_IDS.len(), 75);
         let live: std::collections::BTreeSet<String> = registry
             .iter()
             .filter(|t| {
@@ -3692,7 +3709,7 @@ mod strapwork_bands_on_state_census {
             ISLAMIC_IDS.iter().map(|s| s.to_string()).collect();
         assert_eq!(
             live, census,
-            "the islamic-scope gate drifted from the 74-card census"
+            "the islamic-scope gate drifted from the 75-card census"
         );
     }
 
@@ -3795,12 +3812,14 @@ mod strapwork_bands_on_state_census {
         }
     }
 
-    /// The 70 never-clean cards: at the canonical 60° (the GUI's fixed
+    /// The 71 never-clean cards: at the canonical 60° (the GUI's fixed
     /// wall-map angle; TABLE.md §3 records all 34 cards never-clean at
     /// every δ — the full sweep is the cited authority, not re-run here)
     /// the mode's Fill plan is an honest, named [`DecorationError`] of
-    /// the gate kind TABLE.md §3 records for δ=60 (69 odd-degree, 1
-    /// ray-edge) — never a panic, never a silent 2-tone paint.
+    /// the gate kind TABLE.md §3 records for δ=60 (70 odd-degree, 1
+    /// ray-edge; the 71st is the 22h(a) zellij finite patch, measured
+    /// odd at δ=60 on the census region) — never a panic, never a silent
+    /// 2-tone paint.
     #[test]
     fn never_clean_cards_fail_fast_with_honest_errors() {
         let registry = crate::registry();

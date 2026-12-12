@@ -22,6 +22,7 @@ pub mod girih_rhombus;
 pub mod girih_qc;
 pub mod girih_qc_weave;
 pub mod girih_decagon_patch;
+pub mod zellij_star8_saft_patch;
 pub mod andritz_bowtie_hexagon;
 pub mod andritz_bowtie_hexagon_10gon_1;
 pub mod andritz_bowtie_hexagon_10gon_2;
@@ -84,6 +85,11 @@ pub fn register(mut r: Registry) -> Registry {
         r = r.register(girih_rhombus::girih_rhombus());
         r = r.register(girih_qc::GirihQuasiperiodicTiling);
         r = r.register(girih_decagon_patch::GirihDecagonPatchTiling);
+        // The 22h(a) zellij piece-library foundation's one rendered
+        // example region (BRIEF §4/ODM-4): the exact 8-point star + 8
+        // safts finite patch, registered beside its girih finite-patch
+        // precedent.
+        r = r.register(zellij_star8_saft_patch::ZellijStar8SaftPatchTiling);
         r = r.register(pic_4_8_8::pic_4_8_8());
         r = r.register(pic_3_6_3_6::pic_3_6_3_6());
         r = r.register(pic_3_12_12::pic_3_12_12());
@@ -280,6 +286,20 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             // line states the finite-patch character while satisfying
             // the tess-tui invariant that a group-less card names its
             // translational character (review E17/A12).
+            translational: Some("finite patch (non-periodic)"),
+            ..TilingClass::EMPTY
+        },
+        "zellij-star8-saft-patch" => TilingClass {
+            families: &["Islamic", "Nonperiodic"],
+            method: Some("8-point star + saft piece assembly (finite patch)"),
+            prototiles: Some(2),
+            tile_set: Some("8-point star + saft hexagons"),
+            source: Some("Kaplan 2022; Castéra 2010"),
+            year: Some("2022; 2010"),
+            // "finite patch (non-periodic)" so the Nonperiodic-tab card
+            // line states the finite-patch character while satisfying
+            // the tess-tui invariant that a group-less card names its
+            // translational character (the girih-decagon-patch precedent).
             translational: Some("finite patch (non-periodic)"),
             ..TilingClass::EMPTY
         },
@@ -763,6 +783,7 @@ mod census {
         "girih-w85",
         "girih-quasiperiodic",
         "girih-decagon-patch",
+        "zellij-star8-saft-patch",
         "andritz-bowtie-hexagon",
         "andritz-bowtie-hexagon-10gon-1",
         "andritz-bowtie-hexagon-10gon-2",
@@ -837,7 +858,7 @@ mod census {
         let r = register(Registry::new());
         assert_eq!(
             r.len(),
-            74,
+            75,
             "islamic family census — update when adding a tiling to this family"
         );
         let have: BTreeSet<&str> = r.iter().map(|t| t.id()).collect();

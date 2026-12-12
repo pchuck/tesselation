@@ -3547,3 +3547,38 @@ TUI SVG export sanity-checked (43 tilings, 271 tests).
   `/usr/bin/time` files at `.scratch/gui-startup/`). Report:
   `.scratch/gui-startup/REPORT.md` + `run-base-*`/`run-fix-*` battery
   logs (programmatic only; no image evidence).
+- 2026-12-11 — **M314: 22h(a) zellij-kit — Moroccan 8-point/45° piece-library foundation + one finite `zellij-star8-saft-patch` card (built-ins 284→285, memberships 379→380, Nonperiodic 18→19, Islamic family/IDS 74→75, Islamic tab stays 65, `NEVER_CLEAN_60` 70→71 odd with 128 odd-degree walls at δ=60; suite 2,951→2,968 with 17 new lib tests = kit 8 + card 9; full-workspace insurance deferred to the async merged-tip pool).**
+  Pillar-3 foundation built on pillar-1 sources: Kaplan (2022) 8-point/
+  45° skeleton family and Castéra (2010). Piece geometry is derived, not
+  transcribed; saft proportions are undocumented and pinned here as a
+  derived choice. New module `medallion/zellij_kit/` (`pieces`, `edges`,
+  `batteries`): exact star8, square, 45°-rhombus, saft hexagon, octagon,
+  diamond and cross polygons in K16 = Q(2cos π/8) with the gcd-reduced
+  `Kq16` denominator wrapper; edge-mate contract (length class,
+  orientation class); closure/orientation/edge-mate/float batteries with
+  1e-9 float cross-checks; two-run byte determinism. ONE finite-patch
+  card `zellij-star8-saft-patch` in `families/islamic/`, mirroring the
+  `girih_decagon_patch` precedent: the REGION-SPIKE region — 1 star8 +
+  8 safts = 9 pieces, exact area 80−52√2 in Q(√2) ⊂ K16 — edge-to-edge
+  disk, empty beyond the rim, Nonperiodic primary with families
+  [Islamic, Nonperiodic], deterministic emission. Census re-derived live
+  from the failing guards; the per-card doc and the family/README/
+  TAXONOMY/INDEX census surfaces synced. HONEST ORIGIN verbatim
+  (source-anchored skeleton family; derived fill pieces; saft
+  proportions undocumented; a piece-library foundation, not Castéra's
+  inventory and not a 22h(a) card). VERIFICATION (programmatic only):
+  targeted gates green — kit+card lib 17/0 (0.02 s warm); docs guards
+  family_docs 291.16 s, tiling_docs 516.14 s, readme 606.26 s,
+  census_surface 631.41 s, metadata-token 234.52 s; registry_groups
+  289.69 s; family_census 11/0 at 267.02 s; scope gate covers the 75
+  Islamic ids 259.24 s; never-clean guard 264.18 s; shape_separation 4/4
+  at 328.29 s; `cargo check --workspace --all-targets` exit 0 / 0
+  warnings in 41.21 s; two-run byte determinism; `hankin.rs` md5 frozen
+  at e88a7030e7ef732e19b23403420de286; diff audit 17 files +1839/−48 on
+  the §2.2 surfaces only. Deviations named: the 12-gon D4 Greek cross
+  replaces the brief's 8-gon sketch; central coverage windows; census-
+  surface pins are test/doc-only and guard-forced; no USAGE row (no
+  flag). Full workspace suite DEFERRED per the 2026-12-11 fast-iteration
+  directive: the async merged-tip bounded insurance pool owns the
+  verdict, and any failure is backed out or repaired; push gates on it.
+  Report: `.scratch/22ha-moroccan/zellij-kit/REPORT.md`.
