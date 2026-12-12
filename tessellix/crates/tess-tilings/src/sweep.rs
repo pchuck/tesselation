@@ -1,7 +1,11 @@
 //! The 24h PIC explorer (docs/briefs/pic-explorer.md): a deterministic
 //! δ/θ sweep over the registered lattice substrates with a programmatic
-//! leaderboard and a ranked per-candidate gallery. No RNG, no time, no
-//! filesystem in this module — those live in the CLI layer.
+//! leaderboard and a ranked per-candidate gallery. No RNG, no time in
+//! this module, and the sweep itself never touches the filesystem —
+//! the leaderboard document builders are pure string functions, and
+//! the single filesystem entry point is the [`write_gallery`] output
+//! writer (review 2026-12-12 T-8: promoted from tess-tui so the CLI
+//! and the engine-output-contract tests call one library function).
 //!
 //! Two axes, both deterministic:
 //!
@@ -1299,6 +1303,415 @@ pub fn theta_gallery_svg(substrate_id: &str, offset_deg: f64) -> Result<String, 
         return Err("no cells (empty partition)".to_string());
     }
     Ok(tess_core::svg::render_svg(&tile_polys, &bb, ColorMode::Pattern))
+}
+
+// ---------------------------------------------------------------------------
+// Explore leaderboard document builders (review 2026-12-12 T-8 — promoted
+// from tess-tui so the `explore` CLI and the engine-output-contract tests
+// (tests/engine_output_contract.rs) call one library function; the moved
+// pins keep their two-run byte-identity + structural shape, no absolute
+// byte-length pins per review T-1 policy). Pure string builders except
+// [`write_gallery`], the module's single filesystem entry point.
+// ---------------------------------------------------------------------------
+
+// --- JSON / CSV builders (pure string builders, byte-deterministic) ------
+
+fn json_str(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// 10-decimal formatting for every finite number in the output (byte-
+/// deterministic across runs and platforms); non-finite → null.
+fn json_f(x: f64) -> String {
+    if x.is_finite() {
+        format!("{:.10}", x)
+    } else {
+        "null".to_string()
+    }
+}
+
+fn json_num(x: usize) -> String {
+    x.to_string()
+}
+
+fn json_str_opt(x: &Option<String>) -> String {
+    match x {
+        Some(s) => json_str(s),
+        None => "null".to_string(),
+    }
+}
+
+fn json_bool_opt(x: Option<bool>) -> String {
+    match x {
+        Some(b) => b.to_string(),
+        None => "null".to_string(),
+    }
+}
+
+fn json_bool(x: bool) -> String {
+    x.to_string()
+}
+
+fn json_degree_hist(hist: &std::collections::BTreeMap<usize, usize>) -> String {
+    let inner: Vec<String> = hist.iter().map(|(d, n)| format!("{}: {}", json_str(&d.to_string()), json_num(*n))).collect();
+    format!("{{{}}}", inner.join(", "))
+}
+
+fn json_envelope_angles(angles: &Option<Vec<f64>>) -> String {
+    match angles {
+        Some(list) => format!(
+            "[{}]",
+            list.iter().map(|a| json_f(*a)).collect::<Vec<_>>().join(", ")
+        ),
+        None => "null".to_string(),
+    }
+}
+
+fn delta_row_json(row: &DeltaRow) -> String {
+    let f = &row.features;
+    let validity = format!(
+        "{{\"core_vertices\": {}, \"exit\": {}, \"corner\": {}, \"bad\": {}, \"straight2\": {}, \"joint\": {}}}",
+        f.core_vertices, f.exit, f.corner, f.bad, f.straight2, f.joint
+    );
+    let wall_map = format!(
+        "{{\"degree_hist\": {}, \"strand_count\": {}, \"face_count\": {}, \"min_face_area\": {}}}",
+        json_degree_hist(&f.degree_hist), f.strand_count, f.face_count, json_f(f.min_face_area)
+    );
+    let geometry = format!(
+        "{{\"total_wall_length\": {}, \"strap_density\": {}, \"crossing_count\": {}, \"min_crossing_angle_deg\": {}, \"crossing_density\": {}}}",
+        json_f(f.total_wall_length), json_f(f.strap_density), f.crossing_count,
+        json_f(f.min_crossing_angle_deg), json_f(f.crossing_density)
+    );
+    let symmetry = format!(
+        "{{\"translation_invariant\": {}, \"translation_mismatch\": {}, \"mirror_invariant\": {}, \"rotation_invariant\": {}, \"note\": {}, \"fold_note\": {}}}",
+        json_bool(f.translation_invariant),
+        match f.translation_mismatch {
+            usize::MAX => "null".to_string(),
+            n => n.to_string(),
+        },
+        json_bool_opt(f.mirror_invariant),
+        json_bool_opt(f.rotation_invariant),
+        json_str(&f.symmetry_note),
+        json_str_opt(&f.fold_note)
+    );
+    let feasibility = if f.generation_message.is_some() {
+        format!("refused: {}", f.generation_message.as_deref().unwrap())
+    } else {
+        "ok".to_string()
+    };
+    let score = match row.score {
+        Some(s) => json_f(s),
+        None => "null".to_string(),
+    };
+    format!(
+        "{{\"axis\": \"delta\", \"substrate_id\": {}, \"delta_deg\": {}, \"theta_offset_deg\": null, \"rank\": {}, \"score\": {}, \"feasibility\": {}, \"envelope_member\": {}, \"envelope_angles\": {}, \"closure_violation\": {}, \"generation_message\": {}, \"validity\": {}, \"wall_map\": {}, \"geometry\": {}, \"symmetry\": {}}}",
+        json_str(&row.substrate_id),
+        json_f(row.delta_deg),
+        row.rank,
+        score,
+        json_str(&feasibility),
+        match f.envelope_member {
+            Some(true) => "true".to_string(),
+            Some(false) => "false".to_string(),
+            None => "null".to_string(),
+        },
+        json_envelope_angles(&f.envelope_angles),
+        json_str_opt(&f.closure_violation),
+        match &f.generation_message {
+            Some(m) => json_str(m),
+            None => "null".to_string(),
+        },
+        validity,
+        wall_map,
+        geometry,
+        symmetry
+    )
+}
+
+fn theta_row_json(row: &ThetaRow) -> String {
+    let f = &row.features;
+    let feasibility = match &f.feasibility_reason {
+        Some(reason) => format!("refused: {reason}"),
+        None => {
+            if f.partition_complete {
+                "ok".to_string()
+            } else {
+                "incomplete_partition".to_string()
+            }
+        }
+    };
+    let score = match row.score {
+        Some(s) => json_f(s),
+        None => "null".to_string(),
+    };
+    format!(
+        "{{\"axis\": \"theta\", \"substrate_id\": {}, \"delta_deg\": null, \"theta_offset_deg\": {}, \"rank\": {}, \"score\": {}, \"feasibility\": {}, \"motifs\": {}, \"partition_complete\": {}, \"max_partition_error\": {}, \"n_cells\": {}, \"min_face_area\": {}, \"total_area\": {}, \"symmetry\": {}, \"feasibility_reason\": {}}}",
+        json_str(&row.substrate_id),
+        json_f(row.theta_offset_deg),
+        row.rank,
+        score,
+        json_str(&feasibility),
+        json_str(&f.motifs),
+        json_bool(f.partition_complete),
+        json_f(f.max_partition_error),
+        f.n_cells,
+        json_f(f.min_face_area),
+        json_f(f.total_area),
+        json_str(&f.symmetry),
+        json_str_opt(&f.feasibility_reason)
+    )
+}
+
+/// The full leaderboard document (byte-deterministic): the fixed
+/// region, the documented scores, the sort contract, then both axes.
+pub fn leaderboard_json(outcome: &SweepOutcome) -> String {
+    let delta_json: Vec<String> = outcome.delta_rows.iter().map(delta_row_json).collect();
+    let theta_json: Vec<String> = outcome.theta_rows.iter().map(theta_row_json).collect();
+    let refused = outcome
+        .delta_rows
+        .iter()
+        .filter(|r| r.score.is_none())
+        .count()
+        + outcome
+            .theta_rows
+            .iter()
+            .filter(|r| r.score.is_none())
+            .count();
+    let closure_violations = outcome
+        .delta_rows
+        .iter()
+        .filter(|r| r.features.closure_violation.is_some())
+        .count();
+    format!(
+        "{{\"schema\": \"pic-explorer-leaderboard/v1\", \"substrate\": {}, \"region\": {{\"min\": [{}, {}], \"max\": [{}, {}]}}, \"sort\": {{\"delta\": \"score asc, delta_deg asc (refused sink, rank 0)\", \"theta\": \"score asc, theta_offset_deg asc (refused sink, rank 0)\"}}, \"score_formula_delta\": \"1000 * (not an envelope member) + 100 * bad + 10 * (exit + corner) + 1/(min_face_area + 1e-9) + 10 * (1 - translation_invariant) + 0.5 * (1 - mirror_invariant, when checked) + 0.5 * (1 - rotation_invariant, when checked); sliver >= 10 when no faces\", \"score_formula_theta\": \"1e6 * (not partition_complete) + 1/(min_face_area + 1e-9)\", \"refused_count\": {}, \"closure_violation_count\": {}, \"delta_rows\": [{}], \"theta_rows\": [{}]}}",
+        json_str(&outcome.substrate_id),
+        json_f(REGION.min.x),
+        json_f(REGION.min.y),
+        json_f(REGION.max.x),
+        json_f(REGION.max.y),
+        refused,
+        closure_violations,
+        delta_json.join(", "),
+        theta_json.join(", ")
+    )
+}
+
+/// Escape a CSV field: wrap in quotes if it contains a comma, quote or
+/// newline (inner quotes doubled) — everything else passes through.
+fn csv_field(s: &str) -> String {
+    if s.contains(',') || s.contains('"') || s.contains('\n') || s.contains('\r') {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s.to_string()
+    }
+}
+
+fn csv_f(x: f64) -> String {
+    if x.is_finite() {
+        format!("{:.10}", x)
+    } else {
+        String::new()
+    }
+}
+
+/// One flat row per leaderboard row (null cells for the non-applicable
+/// axis). Deterministic byte-for-byte across runs.
+pub fn leaderboard_csv(outcome: &SweepOutcome) -> String {
+    let mut out = String::from(
+        "substrate_id,axis,delta_deg,theta_offset_deg,score,rank,feasibility,closure_envelope_member,closure_violation,core_vertices,exit,corner,bad,straight2,joint,strand_count,face_count,min_face_area,total_wall_length,strap_density,crossing_count,min_crossing_angle_deg,crossing_density,translation_invariant,translation_mismatch,mirror_invariant,rotation_invariant,symmetry,partition_complete,max_partition_error,n_cells,total_area,motifs,degree_hist\n",
+    );
+    for row in &outcome.delta_rows {
+        let f = &row.features;
+        let feasibility = if f.generation_message.is_some() {
+            format!("refused: {}", f.generation_message.as_deref().unwrap())
+        } else {
+            "ok".to_string()
+        };
+        let env = match f.envelope_member {
+            Some(true) => "true".to_string(),
+            Some(false) => "false".to_string(),
+            None => "".to_string(),
+        };
+        let mismatch = if f.translation_mismatch == usize::MAX {
+            String::new()
+        } else {
+            f.translation_mismatch.to_string()
+        };
+        let cells = vec![
+            csv_field(&row.substrate_id),
+            "delta".to_string(),
+            csv_f(row.delta_deg),
+            String::new(),
+            row.score.map(csv_f).unwrap_or_default(),
+            row.rank.to_string(),
+            csv_field(&feasibility),
+            env,
+            f.closure_violation.as_deref().map(csv_field).unwrap_or_default(),
+            f.core_vertices.to_string(),
+            f.exit.to_string(),
+            f.corner.to_string(),
+            f.bad.to_string(),
+            f.straight2.to_string(),
+            f.joint.to_string(),
+            f.strand_count.to_string(),
+            f.face_count.to_string(),
+            csv_f(f.min_face_area),
+            csv_f(f.total_wall_length),
+            csv_f(f.strap_density),
+            f.crossing_count.to_string(),
+            csv_f(f.min_crossing_angle_deg),
+            csv_f(f.crossing_density),
+            f.translation_invariant.to_string(),
+            mismatch,
+            f.mirror_invariant.map(|b| b.to_string()).unwrap_or_default(),
+            f.rotation_invariant.map(|b| b.to_string()).unwrap_or_default(),
+            csv_field(&f.symmetry_note),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            csv_field(
+                &f.degree_hist
+                    .iter()
+                    .map(|(d, n)| format!("{d}:{n}"))
+                    .collect::<Vec<_>>()
+                    .join(","),
+            ),
+        ];
+        out.push_str(&cells.join(","));
+        out.push('\n');
+    }
+    for row in &outcome.theta_rows {
+        let f = &row.features;
+        let feasibility = match &f.feasibility_reason {
+            Some(reason) => format!("refused: {reason}"),
+            None => {
+                if f.partition_complete {
+                    "ok".to_string()
+                } else {
+                    "incomplete_partition".to_string()
+                }
+            }
+        };
+        let cells = vec![
+            csv_field(&row.substrate_id),
+            "theta".to_string(),
+            String::new(),
+            csv_f(row.theta_offset_deg),
+            row.score.map(csv_f).unwrap_or_default(),
+            row.rank.to_string(),
+            csv_field(&feasibility),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            csv_field(&f.symmetry),
+            f.partition_complete.to_string(),
+            csv_f(f.max_partition_error),
+            f.n_cells.to_string(),
+            csv_f(f.total_area),
+            csv_field(&f.motifs),
+            String::new(),
+        ];
+        out.push_str(&cells.join(","));
+        out.push('\n');
+    }
+    out
+}
+
+/// Render the top-`top_k` gallery rows into `dir`, one SVG per row:
+/// δ rows via the decoration-first gallery, θ rows via the cell render.
+/// Refused rows are skipped with a note. Returns the number of SVGs written.
+///
+/// Review 2026-12-12 T-8: promoted from tess-tui's `explore_write_gallery`
+/// (the `explore` CLI and the engine-output-contract tests call this one
+/// function). The module's only filesystem touchpoint.
+#[cfg(feature = "islamic")]
+pub fn write_gallery(
+    outcome: &SweepOutcome,
+    dir: &str,
+    top_k: usize,
+) -> Result<(usize, usize), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("failed to create gallery dir {dir}: {e}"))?;
+    let mut written = 0usize;
+    let mut skipped = 0usize;
+    let mut delta_scored: Vec<&DeltaRow> = outcome
+        .delta_rows
+        .iter()
+        .filter(|r| r.rank > 0)
+        .collect();
+    delta_scored.sort_by(|a, b| a.rank.cmp(&b.rank));
+    for row in delta_scored.into_iter().take(top_k) {
+        let name = format!("{}-d{:.1}-r{}.svg", row.substrate_id, row.delta_deg, row.rank);
+        let path = std::path::Path::new(dir).join(name);
+        let svg = delta_gallery_svg(&outcome.delta_tiles, &REGION, row.delta_deg);
+        std::fs::write(&path, svg).map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+        written += 1;
+    }
+    let refused_delta = outcome
+        .delta_rows
+        .iter()
+        .filter(|r| r.rank == 0)
+        .count();
+    skipped += refused_delta;
+    let mut theta_scored: Vec<&ThetaRow> = outcome
+        .theta_rows
+        .iter()
+        .filter(|r| r.rank > 0)
+        .collect();
+    theta_scored.sort_by(|a, b| a.rank.cmp(&b.rank));
+    for row in theta_scored.into_iter().take(top_k) {
+        let name = format!(
+            "{}-t{:.1}-r{}.svg",
+            row.substrate_id, row.theta_offset_deg, row.rank
+        );
+        let path = std::path::Path::new(dir).join(name);
+        match theta_gallery_svg(&row.substrate_id, row.theta_offset_deg) {
+            Ok(svg) => {
+                std::fs::write(&path, svg).map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+                written += 1;
+            }
+            Err(_) => skipped += 1,
+        }
+    }
+    let refused_theta = outcome
+        .theta_rows
+        .iter()
+        .filter(|r| r.rank == 0)
+        .count();
+    skipped += refused_theta;
+    Ok((written, skipped))
 }
 
 #[cfg(test)]

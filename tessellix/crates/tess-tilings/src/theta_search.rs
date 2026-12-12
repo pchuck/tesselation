@@ -2024,6 +2024,26 @@ pub fn leaderboard_json_v2_with(outcome: &SearchOutcome, refined: &[RefinedRow])
     )
 }
 
+/// The whole-search v2 leaderboard document via the caller-computed
+/// path — [`run_search`] → [`run_refinement`] → [`leaderboard_json_v2_with`]
+/// — the exact call order of the landed V2_BUNDLE probe and the
+/// `tess-tui theta` CLI (which delegates here). NOT
+/// [`leaderboard_json_v2`] (which re-runs the refinement internally —
+/// the module-test-only entry): the CLI mirrors the banked-document
+/// probe call order so byte-identity with the banked artifact holds by
+/// construction. No RNG, no time, no filesystem in the search itself.
+/// Returns the document and the refined-row count.
+///
+/// Review 2026-12-12 T-8: promoted from tess-tui's `theta_v2_document`
+/// so the UI and the engine-output-contract tests
+/// (`tests/engine_output_contract.rs`) call one library function.
+pub fn v2_document() -> (String, usize) {
+    let outcome = run_search(&CONTACT_CHECK_IDS, &REGION);
+    let refined = run_refinement(&outcome, &REGION);
+    let refined_n = refined.len();
+    (leaderboard_json_v2_with(&outcome, &refined), refined_n)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
