@@ -17,6 +17,7 @@
 # (2 m 11 s including compile and core) at loadavg 27. On the current main tip
 # (fewer cards, loadavg 15) the same tier measured 16 s wall / 25 s user.
 # The dod tree adds six expensive dodecagon factories to Registry::new().
+# Admission: every cargo call runs via scripts/build_slot.sh (BUILD_SLOTS=4 default; sccache, CARGO_INCREMENTAL=0).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -28,7 +29,7 @@ START=$(date +%s)
 say() { printf '\n== %s\n' "$*"; }
 
 say "compile bar: cargo check --workspace --all-targets"
-cargo check --workspace --all-targets
+scripts/build_slot.sh cargo check --workspace --all-targets
 
 # T-9 gating hygiene: every family is a cargo feature, so partial-feature
 # builds must compile clean (the regressed property the review caught —
@@ -37,12 +38,12 @@ cargo check --workspace --all-targets
 # medallion/weave cross-couplings). Check-only, ~1 min combined at
 # steady load, inside the <5 min budget.
 say "T-9 gating: tess-tilings --no-default-features --all-targets"
-cargo check -p tess-tilings --no-default-features --all-targets
+scripts/build_slot.sh cargo check -p tess-tilings --no-default-features --all-targets
 say "T-9 gating: tess-tilings --features islamic (partial) --all-targets"
-cargo check -p tess-tilings --no-default-features --features islamic --all-targets
+scripts/build_slot.sh cargo check -p tess-tilings --no-default-features --features islamic --all-targets
 
 say "tess-core lib (browse fixture pins included)"
-cargo test -p tess-core --lib
+scripts/build_slot.sh cargo test -p tess-core --lib
 
 # Fast tier — two live-registry guards (parallel within one libtest run) plus
 # the millisecond-class doc/anchor guards. Registry construction costs ~110-150 s
@@ -58,7 +59,7 @@ FAST_TESTS=(
 )
 
 say "tess-tilings lib fast tier (${#FAST_TESTS[@]} filters, parallel)"
-cargo test -p tess-tilings --lib -- "${FAST_TESTS[@]}"
+scripts/build_slot.sh cargo test -p tess-tilings --lib -- "${FAST_TESTS[@]}"
 
 # Optional slow tier — registry-wide doc/range/census guards (~118-290 s each).
 # Run on cycles that change registry membership or doc census numbers.
@@ -78,7 +79,7 @@ if [ "${FAST_DOCS:-0}" = "1" ]; then
     scope_gate_covers_exactly
   )
   say "tess-tilings lib slow doc tier (${#SLOW_TESTS[@]} filters, parallel)"
-  cargo test -p tess-tilings --lib -- "${SLOW_TESTS[@]}"
+  scripts/build_slot.sh cargo test -p tess-tilings --lib -- "${SLOW_TESTS[@]}"
 fi
 
 # Optional per-change family smoke: cheap kit tests only, never raster/byte/
@@ -90,7 +91,7 @@ if [ -n "$FAMILY" ]; then
     exit 2
   fi
   say "family smoke: $FAMILY (skipping raster/byte/distinctness suites)"
-  cargo test -p tess-tilings --test "$FAMILY" -- \
+  scripts/build_slot.sh cargo test -p tess-tilings --test "$FAMILY" -- \
     --skip distinctness --skip byte --skip fnv --skip raster \
     --skip render --skip export --skip shape --skip sweep
 fi
