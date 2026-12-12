@@ -98,29 +98,49 @@ pub struct Iso {
 }
 
 /// Coefficient-wise addition in the power basis (low→high tuples).
+///
+/// Checked (F2, the [`poly_sign_at`] discipline): certified workloads
+/// peak at battery height ≤ 160 (walk/shoelace ≤ 90) — nowhere near
+/// i64 — but a wrapping sum would corrupt the exact algebra silently.
 #[inline]
 pub fn kadd<const D: usize>(x: [i64; D], y: [i64; D]) -> [i64; D] {
-    std::array::from_fn(|i| x[i] + y[i])
+    std::array::from_fn(|i| {
+        x[i].checked_add(y[i]).unwrap_or_else(|| {
+            panic!("kadd: coefficient {i} overflow — element height past the operating range")
+        })
+    })
 }
 
-/// Coefficient-wise subtraction.
+/// Coefficient-wise subtraction (checked, F2 — see [`kadd`]).
 #[inline]
 pub fn ksub<const D: usize>(x: [i64; D], y: [i64; D]) -> [i64; D] {
-    std::array::from_fn(|i| x[i] - y[i])
+    std::array::from_fn(|i| {
+        x[i].checked_sub(y[i]).unwrap_or_else(|| {
+            panic!("ksub: coefficient {i} overflow — element height past the operating range")
+        })
+    })
 }
 
-/// Coefficient-wise negation.
+/// Coefficient-wise negation (checked, F2 — see [`kadd`]; only
+/// i64::MIN can overflow).
 #[inline]
 #[allow(dead_code)]
 pub fn kneg<const D: usize>(x: [i64; D]) -> [i64; D] {
-    x.map(|c| -c)
+    x.map(|c| {
+        c.checked_neg()
+            .unwrap_or_else(|| panic!("kneg: coefficient overflow (i64::MIN) past the operating range"))
+    })
 }
 
-/// Coefficient-wise scaling by an integer (exact).
+/// Coefficient-wise scaling by an integer (exact; checked, F2 — see
+/// [`kadd`]).
 #[inline]
 #[allow(dead_code)]
 pub fn kscale<const D: usize>(x: [i64; D], c: i64) -> [i64; D] {
-    x.map(|k| k * c)
+    x.map(|k| {
+        k.checked_mul(c)
+            .unwrap_or_else(|| panic!("kscale: coefficient overflow — element height past the operating range"))
+    })
 }
 
 /// Exact coefficient-wise halving; panics when any coefficient is odd
@@ -208,17 +228,65 @@ pub fn ksign<const D: usize>(x: [i64; D], m: &[i64], iso: &Iso) -> Ordering {
             msign != 0,
             "ksign: m(mid) == 0 — isolating-interval certificate broken"
         );
+        // SCALE-LOCKSTEP invariant (F1, 12-05 review): `mid_num` lifts
+        // the grid s → s+1 exactly when lo+hi is odd — the
+        // consecutive-dyadic case, i.e. EVERY bisection of every
+        // shipped ISO (all are hi = lo+1). The midpoint keeps its real
+        // value across the lift, (lo+hi)/2^s = mnum/2^{s+1}, and so
+        // must the RETAINED endpoint: lo/2^s = (2·lo)/2^{s+1}.
+        // Doubling it in lockstep is the identity that keeps the
+        // bracket m(lo) < 0 < m(hi) (⟺ lo < b < hi under the
+        // monotonicity certificate) alive across the bump. Left at
+        // scale s, the retained endpoint's real value is silently
+        // halved: keeping the left half drops lo further below b
+        // (bracket survives, too wide), keeping the right half drops
+        // hi below b — the interval INVERTS and b is excluded, so the
+        // engine decides on a bracket that no longer contains the
+        // root (the 12-05 desync: K7 [702779, −1202475, 512350]
+        // inverted at round 2 and returned Greater for a value the
+        // exact reference signs Less; regression pins below). When
+        // lo+hi is even (ms == s) there is no lift and the retained
+        // endpoint stays put. [`bisect_path_192`] walks the same
+        // trajectory in the equivalent double-both-then-overwrite
+        // form (the overwritten endpoint is discarded, so doubling
+        // both and replacing one == replacing one and doubling the
+        // retained endpoint).
         if (msign > 0) == iso.m_increasing {
             hi = mnum;
+            if ms > s {
+                lo = rescale_retained(lo, s);
+            }
         } else {
             lo = mnum;
+            if ms > s {
+                hi = rescale_retained(hi, s);
+            }
         }
+        debug_assert!(
+            lo < hi,
+            "ksign: interval inverted — scale-lockstep rescale broken"
+        );
         s = ms;
     }
     panic!(
         "ksign: sign unresolved after {BISECT_CAP} bisections — \
          coefficient height exceeds the documented operating range"
     );
+}
+
+/// Lockstep rescale of a RETAINED interval endpoint when [`mid_num`]
+/// lifts the grid s → s+1: the same real value num/2^s is
+/// (2·num)/2^{s+1} — the scale-lockstep identity of [`ksign`]. Checked:
+/// interval numerators live near 2^s·O(1) (s ≤ 35 shipped, CAP-lifted),
+/// so an overflow here means a scale far past the operating range.
+#[inline]
+fn rescale_retained(num: i64, s: i32) -> i64 {
+    num.checked_mul(2).unwrap_or_else(|| {
+        panic!(
+            "ksign: retained-endpoint rescale overflow (s={s}) — \
+             interval scale past the operating range"
+        )
+    })
 }
 
 /// Bisection cap of the sign engine (see the operating-range note).
@@ -246,21 +314,51 @@ fn interval_horner(c: &[i64], lo: i64, hi: i64, s: i32) -> (i128, i128) {
         if sa == 0 {
             (vl, vh) = (c[i] as i128, c[i] as i128);
         } else {
+            // Checked interval-Horner steps (F2, the [`poly_sign_at`]
+            // discipline): identical arithmetic in range — every
+            // certified workload peaks ≤ 127 bits (pinned by the
+            // zero-bisection batteries and the envelope test) — but a
+            // past-envelope evaluation fails loudly in every profile
+            // instead of wrapping silently into a bogus bracket.
+            let lo128 = lo as i128;
+            let hi128 = hi as i128;
             let prods = [
-                vl * lo as i128,
-                vl * hi as i128,
-                vh * lo as i128,
-                vh * hi as i128,
+                vl.checked_mul(lo128)
+                    .unwrap_or_else(|| interval_horner_overflow("product vl·lo", i, sa)),
+                vl.checked_mul(hi128)
+                    .unwrap_or_else(|| interval_horner_overflow("product vl·hi", i, sa)),
+                vh.checked_mul(lo128)
+                    .unwrap_or_else(|| interval_horner_overflow("product vh·lo", i, sa)),
+                vh.checked_mul(hi128)
+                    .unwrap_or_else(|| interval_horner_overflow("product vh·hi", i, sa)),
             ];
             let mn = prods.into_iter().min().unwrap();
             let mx = prods.into_iter().max().unwrap();
-            let add = (c[i] as i128) << sa;
-            vl = mn + add;
-            vh = mx + add;
+            let add = (c[i] as i128)
+                .checked_shl(sa as u32)
+                .unwrap_or_else(|| interval_horner_overflow("addend shift", i, sa));
+            vl = mn
+                .checked_add(add)
+                .unwrap_or_else(|| interval_horner_overflow("sum vl", i, sa));
+            vh = mx
+                .checked_add(add)
+                .unwrap_or_else(|| interval_horner_overflow("sum vh", i, sa));
         }
         sa += s;
     }
     (vl, vh)
+}
+
+/// Loud refusal for a past-i128-envelope [`interval_horner`] step (F2 —
+/// see the envelope note on [`poly_sign_at`]).
+#[cold]
+#[inline(never)]
+fn interval_horner_overflow(op: &str, i: usize, sa: i32) -> ! {
+    panic!(
+        "interval_horner: {op} overflow (coefficient {i}, sa={sa}) — \
+         interval scale past the i128 envelope; see the operating-range \
+         note on ksign"
+    )
 }
 
 /// Exact sign of m(num/2^s) by dyadic Horner — integer arithmetic only
@@ -314,12 +412,25 @@ fn poly_sign_at(m: &[i64], num: i64, s: i32) -> i32 {
 }
 
 /// Midpoint of the dyadic interval [lo/2^s, hi/2^s], kept on the grid.
+///
+/// Checked sum (F3): interval numerators live near 2^s·O(1) (s ≤ 35
+/// shipped, CAP-lifted), nowhere near i64::MAX in any operating case —
+/// but a desynced or pathological scale would wrap silently here and
+/// mint a bogus midpoint; fail loudly instead.
 fn mid_num(lo: i64, hi: i64, s: i32) -> (i64, i32) {
-    let sum = lo + hi;
+    let sum = lo.checked_add(hi).unwrap_or_else(|| {
+        panic!(
+            "mid_num: lo+hi overflow (lo={lo}, hi={hi}) — interval scale \
+             past the operating range"
+        )
+    });
     if sum & 1 == 0 {
         (sum / 2, s)
     } else {
-        (sum, s + 1)
+        let s1 = s.checked_add(1).unwrap_or_else(|| {
+            panic!("mid_num: scale lift overflow (s={s}) — interval scale past the operating range")
+        });
+        (sum, s1)
     }
 }
 
@@ -354,7 +465,11 @@ pub fn knorm(m: &[i64], x: &[i64]) -> i128 {
 }
 
 /// Fraction-free (Bareiss) exact determinant in i128; every division is
-/// exact by the Bareiss identity.
+/// exact by the Bareiss identity. Checked steps (F2/F3, the
+/// [`poly_sign_at`] discipline): in-range arithmetic is identical —
+/// certified norms peak far inside i128 (L1 norms ≤ 20480 on the
+/// batteries) — but a past-envelope determinant would wrap silently
+/// into a wrong certificate; fail loudly instead.
 #[allow(dead_code)]
 fn det_bareiss(rows: &mut [Vec<i128>]) -> i128 {
     let n = rows.len();
@@ -370,13 +485,37 @@ fn det_bareiss(rows: &mut [Vec<i128>]) -> i128 {
         }
         for r in k + 1..n {
             for c in k + 1..n {
-                rows[r][c] = (rows[r][c] * rows[k][k] - rows[r][k] * rows[k][c]) / prev;
+                let a = rows[r][c]
+                    .checked_mul(rows[k][k])
+                    .unwrap_or_else(|| det_bareiss_overflow("product", k));
+                let b = rows[r][k]
+                    .checked_mul(rows[k][c])
+                    .unwrap_or_else(|| det_bareiss_overflow("product", k));
+                let d = a
+                    .checked_sub(b)
+                    .unwrap_or_else(|| det_bareiss_overflow("difference", k));
+                // Exact by the Bareiss identity; prev ≠ 0 here (a zero
+                // pivot column returns early above).
+                rows[r][c] = d
+                    .checked_div(prev)
+                    .unwrap_or_else(|| det_bareiss_overflow("division", k));
             }
             rows[r][k] = 0;
         }
         prev = rows[k][k];
     }
-    sign * rows[n - 1][n - 1]
+    sign.checked_mul(rows[n - 1][n - 1])
+        .unwrap_or_else(|| det_bareiss_overflow("final sign", n - 1))
+}
+
+/// Loud refusal for a past-i128-envelope Bareiss step (F2/F3).
+#[cold]
+#[inline(never)]
+fn det_bareiss_overflow(op: &str, k: usize) -> ! {
+    panic!(
+        "det_bareiss: {op} overflow (pivot step {k}) — norm determinant \
+         past the i128 envelope; see the operating-range note on ksign"
+    )
 }
 
 // =====================================================================
@@ -3373,9 +3512,23 @@ mod tests {
         (acc.signum(), acc.bitlen(), peak)
     }
 
-    /// Walk the [`BISECT_CAP`] path [`ksign`] would take on an undecided
+    /// Walk the [`BISECT_CAP`] path [`ksign`] takes on an undecided
     /// cell ([`mid_num`] + keeping the root half by `m_increasing`),
     /// scanning each mid-eval in [`I192`]; returns (s′, final, peak).
+    ///
+    /// AUTHORITATIVE SCHEME: production [`ksign`] — single
+    /// retained-endpoint rescale in lockstep with the s → s+1 grid
+    /// lift — is the shipped engine. This helper writes the same
+    /// trajectory in the equivalent double-both-then-overwrite form
+    /// (the overwritten endpoint is discarded, so doubling both and
+    /// then replacing one is the same interval sequence as replacing
+    /// one and doubling the retained one). Pre-F1 production
+    /// diverged from this walk — it never rescaled — and the
+    /// scale-lockstep fix reconciled them; see the invariant comment
+    /// in [`ksign`] and the `f1_*` regression pins. The 192-bit scan
+    /// exists because the [`ISO11`]/[`ISO13`] CAP paths are
+    /// i128-dead (intermediate peaks 131–151) and the envelope audit
+    /// needs their exact values anyway.
     fn bisect_path_192(m: &[i64], iso: &Iso) -> Vec<(i32, u32, u32)> {
         let (mut lo, mut hi, mut s) = (iso.lo_num, iso.hi_num, iso.s);
         let mut out = Vec::new();
@@ -3469,6 +3622,175 @@ mod tests {
             vec![(27, 136), (28, 141), (29, 146), (30, 151)],
             "intermediate peaks — every round dead at s = 26"
         );
+    }
+
+    // =================================================================
+    // F1 regression — the bisection scale-lockstep (12-05 review).
+    //
+    // Pre-fix, [`ksign`] kept one interval endpoint at the old scale
+    // while [`mid_num`] lifted s → s+1 on odd sums: the retained
+    // endpoint's real value was silently halved, and keeping the right
+    // half INVERTED the interval, dropping b out of the bracket — the
+    // engine then decided on a bracket that excluded the root. Every
+    // shipped ISO is consecutive-dyadic (hi = lo+1), so lo+hi is always
+    // odd: every bisection desynced. The fix rescales the retained
+    // endpoint in lockstep (the identity lo/2^s = (2·lo)/2^{s+1},
+    // comment in [`ksign`]); these pins lock the repaired behavior.
+    //
+    // Exact reference signs are pure-integer derivations (dyadic
+    // bracketing of b by m-bisection to 2^−240, integer Horner of the
+    // element at both bracket endpoints — scratch `f1-derive.py`, no
+    // floats, no external libs); the pre-fix outcomes quoted below are
+    // the faithful simulation of the old engine in the same script.
+    // The 12-05 counterexamples sit FAR outside the documented
+    // operating range (coefficient height 1.2e6 vs battery max 160):
+    // their pinned post-fix contract is the loud refusal — the pre-fix
+    // engine decided them SILENTLY WRONG instead (K7: Greater for a
+    // Less value; K11: Less for a Greater value, on an inverted
+    // bracket).
+    // =================================================================
+
+    /// The witness must force bisection: the first-pass value interval
+    /// over the shipped ISO straddles 0 (undecided).
+    fn assert_first_pass_undecided<const D: usize>(x: [i64; D], iso: &Iso) {
+        let (vl, vh) = interval_horner(&x, iso.lo_num, iso.hi_num, iso.s);
+        assert!(
+            vl <= 0 && vh >= 0,
+            "witness {x:?} decided in the first pass (vl={vl}, vh={vh}) — \
+             not bisection-forced"
+        );
+    }
+
+    /// [`ksign`] must REFUSE LOUDLY (panic) on `x` — the post-fix
+    /// contract for elements past the operating range. Returns the
+    /// panic message for the caller to pin. A regression of the
+    /// scale-lockstep rescale re-enables the silent misdecision the
+    /// pre-fix engine produced on exactly these elements, so an `Ok`
+    /// here is a hard test failure, not a skip.
+    fn ksign_refusal<const D: usize>(x: [i64; D], m: &[i64], iso: &Iso) -> String {
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ksign(x, m, iso)));
+        match res {
+            Ok(order) => panic!(
+                "ksign decided {x:?} as {order:?} instead of refusing — \
+                 the scale-lockstep rescale regressed (the pre-fix engine \
+                 misdecided exactly these elements)"
+            ),
+            Err(payload) => crate::sweep::panic_payload_message(&payload),
+        }
+    }
+
+    /// 12-05 counterexample 1 (K7): x(b) ≈ −5.196574e−06, exact
+    /// reference sign **Less**. First pass undecided; the pre-fix
+    /// engine inverted the bracket at round 2 (retained hi halved:
+    /// [8033604925/2^33, 5355736617/2^33], b excluded) and silently
+    /// returned **Greater** at round 3. Post-fix the bracket invariant
+    /// m(lo) < 0 < m(hi) holds every round (verified in
+    /// `f1-derive.py`), |x(b)| stays below the interval resolution
+    /// through the CAP (the element needs > 4 bisections), and the
+    /// engine refuses loudly. This pin IS the K7 discriminator: a
+    /// rescale regression turns the panic back into a silent Greater.
+    #[test]
+    fn f1_regression_ce_k7_refuses_loudly() {
+        let x = [702779i64, -1202475, 512350];
+        assert_first_pass_undecided(x, &ISO7);
+        let msg = ksign_refusal(x, &M7, &ISO7);
+        assert!(
+            msg.contains("sign unresolved after 4 bisections"),
+            "unexpected refusal: {msg}"
+        );
+    }
+
+    /// 12-05 counterexample 2 (K11) — doubles as the per-field
+    /// K11 forced-bisection pin: x(b) ≈ +6.623577e−06, exact reference
+    /// sign **Greater**. First pass undecided; the first bisection's
+    /// m-side mid-eval needs 136 intermediate bits (pinned by
+    /// [`k11_k13_sign_engine_envelope`]), past the i128 envelope — K11's
+    /// bisection is i128-dead at round 0, so the scale-lockstep is
+    /// unreachable for this field and the loud refusal IS the contract.
+    /// The pre-12-05 UNCHECKED engine wrapped through the envelope and
+    /// silently returned **Less** on the inverted bracket (the mutation
+    /// evidence, `f1-derive.py`); the shipped checked engine refuses in
+    /// every profile, pre- and post-fix alike.
+    #[test]
+    fn f1_regression_ce_k11_refuses_loudly() {
+        let x = [-6550i64, 3893, 0, 0, 0];
+        assert_first_pass_undecided(x, &ISO11);
+        let msg = ksign_refusal(x, &MK11, &ISO11);
+        assert!(
+            msg.contains("poly_sign_at") && msg.contains("overflow"),
+            "unexpected refusal: {msg}"
+        );
+    }
+
+    /// Per-field forced-bisection pin (K7): witness decides the exact
+    /// reference sign **Less** after one bisection on the repaired
+    /// (non-inverted) bracket. Pre-fix happens to agree on this
+    /// element (Less at round 1, on the corrupted bracket whose lo was
+    /// halved — the CE pin above is the K7 discriminator); the value
+    /// pinned here is the reference-derived correct sign.
+    #[test]
+    fn f1_bisect_forced_k7() {
+        let x = [-63889i64, 51235, 0];
+        assert_first_pass_undecided(x, &ISO7);
+        assert_eq!(ksign(x, &M7, &ISO7), Ordering::Less);
+    }
+
+    /// Per-field forced-bisection pin (K9): witness decides the exact
+    /// reference sign **Greater** after two bisections. Pre-fix
+    /// (m-side live through round 3, peaks ≤ 106) misdecided **Less**
+    /// on the corrupted bracket — a rescale regression fails this pin.
+    #[test]
+    fn f1_bisect_forced_k9() {
+        let x = [-96111i64, 62732, 0];
+        assert_first_pass_undecided(x, &ISO9);
+        assert_eq!(ksign(x, &M9, &ISO9), Ordering::Greater);
+    }
+
+    /// Per-field forced-bisection pin (K15): witness decides the exact
+    /// reference sign **Greater** after one bisection. Pre-fix
+    /// misdecided **Less** at round 2 — a rescale regression fails
+    /// this pin.
+    #[test]
+    fn f1_bisect_forced_k15() {
+        let x = [-10049i64, 5500, 0, 0];
+        assert_first_pass_undecided(x, &ISO15);
+        assert_eq!(ksign(x, &M15, &ISO15), Ordering::Greater);
+    }
+
+    /// Per-field forced-bisection pin (L10): witness decides the exact
+    /// reference sign **Greater** after one bisection. Pre-fix
+    /// misdecided **Less** at round 2 — a rescale regression fails
+    /// this pin.
+    #[test]
+    fn f1_bisect_forced_l10() {
+        let x = [-2739i64, 0, 0, 398];
+        assert_first_pass_undecided(x, &ISO_L10);
+        assert_eq!(ksign(x, &ML10, &ISO_L10), Ordering::Greater);
+    }
+
+    /// Per-field forced-bisection pin (K13): witness decides the exact
+    /// reference sign **Greater** after ONE bisection — the only
+    /// executable one ([`k11_k13_sign_engine_envelope`]: round-1 m-side
+    /// peak 127 fits, rounds 2+ are 133–145 and i128-dead). Pre-fix
+    /// hardened refused via the round-2 envelope; the 12-05 unchecked
+    /// engine wrapped and misdecided **Less** at round 2. Either way a
+    /// rescale regression fails this pin (Greater is the reference).
+    #[test]
+    fn f1_bisect_forced_k13() {
+        let x = [-2116i64, 0, 0, 381, 0, 0];
+        assert_first_pass_undecided(x, &ISO13);
+        assert_eq!(ksign(x, &MK13, &ISO13), Ordering::Greater);
+    }
+
+    /// Per-field forced-bisection pin (K16): witness decides the exact
+    /// reference sign **Greater** after two bisections. Pre-fix
+    /// misdecided **Less** at round 1 — a rescale regression fails
+    /// this pin.
+    #[test]
+    fn f1_bisect_forced_k16() {
+        let x = [-19601i64, 0, 5741, 0];
+        assert_first_pass_undecided(x, &ISO16);
+        assert_eq!(ksign(x, &MK16, &ISO16), Ordering::Greater);
     }
 
     // =================================================================

@@ -174,7 +174,13 @@ pub struct ThetaFeatures {
     pub motifs: String,
     /// Whether the partition closed exactly (per-tile area identity).
     pub partition_complete: bool,
-    /// max |Σ face area − tile area| across classes (exact identity at 1e-9).
+    /// max |Σ face area − tile area| across classes. Live gates: the
+    /// general θ-axis test holds this < 1e-6
+    /// (`theta_axis_3_12_12_records_feasibility_honestly`); the
+    /// offset-0 M163 partition pins it < 1e-9
+    /// (`theta_zero_on_canonical_host_reproduces_registered_m163_partition`).
+    /// (The pre-F6 prose claimed a single 1e-9 identity — that is the
+    /// offset-0 pin only, not the axis-wide gate.)
     pub max_partition_error: f64,
     /// Number of generated cells (faces).
     pub n_cells: usize,

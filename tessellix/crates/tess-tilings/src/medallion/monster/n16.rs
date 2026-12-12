@@ -242,19 +242,34 @@ impl Kq16 {
                 cof[i] = -cof[i];
             }
         }
-        let det: i128 = (0..4).map(|i| m[0][i] as i128 * cof[i]).sum();
+        let det: i128 = (0..4).fold(0i128, |acc, i| {
+            acc.checked_add(
+                (m[0][i] as i128)
+                    .checked_mul(cof[i])
+                    .expect("Kq16: norm term overflow (i128 envelope)"),
+            )
+            .expect("Kq16: norm determinant overflow (i128 envelope)")
+        });
         assert!(det != 0, "Kq16: nonzero element with zero norm");
         // M⁻¹ e₀ = adj(M) e₀ / det = (C00..C03)/det; multiply by the
-        // denominator d.
+        // denominator d. F4 discipline: the numerator products are
+        // checked in i128 and every narrowing to i64 is checked — the
+        // `as i64` casts this replaces truncated silently past the
+        // window, minting a wrong inverse with no signal. Certified
+        // record heights stay far inside both windows (the inv
+        // workload peaks nowhere near i64::MAX).
+        let numer = std::array::from_fn(|i| {
+            let v = cof[i]
+                .checked_mul(self.den as i128)
+                .expect("Kq16: inverse numerator overflow (i128 envelope)");
+            i64::try_from(v)
+                .unwrap_or_else(|_| panic!("Kq16: inverse numerator past the i64 window"))
+        });
         Kq16::new(
-            [
-                (cof[0] * self.den as i128) as i64,
-                (cof[1] * self.den as i128) as i64,
-                (cof[2] * self.den as i128) as i64,
-                (cof[3] * self.den as i128) as i64,
-            ],
+            numer,
             // det is a norm of a small-height element here.
-            det as i64,
+            i64::try_from(det)
+                .unwrap_or_else(|_| panic!("Kq16: norm past the i64 window")),
         )
     }
 }
