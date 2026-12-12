@@ -3,9 +3,10 @@
 //! period-doubling, thue-morse, period-tripling
 //!
 //! Owned here: module declarations, `register` (the family's registry
-//! slice, in within-tab order), `classification` arms, the family's
-//! lattice-culling entries and the family census pin. The family doc is
-//! `docs/families/aperiodic.md`.
+//! slice, in within-tab order), `classification` arms and the family
+//! census pin — no lattice-culling entries: every member implements
+//! `Tiling` directly (aperiodic — no lattice table anywhere in the
+//! family). The family doc is `docs/families/aperiodic.md`.
 
 use tess_core::classify::TilingClass;
 use tess_core::Registry;
@@ -22,19 +23,123 @@ pub mod taylor_socolar;
 pub mod thue_morse;
 pub mod turtle;
 
-/// The family's registry slice, in within-tab order.
+/// The family's constructor-result type — the [`TILINGS`] table stores
+/// constructor fn pointers, and every member of this family implements
+/// `Tiling` directly (aperiodic — no lattice table anywhere in the
+/// family). Each of the eleven members is its own unit-struct type and
+/// `Registry::register` takes `impl Tiling + 'static` by value, so the
+/// enum carries one variant per direct implementor (the pentagons/
+/// arrangements `Built` pattern: one variant per concrete type). Unlike
+/// those families there is no `Lattice` variant and no
+/// `LATTICE_EXCLUDED` counterpart — the family contributes nothing to
+/// the global lattice-culling cross-check.
+pub(crate) enum Built {
+    Hat(hat::HatTiling),
+    Cap(cap::CapTiling),
+    Turtle(turtle::TurtleTiling),
+    Spectre(spectre::SpectreTiling),
+    TaylorSocolar(taylor_socolar::TaylorSocolarTiling),
+    JeandelRao(jr_aperiodic::JeandelRaoTiling),
+    HalfHex(half_hex::HalfHexTiling),
+    Domino(domino::DominoTiling),
+    PeriodDoubling(period_doubling::PeriodDoublingTiling),
+    ThueMorse(thue_morse::ThueMorseTiling),
+    PeriodTripling(period_tripling::PeriodTriplingTiling),
+}
+
+/// The table constructors — one per entry, each wrapping its module's
+/// unit struct into the [`Built`] shape (the table itself holds no ids
+/// or order beyond [`TILINGS`]: adding a tiling means adding one
+/// wrapper and one [`TILINGS`] row).
+fn built_hat() -> Built {
+    Built::Hat(hat::HatTiling)
+}
+fn built_cap() -> Built {
+    Built::Cap(cap::CapTiling)
+}
+fn built_turtle() -> Built {
+    Built::Turtle(turtle::TurtleTiling)
+}
+fn built_spectre() -> Built {
+    Built::Spectre(spectre::SpectreTiling)
+}
+fn built_taylor_socolar() -> Built {
+    Built::TaylorSocolar(taylor_socolar::TaylorSocolarTiling)
+}
+fn built_jeandel_rao() -> Built {
+    Built::JeandelRao(jr_aperiodic::JeandelRaoTiling)
+}
+fn built_half_hex() -> Built {
+    Built::HalfHex(half_hex::HalfHexTiling)
+}
+fn built_domino() -> Built {
+    Built::Domino(domino::DominoTiling)
+}
+fn built_period_doubling() -> Built {
+    Built::PeriodDoubling(period_doubling::PeriodDoublingTiling)
+}
+fn built_thue_morse() -> Built {
+    Built::ThueMorse(thue_morse::ThueMorseTiling)
+}
+fn built_period_tripling() -> Built {
+    Built::PeriodTripling(period_tripling::PeriodTriplingTiling)
+}
+
+/// The family's tilings — the single source of truth for the family.
+///
+/// Each entry is `(registry id, constructor)`:
+///
+/// - `register` calls every constructor in this order, so registration
+///   order is the table's order (the within-tab order the UIs render):
+///   hat, cap, turtle, spectre, taylor-socolar, jeandel-rao, half-hex,
+///   domino, period-doubling, thue-morse, period-tripling.
+/// - the census derives its expected id set from column 0.
+///
+/// There is no lattice-culling label column (the uniform/pentagons/
+/// arrangements pattern's second column): every member implements
+/// `Tiling` directly, and the family contributes no entries to the
+/// global lattice-culling cross-check (`lattice_culling_tests` in
+/// `lib.rs` extends the six lattice-table families only).
+///
+/// This is the uniform `TILINGS` const-array pattern adapted for a
+/// heterogeneous value type: each member is a distinct unit-struct
+/// type, so the constructor column returns [`Built`] — one variant per
+/// direct implementor (the pentagons/arrangements pattern). The
+/// previous shape listed the same ids twice (`register`, census `IDS`)
+/// plus a hard-coded count; only the count remains hand-edited now
+/// (review X1).
+pub(crate) const TILINGS: &[(&str, fn() -> Built)] = &[
+    ("hat", built_hat),
+    ("cap", built_cap),
+    ("turtle", built_turtle),
+    ("spectre", built_spectre),
+    ("taylor-socolar", built_taylor_socolar),
+    ("jeandel-rao", built_jeandel_rao),
+    ("half-hex", built_half_hex),
+    ("domino", built_domino),
+    ("period-doubling", built_period_doubling),
+    ("thue-morse", built_thue_morse),
+    ("period-tripling", built_period_tripling),
+];
+
+/// The family's registry slice, in within-tab order (a by-value loop
+/// over [`TILINGS`] — one source of truth).
 pub fn register(mut r: Registry) -> Registry {
-    r = r.register(hat::HatTiling);
-    r = r.register(cap::CapTiling);
-    r = r.register(turtle::TurtleTiling);
-    r = r.register(spectre::SpectreTiling);
-    r = r.register(taylor_socolar::TaylorSocolarTiling);
-    r = r.register(jr_aperiodic::JeandelRaoTiling);
-    r = r.register(half_hex::HalfHexTiling);
-    r = r.register(domino::DominoTiling);
-    r = r.register(period_doubling::PeriodDoublingTiling);
-    r = r.register(thue_morse::ThueMorseTiling);
-    r = r.register(period_tripling::PeriodTriplingTiling);
+    for (_, make) in TILINGS {
+        match make() {
+            Built::Hat(t) => r = r.register(t),
+            Built::Cap(t) => r = r.register(t),
+            Built::Turtle(t) => r = r.register(t),
+            Built::Spectre(t) => r = r.register(t),
+            Built::TaylorSocolar(t) => r = r.register(t),
+            Built::JeandelRao(t) => r = r.register(t),
+            Built::HalfHex(t) => r = r.register(t),
+            Built::Domino(t) => r = r.register(t),
+            Built::PeriodDoubling(t) => r = r.register(t),
+            Built::ThueMorse(t) => r = r.register(t),
+            Built::PeriodTripling(t) => r = r.register(t),
+        }
+    }
     r
 }
 
@@ -161,25 +266,19 @@ mod census {
     use super::*;
     use std::collections::BTreeSet;
 
-    /// The family's registry ids — by construction also its
-    /// classification arm ids. Update alongside any membership change
-    /// (this test fails on drift in either direction: a tiling
-    /// registered but not classified, or classified but not
-    /// registered).
-    const IDS: &[&str] = &[
-        "hat",
-        "cap",
-        "turtle",
-        "spectre",
-        "taylor-socolar",
-        "jeandel-rao",
-        "half-hex",
-        "domino",
-        "period-doubling",
-        "thue-morse",
-        "period-tripling",
-    ];
-
+    /// The family's registry ids, by construction also its
+    /// classification arm ids, derived from [`TILINGS`] column 0 (one
+    /// source of truth). Only the count below is hand-edited: update it
+    /// alongside any membership change. This test fails on drift in
+    /// either direction — a tiling registered but not classified, or
+    /// classified but not registered — and on a duplicated table id.
+    ///
+    /// The hand-written IDS this replaces already listed the ids in
+    /// register order (verified live at refactor time), and the census
+    /// only ever consumed IDS as a set (membership) plus an
+    /// arm-existence loop, never in order — so deriving the ids from
+    /// column 0 changes nothing observable (the pavers/arrangements X1
+    /// precedent).
     #[test]
     fn family_census_matches() {
         let r = register(Registry::new());
@@ -188,13 +287,24 @@ mod census {
             11,
             "aperiodic family census — update when adding a tiling to this family"
         );
+        let ids: Vec<&str> = TILINGS.iter().map(|(id, _)| *id).collect();
+        assert_eq!(
+            r.len(),
+            ids.len(),
+            "aperiodic family census: register() len vs TILINGS len"
+        );
         let have: BTreeSet<&str> = r.iter().map(|t| t.id()).collect();
-        let want: BTreeSet<&str> = IDS.iter().copied().collect();
+        let want: BTreeSet<&str> = ids.iter().copied().collect();
         assert_eq!(
             have, want,
-            "aperiodic family membership drift: register() vs IDS"
+            "aperiodic family membership drift: register() vs TILINGS"
         );
-        for id in IDS {
+        assert_eq!(
+            want.len(),
+            ids.len(),
+            "aperiodic family census: TILINGS carries a duplicated id"
+        );
+        for id in &ids {
             assert!(
                 classification(id).is_some(),
                 "{id} has no classification arm in this family"
