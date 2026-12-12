@@ -8,15 +8,93 @@
 use tess_core::Registry;
 use tess_core::classify::TilingClass;
 
+use crate::lattice::LatticeTiling;
+
 pub mod pinwheel;
 pub mod pythagorean;
 pub mod windmill;
 
-/// The family's registry slice, in within-tab order.
+/// The family's constructor-result type — the [`TILINGS`] table stores
+/// constructor fn pointers, and this family mixes two constructor
+/// shapes: windmill is a [`LatticeTiling`] data table, while pinwheel
+/// and pythagorean implement `Tiling` directly as unit structs
+/// (aperiodic — no lattice table). The enum lets one table carry both
+/// without changing either constructor's semantics.
+pub(crate) enum Built {
+    /// A periodic lattice data table (windmill).
+    Lattice(LatticeTiling),
+    /// A direct `Tiling` implementor with no lattice table (pinwheel):
+    /// one of the family's [`LATTICE_EXCLUDED`] members.
+    Pinwheel(pinwheel::PinwheelTiling),
+    /// A direct `Tiling` implementor with no lattice table (pythagorean):
+    /// the family's other [`LATTICE_EXCLUDED`] member.
+    Pythagorean(pythagorean::PythagoreanTiling),
+}
+
+/// The table constructors — one per entry, each wrapping its module's
+/// constructor into the [`Built`] shape (the table itself holds no ids
+/// or order beyond [`TILINGS`]: adding a tiling means adding one
+/// wrapper and one [`TILINGS`] row).
+fn built_pinwheel() -> Built {
+    Built::Pinwheel(pinwheel::PinwheelTiling)
+}
+fn built_pythagorean() -> Built {
+    Built::Pythagorean(pythagorean::PythagoreanTiling)
+}
+fn built_windmill() -> Built {
+    Built::Lattice(windmill::spec())
+}
+
+/// The family's tilings — the single source of truth for the family.
+///
+/// Each entry is `(registry id, lattice-culling label, constructor)`:
+///
+/// - `register` calls every constructor in this order, so registration
+///   order is the table's order (the within-tab order the UIs render):
+///   pinwheel, pythagorean, windmill.
+/// - the census derives its expected id set from column 0.
+/// - `lattice_tilings()` reproduces the global lattice-culling entries
+///   from columns 1 and 2 minus [`LATTICE_EXCLUDED`]: the label is the
+///   message key the shared `lattice_culling_tests` battery uses (the
+///   tiling id throughout this family — label == id).
+///
+/// This is the uniform `TILINGS` const-array pattern adapted for a
+/// heap-bearing value type: [`LatticeTiling`] holds a `Vec<Cell>`, so it
+/// cannot be built in a `const` context — the table stores constructor
+/// `fn` pointers (which are const values) and each consumer calls them.
+/// The previous shape listed the same ids three times (`register`,
+/// `lattice_tilings()`, census `IDS`) plus a hard-coded count; only the
+/// count remains hand-edited now (review X1). This family additionally
+/// carries two non-lattice members: pinwheel and pythagorean implement
+/// `Tiling` directly (both aperiodic), so the constructor column
+/// returns [`Built`] and [`LATTICE_EXCLUDED`] names the ids outside the
+/// lattice cross-check.
+pub(crate) const TILINGS: &[(&str, &str, fn() -> Built)] = &[
+    ("pinwheel", "pinwheel", built_pinwheel),
+    ("pythagorean", "pythagorean", built_pythagorean),
+    ("windmill", "windmill", built_windmill),
+];
+
+/// Ids outside the family's lattice-culling cross-check: pinwheel and
+/// pythagorean are aperiodic (direct `Tiling` implementors with no
+/// lattice table), so they are outside the lattice-area cross-check by
+/// design. Must be a strict subset of the [`TILINGS`] ids (pinned by
+/// the census test). Only the test-side consumers (the lattice-culling
+/// entries and the census pin) read it — the `allow(dead_code)` keeps
+/// the 0-warning bar outside `cfg(test)` (the pentagons precedent).
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) const LATTICE_EXCLUDED: &[&str] = &["pinwheel", "pythagorean"];
+
+/// The family's registry slice, in within-tab order (a by-value loop
+/// over [`TILINGS`] — one source of truth).
 pub fn register(mut r: Registry) -> Registry {
-        r = r.register(pinwheel::PinwheelTiling);
-        r = r.register(pythagorean::PythagoreanTiling);
-        r = r.register(windmill::spec());
+    for (_, _, make) in TILINGS {
+        match make() {
+            Built::Lattice(t) => r = r.register(t),
+            Built::Pinwheel(t) => r = r.register(t),
+            Built::Pythagorean(t) => r = r.register(t),
+        }
+    }
     r
 }
 
@@ -55,12 +133,20 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
 }
 
 /// This family's entries for the global lattice-culling cross-check
-/// (`lattice_culling_tests` in `lib.rs`).
+/// (`lattice_culling_tests` in `lib.rs`), derived from [`TILINGS`]
+/// (columns 1 and 2) minus [`LATTICE_EXCLUDED`] — one source of truth.
 #[cfg(test)]
-pub(crate) fn lattice_tilings() -> Vec<(&'static str, crate::lattice::LatticeTiling)> {
-    vec![
-            ("windmill", windmill::spec()),
-    ]
+pub(crate) fn lattice_tilings() -> Vec<(&'static str, LatticeTiling)> {
+    TILINGS
+        .iter()
+        .filter(|(id, _, _)| !LATTICE_EXCLUDED.contains(id))
+        .map(|(id, label, make)| match make() {
+            Built::Lattice(t) => (*label, t),
+            Built::Pinwheel(_) | Built::Pythagorean(_) => unreachable!(
+                "id {id} carries no lattice table but is absent from LATTICE_EXCLUDED"
+            ),
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -68,17 +154,19 @@ mod census {
     use super::*;
     use std::collections::BTreeSet;
 
-    /// The family's registry ids — by construction also its
-    /// classification arm ids. Update alongside any membership change
-    /// (this test fails on drift in either direction: a tiling
-    /// registered but not classified, or classified but not
-    /// registered).
-    const IDS: &[&str] = &[
-        "windmill",
-        "pythagorean",
-        "pinwheel",
-    ];
-
+    /// The family's registry ids, by construction also its
+    /// classification arm ids, derived from [`TILINGS`] column 0 (one
+    /// source of truth). Only the count below is hand-edited: update it
+    /// alongside any membership change. This test fails on drift in
+    /// either direction — a tiling registered but not classified, or
+    /// classified but not registered — and on a duplicated table id.
+    ///
+    /// The hand-written IDS this replaces listed the ids in
+    /// classification-arm order (windmill, pythagorean, pinwheel), not
+    /// register order; the census only ever consumed IDS as a set
+    /// (membership) plus an arm-existence loop, never in order, so
+    /// deriving it in register order changes nothing observable (the
+    /// pavers X1 precedent).
     #[test]
     fn family_census_matches() {
         let r = register(Registry::new());
@@ -87,18 +175,42 @@ mod census {
             3,
             "arrangements family census — update when adding a tiling to this family"
         );
+        let ids: Vec<&str> = TILINGS.iter().map(|(id, _, _)| *id).collect();
+        assert_eq!(
+            r.len(),
+            ids.len(),
+            "arrangements family census: register() len vs TILINGS len"
+        );
         let have: BTreeSet<&str> = r.iter().map(|t| t.id()).collect();
-        let want: BTreeSet<&str> = IDS.iter().copied().collect();
+        let want: BTreeSet<&str> = ids.iter().copied().collect();
         assert_eq!(
             have, want,
-            "arrangements family membership drift: register() vs IDS"
+            "arrangements family membership drift: register() vs TILINGS"
         );
-        for id in IDS {
+        assert_eq!(
+            want.len(),
+            ids.len(),
+            "arrangements family census: TILINGS carries a duplicated id"
+        );
+        for id in &ids {
             assert!(
                 classification(id).is_some(),
                 "{id} has no classification arm in this family"
             );
         }
+        // The lattice-culling exclusion set is a strict subset of the
+        // table ids: no stale exclusion, and it never covers the whole
+        // family (the cross-check always has entries left).
+        for id in LATTICE_EXCLUDED {
+            assert!(
+                want.contains(id),
+                "arrangements census: LATTICE_EXCLUDED carries stale id {id} (not a TILINGS id)"
+            );
+        }
+        assert!(
+            LATTICE_EXCLUDED.len() < ids.len(),
+            "arrangements census: LATTICE_EXCLUDED must be a strict subset of the TILINGS ids"
+        );
     }
 }
 
