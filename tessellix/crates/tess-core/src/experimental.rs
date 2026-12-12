@@ -33,8 +33,9 @@
 //!
 //! Each entry is a *design configuration*: an existing registered tiling
 //! id plus the exact shipped export flags that draw it, with provenance
-//! to the measurement/derivation report under `.scratch/` that produced
-//! it. The table lives here, in zero-dep tess-core, because both UIs
+//! to the measurement/derivation report under tracked
+//! `docs/experimental-reports/` that produced it. The table lives here,
+//! in zero-dep tess-core, because both UIs
 //! render it; registry membership of the base tilings is verified by
 //! the tess-tui test that consumes [`ENTRIES`] (tess-core cannot depend
 //! on the registry crate).
@@ -65,7 +66,8 @@ pub struct ExpEntry {
     pub tiling: &'static str,
     /// Exact export flags, e.g. `--strapwork 45 --strapwork-bands`.
     pub flags: &'static str,
-    /// Experiment name + report path under `.scratch/`.
+    /// Experiment name + report path under tracked
+    /// `docs/experimental-reports/`.
     pub provenance: &'static str,
     /// One honest line stating the CREATIVE CONTRIBUTION and what is
     /// inherited machinery (ruling 3: compositions/derivations/
@@ -111,19 +113,20 @@ pub struct ExpEntry {
 /// exact original configuration — a registry consolidation must never
 /// move a pane posting's pixels.
 /// Measurement values quoted in the notes are the cited reports' numbers at
-/// their capture size; the gallery renders
+/// their capture size (the cited reports live in tracked
+/// `docs/experimental-reports/`); the gallery renders
 /// (`.scratch/experimental-tab/gallery/`) are reference renders, not
 /// pins. The six class-(a) seeds M253 shipped are REMOVED under the
 /// admission bar (their configs stay documented in the cited reports).
 pub const ENTRIES: &[ExpEntry] = &[
     // --- exp-pairs: the flagship r12 composed render — the ONE clean
-    // composed render in the tab-entry roster (.scratch/exp-pairs/REPORT.md).
+    // composed render in the tab-entry roster (docs/experimental-reports/exp-pairs.md).
     ExpEntry {
         id: "exp-penrose-motif22e-orbits",
         title: "Penrose motif-22e × vertex-orbits (δ=60)",
         tiling: "penrose",
         flags: "--strapwork 60 --motif 22e --vertex-orbits",
-        provenance: "exp-pairs — .scratch/exp-pairs/REPORT.md",
+        provenance: "exp-pairs — docs/experimental-reports/exp-pairs.md",
         origin: "Composed motif-22e × vertex-orbits on the published \
                  Penrose carrier — two orthogonal machinery layers \
                  (strapwork motif 22e + vertex-orbits overlay), \
@@ -150,13 +153,13 @@ pub const ENTRIES: &[ExpEntry] = &[
     // later folded the check/hsq/oct registers into five parametric
     // carriers: those ten postings below keep their ids/titles/notes
     // and carry `--param ID=VALUE` overrides on the merged carriers.
-    // --- ah5: extreme columns θK 20°/80° (.scratch/pane-rebuild/ah5-col-20-80/REPORT.md).
+    // --- ah5: extreme columns θK 20°/80° (docs/experimental-reports/ah5-col-20-80.md).
     ExpEntry {
         id: "exp-ah-col-20-80",
         title: "Hankin theta-field extreme columns (6³, 20/80)",
         tiling: "ah-col-20-80",
         flags: "",
-        provenance: "ah5-col-20-80 — .scratch/pane-rebuild/ah5-col-20-80/REPORT.md",
+        provenance: "ah5-col-20-80 — docs/experimental-reports/ah5-col-20-80.md",
         origin: "Creative derivation — a two-angle per-class Hankin \
                  θ-field (θK 20°/80°) prescribed on the 6³ hexagonal \
                  substrate via the stitch composition (per-class \
@@ -179,13 +182,13 @@ pub const ENTRIES: &[ExpEntry] = &[
                 rectangular supercell.",
         status: EXPERIMENTAL_STATUS,
     },
-    // --- ah6: mid columns θK 35°/60° (.scratch/pane-rebuild/ah6-col-35-60/REPORT.md).
+    // --- ah6: mid columns θK 35°/60° (docs/experimental-reports/ah6-col-35-60.md).
     ExpEntry {
         id: "exp-ah-col-35-60",
         title: "Hankin theta-field mid columns (6³, 35/60)",
         tiling: "ah-col-35-60",
         flags: "",
-        provenance: "ah6-col-35-60 — .scratch/pane-rebuild/ah6-col-35-60/REPORT.md",
+        provenance: "ah6-col-35-60 — docs/experimental-reports/ah6-col-35-60.md",
         origin: "Creative derivation — a two-angle per-class Hankin \
                  θ-field (θK 35°/60°) prescribed on the 6³ hexagonal \
                  substrate via the stitch composition (per-class \
@@ -207,13 +210,13 @@ pub const ENTRIES: &[ExpEntry] = &[
                 Wallpaper pmm.",
         status: EXPERIMENTAL_STATUS,
     },
-    // --- ah-field: the four-card θ-field round (.scratch/pane-rebuild/ah-field/REPORT.md).
+    // --- ah-field: the four-card θ-field round (docs/experimental-reports/ah-field.md).
     ExpEntry {
         id: "exp-ah-col-45-60",
         title: "Hankin theta-field duotone columns (6³, 45/60)",
         tiling: "ah-col-45-60",
         flags: "",
-        provenance: "ah-field — .scratch/pane-rebuild/ah-field/REPORT.md",
+        provenance: "ah-field — docs/experimental-reports/ah-field.md",
         origin: "Creative derivation — a two-angle per-class Hankin \
                  θ-field (θK 45°/60°) prescribed on the 6³ hexagonal \
                  substrate via the per-class θ-field engine (per-class \
@@ -243,7 +246,7 @@ pub const ENTRIES: &[ExpEntry] = &[
         title: "Hankin theta-field contrast columns (6³, 30/60)",
         tiling: "ah-col-30-60",
         flags: "",
-        provenance: "ah-field — .scratch/pane-rebuild/ah-field/REPORT.md",
+        provenance: "ah-field — docs/experimental-reports/ah-field.md",
         origin: "Creative derivation — a two-angle per-class Hankin \
                  θ-field (θK 30°/60°) prescribed on the 6³ hexagonal \
                  substrate via the per-class θ-field engine (per-class \
@@ -272,7 +275,7 @@ pub const ENTRIES: &[ExpEntry] = &[
         title: "Hankin theta-field tricolor sweep (6³, 30/45/60)",
         tiling: "ah-3col-30-45-60",
         flags: "",
-        provenance: "ah-field — .scratch/pane-rebuild/ah-field/REPORT.md",
+        provenance: "ah-field — docs/experimental-reports/ah-field.md",
         origin: "Creative derivation — a three-angle per-class Hankin \
                  θ-field (θK 30°/45°/60°) prescribed on the 6³ \
                  hexagonal substrate via the per-class θ-field engine \
@@ -300,7 +303,7 @@ pub const ENTRIES: &[ExpEntry] = &[
         title: "Hankin theta-field tricolor stars (6³, 45/60/67.5)",
         tiling: "ah-3col-45-60-67p5",
         flags: "",
-        provenance: "ah-field — .scratch/pane-rebuild/ah-field/REPORT.md",
+        provenance: "ah-field — docs/experimental-reports/ah-field.md",
         origin: "Creative derivation — a three-angle per-class Hankin \
                  θ-field (θK 45°/60°/67.5°) prescribed on the 6³ \
                  hexagonal substrate via the per-class θ-field engine \
@@ -326,13 +329,13 @@ pub const ENTRIES: &[ExpEntry] = &[
     // --- ah7-check: the checkerboard family — the user's 2026-12-02
     // arrangement ruling, three θ mappings on ONE shared 6³ tricolor
     // substrate (class 0 = θa islands, never adjacent; classes 1+2 =
-    // θb). (.scratch/pane-rebuild/ah7-check/REPORT.md)
+    // θb). (docs/experimental-reports/ah7-check.md)
     ExpEntry {
         id: "exp-ah-check-30-60",
         title: "Hankin theta-field checkerboard (tricolor 6³, 30/60)",
         tiling: "ah-check-45-60",
         flags: "--param theta_k_island=30 --param theta_k_ring=60",
-        provenance: "ah7-check — .scratch/pane-rebuild/ah7-check/REPORT.md",
+        provenance: "ah7-check — docs/experimental-reports/ah7-check.md",
         origin: "Creative derivation — a two-angle per-class Hankin \
                   θ-field (θK 30°/60°) on the corrected Avenue-B \
                   tricolor analysis, arranged per the user's 2026-12-02 \
@@ -364,7 +367,7 @@ pub const ENTRIES: &[ExpEntry] = &[
         title: "Hankin theta-field checkerboard (tricolor 6³, 45/60)",
         tiling: "ah-check-45-60",
         flags: "--param theta_k_island=45 --param theta_k_ring=60",
-        provenance: "ah7-check — .scratch/pane-rebuild/ah7-check/REPORT.md",
+        provenance: "ah7-check — docs/experimental-reports/ah7-check.md",
         origin: "Creative derivation — a two-angle per-class Hankin \
                   θ-field (θK 45°/60°) on the corrected Avenue-B \
                   tricolor analysis, arranged per the user's 2026-12-02 \
@@ -396,7 +399,7 @@ pub const ENTRIES: &[ExpEntry] = &[
         title: "Hankin theta-field checkerboard (tricolor 6³, 20/80)",
         tiling: "ah-check-45-60",
         flags: "--param theta_k_island=20 --param theta_k_ring=80",
-        provenance: "ah7-check — .scratch/pane-rebuild/ah7-check/REPORT.md",
+        provenance: "ah7-check — docs/experimental-reports/ah7-check.md",
         origin: "Creative derivation — a two-angle per-class Hankin \
                   θ-field (θK 20°/80°, the extreme pair) on the \
                   corrected Avenue-B tricolor analysis, arranged per the \
@@ -426,13 +429,13 @@ pub const ENTRIES: &[ExpEntry] = &[
     // --- ah8-hsq: the orthogonal-hexagon substrate family — the
     // user's 2026-12-02 ruling: stretched hexagons in an orthogonal
     // grid, the v−c=h square condition forcing complementary squares,
-    // both classes ray-divided. (.scratch/pane-rebuild/ah8-hsq/REPORT.md)
+    // both classes ray-divided. (docs/experimental-reports/ah8-hsq.md)
     ExpEntry {
         id: "exp-ah-hsq-60-60",
         title: "Hankin theta-field hexagon+square (orthogonal AH, 60/60)",
         tiling: "ah-hsq-60-60",
         flags: "--param theta_k_hex=60 --param theta_k_sq=60",
-        provenance: "ah8-hsq — .scratch/pane-rebuild/ah8-hsq/REPORT.md",
+        provenance: "ah8-hsq — docs/experimental-reports/ah8-hsq.md",
         origin: "Creative composition/derivation — the user's 2026-12-02 \
                   orthogonal-hexagon arrangement: stretched flat-top \
                   hexagons on the AH rectangular lattice with the \
@@ -467,7 +470,7 @@ pub const ENTRIES: &[ExpEntry] = &[
         title: "Hankin theta-field hexagon+square (orthogonal AH, 60/90)",
         tiling: "ah-hsq-60-60",
         flags: "--param theta_k_hex=60 --param theta_k_sq=90",
-        provenance: "ah8-hsq — .scratch/pane-rebuild/ah8-hsq/REPORT.md",
+        provenance: "ah8-hsq — docs/experimental-reports/ah8-hsq.md",
         origin: "Creative composition/derivation — the user's 2026-12-02 \
                   orthogonal-hexagon arrangement: stretched flat-top \
                   hexagons on the AH rectangular lattice with the \
@@ -510,14 +513,14 @@ pub const ENTRIES: &[ExpEntry] = &[
     // locally finite); the implemented law is the user's literal
     // stop-at-first-meeting rule (global greedy pairing + midpoint-slot
     // dedup + intrinsic-anchor orbit merge) via the additive engine entry
-    // `hankin::build_cells_ray_lines` (M295). (.scratch/pane-rebuild/
-    // ah-oct/REPORT.md + ah-oct2/REPORT.md)
+    // `hankin::build_cells_ray_lines` (M295). (docs/experimental-reports/
+    // ah-oct.md + ah-oct2.md)
     ExpEntry {
         id: "exp-ah-oct-45",
         title: "Hankin theta-field extended-ray octagon (4.8.8, 45°)",
         tiling: "ah-oct-25",
         flags: "--param theta=45",
-        provenance: "ah-oct — .scratch/pane-rebuild/ah-oct/REPORT.md",
+        provenance: "ah-oct — docs/experimental-reports/ah-oct.md",
         origin: "Creative derivation — the user's 2026-12-03 octagon \
                   directive: regular octagons on the published 4.8.8 \
                   truncated-square substrate (side-1 octagons on \
@@ -555,7 +558,7 @@ pub const ENTRIES: &[ExpEntry] = &[
         title: "Hankin theta-field extended-ray octagon (4.8.8, 60°)",
         tiling: "ah-oct-25",
         flags: "--param theta=60",
-        provenance: "ah-oct — .scratch/pane-rebuild/ah-oct/REPORT.md",
+        provenance: "ah-oct — docs/experimental-reports/ah-oct.md",
         origin: "Creative derivation — the user's 2026-12-03 octagon \
                   directive (published 4.8.8 substrate, rays extended \
                   inside and outside each octagon, \
@@ -582,7 +585,7 @@ pub const ENTRIES: &[ExpEntry] = &[
         title: "Hankin theta-field extended-ray octagon (4.8.8, 30°)",
         tiling: "ah-oct-25",
         flags: "--param theta=30",
-        provenance: "ah-oct — .scratch/pane-rebuild/ah-oct/REPORT.md",
+        provenance: "ah-oct — docs/experimental-reports/ah-oct.md",
         origin: "Creative derivation — the user's 2026-12-03 octagon \
                   directive (published 4.8.8 substrate, rays extended \
                   inside and outside each octagon, \
@@ -607,7 +610,7 @@ pub const ENTRIES: &[ExpEntry] = &[
         title: "Hankin theta-field extended-ray octagon (4.8.8, 70°)",
         tiling: "ah-oct-25",
         flags: "--param theta=70",
-        provenance: "ah-oct2 — .scratch/pane-rebuild/ah-oct2/REPORT.md",
+        provenance: "ah-oct2 — docs/experimental-reports/ah-oct2.md",
         origin: "Creative derivation — the user's 2026-12-03 \"generate \
                   a few at higher contact angles\" directive (published \
                   4.8.8 substrate, rays extended inside and outside \
@@ -638,7 +641,7 @@ pub const ENTRIES: &[ExpEntry] = &[
         title: "Hankin theta-field extended-ray octagon (4.8.8, 80°)",
         tiling: "ah-oct-25",
         flags: "--param theta=80",
-        provenance: "ah-oct2 — .scratch/pane-rebuild/ah-oct2/REPORT.md",
+        provenance: "ah-oct2 — docs/experimental-reports/ah-oct2.md",
         origin: "Creative derivation — the user's 2026-12-03 \"generate \
                   a few at higher contact angles\" directive (published \
                   4.8.8 substrate, rays extended inside and outside \
@@ -662,7 +665,7 @@ pub const ENTRIES: &[ExpEntry] = &[
         title: "Hankin theta-field octagon checkerboard (4.8.8, 50/70)",
         tiling: "ah-oct-50-70",
         flags: "",
-        provenance: "ah-oct2 — .scratch/pane-rebuild/ah-oct2/REPORT.md",
+        provenance: "ah-oct2 — docs/experimental-reports/ah-oct2.md",
         origin: "Creative composition — the user's 2026-12-03 \
                   checkerboard directive applied to the octagon \
                   directive: alternating octagons carry different \
@@ -700,13 +703,13 @@ pub const ENTRIES: &[ExpEntry] = &[
     // of the 22h(a) piece-library foundation (M314). The card IS the
     // REGION-SPIKE §1–§3 pinned 9-tile example region (1 star8 + 8
     // safts), so the posting is flag-free: the default render IS the
-    // design. (.scratch/22ha-moroccan/zellij-kit/REPORT.md)
+    // design. (docs/experimental-reports/zellij-kit.md)
     ExpEntry {
         id: "exp-zellij-star8-saft-patch",
         title: "Zellij star-8 + 8 safts (finite 9-tile patch)",
         tiling: "zellij-star8-saft-patch",
         flags: "",
-        provenance: "zellij-kit — .scratch/22ha-moroccan/zellij-kit/REPORT.md",
+        provenance: "zellij-kit — docs/experimental-reports/zellij-kit.md",
         origin: "Creative derivation — the finite 9-tile zellij \
                  composition (1 star-8 + 8 safts, the REGION-SPIKE \
                  §1–§3 pinned example region) posted as the rendered \
@@ -1381,9 +1384,10 @@ mod tests {
         );
     }
 
-    /// No entry without provenance: every entry cites a `.scratch/`
-    /// measurement report, carries the one initial status, has a
-    /// non-empty note, title and `origin` (the honest creative-
+    /// No entry without provenance: every entry cites a tracked
+    /// `docs/experimental-reports/` measurement report, carries the one
+    /// initial status, has a non-empty note, title and `origin` (the
+    /// honest creative-
     /// contribution line, ruling 3), and ids are unique. `flags` MAY
     /// be empty — a flag-free posting renders the card's own stored
     /// configuration (the six AH θ-field entries: the θ-field is baked
@@ -1394,12 +1398,12 @@ mod tests {
         for e in entries() {
             assert!(e.id.starts_with("exp-"), "entry id {}", e.id);
             assert!(
-                e.provenance.contains(".scratch/"),
-                "entry {} provenance must cite a .scratch/ report: {}",
+                e.provenance.contains("docs/experimental-reports/"),
+                "entry {} provenance must cite a docs/experimental-reports/ report: {}",
                 e.id,
                 e.provenance
             );
-            assert!(e.provenance.contains("REPORT.md"), "entry {}", e.id);
+            assert!(e.provenance.contains(".md"), "entry {}", e.id);
             assert_eq!(e.status, EXPERIMENTAL_STATUS, "entry {}", e.id);
             assert!(!e.note.trim().is_empty(), "entry {}", e.id);
             assert!(!e.title.trim().is_empty(), "entry {}", e.id);
