@@ -53,7 +53,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 // ------------------------------------------------------------------
-// exact L10 arithmetic at /64 (self-contained)
+// exact L10 arithmetic at /64 — the kadd/ksub/kmul_raw/kmul/kval core
+// lives once in the shared `crate::girih_field` adapter (M8
+// consolidation, FIELDS-AUDIT rec #2); this module binds those names
+// over its i128 storage width (the search runs at coefficient heights
+// past the certified i64 range, so the width must not narrow) and
+// keeps the private `sgn` descent below.
 // ------------------------------------------------------------------
 
 /// An element of ℤ[α], α = 2cos(π/10), stored at the fixed
@@ -68,45 +73,28 @@ pub const KZERO: K4 = [0, 0, 0, 0];
 
 #[inline]
 pub fn kadd(x: K4, y: K4) -> K4 {
-    [x[0] + y[0], x[1] + y[1], x[2] + y[2], x[3] + y[3]]
+    crate::girih_field::kadd(&x, &y)
 }
 
 #[inline]
 pub fn ksub(x: K4, y: K4) -> K4 {
-    [x[0] - y[0], x[1] - y[1], x[2] - y[2], x[3] - y[3]]
+    crate::girih_field::ksub(&x, &y)
 }
 
 /// Product in ℤ[α] without the /64 rescale (raw: represents the
 /// product of the two stored numerators times 64²). Sign-only use.
 #[inline]
 pub fn kmul_raw(x: K4, y: K4) -> K4 {
-    let p0 = x[0] * y[0];
-    let p1 = x[0] * y[1] + x[1] * y[0];
-    let p2 = x[0] * y[2] + x[1] * y[1] + x[2] * y[0];
-    let p3 = x[0] * y[3] + x[1] * y[2] + x[2] * y[1] + x[3] * y[0];
-    let p4 = x[1] * y[3] + x[2] * y[2] + x[3] * y[1];
-    let p5 = x[2] * y[3] + x[3] * y[2];
-    let p6 = x[3] * y[3];
-    // reductions: a^4 = 5a^2 - 5, a^5 = 5a^3 - 5a, a^6 = 20a^2 - 25
-    [
-        p0 - 5 * p4 - 25 * p6,
-        p1 - 5 * p5,
-        p2 + 5 * p4 + 20 * p6,
-        p3 + 5 * p5,
-    ]
+    crate::girih_field::kmul_raw(&x, &y)
 }
 
 /// Product at the closed denominator 64 (the shipped convention: every
 /// product of table values in this lattice re-closes at /64; the
-/// debug assertion enforces it exactly as the landed patch tables do).
+/// adapter's debug assertion enforces it exactly as the landed patch
+/// tables do).
 #[inline]
 pub fn kmul(x: K4, y: K4) -> K4 {
-    let r = kmul_raw(x, y);
-    debug_assert!(
-        r[0] % 64 == 0 && r[1] % 64 == 0 && r[2] % 64 == 0 && r[3] % 64 == 0,
-        "K product left the fixed denominator"
-    );
-    [r[0] / 64, r[1] / 64, r[2] / 64, r[3] / 64]
+    crate::girih_field::kmul(&x, &y)
 }
 
 #[inline]
@@ -314,14 +302,11 @@ pub fn tile_area2(kind: u8) -> K4 {
 // placed tiles
 // ------------------------------------------------------------------
 
-const ALPHA_F: f64 = 1.902113032590307;
-
 /// Float value of an L10 element (analysis + prefilter only — never a
-/// decision input).
+/// decision input); the shared adapter's `kval64` at this module's i128
+/// width.
 pub fn kvar(t: K4) -> f64 {
-    (t[0] as f64 + t[1] as f64 * ALPHA_F + t[2] as f64 * (ALPHA_F * ALPHA_F)
-        + t[3] as f64 * (ALPHA_F * ALPHA_F * ALPHA_F))
-        / 64.0
+    crate::girih_field::kval64(&t)
 }
 
 /// X/Y of a lattice point (analysis + prefilter only).

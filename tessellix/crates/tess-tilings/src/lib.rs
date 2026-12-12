@@ -61,6 +61,11 @@ pub use classify::classification;
 pub(crate) mod testkit;
 
 mod fields;
+// M8 (FIELDS-AUDIT rec #2): the shared /64 girih field adapter — the
+// single implementation of the Q(2cos(π/10)) /64 convention consumed by
+// girih_qc / girih_decagon_patch (i64) and girih_infer / hostgirih
+// (i128, search heights past the certified i64 range).
+mod girih_field;
 pub mod medallion;
 // M86/M93: Taylor-Socolar and Jeandel-Rao deliberately carry no per-tiling
 // feature gate (pre-refactor, the former was ungated despite a non-default

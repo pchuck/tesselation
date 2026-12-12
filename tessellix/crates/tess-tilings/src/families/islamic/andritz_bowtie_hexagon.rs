@@ -91,6 +91,14 @@ use crate::lattice::{similarity_map, MAX_TILES, SIMILARITY_PARAMS};
 // =============================================================
 // Exact arithmetic in R = Z[ζ₅], ζ = e^{2πi/5} (basis 1, ζ, ζ², ζ³;
 // ζ⁴ = −ζ³−ζ²−ζ−1, ζ⁵ = 1).  Integer 4-tuples, no denominators.
+//
+// NOT the girih field Q(2cos(π/10)): the minpoly here is the
+// cyclotomic Φ₅(x) = x⁴+x³+x²+x+1 over ℤ[ζ₅] (complex, no /64
+// denominator), not x⁴−5x²+5 over the real subfield — a different
+// field, deliberately outside the `crate::girih_field` /64
+// consolidation (M8, FIELDS-AUDIT rec #2: the audit's §2 twin list
+// misclassified this module; the corrected consumer map lives in
+// `crate::girih_field` and in the `fields.rs` module doc).
 // =============================================================
 
 /// Basis values of ζ, ζ², ζ³ (float evaluation at the emission boundary).

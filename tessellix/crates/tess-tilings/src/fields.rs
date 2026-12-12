@@ -33,18 +33,35 @@
 //!   `families/islamic/girih_qc.rs` arithmetic (a⁴ = 5a² − 5 at /64)
 //!   lifted onto the generic layer. Its anchor test rebuilds the 20
 //!   shipped girih rotation matrices bit-for-bit at denominator /64 —
-//!   the permanent regression anchor (doc §7).
+//!   the permanent regression anchor (doc §7).  The /64 convention
+//!   itself lives once in the private `crate::girih_field` adapter
+//!   (M8 consolidation, FIELDS-AUDIT rec #2) — see the consumer map
+//!   there and below.
 //! * **[`K16`]** — the hexadecagon field K₁₆ = Q(b), b = 2cos(π/8):
 //!   degree 4, minpoly x⁴ − 4x² + 2, biquadratic (√2 = b² − 2 and
 //!   √(2−√2) = b³ − 3b both live in it; NOT the degree-8
 //!   Q(2cos(π/16))). Consumed by
 //!   [`medallion::monster::n16`](crate::medallion::monster::n16).
 //!
-//! No family consumes this module yet (doc §7 sequencing: consumer
-//! families are a later step); the `Tiling` contract stays f64 at the
-//! boundary — exact layers live *inside* generators (girih precedent),
-//! and f64 appears in this module only in float cross-check tests,
-//! never on the exact path.
+//! # Consumers (M8 census, FIELDS-AUDIT rec #2)
+//!
+//! [`medallion::girih_m161`](crate::medallion::girih_m161) wraps
+//! [`L10`] in its `Kq` rational layer (legitimate layering, not a
+//! twin); the private [`girih_field`](crate::girih_field) adapter
+//! carries the shipped /64 girih convention over this field —
+//! `families/islamic/girih_qc.rs` and `girih_decagon_patch.rs` (i64
+//! pipelines) and `medallion/girih_infer.rs` + `hostgirih.rs` (i128:
+//! search heights past the certified i64 operating range) — and
+//! cross-checks its fold against [`kmul`] + [`RED_L10`].  **Not**
+//! this field: `andritz_bowtie_hexagon.rs` is ℤ[ζ₅] (Φ₅ =
+//! x⁴+x³+x²+x+1, no denominator) and
+//! `andritz_bowtie_hexagon_10gon_1/2/3.rs` are degree-8 pipelines —
+//! different fields, deliberately separate (the audit's §2 twin list
+//! misclassified the andritz base; corrected in the `girih_field`
+//! doc).  The `Tiling` contract stays f64 at the boundary — exact
+//! layers live *inside* generators (girih precedent), and f64 appears
+//! in this module only in float cross-check tests, never on the exact
+//! path.
 //!
 //! # Why the sign engine looks like this
 //!
@@ -1226,7 +1243,10 @@ impl P15 {
 // The girih field: this is exactly the shipped girih_qc arithmetic
 // (a⁴ = 5a² − 5, elements at a global /64 denominator) lifted onto the
 // generic layer — the anchor test below rebuilds girih_qc's 20 rotation
-// matrices bit-for-bit through it (doc §7).
+// matrices bit-for-bit through it (doc §7).  The /64 convention itself
+// lives once in the private `crate::girih_field` adapter (M8
+// consolidation), which cross-checks its fold against [`kmul`] +
+// [`RED_L10`] below.
 // =====================================================================
 
 /// Float value of the generator: a = 2cos(π/10) (girih_qc's `A`;
@@ -1243,6 +1263,12 @@ const A10_F: f64 = 1.902113032590307;
 /// Minpoly (Sturm-certified Python-side, spike `newton_minpoly(20)`):
 /// m(x) = x⁴ − 5x² + 5, whence the reduction rows [`RED_L10`] — exactly
 /// the shipped girih_qc `kmul` rule.
+///
+/// The shipped /64 convention over this field lives once in the private
+/// [`girih_field`](crate::girih_field) adapter (M8 consolidation):
+/// girih_qc / girih_decagon_patch (i64) and girih_infer / hostgirih
+/// (i128) consume it; this core remains the D = 1 carrier and the
+/// cross-check reference for the adapter's fold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(dead_code)]
 pub struct L10(pub [i64; 4]);

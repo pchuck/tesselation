@@ -55,12 +55,8 @@ use crate::lattice::{similarity_map, SIMILARITY_PARAMS};
 //
 // K = Q(a), a = 2cos(pi/10); elements are integer 4-tuples over
 // the basis (1, a, a^2, a^3) at the global denominator D = 64.
+// (The basis float values for `kval` live once in `crate::girih_field`.)
 // =============================================================
-
-/// Basis values for float evaluation of K elements.
-const A: f64 = 1.902113032590307;
-const A2: f64 = 3.6180339887498945;
-const A3: f64 = 6.881909602355867;
 
 /// Inflation factor IF = 4*a^2 - 6 = 2*(2+sqrt5) = 2*phi^3, exact and float.
 const IFK: Ke = [-384, 0, 256, 0];
@@ -559,6 +555,14 @@ const AREA_BOW: f64 = 1.3143277802978344;
 /// denominator 64.  All construction quantities have true denominators
 /// dividing 8, so products have denominators dividing 64 and the fixed
 /// point representation is closed under the operations used here.
+///
+/// The arithmetic itself — the fold, the /64 close and the float
+/// evaluation — lives once in the shared [`crate::girih_field`] adapter
+/// over the [`crate::fields::L10`] field (M8 consolidation,
+/// FIELDS-AUDIT rec #2); this module keeps only the storage types and
+/// the table vocabulary, binding the adapter's operations under the
+/// landed names below (the tables stay verbatim copies from
+/// `girih_qc.rs`, which binds the same adapter).
 type Ke = [i64; 4];
 
 /// A point with K coordinates.
@@ -568,35 +572,24 @@ const ZERO: Ke = [0, 0, 0, 0];
 
 #[inline]
 fn kadd(x: Ke, y: Ke) -> Ke {
-    [x[0] + y[0], x[1] + y[1], x[2] + y[2], x[3] + y[3]]
+    crate::girih_field::kadd(&x, &y)
+}
+
+#[inline]
+fn ksub(x: Ke, y: Ke) -> Ke {
+    crate::girih_field::ksub(&x, &y)
 }
 
 #[inline]
 fn kmul(x: Ke, y: Ke) -> Ke {
-    let p0 = x[0] * y[0];
-    let p1 = x[0] * y[1] + x[1] * y[0];
-    let p2 = x[0] * y[2] + x[1] * y[1] + x[2] * y[0];
-    let p3 = x[0] * y[3] + x[1] * y[2] + x[2] * y[1] + x[3] * y[0];
-    let p4 = x[1] * y[3] + x[2] * y[2] + x[3] * y[1];
-    let p5 = x[2] * y[3] + x[3] * y[2];
-    let p6 = x[3] * y[3];
-    // reductions: a^4 = 5a^2 - 5, a^5 = 5a^3 - 5a, a^6 = 20a^2 - 25
-    let c0 = p0 - 5 * p4 - 25 * p6;
-    let c1 = p1 - 5 * p5;
-    let c2 = p2 + 5 * p4 + 20 * p6;
-    let c3 = p3 + 5 * p5;
-    debug_assert!(
-        c0 % 64 == 0 && c1 % 64 == 0 && c2 % 64 == 0 && c3 % 64 == 0,
-        "K product left the fixed denominator"
-    );
-    [c0 / 64, c1 / 64, c2 / 64, c3 / 64]
+    crate::girih_field::kmul(&x, &y)
 }
 
 /// Float value of a K element (used for window tests and emission; all
 /// comparisons that matter for correctness are exact tuple tests).
 #[inline]
 fn kval(x: Ke) -> f64 {
-    (x[0] as f64 + x[1] as f64 * A + x[2] as f64 * A2 + x[3] as f64 * A3) / 64.0
+    crate::girih_field::kval64(&x)
 }
 
 #[inline]
@@ -637,20 +630,7 @@ fn padd(p: Kp, q: Kp) -> Kp {
 
 #[inline]
 fn psub(p: Kp, q: Kp) -> Kp {
-    (
-        [
-            p.0[0] - q.0[0],
-            p.0[1] - q.0[1],
-            p.0[2] - q.0[2],
-            p.0[3] - q.0[3],
-        ],
-        [
-            p.1[0] - q.1[0],
-            p.1[1] - q.1[1],
-            p.1[2] - q.1[2],
-            p.1[3] - q.1[3],
-        ],
-    )
+    (ksub(p.0, q.0), ksub(p.1, q.1))
 }
 
 /// Canonical unit direction of class `r` (the first column of ROTM).
@@ -982,10 +962,6 @@ mod tests {
 
     const ONE: Ke = [64, 0, 0, 0];
 
-    fn ksub(x: Ke, y: Ke) -> Ke {
-        [x[0] - y[0], x[1] - y[1], x[2] - y[2], x[3] - y[3]]
-    }
-
     fn pdot(p: Kp, q: Kp) -> Ke {
         kadd(kmul(p.0, q.0), kmul(p.1, q.1))
     }
@@ -996,6 +972,131 @@ mod tests {
 
     fn is_zero(x: Ke) -> bool {
         x == ZERO
+    }
+
+    /// M8 consolidation mutation check: the migrated kadd/ksub/kmul/kval
+    /// (shared `crate::girih_field` adapter) must agree with the
+    /// pre-consolidation implementations — pinned verbatim below — on
+    /// every shipped table coefficient, under all sign combinations,
+    /// and pairwise over the rotation/vertex/offset/large-tile core
+    /// that the emission and structural paths actually multiply.  Any
+    /// drift in the shared fold, the /64 close or the float evaluation
+    /// fails here.  (Every table entry has a true denominator dividing
+    /// 8 — the closure invariant — so all products re-close at /64 and
+    /// the landed `debug_assert` holds on both paths.)
+    #[test]
+    fn migrated_field_matches_pinned_legacy_on_shipped_tables() {
+        /// Pre-consolidation girih_decagon_patch `kadd`, verbatim.
+        fn legacy_kadd(x: Ke, y: Ke) -> Ke {
+            [x[0] + y[0], x[1] + y[1], x[2] + y[2], x[3] + y[3]]
+        }
+        /// Pre-consolidation girih_decagon_patch `ksub`, verbatim.
+        fn legacy_ksub(x: Ke, y: Ke) -> Ke {
+            [x[0] - y[0], x[1] - y[1], x[2] - y[2], x[3] - y[3]]
+        }
+        /// Pre-consolidation girih_decagon_patch `kmul`, verbatim.
+        fn legacy_kmul(x: Ke, y: Ke) -> Ke {
+            let p0 = x[0] * y[0];
+            let p1 = x[0] * y[1] + x[1] * y[0];
+            let p2 = x[0] * y[2] + x[1] * y[1] + x[2] * y[0];
+            let p3 = x[0] * y[3] + x[1] * y[2] + x[2] * y[1] + x[3] * y[0];
+            let p4 = x[1] * y[3] + x[2] * y[2] + x[3] * y[1];
+            let p5 = x[2] * y[3] + x[3] * y[2];
+            let p6 = x[3] * y[3];
+            // reductions: a^4 = 5a^2 - 5, a^5 = 5a^3 - 5a, a^6 = 20a^2 - 25
+            let c0 = p0 - 5 * p4 - 25 * p6;
+            let c1 = p1 - 5 * p5;
+            let c2 = p2 + 5 * p4 + 20 * p6;
+            let c3 = p3 + 5 * p5;
+            debug_assert!(
+                c0 % 64 == 0 && c1 % 64 == 0 && c2 % 64 == 0 && c3 % 64 == 0,
+                "K product left the fixed denominator"
+            );
+            [c0 / 64, c1 / 64, c2 / 64, c3 / 64]
+        }
+        /// Pre-consolidation girih_decagon_patch `kval`, verbatim
+        /// (pinned literal triple — the shared adapter const-evaluates
+        /// the same bits).
+        fn legacy_kval(x: Ke) -> f64 {
+            const A: f64 = 1.902113032590307;
+            const A2: f64 = 3.6180339887498945;
+            const A3: f64 = 6.881909602355867;
+            (x[0] as f64 + x[1] as f64 * A + x[2] as f64 * A2 + x[3] as f64 * A3) / 64.0
+        }
+        fn kneg(x: Ke) -> Ke {
+            [-x[0], -x[1], -x[2], -x[3]]
+        }
+
+        // Every Ke coefficient vector shipped in this module's tables.
+        let mut entries: Vec<Ke> = vec![IFK, ONE, HALF];
+        entries.extend(ROTM.iter().flat_map(|m| m.iter().flatten().copied()));
+        entries.extend(
+            HEX_V
+                .iter()
+                .chain(BOW_V.iter())
+                .chain(DEC_V.iter())
+                .flat_map(|p| [p.0, p.1]),
+        );
+        entries.extend(EDGE_RULE_OFF.iter().flat_map(|p| [p.0, p.1]));
+        entries.extend(
+            REAL_BOW
+                .iter()
+                .chain(REAL_DEC.iter())
+                .flat_map(|&(_, _, a, b)| [a, b]),
+        );
+        entries.extend(LARGE.iter().flat_map(|&(_, _, a, b)| [a, b]));
+
+        // (1) Sign table across the data tables: every shipped
+        // coefficient against the /64-closed probes, under both sign
+        // flips of the first argument.
+        let probes: [Ke; 3] = [ONE, IFK, ROTM[7][1][0]];
+        let mut all: Vec<Ke> = entries.clone();
+        all.extend(entries.iter().map(|&c| kneg(c)));
+        for &c in &all {
+            for &p in &probes {
+                assert_eq!(kmul(c, p), legacy_kmul(c, p), "kmul {c:?} × {p:?}");
+                assert_eq!(
+                    kmul(kneg(c), p),
+                    legacy_kmul(kneg(c), p),
+                    "kmul −{c:?} × {p:?}"
+                );
+                assert_eq!(kadd(c, p), legacy_kadd(c, p), "kadd {c:?} + {p:?}");
+                assert_eq!(ksub(c, p), legacy_ksub(c, p), "ksub {c:?} − {p:?}");
+                assert_eq!(kval(c).to_bits(), legacy_kval(c).to_bits(), "kval {c:?}");
+                assert_eq!(
+                    kval(kneg(c)).to_bits(),
+                    legacy_kval(kneg(c)).to_bits(),
+                    "kval −{c:?}"
+                );
+            }
+        }
+
+        // (2) Pairwise over the rotation/vertex/offset/large-tile core,
+        // with a sign flip of the second argument.
+        let mut core: Vec<Ke> = vec![IFK, ONE, HALF];
+        core.extend(ROTM.iter().flat_map(|m| m.iter().flatten().copied()));
+        core.extend(
+            HEX_V
+                .iter()
+                .chain(BOW_V.iter())
+                .chain(DEC_V.iter())
+                .flat_map(|p| [p.0, p.1]),
+        );
+        core.extend(EDGE_RULE_OFF.iter().flat_map(|p| [p.0, p.1]));
+        core.extend(LARGE.iter().flat_map(|&(_, _, a, b)| [a, b]));
+        for &x in &core {
+            for &y in &core {
+                assert_eq!(kmul(x, y), legacy_kmul(x, y), "kmul {x:?} × {y:?}");
+                assert_eq!(
+                    kmul(x, kneg(y)),
+                    legacy_kmul(x, kneg(y)),
+                    "kmul {x:?} × −{y:?}"
+                );
+                assert_eq!(kadd(x, y), legacy_kadd(x, y), "kadd {x:?} + {y:?}");
+                assert_eq!(ksub(x, y), legacy_ksub(x, y), "ksub {x:?} − {y:?}");
+                assert_eq!(kval(x).to_bits(), legacy_kval(x).to_bits(), "kval {x:?}");
+            }
+        }
     }
 
     fn tile_verts(o: &Obj) -> Vec<Kp> {
