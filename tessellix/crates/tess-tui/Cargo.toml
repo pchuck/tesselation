@@ -8,6 +8,10 @@ license.workspace = true
 
 [dependencies]
 tess-core = { path = "../tess-core" }
-tess-tilings = { path = "../tess-tilings" }
+# Review 2026-12-12 T-2(c): the theta/explore CLI (and its parse/doc-coupling
+# pins) consume the tess-tilings research engines, which are behind the
+# non-default `research` feature — enabled here explicitly so the TUI CLI
+# surface is unchanged.
+tess-tilings = { path = "../tess-tilings", features = ["research"] }
 ratatui = "0.29"
 crossterm = "0.28"

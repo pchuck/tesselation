@@ -27,7 +27,15 @@
 // substrates (square, truncated-square) + the islamic hankin freedom
 // axes; the explore pins consume the same pair (the square sweep + the
 // hankin θ-axis gallery). Honest union of the two.
-#![cfg(all(feature = "uniform", feature = "islamic"))]
+// Review 2026-12-12 T-2(c): the engines themselves (`sweep`,
+// `theta_search`) are behind the non-default `research` feature, so the
+// contract pins compile only when the engines do — the default lane
+// skips this target's contents entirely.
+#![cfg(all(
+    feature = "uniform",
+    feature = "islamic",
+    feature = "research"
+))]
 
 use std::path::Path;
 use std::sync::OnceLock;

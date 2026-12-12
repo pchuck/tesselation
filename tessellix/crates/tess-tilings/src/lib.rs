@@ -13,6 +13,18 @@
 //! New families are orchestrator edits: a module under `families/`, one
 //! line in `families::chain`, one in `families::classify_into`, one
 //! feature in `Cargo.toml`, one re-export group below.
+//!
+//! # Features
+//!
+//! The eleven family features (`uniform` … `isohedral`, all default-on)
+//! gate the tiling families. The CLI-research engines — the `sweep` and
+//! `theta_search` modules — sit behind the NON-default `research` feature
+//! (review 2026-12-12 T-2(c)/E9): the default lib binary and the
+//! default lib-test lane are generators-only, and engine work validates
+//! with `cargo test -p tess-tilings --features research ...`. tess-tui
+//! enables `research` explicitly for its `theta`/`explore` CLI; the
+//! `tests/engine_output_contract.rs` pins compile only with
+//! `research` + `uniform` + `islamic`.
 
 pub mod lattice;
 
@@ -28,8 +40,16 @@ pub mod classify;
 
 /// The 24h δ/θ sweep: deterministic scoring over host tilings.
 /// Consumes the registry + envelope machinery; renders via tess-core.
+/// CLI-research engine (review 2026-12-12 T-2(c)/E9): compiled only
+/// with the non-default `research` feature, so the default lib binary
+/// and default lib-test lane stay generators-only.
+#[cfg(feature = "research")]
 pub mod sweep;
 
+/// The 24e underdetermined-θ search: deterministic ranked search over
+/// documented freedom sets (consumes [`sweep`] machinery — same
+/// non-default `research` gate, review 2026-12-12 T-2(c)/E9).
+#[cfg(feature = "research")]
 pub mod theta_search;
 
 pub use classify::classification;

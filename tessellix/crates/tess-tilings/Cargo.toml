@@ -19,6 +19,12 @@ aperiodic = []
 pavers = []
 islamic = []
 isohedral = []
+# Review 2026-12-12 T-2(c)/E9: the two CLI-research engines (`sweep`,
+# `theta_search`) are NOT default — the default lib binary and the
+# default lib-test lane stay generators-only. tess-tui enables this
+# feature explicitly (its `theta`/`explore` CLI); engine work validates
+# with `cargo test -p tess-tilings --features research ...`.
+research = []
 
 [dependencies]
 tess-core = { path = "../tess-core" }
