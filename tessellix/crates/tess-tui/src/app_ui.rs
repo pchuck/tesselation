@@ -3256,6 +3256,7 @@ mod tests {
                 "thue-morse",
                 "period-tripling",
                 "girih-decagon-patch",
+                "zellij-star8-saft-patch",
             ]
         );
     }
