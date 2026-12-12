@@ -21,18 +21,120 @@ pub mod pregnant_chair;
 pub mod sphinx;
 pub mod tangram;
 
-/// The family's registry slice, in within-tab order.
+/// The family's constructor-result type — the [`TILINGS`] table stores
+/// constructor fn pointers, and every member of this family is a unit
+/// struct implementing `Tiling` directly (rep-tile layouts, aperiodic —
+/// no lattice table). The ten unit-struct types are distinct, so the
+/// enum lets one table carry all of them without changing any
+/// constructor's semantics.
+pub(crate) enum Built {
+    /// A direct `Tiling` implementor: the L-tetromino armchair.
+    Armchair(armchair::ArmchairTiling),
+    /// A direct `Tiling` implementor: the L-tromino chair.
+    Chair(chair::ChairTiling),
+    /// A direct `Tiling` implementor: the octiamond reptile.
+    OctiamondReptile(octiamond_reptile::OctiamondReptileTiling),
+    /// A direct `Tiling` implementor: the sphinx hexiamond.
+    Sphinx(sphinx::SphinxTiling),
+    /// A direct `Tiling` implementor: the P-pentomino.
+    PPentomino(p_pentomino::PentPentominoTiling),
+    /// A direct `Tiling` implementor: pregnant chairs (large + small).
+    PregnantChair(pregnant_chair::PregnantChairTiling),
+    /// A direct `Tiling` implementor: the tangram substitution set.
+    Tangram(tangram::TangramTiling),
+    /// A direct `Tiling` implementor: pentiamonds A + C, factor 2.
+    PentiamondAc2(pentiamond_ac2::PentiamondAcFactor2Tiling),
+    /// A direct `Tiling` implementor: pentiamonds A + C, factor 3.
+    PentiamondAc3(pentiamond_ac3::PentiamondAcFactor3Tiling),
+    /// A direct `Tiling` implementor: pentiamonds A + D, factor 2.
+    PentiamondAd2(pentiamond_ad2::PentiamondAdFactor2Tiling),
+}
+
+/// The table constructors — one per entry, each wrapping its module's
+/// unit struct into the [`Built`] shape (the table itself holds no ids
+/// or order beyond [`TILINGS`]: adding a tiling means adding one
+/// variant, one wrapper and one [`TILINGS`] row).
+fn built_armchair() -> Built {
+    Built::Armchair(armchair::ArmchairTiling)
+}
+fn built_chair() -> Built {
+    Built::Chair(chair::ChairTiling)
+}
+fn built_octiamond_reptile() -> Built {
+    Built::OctiamondReptile(octiamond_reptile::OctiamondReptileTiling)
+}
+fn built_sphinx() -> Built {
+    Built::Sphinx(sphinx::SphinxTiling)
+}
+fn built_p_pentomino() -> Built {
+    Built::PPentomino(p_pentomino::PentPentominoTiling)
+}
+fn built_pregnant_chair() -> Built {
+    Built::PregnantChair(pregnant_chair::PregnantChairTiling)
+}
+fn built_tangram() -> Built {
+    Built::Tangram(tangram::TangramTiling)
+}
+fn built_pentiamond_ac2() -> Built {
+    Built::PentiamondAc2(pentiamond_ac2::PentiamondAcFactor2Tiling)
+}
+fn built_pentiamond_ac3() -> Built {
+    Built::PentiamondAc3(pentiamond_ac3::PentiamondAcFactor3Tiling)
+}
+fn built_pentiamond_ad2() -> Built {
+    Built::PentiamondAd2(pentiamond_ad2::PentiamondAdFactor2Tiling)
+}
+
+/// The family's tilings — the single source of truth for the family.
+///
+/// Each entry is `(registry id, lattice-culling label, constructor)`:
+///
+/// - `register` calls every constructor in this order, so registration
+///   order is the table's order (the within-tab order the UIs render).
+/// - the census derives its expected id set from column 0.
+/// - the label column is `""` throughout: this family has no
+///   lattice-culling entries — every member is a direct `Tiling`
+///   implementor (rep-tile layouts, aperiodic), so there is no lattice
+///   table to cull and no `lattice_tilings()` to feed. The column is
+///   kept so the tuple shape stays uniform across families.
+///
+/// This is the uniform `TILINGS` const-array pattern adapted for a
+/// non-uniform value type: the ten constructors return ten distinct
+/// unit-struct types, so — following the pentagons/arrangements
+/// precedent — the constructor column returns [`Built`] and
+/// `register` matches the variants. The previous shape listed the
+/// same ids twice (`register` and census `IDS`) plus a hard-coded
+/// count; only the count remains hand-edited now (review X1).
+pub(crate) const TILINGS: &[(&str, &str, fn() -> Built)] = &[
+    ("armchair", "", built_armchair),
+    ("chair", "", built_chair),
+    ("octiamond-reptile", "", built_octiamond_reptile),
+    ("sphinx", "", built_sphinx),
+    ("p-pentomino", "", built_p_pentomino),
+    ("pregnant-chair", "", built_pregnant_chair),
+    ("tangram", "", built_tangram),
+    ("pentiamond-ac-factor-2", "", built_pentiamond_ac2),
+    ("pentiamond-ac-factor-3", "", built_pentiamond_ac3),
+    ("pentiamond-ad-factor-2", "", built_pentiamond_ad2),
+];
+
+/// The family's registry slice, in within-tab order (a by-value loop
+/// over [`TILINGS`] — one source of truth).
 pub fn register(mut r: Registry) -> Registry {
-    r = r.register(armchair::ArmchairTiling);
-    r = r.register(chair::ChairTiling);
-    r = r.register(octiamond_reptile::OctiamondReptileTiling);
-    r = r.register(sphinx::SphinxTiling);
-    r = r.register(p_pentomino::PentPentominoTiling);
-    r = r.register(pregnant_chair::PregnantChairTiling);
-    r = r.register(tangram::TangramTiling);
-    r = r.register(pentiamond_ac2::PentiamondAcFactor2Tiling);
-    r = r.register(pentiamond_ac3::PentiamondAcFactor3Tiling);
-    r = r.register(pentiamond_ad2::PentiamondAdFactor2Tiling);
+    for (_, _, make) in TILINGS {
+        match make() {
+            Built::Armchair(t) => r = r.register(t),
+            Built::Chair(t) => r = r.register(t),
+            Built::OctiamondReptile(t) => r = r.register(t),
+            Built::Sphinx(t) => r = r.register(t),
+            Built::PPentomino(t) => r = r.register(t),
+            Built::PregnantChair(t) => r = r.register(t),
+            Built::Tangram(t) => r = r.register(t),
+            Built::PentiamondAc2(t) => r = r.register(t),
+            Built::PentiamondAc3(t) => r = r.register(t),
+            Built::PentiamondAd2(t) => r = r.register(t),
+        }
+    }
     r
 }
 
@@ -124,24 +226,19 @@ mod census {
     use super::*;
     use std::collections::BTreeSet;
 
-    /// The family's registry ids — by construction also its
-    /// classification arm ids. Update alongside any membership change
-    /// (this test fails on drift in either direction: a tiling
-    /// registered but not classified, or classified but not
-    /// registered).
-    const IDS: &[&str] = &[
-        "armchair",
-        "chair",
-        "octiamond-reptile",
-        "sphinx",
-        "p-pentomino",
-        "pregnant-chair",
-        "tangram",
-        "pentiamond-ac-factor-2",
-        "pentiamond-ac-factor-3",
-        "pentiamond-ad-factor-2",
-    ];
-
+    /// The family's registry ids, by construction also its
+    /// classification arm ids, derived from [`TILINGS`] column 0 (one
+    /// source of truth). Only the count below is hand-edited: update it
+    /// alongside any membership change. This test fails on drift in
+    /// either direction — a tiling registered but not classified, or
+    /// classified but not registered — and on a duplicated table id.
+    ///
+    /// Order note: the hand-written IDS this replaces already listed
+    /// the ids in register order (verified against the old `register()`
+    /// body, entry for entry), so deriving them from [`TILINGS`]
+    /// column 0 preserves the pinned order exactly — there is no
+    /// ordering change to prove out (unlike the pavers M353 case,
+    /// where the IDS order differed from register order).
     #[test]
     fn family_census_matches() {
         let r = register(Registry::new());
@@ -150,13 +247,24 @@ mod census {
             10,
             "reptiles family census — update when adding a tiling to this family"
         );
+        let ids: Vec<&str> = TILINGS.iter().map(|(id, _, _)| *id).collect();
+        assert_eq!(
+            r.len(),
+            ids.len(),
+            "reptiles family census: register() len vs TILINGS len"
+        );
         let have: BTreeSet<&str> = r.iter().map(|t| t.id()).collect();
-        let want: BTreeSet<&str> = IDS.iter().copied().collect();
+        let want: BTreeSet<&str> = ids.iter().copied().collect();
         assert_eq!(
             have, want,
-            "reptiles family membership drift: register() vs IDS"
+            "reptiles family membership drift: register() vs TILINGS"
         );
-        for id in IDS {
+        assert_eq!(
+            want.len(),
+            ids.len(),
+            "reptiles family census: TILINGS carries a duplicated id"
+        );
+        for id in &ids {
             assert!(
                 classification(id).is_some(),
                 "{id} has no classification arm in this family"
