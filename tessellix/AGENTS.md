@@ -44,9 +44,10 @@ fundamental region.
   `lattice_tilings()` list when adding a new `LatticeTiling`.
 - **`tess-tilings`** — the built-ins. Periodic tilings are **data tables**
   (`LatticeTiling` in `src/lattice.rs`: lattice basis, cell polygons,
-  wallpaper group, seed pattern), not code. Tilings are grouped into ten
-  **families** (`src/families/`: uniform, quasiperiodic, arrangements,
-  pentagons, laves, kuniform, reptiles, aperiodic, pavers, islamic) —
+  wallpaper group, seed pattern), not code. Tilings are grouped into
+  eleven **families** (`src/families/`: uniform, quasiperiodic,
+  arrangements, pentagons, laves, kuniform, reptiles, aperiodic, pavers,
+  islamic, isohedral — the largest family) —
   each family is a cargo feature (all default-on) and owns its modules,
   registration slice, classification arms and census pin; a tiling is
   added by touching only its family file. The aperiodic /
@@ -120,6 +121,12 @@ family's. When several agents work in parallel, each executes exactly
 one brief (template: `docs/briefs/TEMPLATE.md`, worked examples in the
 same directory) and touches only its own surfaces.
 
+**No scaffolding exists — this protocol is the contribution path.**
+There is no skeleton generator (`cargo xtask new-tiling`), no macro, no
+template crate: a new tiling is added by copying the nearest precedent
+(the module, the family file, the doc shape). A skeleton generator
+remains a proposed option, not shipped tooling.
+
 **Worker ownership** (for the brief's duration, exclusive):
 
 - `crates/tess-tilings/src/families/<family>/` — the new module(s).
@@ -132,6 +139,14 @@ same directory) and touches only its own surfaces.
   (`# <registry name>` H1, metadata line, specification / algorithm,
   See-also; guarded by `tiling_docs_match_registry`).
 - Scratch under `/tmp/opencode/<brief-id>/` (Python spikes, batteries).
+
+**Palette caveat — the one cross-crate exception:** a family that carries
+a palette rule also touches `tess-core` — the closed `FamilyTag` enum in
+`tess-core/src/tiling.rs`, the palette arms in `tess-core/src/paint.rs`,
+and the emit sites that set `tile.family`. A brief adding or changing
+such a rule must name those `tess-core` files in its "Files you own"
+(the orchestrator grants them explicitly at dispatch); otherwise the
+`tess-core` no-touch rule below stands.
 
 **Orchestrator-only** (workers never edit):
 

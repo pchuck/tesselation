@@ -50,6 +50,14 @@ milestone noted a numbering trap, quote it here.>
   copy the shape from any existing `docs/tilings/<id>.md`.
 - `/tmp/opencode/<brief-id>/` — scratch (Python spike, batteries).
 
+**Palette caveat:** palette-bearing families also touch `tess-core` —
+the closed `FamilyTag` enum (`crates/tess-core/src/tiling.rs`), the
+palette arms (`crates/tess-core/src/paint.rs`), and the emit sites that
+set `tile.family`. A brief adding or changing such a rule must account
+for that cross-crate change by listing the `tess-core` files above in
+"Files you own" (the orchestrator grants them explicitly); a brief that
+does not touch the palette needs none of them.
+
 **Do not touch anything else.** Not README, not `lib.rs` (census pin,
 guards, culling test), not `docs/history/CHANGELOG.md` (the M number
 and its entry are written by the orchestrator at integration), not
