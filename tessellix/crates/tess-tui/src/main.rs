@@ -8403,9 +8403,7 @@ mod tests {
         // 2026-12-04): ah-oct-50-70, 480×480 @ scale 1.0, pattern mode
         // (the export default), flag on — two exports byte-identical,
         // and the bytes pinned (size + FNV-1a-64) so any accidental law
-        // change fails here before it reaches a report. The pin values
-        // are recorded in
-        // .scratch/pane-rebuild/strap-lines/REPORT.md.
+        // change fails here before it reaches a report.
         let p1 = strap_tmp("pin_a");
         let p2 = strap_tmp("pin_b");
         for p in [&p1, &p2] {
