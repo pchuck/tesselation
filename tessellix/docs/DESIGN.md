@@ -48,6 +48,24 @@ where `kind` is `Float{min,max,step}`, `Int`, `Bool`, or `Angle` (with
 wrap-around stepping). Both UIs render editors from these specs
 generically — **adding a tiling never requires touching UI code**.
 
+## Registry extensibility: closed by decision
+
+Decision (2026-12-12, user ruling): the built-in registry stays
+**closed**. No external testkit crate is published, and no
+registry-injecting constructors are added. The contribution path for new
+tilings is the fleet-brief protocol — the recorded X2 note in
+[`AGENTS.md`](../AGENTS.md) (Fleet protocol: "No scaffolding exists —
+this protocol is the contribution path").
+
+Rationale: both UIs hard-code `tess_tilings::registry()`, and the
+correctness battery (`check_coverage` / `check_deterministic`) is
+crate-private inside `tess-tilings`. Opening the registry to external
+authors would require an injectable-registry API — a published testkit
+plus constructors accepting a caller-supplied registry — which the
+project declines. The closed registry keeps the guard suite (doc sync,
+censuses, brute-force culling cross-check) honest against a single,
+pinned catalog.
+
 ## The `LatticeTiling` framework (`tess-tilings`)
 
 All 139 lattice tilings are **data tables**, not code. A

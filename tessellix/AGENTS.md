@@ -33,6 +33,17 @@ cargo run -p tess-tui -- export --tiling ID --width 1200 --height 900 \
 cargo run -p tess-gui         # egui window — needs a display (headless containers: can't run)
 ```
 
+**Test runner decision: keep cargo filtered runs — no cargo-nextest**
+(2026-12-12). nextest is absent on this host and had no install path
+under the no-network constraint at audit time. Its process-per-test
+model pays binary launch per test: PERFAUDIT.md §B.3 measured ~0.3 s
+wall to launch + link the 176 MB lib-test binary (a 4-test run totals
+0.333 s, ambient loadavg 15–26), which extrapolates to ~660 s of launch
+wall across the 2,202-test lib lane — where cargo's in-process threading
+pays that launch once. Revisit only if per-test isolation or retries
+become a real need; any future install must be ≥ 0.9.150
+(GHSA-vc25-qg58-w57c affects 0.9.125–0.9.149).
+
 Per-family test lane: `make test-family FAST_FAMILY=<kit>` runs one
 integration binary from `crates/tess-tilings/tests/` at full strength
 (no smoke skips) — the honest per-family lane for impact-scoped
