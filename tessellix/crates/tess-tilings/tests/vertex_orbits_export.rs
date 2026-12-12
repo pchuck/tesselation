@@ -402,23 +402,10 @@ fn vertex_orbits_two_uniform_battery() {
 
         // (5) Byte identity: off == the C5 entry, on == off + the orbit
         // block.
-        let off = tess_core::svg::render_svg_with_walls_orbits(
-            &tiles, &bbox, tess_core::view::ColorMode::Pattern, &[], false, false, None, None,
-        );
-        let off5 = tess_core::svg::render_svg_with_walls_overlay(
-            &tiles, &bbox, tess_core::view::ColorMode::Pattern, &[], false, false, None,
-        );
+        let off = tess_core::svg::render_svg_with_options(&tiles, &bbox, tess_core::view::ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, ..Default::default() });
+        let off5 = tess_core::svg::render_svg_with_options(&tiles, &bbox, tess_core::view::ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, ..Default::default() });
         assert_eq!(off, off5, "{id}: off-state is byte-identical to the C5 entry");
-        let on = tess_core::svg::render_svg_with_walls_orbits(
-            &tiles,
-            &bbox,
-            tess_core::view::ColorMode::Pattern,
-            &[],
-            false,
-            false,
-            None,
-            Some(&orbits),
-        );
+        let on = tess_core::svg::render_svg_with_options(&tiles, &bbox, tess_core::view::ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: Some(&orbits), ..Default::default() });
         assert!(!off.contains(MARKER), "{id}: off-state carries no orbit block");
         let idx = on
             .find(MARKER)

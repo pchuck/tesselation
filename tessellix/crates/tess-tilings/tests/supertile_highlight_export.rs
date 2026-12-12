@@ -1,5 +1,5 @@
 //! Focus: the supertile-highlight export pass
-//! (`tess_core::svg::render_svg_with_walls_highlight`) driven through
+//! (`tess_core::svg::render_svg_with_options` + `highlight_supertiles`) driven through
 //! the registry in the exact view the CLI export renders by default
 //! (1200×800, scale 1, rotation 0 → a 30×20 world region centered at
 //! the origin). Pins the two regimes the shipped engines fall into:
@@ -81,8 +81,8 @@ fn flat_views_highlight_is_byte_identical() {
             tiles.iter().all(|t| t.level == 0),
             "{id} must be flat (all level 0) for this test"
         );
-        let off = tess_core::svg::render_svg_with_walls(&tiles, &region(), ColorMode::Pattern, &[]);
-        let on = tess_core::svg::render_svg_with_walls_highlight(&tiles, &region(), ColorMode::Pattern, &[], true);
+        let off = tess_core::svg::render_svg_with_options(&tiles, &region(), ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], ..Default::default() });
+        let on = tess_core::svg::render_svg_with_options(&tiles, &region(), ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: true, ..Default::default() });
         assert_eq!(on, off, "{id}: flat tiling, highlight must be a byte-for-byte no-op");
         assert_eq!(
             outline_group_spans(&on).len(),
@@ -107,8 +107,8 @@ fn supertile_views_single_heavy_group() {
             tiles.iter().all(|t| t.level > 0),
             "{id} must be a supertile view (all level > 0) for this test"
         );
-        let off = tess_core::svg::render_svg_with_walls(&tiles, &region(), ColorMode::Pattern, &[]);
-        let on = tess_core::svg::render_svg_with_walls_highlight(&tiles, &region(), ColorMode::Pattern, &[], true);
+        let off = tess_core::svg::render_svg_with_options(&tiles, &region(), ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], ..Default::default() });
+        let on = tess_core::svg::render_svg_with_options(&tiles, &region(), ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: true, ..Default::default() });
 
         // The fill pass is untouched.
         assert_eq!(

@@ -1,4 +1,4 @@
-//! Focus: the mirror-image export (`tess_core::svg::render_svg_with_walls_highlight_mirrored`)
+//! Focus: the mirror-image export (`tess_core::svg::render_svg_with_options` + `mirror`)
 //! driven through the registry in the exact view the CLI export renders by
 //! default (1200×800, scale 1, rotation 0 → a 30×20 world region centered at
 //! the origin). Pins the two regimes the shipped engines fall into: the
@@ -174,19 +174,8 @@ fn assert_reflected(off: &str, on: &str, what: &str) {
 fn flag_off_is_byte_identical_to_legacy() {
     for id in ["square", "hexagon", "snub-trihexagonal"] {
         let tiles = view_of(id);
-        let legacy = tess_core::svg::render_svg_with_walls(
-            &tiles,
-            &region(),
-            ColorMode::Pattern,
-            &[],
-        );
-        let legacy_flag_off = tess_core::svg::render_svg_with_walls_highlight(
-            &tiles,
-            &region(),
-            ColorMode::Pattern,
-            &[],
-            false,
-        );
+        let legacy = tess_core::svg::render_svg_with_options(&tiles, &region(), ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], ..Default::default() });
+        let legacy_flag_off = tess_core::svg::render_svg_with_options(&tiles, &region(), ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: false, ..Default::default() });
         assert_eq!(
             legacy, legacy_flag_off,
             "{id}: the flag-off path must be the legacy bytes"
@@ -203,19 +192,8 @@ fn on_state_is_the_reflected_copy() {
     for id in ["square", "hexagon", "snub-trihexagonal", "snub-square"] {
         let tiles = view_of(id);
         assert!(!tiles.is_empty(), "{id} produced tiles");
-        let off = tess_core::svg::render_svg_with_walls(
-            &tiles,
-            &region(),
-            ColorMode::Pattern,
-            &[],
-        );
-        let on = tess_core::svg::render_svg_with_walls_highlight_mirrored(
-            &tiles,
-            &region(),
-            ColorMode::Pattern,
-            &[],
-            false,
-        );
+        let off = tess_core::svg::render_svg_with_options(&tiles, &region(), ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], ..Default::default() });
+        let on = tess_core::svg::render_svg_with_options(&tiles, &region(), ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: false, mirror: true, ..Default::default() });
         assert_reflected(&off, &on, id);
     }
 }
@@ -228,19 +206,8 @@ fn on_state_reflects_walls() {
     let tiles = view_of("square");
     let ws = walls(&tiles, 45.0);
     assert!(!ws.is_empty(), "square view must produce walls at 45°");
-    let off = tess_core::svg::render_svg_with_walls(
-        &tiles,
-        &region(),
-        ColorMode::Pattern,
-        &ws,
-    );
-    let on = tess_core::svg::render_svg_with_walls_highlight_mirrored(
-        &tiles,
-        &region(),
-        ColorMode::Pattern,
-        &ws,
-        false,
-    );
+    let off = tess_core::svg::render_svg_with_options(&tiles, &region(), ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &ws, ..Default::default() });
+    let on = tess_core::svg::render_svg_with_options(&tiles, &region(), ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &ws, highlight_supertiles: false, mirror: true, ..Default::default() });
     assert_reflected(&off, &on, "square + strapwork 45°");
 }
 
@@ -253,20 +220,8 @@ fn on_state_composes_with_highlight_supertiles() {
         tiles.iter().all(|t| t.level > 0),
         "chair default view must be a uniform supertile view"
     );
-    let off = tess_core::svg::render_svg_with_walls_highlight(
-        &tiles,
-        &region(),
-        ColorMode::Pattern,
-        &[],
-        true,
-    );
-    let on = tess_core::svg::render_svg_with_walls_highlight_mirrored(
-        &tiles,
-        &region(),
-        ColorMode::Pattern,
-        &[],
-        true,
-    );
+    let off = tess_core::svg::render_svg_with_options(&tiles, &region(), ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: true, ..Default::default() });
+    let on = tess_core::svg::render_svg_with_options(&tiles, &region(), ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: true, mirror: true, ..Default::default() });
     assert_reflected(&off, &on, "chair + highlight + mirror");
     // One outline group (uniform supertile view) at the heavy stroke.
     assert_eq!(on.matches("<g fill=\"none\"").count(), 1, "one heavy group: {on}");
@@ -290,18 +245,7 @@ fn on_state_keeps_degenerate_tiles_degenerate() {
             Vec2::new(11.0, 5.0),
         ]),
     });
-    let off = tess_core::svg::render_svg_with_walls(
-        &tiles,
-        &region(),
-        ColorMode::Pattern,
-        &[],
-    );
-    let on = tess_core::svg::render_svg_with_walls_highlight_mirrored(
-        &tiles,
-        &region(),
-        ColorMode::Pattern,
-        &[],
-        false,
-    );
+    let off = tess_core::svg::render_svg_with_options(&tiles, &region(), ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], ..Default::default() });
+    let on = tess_core::svg::render_svg_with_options(&tiles, &region(), ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: false, mirror: true, ..Default::default() });
     assert_reflected(&off, &on, "square + degenerate tile");
 }

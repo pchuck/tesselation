@@ -42,7 +42,7 @@
 //!   are recorded.
 //! - **(d) Determinism + register reachability.** Two renders through the
 //!   exact CLI plain-export route (`main.rs`
-//!   `render_svg_with_walls_orbits_aperiodic_marks_insets`, region 480×480 @
+//!   `render_svg_with_options`, region 480×480 @
 //!   scale 1.0) are byte-identical, and the byte length and FNV-1a-64 (the
 //!   pane's digest convention) are pinned to all three landed registers,
 //!   produced through the merged card's `theta_k_*` parameters.
@@ -192,22 +192,10 @@ fn tiles_480(id: &str) -> tess_core::TilingResult {
 fn bare_render(id: &str) -> String {
     let res = tiles_480(id);
     let r = region_480();
-    tess_core::svg::render_svg_with_walls_orbits_aperiodic_marks_insets(
-        &res.tiles,
-        &r,
-        ColorMode::Pattern,
-        &[],
-        false,
-        false,
-        None,
-        None,
-        tess_core::svg::AperiodicToggles {
+    tess_core::svg::render_svg_with_options(&res.tiles, &r, ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: tess_core::svg::AperiodicToggles {
             highlight_reflected: false,
             large_tile_outline: false,
-        },
-        None,
-        None,
-    )
+        }, marks: None, insets: None, ..Default::default() })
 }
 
 // ---------------------------------------------------------------------------

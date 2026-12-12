@@ -311,22 +311,10 @@ fn registry_tiles(id: &str) -> Vec<Tile> {
 fn bare_render(id: &str) -> String {
     let tiles = registry_tiles(id);
     let r = region_480();
-    tess_core::svg::render_svg_with_walls_orbits_aperiodic_marks_insets(
-        &tiles,
-        &r,
-        ColorMode::Pattern,
-        &[],
-        false,
-        false,
-        None,
-        None,
-        tess_core::svg::AperiodicToggles {
+    tess_core::svg::render_svg_with_options(&tiles, &r, ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: tess_core::svg::AperiodicToggles {
             highlight_reflected: false,
             large_tile_outline: false,
-        },
-        None,
-        None,
-    )
+        }, marks: None, insets: None, ..Default::default() })
 }
 
 // ---------------------------------------------------------------------------

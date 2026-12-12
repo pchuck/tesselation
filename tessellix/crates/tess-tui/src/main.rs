@@ -1360,17 +1360,20 @@ fn render_dual_overlay(
             "note: 'square' is self-dual — the dual overlay double-paints nearly identical geometry (the dual is the same grid shifted by half a cell); the SVG is still written"
         );
     }
-    let svg = tess_core::svg::render_svg_dual_overlay_aperiodic(
+    let svg = tess_core::svg::render_svg_with_options(
         primal_tiles,
-        &dual_result.tiles,
         region,
         a.mode,
-        walls,
-        a.highlight_supertiles,
-        a.mirror,
-        tess_core::svg::AperiodicToggles {
-            highlight_reflected: a.highlight_reflected,
-            large_tile_outline: a.large_tile_outline,
+        tess_core::svg::RenderOptions {
+            walls,
+            highlight_supertiles: a.highlight_supertiles,
+            mirror: a.mirror,
+            toggles: tess_core::svg::AperiodicToggles {
+                highlight_reflected: a.highlight_reflected,
+                large_tile_outline: a.large_tile_outline,
+            },
+            dual: Some(&dual_result.tiles),
+            ..Default::default()
         },
     );
     Ok((svg, dual_result.tiles.len()))
@@ -1811,41 +1814,29 @@ fn export(args: &[String]) -> Result<(), String> {
             render_dual_overlay(&a, &region, &result.tiles, &walls, &params)?
         }
         None => (
-            if a.strap_lines {
-                // The strap-line style (user ruling 2026-12-04): thin
-                // boundary pen lines over the mode's own fills. Same
-                // entry point family, off-state byte-identical — the
-                // style switch is the only delta (see the tess-core
-                // entry's contract).
-                tess_core::svg::render_svg_with_walls_orbits_aperiodic_marks_insets_strap_lines(
-                    &result.tiles,
-                    &region,
-                    a.mode,
-                    &walls,
-                    a.highlight_supertiles,
-                    a.mirror,
-                    overlay.as_ref(),
-                    orbits.as_deref(),
-                    aperiodic,
-                    marks.as_deref(),
-                    insets.as_deref(),
-                    true,
-                )
-            } else {
-                tess_core::svg::render_svg_with_walls_orbits_aperiodic_marks_insets(
-                    &result.tiles,
-                    &region,
-                    a.mode,
-                    &walls,
-                    a.highlight_supertiles,
-                    a.mirror,
-                    overlay.as_ref(),
-                    orbits.as_deref(),
-                    aperiodic,
-                    marks.as_deref(),
-                    insets.as_deref(),
-                )
-            },
+            // The strap-line style (user ruling 2026-12-04): thin
+            // boundary pen lines over the mode's own fills. The
+            // `strap_lines` option is the only style delta — off-state
+            // byte-identical to the heavy-grout render (see the tess-core
+            // entry's contract); the E2 consolidation replaced the
+            // strap-lines/marks-insets entry pair with this one call.
+            tess_core::svg::render_svg_with_options(
+                &result.tiles,
+                &region,
+                a.mode,
+                tess_core::svg::RenderOptions {
+                    walls: &walls,
+                    highlight_supertiles: a.highlight_supertiles,
+                    mirror: a.mirror,
+                    overlay: overlay.as_ref(),
+                    orbits: orbits.as_deref(),
+                    toggles: aperiodic,
+                    marks: marks.as_deref(),
+                    insets: insets.as_deref(),
+                    strap_lines: a.strap_lines,
+                    ..Default::default()
+                },
+            ),
             0,
         ),
         }
@@ -7250,7 +7241,7 @@ mod tests {
     #[test]
     fn pattern_gray_export_emits_only_gray_fills() {
         // End-to-end through the export path: --mode pattern-gray threads
-        // parse_export → render_svg_with_walls → tile_rgb. Every tile fill
+        // parse_export → render_svg_with_options → tile_rgb. Every tile fill
         // in the emitted SVG is monochrome and one of PATTERN_GRAY_PALETTE;
         // no hue palette value appears (index-0 light gray is excluded
         // from the hue set — it is deliberately shared). The same tiling
@@ -7578,12 +7569,11 @@ mod tests {
         );
         let result = tiling.generate(&params, &tess_core::Query { region });
         assert!(result.message.is_none(), "primal refused: {:?}", result.message);
-        let direct = tess_core::svg::render_svg_with_walls_highlight(
+        let direct = tess_core::svg::render_svg_with_options(
             &result.tiles,
             &region,
             tess_core::view::ColorMode::Pattern,
-            &[],
-            false,
+            tess_core::svg::RenderOptions::default(),
         );
         assert_eq!(plain, direct, "off-state export must be byte-identical to the plain library render");
         let _ = std::fs::remove_file(&out);

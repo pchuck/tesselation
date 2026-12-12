@@ -14,7 +14,7 @@
 //!   (the M192 raster/paint sync extended to the fallback).
 //! * **The non-collapsed controls are untouched**: multi-class renders —
 //!   and the hued single-class cards tagged to a nonzero family slot
-//!   (`square`) — never fire the guard, and their `render_svg` output is
+//!   (`square`) — never fire the guard, and their `render_svg_with_options` output is
 //!   BYTE-IDENTICAL to the pristine pre-fix render (pins captured from the
 //!   unmodified tree by `git stash` at this job, byte length + FNV-1a 64).
 //! * **The discriminator is view-stable**: for four collapsed cards, two
@@ -28,7 +28,7 @@ use tess_core::params::ParamSet;
 use tess_core::paint::{pattern_class, rgb, tile_rgb, two_tone_slot, PatternGuard, PALETTE};
 use tess_core::previews::fnv1a64;
 use tess_core::raster::{self, BORDER, GAP};
-use tess_core::svg::render_svg;
+use tess_core::svg::render_svg_with_options;
 use tess_core::tiling::{Query, Tile};
 use tess_core::view::ColorMode;
 
@@ -188,7 +188,7 @@ fn collapsed_cards_render_two_tone() {
         let guard = PatternGuard::detect(ColorMode::Pattern, &tiles);
         assert!(guard.active(), "{id}: the collapse guard must fire");
 
-        let svg = render_svg(&tiles, &region, ColorMode::Pattern);
+        let svg = render_svg_with_options(&tiles, &region, ColorMode::Pattern, tess_core::svg::RenderOptions::default());
         let fills = svg_fills(&svg);
         assert_eq!(fills.len(), want_tiles, "{id}: one rgb fill per tile");
         let n_blue = fills.iter().filter(|(_, f)| *f == blue).count();
@@ -263,7 +263,7 @@ fn multi_class_controls_are_byte_identical_under_the_fallback() {
             !PatternGuard::detect(ColorMode::Pattern, &tiles).active(),
             "{id}: the guard must never fire on a multi-class render"
         );
-        let svg = render_svg(&tiles, &region, ColorMode::Pattern);
+        let svg = render_svg_with_options(&tiles, &region, ColorMode::Pattern, tess_core::svg::RenderOptions::default());
         assert_eq!(svg.len(), want_bytes, "{id}: control byte length changed by the fallback");
         assert_eq!(fnv1a64(svg.as_bytes()), want_hash, "{id}: control bytes changed by the fallback");
     }
@@ -290,8 +290,8 @@ fn two_tone_class_is_view_stable_across_viewports() {
         for t in [&tiles_a, &tiles_b] {
             assert!(PatternGuard::detect(ColorMode::Pattern, t).active(), "{id}: both views must still collapse");
         }
-        let fa = svg_fills(&render_svg(&tiles_a, &ra, ColorMode::Pattern));
-        let fb = svg_fills(&render_svg(&tiles_b, &rb, ColorMode::Pattern));
+        let fa = svg_fills(&render_svg_with_options(&tiles_a, &ra, ColorMode::Pattern, tess_core::svg::RenderOptions::default()));
+        let fb = svg_fills(&render_svg_with_options(&tiles_b, &rb, ColorMode::Pattern, tess_core::svg::RenderOptions::default()));
 
         let mut fills_of: HashMap<_, (usize, &String)> = HashMap::new();
         for (pts, f) in &fa {
@@ -335,8 +335,8 @@ fn collapsed_renders_are_deterministic() {
     let region = view_a();
     for id in ["ih1-p1-hexagon", "ih68-cm-quadrilateral", "pentagon-1"] {
         let tiles = tiles_for(id, region);
-        let one = render_svg(&tiles, &region, ColorMode::Pattern);
-        let two = render_svg(&tiles_for(id, region).as_slice(), &region, ColorMode::Pattern);
+        let one = render_svg_with_options(&tiles, &region, ColorMode::Pattern, tess_core::svg::RenderOptions::default());
+        let two = render_svg_with_options(&tiles_for(id, region).as_slice(), &region, ColorMode::Pattern, tess_core::svg::RenderOptions::default());
         assert_eq!(one, two, "{id}: re-render differs");
     }
 }

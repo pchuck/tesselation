@@ -15,7 +15,7 @@
 //!    parent exactly — f64, relative 1e-9).
 use tess_core::geometry::{BBox, Vec2};
 use tess_core::params::{ParamSet, ParamValue};
-use tess_core::svg::{AperiodicToggles, InsetSpec};
+use tess_core::svg::InsetSpec;
 use tess_core::tiling::{Query, Tile};
 use tess_core::view::ColorMode;
 
@@ -138,35 +138,12 @@ fn inset_path_count(svg: &str) -> usize {
 /// Deep-render with the D4 insets (the exact call shape `main.rs` makes
 /// when `--prototile-insets` is on).
 fn render_with_insets(tiles: &[Tile], insets: Option<&[InsetSpec]>, region: &BBox) -> String {
-    tess_core::svg::render_svg_with_walls_orbits_aperiodic_marks_insets(
-        tiles,
-        region,
-        ColorMode::Pattern,
-        &[],
-        false,
-        false,
-        None,
-        None,
-        AperiodicToggles::default(),
-        None,
-        insets,
-    )
+    tess_core::svg::render_svg_with_options(tiles, region, ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: tess_core::svg::AperiodicToggles::default(), marks: None, insets: insets, ..Default::default() })
 }
 
 /// The C4 marks entry (no insets argument) — the off-state reference.
 fn render_marks_only(tiles: &[Tile], region: &BBox) -> String {
-    tess_core::svg::render_svg_with_walls_orbits_aperiodic_marks(
-        tiles,
-        region,
-        ColorMode::Pattern,
-        &[],
-        false,
-        false,
-        None,
-        None,
-        AperiodicToggles::default(),
-        None,
-    )
+    tess_core::svg::render_svg_with_options(tiles, region, ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: tess_core::svg::AperiodicToggles::default(), marks: None, ..Default::default() })
 }
 
 /// 1. Off state: for every one of the 18 Nonperiodic cards, the deepest

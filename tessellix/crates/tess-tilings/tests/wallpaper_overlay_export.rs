@@ -444,24 +444,8 @@ fn invariants(view: &View, ov: &SymmetryOverlay) {
 /// emitted line crosses the region and survives the SVG clip), and the
 /// on-state is the off-state bytes plus the overlay block.
 fn svg_counts(view: &View, ov: &SymmetryOverlay) {
-    let off = tess_core::svg::render_svg_with_walls_overlay(
-        &view.tiles,
-        &region(),
-        tess_core::view::ColorMode::Pattern,
-        &[],
-        false,
-        false,
-        None,
-    );
-    let on = tess_core::svg::render_svg_with_walls_overlay(
-        &view.tiles,
-        &region(),
-        tess_core::view::ColorMode::Pattern,
-        &[],
-        false,
-        false,
-        Some(ov),
-    );
+    let off = tess_core::svg::render_svg_with_options(&view.tiles, &region(), tess_core::view::ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, ..Default::default() });
+    let on = tess_core::svg::render_svg_with_options(&view.tiles, &region(), tess_core::view::ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: Some(ov), ..Default::default() });
     let tail = "</g></svg>";
     let marker = r#"<g data-symmetry-overlay="true""#;
     let idx = on.find(marker).expect("overlay group missing from the on-state");

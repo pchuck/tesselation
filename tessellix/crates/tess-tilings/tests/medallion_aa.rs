@@ -31,7 +31,7 @@ use tess_core::strapwork::{
     plan_decoration, plan_decoration_medallion, validity_stats, walls, walls_layered, Decoration,
     Wall,
 };
-use tess_core::svg::render_svg_with_walls_overlay;
+use tess_core::svg::render_svg_with_options;
 use tess_core::tiling::{Query, Tile};
 use tess_core::view::ColorMode;
 use tess_tilings::medallion::motif_aa;
@@ -384,7 +384,7 @@ fn aa_fused_at_delta_36() {
         assert!(e.to_string().contains("352 open"), "open count {style:?}: {e}");
     }
     // The wall overlay reflects the fused count one <line> per wall.
-    let svg = render_svg_with_walls_overlay(&tiles, &r, ColorMode::Pattern, &wv.walls, false, false, None);
+    let svg = render_svg_with_options(&tiles, &r, ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &wv.walls, highlight_supertiles: false, mirror: false, overlay: None, ..Default::default() });
     assert_eq!(svg.matches("<line ").count(), wv.walls.len(), "SVG line census");
 }
 

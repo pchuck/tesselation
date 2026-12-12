@@ -22,7 +22,7 @@
 //!   two per-class 12-gon cores must be present and be the two largest
 //!   faces (their geometry is unchanged from the per-tile scaffold).
 //! - **(c) Determinism.** Two renders through the exact CLI plain-export
-//!   route (`main.rs` `render_svg_with_walls_orbits_aperiodic_marks_insets`,
+//!   route (`main.rs` `render_svg_with_options`,
 //!   region 480×480 @ scale 1.0) are byte-identical, and the byte length
 //!   and FNV-1a-64 (the pane's digest convention) are pinned.
 //! - **(d) Distinctness vs the uniform baselines.** The card's 480×480
@@ -135,7 +135,7 @@ fn tiles_480_in(registry: &tess_core::Registry) -> tess_core::TilingResult {
 }
 
 /// The pane's render through the EXACT CLI plain-export route (the
-/// `--tiling` arm's `render_svg_with_walls_orbits_aperiodic_marks_insets`
+/// `--tiling` arm's `render_svg_with_options`
 /// call with the empty wall map, no highlights, no aperiodic toggles,
 /// no insets — see `main.rs` `export()`'s plain arm).
 fn bare_render() -> String {
@@ -148,22 +148,10 @@ fn bare_render() -> String {
 /// raster route and the byte-length sanity route).
 fn svg_render(res: &tess_core::TilingResult) -> String {
     let r = region_480();
-    tess_core::svg::render_svg_with_walls_orbits_aperiodic_marks_insets(
-        &res.tiles,
-        &r,
-        ColorMode::Pattern,
-        &[],
-        false,
-        false,
-        None,
-        None,
-        tess_core::svg::AperiodicToggles {
+    tess_core::svg::render_svg_with_options(&res.tiles, &r, ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: tess_core::svg::AperiodicToggles {
             highlight_reflected: false,
             large_tile_outline: false,
-        },
-        None,
-        None,
-    )
+        }, marks: None, insets: None, ..Default::default() })
 }
 
 // ---------------------------------------------------------------------------

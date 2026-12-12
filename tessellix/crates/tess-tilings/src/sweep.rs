@@ -1258,7 +1258,15 @@ pub fn delta_gallery_svg(tiles: &[Tile], region: &BBox, delta_deg: f64) -> Strin
             return tess_core::svg::render_svg_decorated(&region_render, &plan, tess_core::svg::FacePaint::TwoTone);
         }
     }
-    tess_core::svg::render_svg_with_walls(tiles, &region_render, ColorMode::Pattern, &walls)
+    tess_core::svg::render_svg_with_options(
+        tiles,
+        &region_render,
+        ColorMode::Pattern,
+        tess_core::svg::RenderOptions {
+            walls: &walls,
+            ..Default::default()
+        },
+    )
 }
 
 /// Render the θ-axis gallery SVG for one row: cells as synthesized tiles
@@ -1308,7 +1316,12 @@ pub fn theta_gallery_svg(substrate_id: &str, offset_deg: f64) -> Result<String, 
     if bb.min.x.is_infinite() {
         return Err("no cells (empty partition)".to_string());
     }
-    Ok(tess_core::svg::render_svg(&tile_polys, &bb, ColorMode::Pattern))
+    Ok(tess_core::svg::render_svg_with_options(
+        &tile_polys,
+        &bb,
+        ColorMode::Pattern,
+        tess_core::svg::RenderOptions::default(),
+    ))
 }
 
 // ---------------------------------------------------------------------------

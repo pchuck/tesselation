@@ -165,22 +165,10 @@ fn tiles_at_in(registry: &tess_core::Registry, theta_a: f64, theta_b: f64) -> Ve
 /// The EXACT CLI plain-export route on an explicit tile set.
 fn render_plain(tiles: &[Tile]) -> String {
     let r = region_480();
-    tess_core::svg::render_svg_with_walls_orbits_aperiodic_marks_insets(
-        &tiles,
-        &r,
-        ColorMode::Pattern,
-        &[],
-        false,
-        false,
-        None,
-        None,
-        tess_core::svg::AperiodicToggles {
+    tess_core::svg::render_svg_with_options(&tiles, &r, ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: tess_core::svg::AperiodicToggles {
             highlight_reflected: false,
             large_tile_outline: false,
-        },
-        None,
-        None,
-    )
+        }, marks: None, insets: None, ..Default::default() })
 }
 
 /// The plain-export route of the merged card at `(theta_a, theta_b)`.

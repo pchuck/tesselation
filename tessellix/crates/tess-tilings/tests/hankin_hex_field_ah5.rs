@@ -44,9 +44,7 @@ use tess_core::symmetry::{LatticeKind, WallpaperGroup};
 use tess_core::tiling::{Query, Tiling};
 use tess_core::view::ColorMode;
 use tess_core::TilingCategory;
-use tess_core::svg::{
-    render_svg_with_walls_orbits_aperiodic_marks_insets, AperiodicToggles,
-};
+use tess_core::svg::render_svg_with_options;
 use tess_tilings::families::islamic::hankin_hex_field_ah5 as card;
 use tess_tilings::lattice::{
     similarity_map, LatticeTiling, SeedPattern, SIMILARITY_PARAMS, ROTATION_ID, SCALE_ID,
@@ -263,19 +261,7 @@ fn cli_render() -> String {
         "export generation refused: {:?}",
         result.message
     );
-    render_svg_with_walls_orbits_aperiodic_marks_insets(
-        &result.tiles,
-        &region,
-        ColorMode::Pattern,
-        &[],
-        false,
-        false,
-        None,
-        None,
-        AperiodicToggles::default(),
-        None,
-        None,
-    )
+    render_svg_with_options(&result.tiles, &region, ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: tess_core::svg::AperiodicToggles::default(), marks: None, insets: None, ..Default::default() })
 }
 
 /// Hand-rolled MD5 (no crate in the workspace; RFC 1321 §3.4). Self-checked

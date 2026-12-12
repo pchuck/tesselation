@@ -10,28 +10,189 @@ use crate::view::ColorMode;
 mod orbits;
 pub use orbits::{vertex_orbits, VertexOrbit};
 
-/// Render tiles as an SVG string. The y-axis is flipped so that the SVG
-/// matches the math orientation (y up).
-pub fn render_svg(tiles: &[Tile], bbox: &BBox, mode: ColorMode) -> String {
-    render_svg_with_walls(tiles, bbox, mode, &[])
+/// The render options of the consolidated tiling-render entry
+/// ([`render_svg_with_options`], E2). One struct replaces the retired
+/// fourteen-entry positional ladder — `render_svg` →
+/// `render_svg_with_walls` → `render_svg_with_walls_highlight` →
+/// `render_svg_with_walls_highlight_mirrored` →
+/// `render_svg_with_walls_overlay` → `render_svg_with_walls_orbits` →
+/// `render_svg_with_walls_orbits_aperiodic` →
+/// `render_svg_with_walls_orbits_aperiodic_marks` →
+/// `render_svg_with_walls_orbits_aperiodic_marks_insets` →
+/// `render_svg_with_walls_orbits_aperiodic_marks_insets_strap_lines`
+/// (63 chars, 13 positional arguments), plus the dual pair
+/// `render_svg_dual_overlay` / `render_svg_dual_overlay_aperiodic`.
+///
+/// [`RenderOptions::default`] is the plain render: no walls, every
+/// annotation off — byte-for-byte what the retired `render_svg` emitted.
+/// Each field's off-state keeps the byte-identity contract its retired
+/// rung held (the M205 off-state pin, the C5 overlay / C1 orbits /
+/// Landing B toggles / C4 marks / D4 insets off-state contracts, the
+/// strap-lines ruling of 2026-12-04, the C6 mirror and C2 dual shapes):
+/// with the field at its default, the consolidated entry emits exactly
+/// the bytes the corresponding ladder rung emitted for every input.
+///
+/// `Copy` like [`AperiodicToggles`] — every field is a reference or a
+/// scalar, so options can be built inline at the call site and passed by
+/// value.
+#[derive(Clone, Copy, Debug)]
+pub struct RenderOptions<'a> {
+    /// Strapwork wall overlay ([`crate::strapwork::walls`]), stroked on
+    /// top of the grout in the border color. Empty ⇒ no wall group —
+    /// byte-identical to the pre-walls render.
+    pub walls: &'a [Wall],
+    /// Supertile highlight: the outline pass splits by substitution
+    /// depth — level-0 cells at the base stroke, `tile.level > 0`
+    /// members at [`SUPERTILE_STROKE_FACTOR`]×, heavy painted last — so
+    /// the heavier grout wins shared edges. A flat tiling emits exactly
+    /// the legacy single group either way (byte-identical).
+    pub highlight_supertiles: bool,
+    /// Mirror-image export (C6): every emitted coordinate — tile polygon
+    /// vertices and strapwork wall endpoints — reflected about the frame
+    /// center (`x → 2·cx − x`, y unchanged) BEFORE path stringification,
+    /// and each tile's `reflected` flag flipped (an involution on the
+    /// flag). Never an SVG-level `transform` attribute.
+    pub mirror: bool,
+    /// Certified-symmetry overlay (C5): after the wall group, a
+    /// `<g data-symmetry-overlay="true">` block — the unit-cell
+    /// parallelogram, the certified rotation centers, mirror lines and
+    /// glide axes — in world coordinates inside the y-flipped group.
+    /// `None` ⇒ nothing appended, byte-identical.
+    pub overlay: Option<&'a SymmetryOverlay>,
+    /// Vertex-figure orbit dots (C1), appended after the symmetry overlay
+    /// (or after the walls when the overlay is absent). `None` ⇒ no
+    /// group; `Some(&[])` is the same no-op (an empty list emits nothing).
+    pub orbits: Option<&'a [VertexOrbit]>,
+    /// The Landing B toggles ([`AperiodicToggles`]): reflected-tile fill
+    /// lightening + the family-keyed large-tile accent outline. Default ⇒
+    /// both off, byte-identical.
+    pub toggles: AperiodicToggles,
+    /// Per-tile identity marks (C4), appended after the walls and BEFORE
+    /// the overlay/orbits, so the identity marks read as part of the
+    /// tiling and the geometric annotation layers stay on top. `None` ⇒
+    /// no group; `Some(&[])` is the same no-op.
+    pub marks: Option<&'a [TileMark]>,
+    /// Prototile insets (D4): the substitution children of each parent
+    /// tile, appended after the tile-marks group and before the overlay /
+    /// orbits. `None` ⇒ no group; `Some(&[])` is the same no-op.
+    pub insets: Option<&'a [InsetSpec]>,
+    /// Strap-line style (user ruling 2026-12-04): the face boundaries
+    /// ride as THIN pen lines — the base border stroke scaled by
+    /// [`crate::paint::STRAP_LINE_STROKE_FACTOR`], ink unchanged
+    /// (`BORDER`) — instead of the heavy grout border, with the fills
+    /// exactly as in the base render. The supertile-heavy and
+    /// large-tile accents derive from the base stroke, so they thin
+    /// proportionally. Inert in the dual shape (see [`Self::dual`]).
+    pub strap_lines: bool,
+    /// Dual overlay (C2): `Some(dual_tiles)` switches the render to the
+    /// two-group shape — `<g id="primal">` over the primal tiles, then
+    /// `<g id="dual">` over `dual_tiles` (the dual paints on top) —
+    /// sharing the scaffolding, with `walls` emitted once on top of both
+    /// groups. `highlight_supertiles`, `mirror` and `toggles` apply to
+    /// both groups identically. The annotation layers (`marks`,
+    /// `insets`, `overlay`, `orbits`) and `strap_lines` are NOT emitted
+    /// in this shape — exactly as the retired dual entries took no such
+    /// parameters. `None` ⇒ the single-tiling shape.
+    pub dual: Option<&'a [Tile]>,
 }
 
-/// Render tiles plus an optional strapwork wall overlay
-/// ([`crate::strapwork::walls`]). With an empty `walls` slice the output
-/// is byte-identical to [`render_svg`]. Non-highlighting entry point:
-/// exactly [`render_svg_with_walls_highlight`] with
-/// `highlight_supertiles = false`.
-pub fn render_svg_with_walls(
+impl Default for RenderOptions<'_> {
+    fn default() -> Self {
+        RenderOptions {
+            walls: &[],
+            highlight_supertiles: false,
+            mirror: false,
+            overlay: None,
+            orbits: None,
+            toggles: AperiodicToggles::default(),
+            marks: None,
+            insets: None,
+            strap_lines: false,
+            dual: None,
+        }
+    }
+}
+
+/// The single consolidated tiling-render entry (E2): tiles plus every
+/// annotation the retired ladder family carried, selected through
+/// [`RenderOptions`]. The y-axis is flipped so that the SVG matches the
+/// math orientation (y up).
+///
+/// Document order, single shape (`opts.dual = None`): scaffolding → body
+/// (fills, outlines, optional large-tile-outline group) → walls → tile
+/// marks → prototile insets → symmetry overlay → vertex orbits → closing
+/// tags. Dual shape (`opts.dual = Some`): scaffolding →
+/// `<g id="primal">`body`</g>` → `<g id="dual">`body`</g>` → walls →
+/// closing tags. Both shapes are the retired ladder's compositions
+/// verbatim over the same shared helpers ([`svg_body_aperiodic`],
+/// [`svg_walls`], [`svg_scaffold`], [`svg_close`], the `append_*`
+/// emitters), so every rung's off-state contract holds field by field.
+pub fn render_svg_with_options(
     tiles: &[Tile],
     bbox: &BBox,
     mode: ColorMode,
-    walls: &[Wall],
+    opts: RenderOptions<'_>,
 ) -> String {
-    render_svg_with_walls_highlight(tiles, bbox, mode, walls, false)
+    if let Some(dual_tiles) = opts.dual {
+        // C2 dual shape: two body groups over the shared scaffolding,
+        // the primal's walls once on top of both. The annotation layers
+        // are not part of this shape (see `RenderOptions::dual`).
+        let mut s = svg_scaffold(bbox);
+        s.push_str(r#"<g id="primal">"#);
+        s.push_str(&svg_body_aperiodic(
+            tiles,
+            bbox,
+            mode,
+            opts.highlight_supertiles,
+            opts.mirror,
+            opts.toggles,
+            false,
+        ));
+        s.push_str("</g>");
+        s.push_str(r#"<g id="dual">"#);
+        s.push_str(&svg_body_aperiodic(
+            dual_tiles,
+            bbox,
+            mode,
+            opts.highlight_supertiles,
+            opts.mirror,
+            opts.toggles,
+            false,
+        ));
+        s.push_str("</g>");
+        s.push_str(&svg_walls(opts.walls, bbox, opts.mirror));
+        s.push_str(svg_close());
+        return s;
+    }
+    let mut s = svg_scaffold(bbox);
+    s.push_str(&svg_body_aperiodic(
+        tiles,
+        bbox,
+        mode,
+        opts.highlight_supertiles,
+        opts.mirror,
+        opts.toggles,
+        opts.strap_lines,
+    ));
+    s.push_str(&svg_walls(opts.walls, bbox, opts.mirror));
+    if let Some(ms) = opts.marks {
+        append_tile_marks(&mut s, ms, bbox, opts.mirror);
+    }
+    if let Some(is) = opts.insets {
+        append_prototile_insets(&mut s, is, bbox, opts.mirror);
+    }
+    if let Some(ov) = opts.overlay {
+        append_symmetry_overlay(&mut s, ov, bbox);
+    }
+    if let Some(os) = opts.orbits {
+        append_vertex_orbits(&mut s, os, bbox, opts.mirror);
+    }
+    s.push_str(svg_close());
+    s
 }
 
 /// Stroke-weight multiplier for the supertile-highlight pass of
-/// [`render_svg_with_walls_highlight`]: tiles carrying substitution
+/// [`RenderOptions::highlight_supertiles`]: tiles carrying substitution
 /// depth (`tile.level > 0` — members of a supertile, not flat-tiling
 /// cells) are outlined at `SUPERTILE_STROKE_FACTOR ×` the base
 /// tile-border stroke. 2× keeps the highlight emphatic without
@@ -226,55 +387,6 @@ fn mirror_walls(walls: &[Wall], cx: f64) -> Vec<Wall> {
         .collect()
 }
 
-/// Render tiles plus an optional strapwork wall overlay, with an
-/// optional supertile highlight.
-///
-/// [mirror = false]: the pre-C6 export byte-for-byte. Supertile
-/// highlight (`highlight_supertiles = true`): the outline pass splits
-/// into up to two groups by substitution depth — level-0 cells at the
-/// base stroke, supertile members (`tile.level > 0`) at the heavy
-/// stroke — so the heavier grout paints over shared edges. Empty
-/// groups are skipped: a flat tiling emits exactly the legacy single
-/// group. Walls are stroked last, on top of the grout.
-///
-/// Exactly [`render_svg_with_walls_overlay`] with `mirror = false`
-/// and `overlay = None`: byte-identical output at this entry point
-/// (M205 contract).
-pub fn render_svg_with_walls_highlight(
-    tiles: &[Tile],
-    bbox: &BBox,
-    mode: ColorMode,
-    walls: &[Wall],
-    highlight_supertiles: bool,
-) -> String {
-    render_svg_with_walls_overlay(tiles, bbox, mode, walls, highlight_supertiles, false, None)
-}
-
-/// Mirror-image export (C6): identical to
-/// [`render_svg_with_walls_highlight`] except every emitted geometry —
-/// tile polygon vertices and strapwork wall endpoints — is reflected
-/// about the frame center (`x → 2·cx − x`, y unchanged) BEFORE path
-/// stringification. The y-axis flip transform and all stroke/fill
-/// rules are untouched: the on-state is a congruent copy of the
-/// off-state with the pattern mirrored, never an SVG-level `transform`
-/// attribute on the `<g>`.
-///
-/// Registry-wide: the flag works for every tiling. The meaningful use
-/// is chiral tilings (e.g. `snub-trihexagonal`, p6), whose reflected
-/// pattern is the enantiomorph; achiral tilings render a visibly
-/// different but geometrically congruent copy. The decoration render
-/// ([`render_svg_decorated`]) is not covered — it replaces the tiling
-/// render entirely (CLI: named conflict).
-pub fn render_svg_with_walls_highlight_mirrored(
-    tiles: &[Tile],
-    bbox: &BBox,
-    mode: ColorMode,
-    walls: &[Wall],
-    highlight_supertiles: bool,
-) -> String {
-    render_svg_with_walls_overlay(tiles, bbox, mode, walls, highlight_supertiles, true, None)
-}
-
 /// The SVG scaffolding shared by every tiling render: the `<svg>` element
 /// with the y-axis flipped viewBox, the `<g transform="...">` y-flip group
 /// and the paper background rect. Shared by the single-tiling and the
@@ -307,16 +419,11 @@ fn svg_close() -> &'static str {
 /// The two-pass body of one tiling render: every tile fill first, then
 /// every tile outline (SVG paints each element's fill and stroke in
 /// document order, so a single interleaved pass lets a later tile's fill
-/// cover the earlier tile's stroke half — the discipline below).
-///
-/// Drawing is two-pass: every tile fill is emitted first, then every tile
-/// outline. SVG paints each element's fill and stroke in document order,
-/// so a single interleaved pass lets a later tile's fill cover the
-/// earlier tile's stroke half, making the visible border depend on draw
-/// order (thin decorated bands — e.g. taylor-socolar's chord strips —
-/// get eaten by later-drawn neighbours at shared corners). Emitting all
-/// outlines after all fills makes the border symmetric and
-/// order-independent.
+/// cover the earlier tile's stroke half, making the visible border depend
+/// on draw order — thin decorated bands, e.g. taylor-socolar's chord
+/// strips, get eaten by later-drawn neighbours at shared corners.
+/// Emitting all outlines after all fills makes the border symmetric and
+/// order-independent).
 ///
 /// Supertile highlight (`highlight_supertiles = true`): the outline pass
 /// splits into up to two groups in stroke-weight order — level-0 cells at
@@ -324,31 +431,12 @@ fn svg_close() -> &'static str {
 /// [`SUPERTILE_STROKE_FACTOR`]× base — so the heavier grout paints over
 /// shared edges. Empty groups are skipped: a flat tiling (every tile
 /// level 0) emits exactly the legacy single group, making the flag a
-/// byte-for-byte no-op there, and with `highlight_supertiles = false`
-/// the output is byte-identical to [`render_svg_with_walls`] for every
-/// tiling.
+/// byte-for-byte no-op there.
 ///
-/// [mirror = true]: every emitted coordinate is reflected about the frame
-/// center first (see [`render_svg_with_walls_highlight_mirrored`]).
-fn svg_body(
-    tiles: &[Tile],
-    bbox: &BBox,
-    mode: ColorMode,
-    highlight_supertiles: bool,
-    mirror: bool,
-) -> String {
-    svg_body_aperiodic(
-        tiles,
-        bbox,
-        mode,
-        highlight_supertiles,
-        mirror,
-        AperiodicToggles::default(),
-        false,
-    )
-}
-
-/// [`svg_body`] with the Landing B toggles. Both off (the delegator above)
+/// `mirror = true`: every emitted coordinate is reflected about the frame
+/// center first (see [`RenderOptions::mirror`]).
+///
+/// The Landing B toggles ([`AperiodicToggles`]). Both off (the default)
 /// is byte-identical by construction: `highlight_reflected = false` makes
 /// [`tile_rgb_reflected`] read exactly [`crate::paint::tile_rgb`], and
 /// `large_tile_outline = false` appends no group at all — every existing
@@ -370,6 +458,12 @@ fn svg_body(
 ///
 /// `mirror` reflects everything, including both new passes (the tiles slice
 /// below is already the mirrored one).
+///
+/// `strap_lines = true` (user ruling 2026-12-04): the face boundaries ride
+/// as THIN pen lines — the base border stroke scaled by
+/// [`STRAP_LINE_STROKE_FACTOR`] — instead of the heavy grout border; the
+/// supertile-heavy and large-tile accents derive from the base stroke, so
+/// they thin proportionally. Off: the base law untouched, byte for byte.
 fn svg_body_aperiodic(
     tiles: &[Tile],
     bbox: &BBox,
@@ -549,326 +643,6 @@ pub const OVERLAY_GLIDE_CYAN: u32 = 0x22D3EE;
 /// behaviour, not a claim about the current registry).
 pub const ORBIT_A: u32 = 0xEC4899;
 pub const ORBIT_B: u32 = 0xA3E635;
-
-/// Full single-tiling render entry (C5): tiles + strapwork walls +
-/// optional supertile highlight + optional mirror (enantiomorph) +
-/// optional certified-symmetry overlay. The two-pass body, the wall pass
-/// and the scaffolding are the shared helpers ([`svg_body`], [`svg_walls`],
-/// [`svg_scaffold`], [`svg_close`]) exactly as the C2 dual entry threads
-/// them; the legacy entries above are precisely this with
-/// `mirror = false` / `overlay = None`.
-///
-/// [mirror = true]: every emitted coordinate is reflected about the frame
-/// center first (see [`render_svg_with_walls_highlight_mirrored`]); the
-/// overlay (when present) is appended after the mirrored walls.
-///
-/// Symmetry overlay (`Some(overlay)`, C5): after the walls group, a
-/// `<g data-symmetry-overlay="true">` block is appended — the unit-cell
-/// parallelogram (closed gold path), the certified rotation centers (rose
-/// circle + `fold` spokes, one group per site), the certified mirror
-/// lines (solid green) and the certified glide axes (dashed cyan) — all
-/// in world coordinates inside the y-flipped group, line glyphs clipped
-/// to `bbox`. With `overlay = None` the output is byte-identical to the
-/// M205 entries for every input.
-pub fn render_svg_with_walls_overlay(
-    tiles: &[Tile],
-    bbox: &BBox,
-    mode: ColorMode,
-    walls: &[Wall],
-    highlight_supertiles: bool,
-    mirror: bool,
-    overlay: Option<&SymmetryOverlay>,
-) -> String {
-    let mut s = svg_scaffold(bbox);
-    s.push_str(&svg_body(tiles, bbox, mode, highlight_supertiles, mirror));
-    s.push_str(&svg_walls(walls, bbox, mirror));
-    if let Some(ov) = overlay {
-        append_symmetry_overlay(&mut s, ov, bbox);
-    }
-    s.push_str(svg_close());
-    s
-}
-
-/// Full single-tiling render entry (C1, extending the C5 entry): tiles +
-/// strapwork walls + optional supertile highlight + optional mirror +
-/// optional certified-symmetry overlay + optional vertex-figure orbit
-/// dots. Same shared-helper composition as
-/// [`render_svg_with_walls_overlay`], plus the vertex-orbit group
-/// appended after the symmetry overlay (or after the walls when the
-/// overlay is absent) and before [`svg_close`].
-///
-/// With `orbits = None` the output is byte-identical to
-/// [`render_svg_with_walls_overlay`] for every input (the C5/M205
-/// byte-identity contract); `Some(&[])` is the same no-op (an empty orbit
-/// list emits no group).
-pub fn render_svg_with_walls_orbits(
-    tiles: &[Tile],
-    bbox: &BBox,
-    mode: ColorMode,
-    walls: &[Wall],
-    highlight_supertiles: bool,
-    mirror: bool,
-    overlay: Option<&SymmetryOverlay>,
-    orbits: Option<&[VertexOrbit]>,
-) -> String {
-    let mut s = svg_scaffold(bbox);
-    s.push_str(&svg_body(tiles, bbox, mode, highlight_supertiles, mirror));
-    s.push_str(&svg_walls(walls, bbox, mirror));
-    if let Some(ov) = overlay {
-        append_symmetry_overlay(&mut s, ov, bbox);
-    }
-    if let Some(os) = orbits {
-        append_vertex_orbits(&mut s, os, bbox, mirror);
-    }
-    s.push_str(svg_close());
-    s
-}
-
-/// Full single-tiling render entry (Landing B, extending the C1 entry):
-/// everything [`render_svg_with_walls_orbits`] takes, plus
-/// [`AperiodicToggles`]. Same helper composition, with the toggles threaded
-/// into the body; the outline group lands inside the body (after the outline
-/// passes), the wall/overlay/orbit groups after it in the same order as
-/// before.
-///
-/// `toggles == AperiodicToggles::default()` is byte-identical to
-/// [`render_svg_with_walls_orbits`] for every input — the same off-state
-/// contract the M205/C5/C1 entries hold, so every existing golden holds.
-pub fn render_svg_with_walls_orbits_aperiodic(
-    tiles: &[Tile],
-    bbox: &BBox,
-    mode: ColorMode,
-    walls: &[Wall],
-    highlight_supertiles: bool,
-    mirror: bool,
-    overlay: Option<&SymmetryOverlay>,
-    orbits: Option<&[VertexOrbit]>,
-    toggles: AperiodicToggles,
-) -> String {
-    render_svg_with_walls_orbits_aperiodic_marks(
-        tiles,
-        bbox,
-        mode,
-        walls,
-        highlight_supertiles,
-        mirror,
-        overlay,
-        orbits,
-        toggles,
-        None,
-    )
-}
-
-/// Full single-tiling render entry (D4, extending the C4 entry):
-/// everything [`render_svg_with_walls_orbits_aperiodic_marks`] takes,
-/// plus the optional prototile-inset group ([`InsetSpec`]) — the
-/// substitution dissection of each shaped prototile, drawn inside its
-/// parent cell. The group is appended after the tile-marks group and
-/// **before** the symmetry overlay and the vertex-orbit dots, so the
-/// insets read as part of the tiling and the geometric annotation layers
-/// stay on top of them.
-///
-/// `insets == None` is byte-identical to
-/// [`render_svg_with_walls_orbits_aperiodic_marks`] for every input, and
-/// `Some(&[])` is the same no-op (an empty inset list emits no group) —
-/// the off-state contract every entry in this file holds.
-///
-/// Delegates to [`render_svg_with_walls_orbits_aperiodic_marks_insets_strap_lines`]
-/// with the strap-line style off — byte-identical by construction.
-pub fn render_svg_with_walls_orbits_aperiodic_marks_insets(
-    tiles: &[Tile],
-    bbox: &BBox,
-    mode: ColorMode,
-    walls: &[Wall],
-    highlight_supertiles: bool,
-    mirror: bool,
-    overlay: Option<&SymmetryOverlay>,
-    orbits: Option<&[VertexOrbit]>,
-    toggles: AperiodicToggles,
-    marks: Option<&[TileMark]>,
-    insets: Option<&[InsetSpec]>,
-) -> String {
-    render_svg_with_walls_orbits_aperiodic_marks_insets_strap_lines(
-        tiles, bbox, mode, walls, highlight_supertiles, mirror, overlay, orbits, toggles, marks,
-        insets, false,
-    )
-}
-
-/// Full single-tiling render entry (D4 + strap-line style), extending
-/// [`render_svg_with_walls_orbits_aperiodic_marks_insets`]: everything
-/// that entry takes, plus the `strap_lines` style switch (user ruling
-/// 2026-12-04).
-///
-/// `strap_lines = true` draws the face boundaries as THIN pen lines —
-/// the base border stroke scaled by
-/// [`crate::paint::STRAP_LINE_STROKE_FACTOR`], ink unchanged (`BORDER`) —
-/// instead of the heavy grout border, with the fills exactly as in the
-/// base render (the active color mode's own law, untouched). The
-/// supertile-heavy and large-tile-outline accents derive from the base
-/// stroke, so they thin proportionally with it.
-///
-/// `strap_lines = false` is byte-identical to
-/// [`render_svg_with_walls_orbits_aperiodic_marks_insets`] for every
-/// input — the same off-state contract every entry in this file holds,
-/// so every existing golden stays green.
-#[allow(clippy::too_many_arguments)]
-pub fn render_svg_with_walls_orbits_aperiodic_marks_insets_strap_lines(
-    tiles: &[Tile],
-    bbox: &BBox,
-    mode: ColorMode,
-    walls: &[Wall],
-    highlight_supertiles: bool,
-    mirror: bool,
-    overlay: Option<&SymmetryOverlay>,
-    orbits: Option<&[VertexOrbit]>,
-    toggles: AperiodicToggles,
-    marks: Option<&[TileMark]>,
-    insets: Option<&[InsetSpec]>,
-    strap_lines: bool,
-) -> String {
-    let mut s = svg_scaffold(bbox);
-    s.push_str(&svg_body_aperiodic(
-        tiles,
-        bbox,
-        mode,
-        highlight_supertiles,
-        mirror,
-        toggles,
-        strap_lines,
-    ));
-    s.push_str(&svg_walls(walls, bbox, mirror));
-    if let Some(ms) = marks {
-        append_tile_marks(&mut s, ms, bbox, mirror);
-    }
-    if let Some(is) = insets {
-        append_prototile_insets(&mut s, is, bbox, mirror);
-    }
-    if let Some(ov) = overlay {
-        append_symmetry_overlay(&mut s, ov, bbox);
-    }
-    if let Some(os) = orbits {
-        append_vertex_orbits(&mut s, os, bbox, mirror);
-    }
-    s.push_str(svg_close());
-    s
-}
-
-/// Full single-tiling render entry (C4, extending the Landing B entry):
-/// everything [`render_svg_with_walls_orbits_aperiodic`] takes, plus the
-/// optional per-tile identity-marks group ([`TileMark`]). The group is
-/// appended after the walls and **before** the symmetry overlay and the
-/// vertex-orbit dots, so the identity marks read as part of the tiling and
-/// the geometric annotation layers stay on top of them.
-///
-/// `marks == None` is byte-identical to [`render_svg_with_walls_orbits_aperiodic`]
-/// for every input, and `Some(&[])` is the same no-op (an empty mark list
-/// emits no group) — the off-state contract every entry in this file holds.
-/// Delegates to the D4 entry with `insets = None`.
-pub fn render_svg_with_walls_orbits_aperiodic_marks(
-    tiles: &[Tile],
-    bbox: &BBox,
-    mode: ColorMode,
-    walls: &[Wall],
-    highlight_supertiles: bool,
-    mirror: bool,
-    overlay: Option<&SymmetryOverlay>,
-    orbits: Option<&[VertexOrbit]>,
-    toggles: AperiodicToggles,
-    marks: Option<&[TileMark]>,
-) -> String {
-    render_svg_with_walls_orbits_aperiodic_marks_insets(
-        tiles,
-        bbox,
-        mode,
-        walls,
-        highlight_supertiles,
-        mirror,
-        overlay,
-        orbits,
-        toggles,
-        marks,
-        None,
-    )
-}
-
-/// Primal + dual in one frame (C2): two groups inside one `<svg>` —
-/// `<g id="primal">` over the primal tiles, then `<g id="dual">` over the
-/// dual tiles, so the dual (the card's subject) paints on top — sharing
-/// the scaffolding (paper, y-flip transform, background rect). The
-/// strapwork `walls` are the primal's walls and are emitted once, on top of
-/// both groups: the dual group is a plain fill/outline group, never walls.
-/// `highlight_supertiles` applies to both groups identically (both emitted
-/// by [`svg_body`]); `mirror` reflects both groups about the frame center
-/// identically. Both groups must be generated from the same params and
-/// region (the caller's job) — the geometry is frame-aligned because the
-/// dual shares the primal lattice and the similarity map.
-pub fn render_svg_dual_overlay(
-    primal: &[Tile],
-    dual: &[Tile],
-    bbox: &BBox,
-    mode: ColorMode,
-    walls: &[Wall],
-    highlight_supertiles: bool,
-    mirror: bool,
-) -> String {
-    render_svg_dual_overlay_aperiodic(
-        primal,
-        dual,
-        bbox,
-        mode,
-        walls,
-        highlight_supertiles,
-        mirror,
-        AperiodicToggles::default(),
-    )
-}
-
-/// [`render_svg_dual_overlay`] with the Landing B toggles
-/// (`--highlight-reflected` / `--large-tile-outline` compose with
-/// `--dual-overlay`). Both groups receive the toggles, exactly as
-/// `highlight_supertiles` and `mirror` do; the toggles key on per-tile facts
-/// the centroid dual does not carry, so on the dual group they are inert by
-/// construction — dual cells are generated untagged (`FamilyTag::None`, so
-/// the outline pass marks none) and unreflected (`reflected: false`, so no
-/// fill is lightened). Default toggles are byte-identical to
-/// [`render_svg_dual_overlay`].
-pub fn render_svg_dual_overlay_aperiodic(
-    primal: &[Tile],
-    dual: &[Tile],
-    bbox: &BBox,
-    mode: ColorMode,
-    walls: &[Wall],
-    highlight_supertiles: bool,
-    mirror: bool,
-    toggles: AperiodicToggles,
-) -> String {
-    let mut s = svg_scaffold(bbox);
-    s.push_str(r#"<g id="primal">"#);
-    s.push_str(&svg_body_aperiodic(
-        primal,
-        bbox,
-        mode,
-        highlight_supertiles,
-        mirror,
-        toggles,
-        false,
-    ));
-    s.push_str("</g>");
-    s.push_str(r#"<g id="dual">"#);
-    s.push_str(&svg_body_aperiodic(
-        dual,
-        bbox,
-        mode,
-        highlight_supertiles,
-        mirror,
-        toggles,
-        false,
-    ));
-    s.push_str("</g>");
-    s.push_str(&svg_walls(walls, bbox, mirror));
-    s.push_str(svg_close());
-    s
-}
 
 // ──────────────────────────────────────────────────────────────────────────
 // Symmetry overlay emission (C5).
@@ -1060,7 +834,7 @@ fn append_vertex_orbits(s: &mut String, orbits: &[VertexOrbit], bbox: &BBox, mir
 // ──────────────────────────────────────────────────────────────────────────
 
 /// Stroke weight of the [`TileMark`] group, as a factor of the base
-/// tile-border stroke (`0.004·min(w, h)`, `svg_body`): 0.75× keeps the
+/// tile-border stroke (`0.004·min(w, h)`, `svg_body_aperiodic`): 0.75× keeps the
 /// identity marks thinner than the grout they cross, so an arrow reads as
 /// an annotation on the wall rather than as another wall. Floored at the
 /// same `0.001` as the base stroke.
@@ -1076,7 +850,7 @@ pub const TILE_MARK_STROKE_FACTOR: f64 = 0.75;
 pub const PROTOTILE_INSET_ACCENT: u32 = 0x8B5CF6;
 
 /// Stroke weight of the [`InsetSpec`] group, as a factor of the base
-/// tile-border stroke (`0.004·min(w, h)`, `svg_body`): 0.6× keeps the
+/// tile-border stroke (`0.004·min(w, h)`, `svg_body_aperiodic`): 0.6× keeps the
 /// dissection lines thinner than the grout they sit inside, so an inset
 /// reads as an annotation within its parent tile rather than as another
 /// wall. Floored at the same `0.001` as the base stroke.
@@ -1589,14 +1363,15 @@ mod tests {
                 luma(base_c) - luma(mir_c) >= 20.0,
                 "orbit {seed}: the mirrored fill must read darker"
             );
-            // End-to-end through the fill pass: the mirrored svg_body
-            // carries the shade color, the plain one never does.
+            // End-to-end through the fill pass: the mirrored
+            // svg_body_aperiodic carries the shade color, the plain one
+            // never does.
             let want = {
                 let (r, g, b) = rgb(mir_c);
                 format!("rgb({r},{g},{b})")
             };
-            let plain_body = svg_body(&[base.clone()], &bbox, ColorMode::Orbit, false, false);
-            let mir_body = svg_body(&[base.clone()], &bbox, ColorMode::Orbit, false, true);
+            let plain_body = svg_body_aperiodic(&[base.clone()], &bbox, ColorMode::Orbit, false, false, AperiodicToggles::default(), false);
+            let mir_body = svg_body_aperiodic(&[base.clone()], &bbox, ColorMode::Orbit, false, true, AperiodicToggles::default(), false);
             assert!(mir_body.contains(&want), "mirrored export missing shade {want}");
             assert!(!plain_body.contains(&want), "plain export leaked the shade {want}");
         }
@@ -1623,7 +1398,7 @@ mod tests {
             })
             .collect();
         let bbox = BBox::new(pt(-0.5, -0.5), pt(9.0, 1.0));
-        let svg = render_svg(&tiles, &bbox, ColorMode::PatternGray);
+        let svg = render_svg_with_options(&tiles, &bbox, ColorMode::PatternGray, RenderOptions::default());
 
         let table = crate::paint::PATTERN_GRAY_PALETTE;
         let hue: std::collections::BTreeSet<(u8, u8, u8)> = crate::paint::PALETTE
@@ -1670,12 +1445,12 @@ mod tests {
         let bbox = BBox::new(pt(-1.0, -1.0), pt(3.0, 3.0));
         // Plain export is byte-identical with and without an empty wall
         // slice, and carries no decoration markup whatsoever.
-        let plain = render_svg(&tiles, &bbox, ColorMode::Pattern);
-        assert_eq!(plain, render_svg_with_walls(&tiles, &bbox, ColorMode::Pattern, &[]));
+        let plain = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions::default());
+        assert_eq!(plain, render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], ..Default::default() }));
         assert!(!plain.contains("data-deco"));
     }
 
-    // ---- supertile highlight (render_svg_with_walls_highlight) ----------
+    // ---- supertile highlight (RenderOptions::highlight_supertiles) ----
 
     /// A mixed-level tiling: one level-0 tile (flat-tiling cell) and one
     /// level-2 tile (supertile member), side by side.
@@ -1740,9 +1515,9 @@ mod tests {
             r#"<path d="M1.0000 0.0000L2.0000 0.0000L2.0000 1.0000L1.0000 1.0000Z"/>"#,
             r#"</g></g></svg>"#
         );
-        assert_eq!(render_svg_with_walls(&tiles, &bbox, ColorMode::Single, &[]), expected);
+        assert_eq!(render_svg_with_options(&tiles, &bbox, ColorMode::Single, RenderOptions { walls: &[], ..Default::default() }), expected);
         assert_eq!(
-            render_svg_with_walls_highlight(&tiles, &bbox, ColorMode::Single, &[], false),
+            render_svg_with_options(&tiles, &bbox, ColorMode::Single, RenderOptions { walls: &[], highlight_supertiles: false, ..Default::default() }),
             expected,
             "flag-off must be the legacy bytes, not merely equivalent"
         );
@@ -1756,8 +1531,8 @@ mod tests {
         // path), base before heavy.
         let tiles = mixed_level_tiles();
         let bbox = BBox::new(pt(-1.0, -1.0), pt(3.0, 2.0));
-        let off = render_svg_with_walls(&tiles, &bbox, ColorMode::Single, &[]);
-        let svg = render_svg_with_walls_highlight(&tiles, &bbox, ColorMode::Single, &[], true);
+        let off = render_svg_with_options(&tiles, &bbox, ColorMode::Single, RenderOptions { walls: &[], ..Default::default() });
+        let svg = render_svg_with_options(&tiles, &bbox, ColorMode::Single, RenderOptions { walls: &[], highlight_supertiles: true, ..Default::default() });
         let d0 = "M0.0000 0.0000L1.0000 0.0000L1.0000 1.0000L0.0000 1.0000Z";
         let d2 = "M1.0000 0.0000L2.0000 0.0000L2.0000 1.0000L1.0000 1.0000Z";
 
@@ -1795,8 +1570,8 @@ mod tests {
         // highlight is a pure no-op outside the substitution hierarchy.
         let tiles = square_grid(3);
         let bbox = BBox::new(pt(-2.0, -2.0), pt(4.0, 4.0));
-        let off = render_svg_with_walls(&tiles, &bbox, ColorMode::Pattern, &[]);
-        let on = render_svg_with_walls_highlight(&tiles, &bbox, ColorMode::Pattern, &[], true);
+        let off = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], ..Default::default() });
+        let on = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], highlight_supertiles: true, ..Default::default() });
         assert_eq!(on, off, "flat tiling: highlight must be a byte-for-byte no-op");
         assert_eq!(on.matches("<g fill=\"none\"").count(), 1, "one base group only");
     }
@@ -1813,8 +1588,8 @@ mod tests {
             t.level = 3;
         }
         let bbox = BBox::new(pt(-1.0, -1.0), pt(3.0, 3.0));
-        let off = render_svg_with_walls(&tiles, &bbox, ColorMode::Pattern, &[]);
-        let on = render_svg_with_walls_highlight(&tiles, &bbox, ColorMode::Pattern, &[], true);
+        let off = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], ..Default::default() });
+        let on = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], highlight_supertiles: true, ..Default::default() });
         let base_attr = r#"stroke-width="0.0160""#;
         let heavy_attr = r#"stroke-width="0.0320""#;
         assert_eq!(off.matches(base_attr).count(), 1, "one base group in the off state");
@@ -1837,7 +1612,7 @@ mod tests {
             poly: Polygon::from_slice(&[pt(2.0, 0.0), pt(3.0, 0.0)]),
         });
         let bbox = BBox::new(pt(-1.0, -1.0), pt(4.0, 2.0));
-        let svg = render_svg_with_walls_highlight(&tiles, &bbox, ColorMode::Single, &[], true);
+        let svg = render_svg_with_options(&tiles, &bbox, ColorMode::Single, RenderOptions { walls: &[], highlight_supertiles: true, ..Default::default() });
         let spans = outline_group_spans(&svg);
         assert_eq!(spans.len(), 2, "base + heavy group: {svg}");
         let g1 = &svg[spans[1].0..spans[1].1];
@@ -1865,7 +1640,7 @@ mod tests {
         let ws = walls(&tiles, 45.0);
         assert!(!ws.is_empty(), "need a non-empty wall set");
         let bbox = BBox::new(pt(-2.0, -2.0), pt(6.0, 6.0));
-        let svg = render_svg_with_walls_highlight(&tiles, &bbox, ColorMode::Pattern, &ws, true);
+        let svg = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, highlight_supertiles: true, ..Default::default() });
         let spans = outline_group_spans(&svg);
         assert_eq!(spans.len(), 2, "heavy outline group + wall group: {svg}");
         let heavy = &svg[spans[0].0..spans[0].1];
@@ -1887,7 +1662,7 @@ mod tests {
         assert!(last_fill < spans[0].0, "fills must precede the outline groups");
     }
 
-    // ---- symmetry overlay (render_svg_with_walls_overlay, C5) ----------
+    // ---- symmetry overlay (RenderOptions::overlay, C5) ----
 
     use crate::symmetry::overlay::{GlideAxis, MirrorLine, RotationCenter};
     use crate::symmetry::WallpaperGroup;
@@ -1936,15 +1711,15 @@ mod tests {
             r#"</g></g></svg>"#
         );
         assert_eq!(
-            render_svg_with_walls_overlay(&tiles, &bbox, ColorMode::Single, &[], false, false, None),
+            render_svg_with_options(&tiles, &bbox, ColorMode::Single, RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, ..Default::default() }),
             expected,
             "None overlay must be the legacy bytes"
         );
         // The delegation is exact: the legacy entry and the new entry with
         // None produce the same bytes.
         assert_eq!(
-            render_svg_with_walls_overlay(&tiles, &bbox, ColorMode::Single, &[], true, false, None),
-            render_svg_with_walls_highlight(&tiles, &bbox, ColorMode::Single, &[], true),
+            render_svg_with_options(&tiles, &bbox, ColorMode::Single, RenderOptions { walls: &[], highlight_supertiles: true, mirror: false, overlay: None, ..Default::default() }),
+            render_svg_with_options(&tiles, &bbox, ColorMode::Single, RenderOptions { walls: &[], highlight_supertiles: true, ..Default::default() }),
         );
     }
 
@@ -1957,8 +1732,8 @@ mod tests {
         assert!(!ws.is_empty(), "need a non-empty wall set");
         let bbox = BBox::new(pt(-2.0, -2.0), pt(6.0, 6.0));
         let ov = synth_overlay();
-        let off = render_svg_with_walls_overlay(&tiles, &bbox, ColorMode::Pattern, &ws, false, false, None);
-        let on = render_svg_with_walls_overlay(&tiles, &bbox, ColorMode::Pattern, &ws, false, false, Some(&ov));
+        let off = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, highlight_supertiles: false, mirror: false, overlay: None, ..Default::default() });
+        let on = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, highlight_supertiles: false, mirror: false, overlay: Some(&ov), ..Default::default() });
 
         // Element inventory (one per site type in the synthetic overlay).
         assert_eq!(on.matches(r#"data-sym="cell""#).count(), 1);
@@ -2009,7 +1784,7 @@ mod tests {
         let ws = walls(&tiles, 45.0);
         assert!(!ws.is_empty(), "need a non-empty wall set");
         let bbox = BBox::new(pt(-2.0, -2.0), pt(6.0, 6.0));
-        let svg = render_svg_with_walls(&tiles, &bbox, ColorMode::Pattern, &ws);
+        let svg = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, ..Default::default() });
 
         // Pass 1 fills: `<path d="..." fill="rgb(r,g,b)"/>` — the only
         // paths carrying a fill attribute.
@@ -2213,7 +1988,7 @@ mod tests {
             );
         }
     }
-    // ---- mirror (render_svg_with_walls_highlight_mirrored) ----------
+    // ---- mirror (RenderOptions::mirror, C6) ----
 
     /// Every `<path ...>` tag of the SVG, as (d, filled_with_rgb_fill) in
     /// document order (fills first, then outlines).
@@ -2329,10 +2104,10 @@ mod tests {
         // pre-C6 full-string tests in this file).
         let tiles = square_grid(3);
         let bbox = BBox::new(pt(-2.0, -2.0), pt(4.0, 4.0));
-        let legacy = render_svg_with_walls(&tiles, &bbox, ColorMode::Pattern, &[]);
+        let legacy = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], ..Default::default() });
         assert_eq!(
             legacy,
-            render_svg_with_walls_highlight(&tiles, &bbox, ColorMode::Pattern, &[], false),
+            render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], highlight_supertiles: false, ..Default::default() }),
             "flag-off must be the legacy bytes"
         );
     }
@@ -2342,8 +2117,8 @@ mod tests {
         let tiles = mixed_level_tiles();
         let bbox = BBox::new(pt(-1.0, -1.0), pt(3.0, 2.0));
         let cx = bbox.center().x;
-        let off = render_svg_with_walls(&tiles, &bbox, ColorMode::Pattern, &[]);
-        let on = render_svg_with_walls_highlight_mirrored(&tiles, &bbox, ColorMode::Pattern, &[], false);
+        let off = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], ..Default::default() });
+        let on = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], highlight_supertiles: false, mirror: true, ..Default::default() });
         assert_ne!(on, off, "mirror must change at least one coordinate");
         assert_reflected(&off, &on, cx);
         // The preamble (viewBox / flip transform / paper rect) is byte-identical.
@@ -2362,8 +2137,8 @@ mod tests {
         let tiles = square_grid(3);
         let bbox = BBox::new(pt(-2.0, -2.0), pt(4.0, 4.0));
         let cx = bbox.center().x;
-        let off = render_svg_with_walls(&tiles, &bbox, ColorMode::Pattern, &[]);
-        let on = render_svg_with_walls_highlight_mirrored(&tiles, &bbox, ColorMode::Pattern, &[], false);
+        let off = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], ..Default::default() });
+        let on = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], highlight_supertiles: false, mirror: true, ..Default::default() });
         assert_reflected(&off, &on, cx);
         // Mirroring the flat tiling does move real bytes (the grid is not
         // symmetric about the frame center).
@@ -2380,8 +2155,8 @@ mod tests {
         assert!(!ws.is_empty(), "need a non-empty wall set");
         let bbox = BBox::new(pt(-2.0, -2.0), pt(6.0, 6.0));
         let cx = bbox.center().x;
-        let off = render_svg_with_walls(&tiles, &bbox, ColorMode::Pattern, &ws);
-        let on = render_svg_with_walls_highlight_mirrored(&tiles, &bbox, ColorMode::Pattern, &ws, false);
+        let off = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, ..Default::default() });
+        let on = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, highlight_supertiles: false, mirror: true, ..Default::default() });
         assert_reflected(&off, &on, cx);
     }
 
@@ -2394,8 +2169,8 @@ mod tests {
         let tiles = mixed_level_tiles();
         let bbox = BBox::new(pt(-1.0, -1.0), pt(3.0, 2.0));
         let cx = bbox.center().x;
-        let off = render_svg_with_walls_highlight(&tiles, &bbox, ColorMode::Pattern, &[], true);
-        let on = render_svg_with_walls_highlight_mirrored(&tiles, &bbox, ColorMode::Pattern, &[], true);
+        let off = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], highlight_supertiles: true, ..Default::default() });
+        let on = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], highlight_supertiles: true, mirror: true, ..Default::default() });
         assert_reflected(&off, &on, cx);
         let spans = outline_group_spans(&on);
         assert_eq!(spans.len(), 2, "base + heavy group: {on}");
@@ -2416,8 +2191,8 @@ mod tests {
         let tiles = square_grid(2);
         let bbox = BBox::new(pt(0.0, 0.0), pt(2.0, 2.0));
         let cx = bbox.center().x;
-        let off = render_svg_with_walls_highlight(&tiles, &bbox, ColorMode::Pattern, &[], true);
-        let on = render_svg_with_walls_highlight_mirrored(&tiles, &bbox, ColorMode::Pattern, &[], true);
+        let off = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], highlight_supertiles: true, ..Default::default() });
+        let on = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], highlight_supertiles: true, mirror: true, ..Default::default() });
         assert_reflected(&off, &on, cx);
         assert_eq!(on.matches("<g fill=\"none\"").count(), 1, "single group");
     }
@@ -2442,16 +2217,14 @@ mod tests {
         ];
         let bbox = BBox::new(pt(-0.5, -0.5), pt(3.5, 3.5));
 
-        let svg = render_svg_dual_overlay(
-            &primal, &dual, &bbox, ColorMode::Pattern, &walls, false, false,
-        );
+        let svg = render_svg_with_options(&primal, &bbox, ColorMode::Pattern, RenderOptions { walls: &walls, highlight_supertiles: false, mirror: false, dual: Some(&dual), ..Default::default() });
 
         // Byte-for-byte against the shared scaffold + bodies + walls.
         let expected = format!(
             "{}<g id=\"primal\">{}</g><g id=\"dual\">{}</g>{}{}",
             svg_scaffold(&bbox),
-            svg_body(&primal, &bbox, ColorMode::Pattern, false, false),
-            svg_body(&dual, &bbox, ColorMode::Pattern, false, false),
+            svg_body_aperiodic(&primal, &bbox, ColorMode::Pattern, false, false, AperiodicToggles::default(), false),
+            svg_body_aperiodic(&dual, &bbox, ColorMode::Pattern, false, false, AperiodicToggles::default(), false),
             svg_walls(&walls, &bbox, false),
             svg_close(),
         );
@@ -2486,7 +2259,7 @@ mod tests {
         assert!(d < walls_at, "walls must come after the dual group");
 
         // Scaffolding prefix is byte-identical to the plain render's.
-        let plain = render_svg_with_walls(&primal, &bbox, ColorMode::Pattern, &[]);
+        let plain = render_svg_with_options(&primal, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], ..Default::default() });
         let prefix = svg[..p].to_string();
         let plain_prefix = plain[..plain.find("<path ").unwrap()].to_string();
         assert_eq!(prefix, plain_prefix, "overlay scaffolding must be the plain render's scaffolding");
@@ -2517,8 +2290,8 @@ mod tests {
         });
         let bbox = BBox::new(pt(-1.0, -1.0), pt(4.0, 2.0));
         let cx = bbox.center().x;
-        let off = render_svg_with_walls(&tiles, &bbox, ColorMode::Pattern, &[]);
-        let on = render_svg_with_walls_highlight_mirrored(&tiles, &bbox, ColorMode::Pattern, &[], false);
+        let off = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], ..Default::default() });
+        let on = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], highlight_supertiles: false, mirror: true, ..Default::default() });
         assert_reflected(&off, &on, cx);
         // Degenerate tiles emit no path anywhere (fill or outline).
         assert_eq!(path_tags(&on).len(), path_tags(&off).len());
@@ -2618,9 +2391,9 @@ mod tests {
         let tiles = mixed_level_tiles();
         let bbox = BBox::new(pt(-1.0, -1.0), pt(3.0, 2.0));
         let legacy =
-            render_svg_with_walls_overlay(&tiles, &bbox, ColorMode::Single, &[], false, false, None);
+            render_svg_with_options(&tiles, &bbox, ColorMode::Single, RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, ..Default::default() });
         let got =
-            render_svg_with_walls_orbits(&tiles, &bbox, ColorMode::Single, &[], false, false, None, None);
+            render_svg_with_options(&tiles, &bbox, ColorMode::Single, RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, ..Default::default() });
         assert_eq!(got, legacy, "None orbits must be the C5 bytes");
         let expected = concat!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4.0000 3.0000">"#,
@@ -2648,8 +2421,8 @@ mod tests {
         let bbox = BBox::new(pt(0.0, 0.0), pt(3.0, 3.0));
         let orbits = vertex_orbits(&tiles);
         assert_eq!(orbits.len(), 2, "the synthetic tiling has two classes");
-        let off = render_svg_with_walls_orbits(&tiles, &bbox, ColorMode::Pattern, &ws, false, false, None, None);
-        let on = render_svg_with_walls_orbits(&tiles, &bbox, ColorMode::Pattern, &ws, false, false, None, Some(&orbits));
+        let off = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, highlight_supertiles: false, mirror: false, overlay: None, orbits: None, ..Default::default() });
+        let on = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, highlight_supertiles: false, mirror: false, overlay: None, orbits: Some(&orbits), ..Default::default() });
 
         let marker = r#"<g data-vertex-orbits="true">"#;
         assert_eq!(on.matches(marker).count(), 1, "one orbit group");
@@ -2736,8 +2509,8 @@ mod tests {
         assert_eq!(orbits.len(), 3, "the asymmetric tiling has three classes");
         let bbox = BBox::new(pt(0.0, 0.0), pt(3.0, 3.0));
         let cx = bbox.center().x;
-        let off = render_svg_with_walls_orbits(&tiles, &bbox, ColorMode::Single, &[], false, false, None, Some(&orbits));
-        let on = render_svg_with_walls_orbits(&tiles, &bbox, ColorMode::Single, &[], false, true, None, Some(&orbits));
+        let off = render_svg_with_options(&tiles, &bbox, ColorMode::Single, RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: Some(&orbits), ..Default::default() });
+        let on = render_svg_with_options(&tiles, &bbox, ColorMode::Single, RenderOptions { walls: &[], highlight_supertiles: false, mirror: true, overlay: None, orbits: Some(&orbits), ..Default::default() });
 
         // The reflection x → 2·cx − x reverses the x-order, so the
         // (x, y)-sorted off list, re-sorted by (−x, y), must equal the
@@ -2768,8 +2541,8 @@ mod tests {
         // emits no group at all.
         let tiles = two_class_tiles();
         let bbox = BBox::new(pt(0.0, 0.0), pt(3.0, 3.0));
-        let none = render_svg_with_walls_orbits(&tiles, &bbox, ColorMode::Single, &[], false, false, None, None);
-        let empty = render_svg_with_walls_orbits(&tiles, &bbox, ColorMode::Single, &[], false, false, None, Some(&[]));
+        let none = render_svg_with_options(&tiles, &bbox, ColorMode::Single, RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, ..Default::default() });
+        let empty = render_svg_with_options(&tiles, &bbox, ColorMode::Single, RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: Some(&[]), ..Default::default() });
         assert_eq!(none, empty, "Some(&[]) must be byte-identical to None");
         assert!(!none.contains("data-vertex-orbits"), "no orbit group when empty");
     }
@@ -2855,35 +2628,16 @@ mod tests {
             for mirror in [false, true] {
                 for hl in [false, true] {
                     let base =
-                        render_svg_with_walls_orbits(tiles, bbox, ColorMode::Pattern, &[], hl, mirror, None, None);
-                    let off = render_svg_with_walls_orbits_aperiodic(
-                        tiles,
-                        bbox,
-                        ColorMode::Pattern,
-                        &[],
-                        hl,
-                        mirror,
-                        None,
-                        None,
-                        AperiodicToggles::default(),
-                    );
+                        render_svg_with_options(tiles, bbox, ColorMode::Pattern, RenderOptions { walls: &[], highlight_supertiles: hl, mirror: mirror, overlay: None, orbits: None, ..Default::default() });
+                    let off = render_svg_with_options(tiles, bbox, ColorMode::Pattern, RenderOptions { walls: &[], highlight_supertiles: hl, mirror: mirror, overlay: None, orbits: None, toggles: AperiodicToggles::default(), ..Default::default() });
                     assert_eq!(base, off, "default toggles must be byte-identical (mirror {mirror}, m205 {hl})");
                 }
             }
         }
         // The dual entry too.
         let dual = square_grid(1);
-        let off = render_svg_dual_overlay(&flat, &dual, &flat_box, ColorMode::Pattern, &[], false, false);
-        let on = render_svg_dual_overlay_aperiodic(
-            &flat,
-            &dual,
-            &flat_box,
-            ColorMode::Pattern,
-            &[],
-            false,
-            false,
-            AperiodicToggles::default(),
-        );
+        let off = render_svg_with_options(&flat, &flat_box, ColorMode::Pattern, RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, dual: Some(&dual), ..Default::default() });
+        let on = render_svg_with_options(&flat, &flat_box, ColorMode::Pattern, RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, toggles: AperiodicToggles::default(), dual: Some(&dual), ..Default::default() });
         assert_eq!(off, on, "default toggles must not move the dual entry");
     }
 
@@ -2893,31 +2647,12 @@ mod tests {
         // identity: no family matches the outline pass, no tile is reflected.
         let tiles = square_grid(2);
         let bbox = BBox::new(pt(-0.5, -0.5), pt(2.5, 2.5));
-        let base = render_svg_with_walls_orbits(&tiles, &bbox, ColorMode::Pattern, &[], false, false, None, None);
-        let on = render_svg_with_walls_orbits_aperiodic(
-            &tiles,
-            &bbox,
-            ColorMode::Pattern,
-            &[],
-            false,
-            false,
-            None,
-            None,
-            AperiodicToggles { highlight_reflected: true, large_tile_outline: true },
-        );
+        let base = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, ..Default::default() });
+        let on = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: AperiodicToggles { highlight_reflected: true, large_tile_outline: true }, ..Default::default() });
         assert_eq!(base, on);
         // The dual entry: centroid cells are untagged/unreflected too.
-        let off = render_svg_dual_overlay(&tiles, &tiles, &bbox, ColorMode::Pattern, &[], false, false);
-        let on = render_svg_dual_overlay_aperiodic(
-            &tiles,
-            &tiles,
-            &bbox,
-            ColorMode::Pattern,
-            &[],
-            false,
-            false,
-            AperiodicToggles { highlight_reflected: true, large_tile_outline: true },
-        );
+        let off = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, dual: Some(&tiles), ..Default::default() });
+        let on = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, toggles: AperiodicToggles { highlight_reflected: true, large_tile_outline: true }, dual: Some(&tiles), ..Default::default() });
         assert_eq!(off, on, "the toggles must be inert on an untagged dual");
     }
 
@@ -2930,18 +2665,8 @@ mod tests {
         let b = fam_tile(crate::tiling::FamilyTag::Hat, 0, 2, 1.0);
         let tiles = vec![a.clone(), b.clone()];
         let bbox = BBox::new(pt(-0.5, -0.5), pt(2.5, 1.5));
-        let off = render_svg(&tiles, &bbox, mode);
-        let on = render_svg_with_walls_orbits_aperiodic(
-            &tiles,
-            &bbox,
-            mode,
-            &[],
-            false,
-            false,
-            None,
-            None,
-            AperiodicToggles { highlight_reflected: true, large_tile_outline: false },
-        );
+        let off = render_svg_with_options(&tiles, &bbox, mode, RenderOptions::default());
+        let on = render_svg_with_options(&tiles, &bbox, mode, RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: AperiodicToggles { highlight_reflected: true, large_tile_outline: false }, ..Default::default() });
         let want_base = rgb(tile_rgb(mode, &b));
         let want_acc = rgb(reflected_accent(tile_rgb(mode, &a)));
         assert_eq!(
@@ -2975,8 +2700,8 @@ mod tests {
             format!("rgb({r},{g},{b})")
         };
         let hl = AperiodicToggles { highlight_reflected: true, large_tile_outline: false };
-        let plain = render_svg_with_walls_orbits_aperiodic(&tiles, &bbox, mode, &[], false, false, None, None, hl);
-        let mirrored = render_svg_with_walls_orbits_aperiodic(&tiles, &bbox, mode, &[], false, true, None, None, hl);
+        let plain = render_svg_with_options(&tiles, &bbox, mode, RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: hl, ..Default::default() });
+        let mirrored = render_svg_with_options(&tiles, &bbox, mode, RenderOptions { walls: &[], highlight_supertiles: false, mirror: true, overlay: None, orbits: None, toggles: hl, ..Default::default() });
         // Tile order is preserved by the mirror; only WHICH tile is
         // reflected flips. So the plain export accents a (canonical b),
         // the mirrored one accents b (now a canonical copy of a).
@@ -3010,18 +2735,8 @@ mod tests {
                 fam_tile(family, 0, 5, 1.0),
                 fam_tile(family, 1, 3, 2.0),
             ];
-            let on = render_svg_with_walls_orbits_aperiodic(
-                &tiles,
-                &bbox,
-                ColorMode::Metatile,
-                &[],
-                false,
-                false,
-                None,
-                None,
-                AperiodicToggles { highlight_reflected: false, large_tile_outline: true },
-            );
-            let off = render_svg(&tiles, &bbox, ColorMode::Metatile);
+            let on = render_svg_with_options(&tiles, &bbox, ColorMode::Metatile, RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: AperiodicToggles { highlight_reflected: false, large_tile_outline: true }, ..Default::default() });
+            let off = render_svg_with_options(&tiles, &bbox, ColorMode::Metatile, RenderOptions::default());
             let group = outline_group(&on);
             if want == 0 {
                 assert!(group.is_empty(), "{family:?}: must emit no outline group");
@@ -3046,17 +2761,7 @@ mod tests {
         // bbox min side 1.0 → base stroke 0.004 → accent stroke 0.008.
         let tiles = vec![fam_tile(crate::tiling::FamilyTag::Hat, 0, 1, 0.0)];
         let bbox = BBox::new(pt(0.0, 0.0), pt(3.0, 1.0));
-        let on = render_svg_with_walls_orbits_aperiodic(
-            &tiles,
-            &bbox,
-            ColorMode::Single,
-            &[],
-            false,
-            false,
-            None,
-            None,
-            AperiodicToggles { highlight_reflected: false, large_tile_outline: true },
-        );
+        let on = render_svg_with_options(&tiles, &bbox, ColorMode::Single, RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: AperiodicToggles { highlight_reflected: false, large_tile_outline: true }, ..Default::default() });
         assert!(
             on.contains(
                 r#"<g data-large-tile-outline="true" fill="none" stroke="rgb(255,122,26)" stroke-width="0.0080" stroke-linejoin="round">"#
@@ -3073,18 +2778,8 @@ mod tests {
         // APPENDED after them (never a re-split of pass 2).
         let tiles = mixed_level_tiles();
         let bbox = BBox::new(pt(-1.0, -1.0), pt(3.0, 2.0));
-        let off = render_svg_with_walls_orbits(&tiles, &bbox, ColorMode::Pattern, &[], true, false, None, None);
-        let on = render_svg_with_walls_orbits_aperiodic(
-            &tiles,
-            &bbox,
-            ColorMode::Pattern,
-            &[],
-            true,
-            false,
-            None,
-            None,
-            AperiodicToggles { highlight_reflected: false, large_tile_outline: true },
-        );
+        let off = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], highlight_supertiles: true, mirror: false, overlay: None, orbits: None, ..Default::default() });
+        let on = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], highlight_supertiles: true, mirror: false, overlay: None, orbits: None, toggles: AperiodicToggles { highlight_reflected: false, large_tile_outline: true }, ..Default::default() });
         // Family None here → no marked tile, so a byte no-op even with the
         // M205 split on (the strongest form of the interaction pin).
         assert_eq!(off, on, "an untagged mixed-level view must not change at all");
@@ -3099,18 +2794,8 @@ mod tests {
             .collect();
         let on_t = AperiodicToggles { highlight_reflected: false, large_tile_outline: true };
         let off_nowalls =
-            render_svg_with_walls_orbits(&hat, &bbox, ColorMode::Pattern, &[], true, false, None, None);
-        let on_nowalls = render_svg_with_walls_orbits_aperiodic(
-            &hat,
-            &bbox,
-            ColorMode::Pattern,
-            &[],
-            true,
-            false,
-            None,
-            None,
-            on_t,
-        );
+            render_svg_with_options(&hat, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], highlight_supertiles: true, mirror: false, overlay: None, orbits: None, ..Default::default() });
+        let on_nowalls = render_svg_with_options(&hat, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], highlight_supertiles: true, mirror: false, overlay: None, orbits: None, toggles: on_t, ..Default::default() });
         assert_eq!(without_outline_group(&on_nowalls), off_nowalls);
         let pre = off_nowalls.strip_suffix("</g></svg>").unwrap();
         assert!(on_nowalls.starts_with(pre), "the M205 level-split bytes are untouched");
@@ -3122,9 +2807,9 @@ mod tests {
         // With walls: the accent group is inside the body, i.e. painted
         // BEFORE the wall ribbons; the wall bytes themselves are unchanged.
         let ws = walls(&hat, 45.0);
-        let off = render_svg_with_walls_orbits(&hat, &bbox, ColorMode::Pattern, &ws, true, false, None, None);
+        let off = render_svg_with_options(&hat, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, highlight_supertiles: true, mirror: false, overlay: None, orbits: None, ..Default::default() });
         let on =
-            render_svg_with_walls_orbits_aperiodic(&hat, &bbox, ColorMode::Pattern, &ws, true, false, None, None, on_t);
+            render_svg_with_options(&hat, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, highlight_supertiles: true, mirror: false, overlay: None, orbits: None, toggles: on_t, ..Default::default() });
         assert_eq!(without_outline_group(&on), off);
         let idx_outline = on.find(r#"<g data-large-tile-outline="true""#).unwrap();
         let idx_walls = on.find(r#"stroke-linecap="round""#).unwrap();
@@ -3133,17 +2818,7 @@ mod tests {
         // With the symmetry overlay: still before the overlay group (the
         // certified annotations stay on top).
         let ov = synth_overlay();
-        let on_ov = render_svg_with_walls_orbits_aperiodic(
-            &hat,
-            &bbox,
-            ColorMode::Pattern,
-            &ws,
-            true,
-            false,
-            Some(&ov),
-            None,
-            on_t,
-        );
+        let on_ov = render_svg_with_options(&hat, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, highlight_supertiles: true, mirror: false, overlay: Some(&ov), orbits: None, toggles: on_t, ..Default::default() });
         let idx_overlay = on_ov.find(r#"<g data-symmetry-overlay="true""#).unwrap();
         let idx_outline_ov = on_ov.find(r#"<g data-large-tile-outline="true""#).unwrap();
         assert!(idx_outline_ov < idx_overlay, "the annotation overlays stay on top");
@@ -3196,9 +2871,9 @@ mod tests {
     }
 
     /// The off-state contract, composed with every other layer: with
-    /// `marks = None` (and with `Some(&[])`) the new entry is byte-identical
-    /// to [`render_svg_with_walls_orbits_aperiodic`] — walls, overlay,
-    /// orbits and non-default toggles all present — and carries no
+    /// `marks = None` (and with `Some(&[])`) the render is byte-identical
+    /// to the same [`RenderOptions`] with every other layer present —
+    /// walls, overlay, orbits and non-default toggles — and carries no
     /// `data-tile-marks` markup.
     #[test]
     fn marks_off_output_is_byte_identical_through_every_layer() {
@@ -3212,41 +2887,9 @@ mod tests {
             highlight_reflected: true,
             large_tile_outline: true,
         };
-        let legacy = render_svg_with_walls_orbits_aperiodic(
-            &tiles,
-            &bbox,
-            ColorMode::Pattern,
-            &ws,
-            true,
-            false,
-            Some(&ov),
-            Some(&orbits),
-            toggles,
-        );
-        let none = render_svg_with_walls_orbits_aperiodic_marks(
-            &tiles,
-            &bbox,
-            ColorMode::Pattern,
-            &ws,
-            true,
-            false,
-            Some(&ov),
-            Some(&orbits),
-            toggles,
-            None,
-        );
-        let empty = render_svg_with_walls_orbits_aperiodic_marks(
-            &tiles,
-            &bbox,
-            ColorMode::Pattern,
-            &ws,
-            true,
-            false,
-            Some(&ov),
-            Some(&orbits),
-            toggles,
-            Some(&[]),
-        );
+        let legacy = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, highlight_supertiles: true, mirror: false, overlay: Some(&ov), orbits: Some(&orbits), toggles: toggles, ..Default::default() });
+        let none = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, highlight_supertiles: true, mirror: false, overlay: Some(&ov), orbits: Some(&orbits), toggles: toggles, marks: None, ..Default::default() });
+        let empty = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, highlight_supertiles: true, mirror: false, overlay: Some(&ov), orbits: Some(&orbits), toggles: toggles, marks: Some(&[]), ..Default::default() });
         assert_eq!(none, legacy, "None marks must be the Landing B bytes");
         assert_eq!(empty, none, "Some(&[]) must be byte-identical to None");
         assert!(
@@ -3254,29 +2897,8 @@ mod tests {
             "no mark markup when off"
         );
         // Mirror composes too: both entries mirror identically with no marks.
-        let legacy_m = render_svg_with_walls_orbits_aperiodic(
-            &tiles,
-            &bbox,
-            ColorMode::Pattern,
-            &ws,
-            true,
-            true,
-            Some(&ov),
-            Some(&orbits),
-            toggles,
-        );
-        let none_m = render_svg_with_walls_orbits_aperiodic_marks(
-            &tiles,
-            &bbox,
-            ColorMode::Pattern,
-            &ws,
-            true,
-            true,
-            Some(&ov),
-            Some(&orbits),
-            toggles,
-            None,
-        );
+        let legacy_m = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, highlight_supertiles: true, mirror: true, overlay: Some(&ov), orbits: Some(&orbits), toggles: toggles, ..Default::default() });
+        let none_m = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, highlight_supertiles: true, mirror: true, overlay: Some(&ov), orbits: Some(&orbits), toggles: toggles, marks: None, ..Default::default() });
         assert_eq!(none_m, legacy_m, "mirrored off-state must be byte-identical too");
     }
 
@@ -3291,30 +2913,8 @@ mod tests {
         let orbits = vertex_orbits(&tiles);
         let bbox = BBox::new(pt(0.0, 0.0), pt(3.0, 3.0));
         let marks = sample_marks();
-        let off = render_svg_with_walls_orbits_aperiodic_marks(
-            &tiles,
-            &bbox,
-            ColorMode::Pattern,
-            &ws,
-            false,
-            false,
-            Some(&ov),
-            Some(&orbits),
-            AperiodicToggles::default(),
-            None,
-        );
-        let on = render_svg_with_walls_orbits_aperiodic_marks(
-            &tiles,
-            &bbox,
-            ColorMode::Pattern,
-            &ws,
-            false,
-            false,
-            Some(&ov),
-            Some(&orbits),
-            AperiodicToggles::default(),
-            Some(&marks),
-        );
+        let off = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, highlight_supertiles: false, mirror: false, overlay: Some(&ov), orbits: Some(&orbits), toggles: AperiodicToggles::default(), marks: None, ..Default::default() });
+        let on = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, highlight_supertiles: false, mirror: false, overlay: Some(&ov), orbits: Some(&orbits), toggles: AperiodicToggles::default(), marks: Some(&marks), ..Default::default() });
 
         let opener = r#"<g data-tile-marks="true""#;
         assert_eq!(on.matches(opener).count(), 1, "exactly one marks group");
@@ -3349,18 +2949,7 @@ mod tests {
         let tiles = mixed_level_tiles();
         let bbox = BBox::new(pt(-1.0, -1.0), pt(3.0, 2.0)); // min side 3
         let marks = sample_marks();
-        let svg = render_svg_with_walls_orbits_aperiodic_marks(
-            &tiles,
-            &bbox,
-            ColorMode::Single,
-            &[],
-            false,
-            false,
-            None,
-            None,
-            AperiodicToggles::default(),
-            Some(&marks),
-        );
+        let svg = render_svg_with_options(&tiles, &bbox, ColorMode::Single, RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: AperiodicToggles::default(), marks: Some(&marks), ..Default::default() });
         // The degenerate mark is dropped: three paths, not four.
         assert_eq!(svg.matches(r#"<path data-mark="#).count(), 3, "degenerate mark dropped");
         assert_eq!(svg.matches(r#"data-mark="glyph""#).count(), 1, "one glyph");
@@ -3398,18 +2987,7 @@ mod tests {
         );
 
         // Mirror: the glyph reflects about cx = 1.0 (x → 2 − x), y untouched.
-        let mir = render_svg_with_walls_orbits_aperiodic_marks(
-            &tiles,
-            &bbox,
-            ColorMode::Single,
-            &[],
-            false,
-            true,
-            None,
-            None,
-            AperiodicToggles::default(),
-            Some(&marks),
-        );
+        let mir = render_svg_with_options(&tiles, &bbox, ColorMode::Single, RenderOptions { walls: &[], highlight_supertiles: false, mirror: true, overlay: None, orbits: None, toggles: AperiodicToggles::default(), marks: Some(&marks), ..Default::default() });
         assert!(
             mir.contains(r#"d="M1.0000 1.0000L0.5000 1.0000L1.0000 1.0000L1.0000 1.5000""#),
             "mirrored glyph path data: {mir}"
@@ -3447,9 +3025,9 @@ mod tests {
     }
 
     /// The off-state contract, composed with every other layer: with
-    /// `insets = None` (and with `Some(&[])`) the new entry is
-    /// byte-identical to [`render_svg_with_walls_orbits_aperiodic_marks`] —
-    /// walls, overlay, orbits, marks and non-default toggles all present —
+    /// `insets = None` (and with `Some(&[])`) the render is
+    /// byte-identical to the same [`RenderOptions`] with every other layer
+    /// present — walls, overlay, orbits, marks and non-default toggles —
     /// and carries no `data-prototile-insets` markup.
     #[test]
     fn insets_off_output_is_byte_identical_through_every_layer() {
@@ -3464,44 +3042,9 @@ mod tests {
             large_tile_outline: true,
         };
         let marks = sample_marks();
-        let legacy = render_svg_with_walls_orbits_aperiodic_marks(
-            &tiles,
-            &bbox,
-            ColorMode::Pattern,
-            &ws,
-            true,
-            false,
-            Some(&ov),
-            Some(&orbits),
-            toggles,
-            Some(&marks),
-        );
-        let none = render_svg_with_walls_orbits_aperiodic_marks_insets(
-            &tiles,
-            &bbox,
-            ColorMode::Pattern,
-            &ws,
-            true,
-            false,
-            Some(&ov),
-            Some(&orbits),
-            toggles,
-            Some(&marks),
-            None,
-        );
-        let empty = render_svg_with_walls_orbits_aperiodic_marks_insets(
-            &tiles,
-            &bbox,
-            ColorMode::Pattern,
-            &ws,
-            true,
-            false,
-            Some(&ov),
-            Some(&orbits),
-            toggles,
-            Some(&marks),
-            Some(&[]),
-        );
+        let legacy = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, highlight_supertiles: true, mirror: false, overlay: Some(&ov), orbits: Some(&orbits), toggles: toggles, marks: Some(&marks), ..Default::default() });
+        let none = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, highlight_supertiles: true, mirror: false, overlay: Some(&ov), orbits: Some(&orbits), toggles: toggles, marks: Some(&marks), insets: None, ..Default::default() });
+        let empty = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, highlight_supertiles: true, mirror: false, overlay: Some(&ov), orbits: Some(&orbits), toggles: toggles, marks: Some(&marks), insets: Some(&[]), ..Default::default() });
         assert_eq!(none, legacy, "None insets must be the C4 bytes");
         assert_eq!(empty, none, "Some(&[]) must be byte-identical to None");
         assert!(
@@ -3510,31 +3053,8 @@ mod tests {
         );
         // Mirror composes too: both entries mirror identically with no
         // insets.
-        let legacy_m = render_svg_with_walls_orbits_aperiodic_marks(
-            &tiles,
-            &bbox,
-            ColorMode::Pattern,
-            &ws,
-            true,
-            true,
-            Some(&ov),
-            Some(&orbits),
-            toggles,
-            Some(&marks),
-        );
-        let none_m = render_svg_with_walls_orbits_aperiodic_marks_insets(
-            &tiles,
-            &bbox,
-            ColorMode::Pattern,
-            &ws,
-            true,
-            true,
-            Some(&ov),
-            Some(&orbits),
-            toggles,
-            Some(&marks),
-            None,
-        );
+        let legacy_m = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, highlight_supertiles: true, mirror: true, overlay: Some(&ov), orbits: Some(&orbits), toggles: toggles, marks: Some(&marks), ..Default::default() });
+        let none_m = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, highlight_supertiles: true, mirror: true, overlay: Some(&ov), orbits: Some(&orbits), toggles: toggles, marks: Some(&marks), insets: None, ..Default::default() });
         assert_eq!(none_m, legacy_m, "mirrored off-state must be byte-identical too");
     }
 
@@ -3551,31 +3071,8 @@ mod tests {
         let bbox = BBox::new(pt(0.0, 0.0), pt(3.0, 3.0));
         let marks = sample_marks();
         let insets = sample_insets();
-        let off = render_svg_with_walls_orbits_aperiodic_marks(
-            &tiles,
-            &bbox,
-            ColorMode::Pattern,
-            &ws,
-            false,
-            false,
-            Some(&ov),
-            Some(&orbits),
-            AperiodicToggles::default(),
-            Some(&marks),
-        );
-        let on = render_svg_with_walls_orbits_aperiodic_marks_insets(
-            &tiles,
-            &bbox,
-            ColorMode::Pattern,
-            &ws,
-            false,
-            false,
-            Some(&ov),
-            Some(&orbits),
-            AperiodicToggles::default(),
-            Some(&marks),
-            Some(&insets),
-        );
+        let off = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, highlight_supertiles: false, mirror: false, overlay: Some(&ov), orbits: Some(&orbits), toggles: AperiodicToggles::default(), marks: Some(&marks), ..Default::default() });
+        let on = render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &ws, highlight_supertiles: false, mirror: false, overlay: Some(&ov), orbits: Some(&orbits), toggles: AperiodicToggles::default(), marks: Some(&marks), insets: Some(&insets), ..Default::default() });
 
         let opener = r#"<g data-prototile-insets="true""#;
         assert_eq!(on.matches(opener).count(), 1, "exactly one insets group");
@@ -3612,19 +3109,7 @@ mod tests {
         let bbox = BBox::new(pt(-1.0, -1.0), pt(3.0, 2.0)); // min side 3
         let insets = sample_insets();
         let (r, g, b) = rgb(PROTOTILE_INSET_ACCENT);
-        let svg = render_svg_with_walls_orbits_aperiodic_marks_insets(
-            &tiles,
-            &bbox,
-            ColorMode::Single,
-            &[],
-            false,
-            false,
-            None,
-            None,
-            AperiodicToggles::default(),
-            None,
-            Some(&insets),
-        );
+        let svg = render_svg_with_options(&tiles, &bbox, ColorMode::Single, RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: AperiodicToggles::default(), marks: None, insets: Some(&insets), ..Default::default() });
         // The degenerate inset is dropped: two paths, not three.
         assert_eq!(
             svg.matches(r#"<path data-parent="#).count(),
@@ -3662,19 +3147,7 @@ mod tests {
 
         // Mirror about cx = 1.0 (x → 2 − x): the two unit squares swap
         // images.
-        let mir = render_svg_with_walls_orbits_aperiodic_marks_insets(
-            &tiles,
-            &bbox,
-            ColorMode::Single,
-            &[],
-            false,
-            true,
-            None,
-            None,
-            AperiodicToggles::default(),
-            None,
-            Some(&insets),
-        );
+        let mir = render_svg_with_options(&tiles, &bbox, ColorMode::Single, RenderOptions { walls: &[], highlight_supertiles: false, mirror: true, overlay: None, orbits: None, toggles: AperiodicToggles::default(), marks: None, insets: Some(&insets), ..Default::default() });
         assert!(
             mir.contains(r#"d="M2.0000 0.0000L1.0000 0.0000L1.0000 1.0000L2.0000 1.0000Z""#),
             "mirrored inset 0: {mir}"
@@ -3910,20 +3383,7 @@ mod tests {
         let tiles = square_grid(3);
         let bbox = BBox::new(pt(0.0, 0.0), pt(3.0, 3.0)); // min side 3
         let render = |strap: bool| {
-            render_svg_with_walls_orbits_aperiodic_marks_insets_strap_lines(
-                &tiles,
-                &bbox,
-                ColorMode::Pattern,
-                &[],
-                false,
-                false,
-                None,
-                None,
-                AperiodicToggles::default(),
-                None,
-                None,
-                strap,
-            )
+            render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: AperiodicToggles::default(), marks: None, insets: None, strap_lines: strap, ..Default::default() })
         };
         let off = render(false);
         let on = render(true);
@@ -3934,19 +3394,7 @@ mod tests {
         // landed pins stand on).
         assert_eq!(
             off,
-            render_svg_with_walls_orbits_aperiodic_marks_insets(
-                &tiles,
-                &bbox,
-                ColorMode::Pattern,
-                &[],
-                false,
-                false,
-                None,
-                None,
-                AperiodicToggles::default(),
-                None,
-                None,
-            ),
+            render_svg_with_options(&tiles, &bbox, ColorMode::Pattern, RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: AperiodicToggles::default(), marks: None, insets: None, ..Default::default() }),
             "strap_lines = false must be byte-identical to the D4 entry"
         );
         // Floor regime: min side 0.1 → the base floors at 0.0010, and
@@ -3954,33 +3402,8 @@ mod tests {
         // 0.0003 (never below the ink's own floor).
         let tiny = vec![tile(&[(0.0, 0.0), (0.1, 0.0), (0.1, 0.1), (0.0, 0.1)])];
         let tbbox = BBox::new(pt(0.0, 0.0), pt(0.1, 0.1));
-        let tiny_off = render_svg_with_walls_orbits_aperiodic_marks_insets(
-            &tiny,
-            &tbbox,
-            ColorMode::Single,
-            &[],
-            false,
-            false,
-            None,
-            None,
-            AperiodicToggles::default(),
-            None,
-            None,
-        );
-        let tiny_on = render_svg_with_walls_orbits_aperiodic_marks_insets_strap_lines(
-            &tiny,
-            &tbbox,
-            ColorMode::Single,
-            &[],
-            false,
-            false,
-            None,
-            None,
-            AperiodicToggles::default(),
-            None,
-            None,
-            true,
-        );
+        let tiny_off = render_svg_with_options(&tiny, &tbbox, ColorMode::Single, RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: AperiodicToggles::default(), marks: None, insets: None, ..Default::default() });
+        let tiny_on = render_svg_with_options(&tiny, &tbbox, ColorMode::Single, RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: AperiodicToggles::default(), marks: None, insets: None, strap_lines: true, ..Default::default() });
         assert_eq!(first_stroke_width(&tiny_off), "0.0010");
         assert_eq!(first_stroke_width(&tiny_on), "0.0003");
         // The style leaves the fills alone: only the stroke thins.
@@ -4002,20 +3425,7 @@ mod tests {
             .collect();
         let bbox = BBox::new(pt(0.0, 0.0), pt(8.0, 1.0)); // min side 1
         let render = |mode: ColorMode, strap: bool| {
-            render_svg_with_walls_orbits_aperiodic_marks_insets_strap_lines(
-                &tiles,
-                &bbox,
-                mode,
-                &[],
-                false,
-                false,
-                None,
-                None,
-                AperiodicToggles::default(),
-                None,
-                None,
-                strap,
-            )
+            render_svg_with_options(&tiles, &bbox, mode, RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: AperiodicToggles::default(), marks: None, insets: None, strap_lines: strap, ..Default::default() })
         };
         let modes = [
             ColorMode::Single,
@@ -4076,5 +3486,811 @@ mod tests {
             assert_eq!(parts[0], parts[1], "Gray fill {f} must be gray");
             assert_eq!(parts[1], parts[2], "Gray fill {f} must be gray");
         }
+    }
+    // ──────────────────────────────────────────────────────────────────
+    // E2 parity oracle — the retired ladder, frozen at d768ed2.
+    //
+    // Verbatim copies of the twelve retired public entries (ten
+    // single-shape rungs + the dual pair) and the retired private
+    // `svg_body` wrapper, exactly as they stood at the base commit,
+    // modulo (a) cargo-fmt indentation and (b) the dropped `pub`
+    // keyword (these are test-internal oracles now). They depend only
+    // on the surviving shared helpers (`svg_scaffold`, `svg_close`,
+    // `svg_body_aperiodic`, `svg_walls`, the `append_*` emitters) plus
+    // the `svg_body` wrapper reproduced here. DO NOT "improve" them:
+    // their whole purpose is to be the pre-refactor reference the
+    // consolidated `render_svg_with_options` is pinned against below.
+    // ──────────────────────────────────────────────────────────────────
+    mod legacy_ladder {
+        use super::*;
+
+        /// Render tiles as an SVG string. The y-axis is flipped so that the SVG
+        /// matches the math orientation (y up).
+        pub(super) fn render_svg(tiles: &[Tile], bbox: &BBox, mode: ColorMode) -> String {
+            render_svg_with_walls(tiles, bbox, mode, &[])
+        }
+
+        /// Render tiles plus an optional strapwork wall overlay
+        /// ([`crate::strapwork::walls`]). With an empty `walls` slice the output
+        /// is byte-identical to [`render_svg`]. Non-highlighting entry point:
+        /// exactly [`render_svg_with_walls_highlight`] with
+        /// `highlight_supertiles = false`.
+        pub(super) fn render_svg_with_walls(
+            tiles: &[Tile],
+            bbox: &BBox,
+            mode: ColorMode,
+            walls: &[Wall],
+        ) -> String {
+            render_svg_with_walls_highlight(tiles, bbox, mode, walls, false)
+        }
+
+        /// Render tiles plus an optional strapwork wall overlay, with an
+        /// optional supertile highlight.
+        ///
+        /// [mirror = false]: the pre-C6 export byte-for-byte. Supertile
+        /// highlight (`highlight_supertiles = true`): the outline pass splits
+        /// into up to two groups by substitution depth — level-0 cells at the
+        /// base stroke, supertile members (`tile.level > 0`) at the heavy
+        /// stroke — so the heavier grout paints over shared edges. Empty
+        /// groups are skipped: a flat tiling emits exactly the legacy single
+        /// group. Walls are stroked last, on top of the grout.
+        ///
+        /// Exactly [`render_svg_with_walls_overlay`] with `mirror = false`
+        /// and `overlay = None`: byte-identical output at this entry point
+        /// (M205 contract).
+        pub(super) fn render_svg_with_walls_highlight(
+            tiles: &[Tile],
+            bbox: &BBox,
+            mode: ColorMode,
+            walls: &[Wall],
+            highlight_supertiles: bool,
+        ) -> String {
+            render_svg_with_walls_overlay(
+                tiles,
+                bbox,
+                mode,
+                walls,
+                highlight_supertiles,
+                false,
+                None,
+            )
+        }
+
+        /// Mirror-image export (C6): identical to
+        /// [`render_svg_with_walls_highlight`] except every emitted geometry —
+        /// tile polygon vertices and strapwork wall endpoints — is reflected
+        /// about the frame center (`x → 2·cx − x`, y unchanged) BEFORE path
+        /// stringification. The y-axis flip transform and all stroke/fill
+        /// rules are untouched: the on-state is a congruent copy of the
+        /// off-state with the pattern mirrored, never an SVG-level `transform`
+        /// attribute on the `<g>`.
+        ///
+        /// Registry-wide: the flag works for every tiling. The meaningful use
+        /// is chiral tilings (e.g. `snub-trihexagonal`, p6), whose reflected
+        /// pattern is the enantiomorph; achiral tilings render a visibly
+        /// different but geometrically congruent copy. The decoration render
+        /// ([`render_svg_decorated`]) is not covered — it replaces the tiling
+        /// render entirely (CLI: named conflict).
+        pub(super) fn render_svg_with_walls_highlight_mirrored(
+            tiles: &[Tile],
+            bbox: &BBox,
+            mode: ColorMode,
+            walls: &[Wall],
+            highlight_supertiles: bool,
+        ) -> String {
+            render_svg_with_walls_overlay(
+                tiles,
+                bbox,
+                mode,
+                walls,
+                highlight_supertiles,
+                true,
+                None,
+            )
+        }
+
+        /// Full single-tiling render entry (C5): tiles + strapwork walls +
+        /// optional supertile highlight + optional mirror (enantiomorph) +
+        /// optional certified-symmetry overlay. The two-pass body, the wall pass
+        /// and the scaffolding are the shared helpers ([`svg_body`], [`svg_walls`],
+        /// [`svg_scaffold`], [`svg_close`]) exactly as the C2 dual entry threads
+        /// them; the legacy entries above are precisely this with
+        /// `mirror = false` / `overlay = None`.
+        ///
+        /// [mirror = true]: every emitted coordinate is reflected about the frame
+        /// center first (see [`render_svg_with_walls_highlight_mirrored`]); the
+        /// overlay (when present) is appended after the mirrored walls.
+        ///
+        /// Symmetry overlay (`Some(overlay)`, C5): after the walls group, a
+        /// `<g data-symmetry-overlay="true">` block is appended — the unit-cell
+        /// parallelogram (closed gold path), the certified rotation centers (rose
+        /// circle + `fold` spokes, one group per site), the certified mirror
+        /// lines (solid green) and the certified glide axes (dashed cyan) — all
+        /// in world coordinates inside the y-flipped group, line glyphs clipped
+        /// to `bbox`. With `overlay = None` the output is byte-identical to the
+        /// M205 entries for every input.
+        pub(super) fn render_svg_with_walls_overlay(
+            tiles: &[Tile],
+            bbox: &BBox,
+            mode: ColorMode,
+            walls: &[Wall],
+            highlight_supertiles: bool,
+            mirror: bool,
+            overlay: Option<&SymmetryOverlay>,
+        ) -> String {
+            let mut s = svg_scaffold(bbox);
+            s.push_str(&svg_body(tiles, bbox, mode, highlight_supertiles, mirror));
+            s.push_str(&svg_walls(walls, bbox, mirror));
+            if let Some(ov) = overlay {
+                append_symmetry_overlay(&mut s, ov, bbox);
+            }
+            s.push_str(svg_close());
+            s
+        }
+
+        /// Full single-tiling render entry (C1, extending the C5 entry): tiles +
+        /// strapwork walls + optional supertile highlight + optional mirror +
+        /// optional certified-symmetry overlay + optional vertex-figure orbit
+        /// dots. Same shared-helper composition as
+        /// [`render_svg_with_walls_overlay`], plus the vertex-orbit group
+        /// appended after the symmetry overlay (or after the walls when the
+        /// overlay is absent) and before [`svg_close`].
+        ///
+        /// With `orbits = None` the output is byte-identical to
+        /// [`render_svg_with_walls_overlay`] for every input (the C5/M205
+        /// byte-identity contract); `Some(&[])` is the same no-op (an empty orbit
+        /// list emits no group).
+        pub(super) fn render_svg_with_walls_orbits(
+            tiles: &[Tile],
+            bbox: &BBox,
+            mode: ColorMode,
+            walls: &[Wall],
+            highlight_supertiles: bool,
+            mirror: bool,
+            overlay: Option<&SymmetryOverlay>,
+            orbits: Option<&[VertexOrbit]>,
+        ) -> String {
+            let mut s = svg_scaffold(bbox);
+            s.push_str(&svg_body(tiles, bbox, mode, highlight_supertiles, mirror));
+            s.push_str(&svg_walls(walls, bbox, mirror));
+            if let Some(ov) = overlay {
+                append_symmetry_overlay(&mut s, ov, bbox);
+            }
+            if let Some(os) = orbits {
+                append_vertex_orbits(&mut s, os, bbox, mirror);
+            }
+            s.push_str(svg_close());
+            s
+        }
+
+        /// Full single-tiling render entry (Landing B, extending the C1 entry):
+        /// everything [`render_svg_with_walls_orbits`] takes, plus
+        /// [`AperiodicToggles`]. Same helper composition, with the toggles threaded
+        /// into the body; the outline group lands inside the body (after the outline
+        /// passes), the wall/overlay/orbit groups after it in the same order as
+        /// before.
+        ///
+        /// `toggles == AperiodicToggles::default()` is byte-identical to
+        /// [`render_svg_with_walls_orbits`] for every input — the same off-state
+        /// contract the M205/C5/C1 entries hold, so every existing golden holds.
+        pub(super) fn render_svg_with_walls_orbits_aperiodic(
+            tiles: &[Tile],
+            bbox: &BBox,
+            mode: ColorMode,
+            walls: &[Wall],
+            highlight_supertiles: bool,
+            mirror: bool,
+            overlay: Option<&SymmetryOverlay>,
+            orbits: Option<&[VertexOrbit]>,
+            toggles: AperiodicToggles,
+        ) -> String {
+            render_svg_with_walls_orbits_aperiodic_marks(
+                tiles,
+                bbox,
+                mode,
+                walls,
+                highlight_supertiles,
+                mirror,
+                overlay,
+                orbits,
+                toggles,
+                None,
+            )
+        }
+
+        /// Full single-tiling render entry (C4, extending the Landing B entry):
+        /// everything [`render_svg_with_walls_orbits_aperiodic`] takes, plus the
+        /// optional per-tile identity-marks group ([`TileMark`]). The group is
+        /// appended after the walls and **before** the symmetry overlay and the
+        /// vertex-orbit dots, so the identity marks read as part of the tiling and
+        /// the geometric annotation layers stay on top of them.
+        ///
+        /// `marks == None` is byte-identical to [`render_svg_with_walls_orbits_aperiodic`]
+        /// for every input, and `Some(&[])` is the same no-op (an empty mark list
+        /// emits no group) — the off-state contract every entry in this file holds.
+        /// Delegates to the D4 entry with `insets = None`.
+        pub(super) fn render_svg_with_walls_orbits_aperiodic_marks(
+            tiles: &[Tile],
+            bbox: &BBox,
+            mode: ColorMode,
+            walls: &[Wall],
+            highlight_supertiles: bool,
+            mirror: bool,
+            overlay: Option<&SymmetryOverlay>,
+            orbits: Option<&[VertexOrbit]>,
+            toggles: AperiodicToggles,
+            marks: Option<&[TileMark]>,
+        ) -> String {
+            render_svg_with_walls_orbits_aperiodic_marks_insets(
+                tiles,
+                bbox,
+                mode,
+                walls,
+                highlight_supertiles,
+                mirror,
+                overlay,
+                orbits,
+                toggles,
+                marks,
+                None,
+            )
+        }
+
+        /// Full single-tiling render entry (D4, extending the C4 entry):
+        /// everything [`render_svg_with_walls_orbits_aperiodic_marks`] takes,
+        /// plus the optional prototile-inset group ([`InsetSpec`]) — the
+        /// substitution dissection of each shaped prototile, drawn inside its
+        /// parent cell. The group is appended after the tile-marks group and
+        /// **before** the symmetry overlay and the vertex-orbit dots, so the
+        /// insets read as part of the tiling and the geometric annotation layers
+        /// stay on top of them.
+        ///
+        /// `insets == None` is byte-identical to
+        /// [`render_svg_with_walls_orbits_aperiodic_marks`] for every input, and
+        /// `Some(&[])` is the same no-op (an empty inset list emits no group) —
+        /// the off-state contract every entry in this file holds.
+        ///
+        /// Delegates to [`render_svg_with_walls_orbits_aperiodic_marks_insets_strap_lines`]
+        /// with the strap-line style off — byte-identical by construction.
+        pub(super) fn render_svg_with_walls_orbits_aperiodic_marks_insets(
+            tiles: &[Tile],
+            bbox: &BBox,
+            mode: ColorMode,
+            walls: &[Wall],
+            highlight_supertiles: bool,
+            mirror: bool,
+            overlay: Option<&SymmetryOverlay>,
+            orbits: Option<&[VertexOrbit]>,
+            toggles: AperiodicToggles,
+            marks: Option<&[TileMark]>,
+            insets: Option<&[InsetSpec]>,
+        ) -> String {
+            render_svg_with_walls_orbits_aperiodic_marks_insets_strap_lines(
+                tiles,
+                bbox,
+                mode,
+                walls,
+                highlight_supertiles,
+                mirror,
+                overlay,
+                orbits,
+                toggles,
+                marks,
+                insets,
+                false,
+            )
+        }
+
+        /// Full single-tiling render entry (D4 + strap-line style), extending
+        /// [`render_svg_with_walls_orbits_aperiodic_marks_insets`]: everything
+        /// that entry takes, plus the `strap_lines` style switch (user ruling
+        /// 2026-12-04).
+        ///
+        /// `strap_lines = true` draws the face boundaries as THIN pen lines —
+        /// the base border stroke scaled by
+        /// [`crate::paint::STRAP_LINE_STROKE_FACTOR`], ink unchanged (`BORDER`) —
+        /// instead of the heavy grout border, with the fills exactly as in the
+        /// base render (the active color mode's own law, untouched). The
+        /// supertile-heavy and large-tile-outline accents derive from the base
+        /// stroke, so they thin proportionally with it.
+        ///
+        /// `strap_lines = false` is byte-identical to
+        /// [`render_svg_with_walls_orbits_aperiodic_marks_insets`] for every
+        /// input — the same off-state contract every entry in this file holds,
+        /// so every existing golden stays green.
+        #[allow(clippy::too_many_arguments)]
+        pub(super) fn render_svg_with_walls_orbits_aperiodic_marks_insets_strap_lines(
+            tiles: &[Tile],
+            bbox: &BBox,
+            mode: ColorMode,
+            walls: &[Wall],
+            highlight_supertiles: bool,
+            mirror: bool,
+            overlay: Option<&SymmetryOverlay>,
+            orbits: Option<&[VertexOrbit]>,
+            toggles: AperiodicToggles,
+            marks: Option<&[TileMark]>,
+            insets: Option<&[InsetSpec]>,
+            strap_lines: bool,
+        ) -> String {
+            let mut s = svg_scaffold(bbox);
+            s.push_str(&svg_body_aperiodic(
+                tiles,
+                bbox,
+                mode,
+                highlight_supertiles,
+                mirror,
+                toggles,
+                strap_lines,
+            ));
+            s.push_str(&svg_walls(walls, bbox, mirror));
+            if let Some(ms) = marks {
+                append_tile_marks(&mut s, ms, bbox, mirror);
+            }
+            if let Some(is) = insets {
+                append_prototile_insets(&mut s, is, bbox, mirror);
+            }
+            if let Some(ov) = overlay {
+                append_symmetry_overlay(&mut s, ov, bbox);
+            }
+            if let Some(os) = orbits {
+                append_vertex_orbits(&mut s, os, bbox, mirror);
+            }
+            s.push_str(svg_close());
+            s
+        }
+
+        /// Primal + dual in one frame (C2): two groups inside one `<svg>` —
+        /// `<g id="primal">` over the primal tiles, then `<g id="dual">` over the
+        /// dual tiles, so the dual (the card's subject) paints on top — sharing
+        /// the scaffolding (paper, y-flip transform, background rect). The
+        /// strapwork `walls` are the primal's walls and are emitted once, on top of
+        /// both groups: the dual group is a plain fill/outline group, never walls.
+        /// `highlight_supertiles` applies to both groups identically (both emitted
+        /// by [`svg_body`]); `mirror` reflects both groups about the frame center
+        /// identically. Both groups must be generated from the same params and
+        /// region (the caller's job) — the geometry is frame-aligned because the
+        /// dual shares the primal lattice and the similarity map.
+        pub(super) fn render_svg_dual_overlay(
+            primal: &[Tile],
+            dual: &[Tile],
+            bbox: &BBox,
+            mode: ColorMode,
+            walls: &[Wall],
+            highlight_supertiles: bool,
+            mirror: bool,
+        ) -> String {
+            render_svg_dual_overlay_aperiodic(
+                primal,
+                dual,
+                bbox,
+                mode,
+                walls,
+                highlight_supertiles,
+                mirror,
+                AperiodicToggles::default(),
+            )
+        }
+
+        /// [`render_svg_dual_overlay`] with the Landing B toggles
+        /// (`--highlight-reflected` / `--large-tile-outline` compose with
+        /// `--dual-overlay`). Both groups receive the toggles, exactly as
+        /// `highlight_supertiles` and `mirror` do; the toggles key on per-tile facts
+        /// the centroid dual does not carry, so on the dual group they are inert by
+        /// construction — dual cells are generated untagged (`FamilyTag::None`, so
+        /// the outline pass marks none) and unreflected (`reflected: false`, so no
+        /// fill is lightened). Default toggles are byte-identical to
+        /// [`render_svg_dual_overlay`].
+        pub(super) fn render_svg_dual_overlay_aperiodic(
+            primal: &[Tile],
+            dual: &[Tile],
+            bbox: &BBox,
+            mode: ColorMode,
+            walls: &[Wall],
+            highlight_supertiles: bool,
+            mirror: bool,
+            toggles: AperiodicToggles,
+        ) -> String {
+            let mut s = svg_scaffold(bbox);
+            s.push_str(r#"<g id="primal">"#);
+            s.push_str(&svg_body_aperiodic(
+                primal,
+                bbox,
+                mode,
+                highlight_supertiles,
+                mirror,
+                toggles,
+                false,
+            ));
+            s.push_str("</g>");
+            s.push_str(r#"<g id="dual">"#);
+            s.push_str(&svg_body_aperiodic(
+                dual,
+                bbox,
+                mode,
+                highlight_supertiles,
+                mirror,
+                toggles,
+                false,
+            ));
+            s.push_str("</g>");
+            s.push_str(&svg_walls(walls, bbox, mirror));
+            s.push_str(svg_close());
+            s
+        }
+
+        /// The two-pass body of one tiling render: every tile fill first, then
+        /// every tile outline (SVG paints each element's fill and stroke in
+        /// document order, so a single interleaved pass lets a later tile's fill
+        /// cover the earlier tile's stroke half — the discipline below).
+        ///
+        /// Drawing is two-pass: every tile fill is emitted first, then every tile
+        /// outline. SVG paints each element's fill and stroke in document order,
+        /// so a single interleaved pass lets a later tile's fill cover the
+        /// earlier tile's stroke half, making the visible border depend on draw
+        /// order (thin decorated bands — e.g. taylor-socolar's chord strips —
+        /// get eaten by later-drawn neighbours at shared corners). Emitting all
+        /// outlines after all fills makes the border symmetric and
+        /// order-independent.
+        ///
+        /// Supertile highlight (`highlight_supertiles = true`): the outline pass
+        /// splits into up to two groups in stroke-weight order — level-0 cells at
+        /// the base stroke, then supertile members (`tile.level > 0`) at
+        /// [`SUPERTILE_STROKE_FACTOR`]× base — so the heavier grout paints over
+        /// shared edges. Empty groups are skipped: a flat tiling (every tile
+        /// level 0) emits exactly the legacy single group, making the flag a
+        /// byte-for-byte no-op there, and with `highlight_supertiles = false`
+        /// the output is byte-identical to [`render_svg_with_walls`] for every
+        /// tiling.
+        ///
+        /// [mirror = true]: every emitted coordinate is reflected about the frame
+        /// center first (see [`render_svg_with_walls_highlight_mirrored`]).
+        pub(super) fn svg_body(
+            tiles: &[Tile],
+            bbox: &BBox,
+            mode: ColorMode,
+            highlight_supertiles: bool,
+            mirror: bool,
+        ) -> String {
+            svg_body_aperiodic(
+                tiles,
+                bbox,
+                mode,
+                highlight_supertiles,
+                mirror,
+                AperiodicToggles::default(),
+                false,
+            )
+        }
+    }
+
+    // ──────────────────────────────────────────────────────────────────
+    // E2 parity: the consolidated entry reproduces every retired rung
+    // byte-for-byte, on-state and off-state, over the fixture matrix
+    // (flat grid, mixed substitution levels, two-class orbits, the
+    // synthetic P4m overlay, sample marks/insets, shifted-grid dual).
+    // ──────────────────────────────────────────────────────────────────
+
+    #[test]
+    fn e2_parity_rungs_plain_through_overlay() {
+        use legacy_ladder::*;
+        let tiles = square_grid(4);
+        let bbox = BBox::new(pt(-2.0, -2.0), pt(6.0, 6.0));
+        let ws = walls(&tiles, 45.0);
+        assert!(!ws.is_empty(), "need a non-empty wall set");
+        let mode = ColorMode::Pattern;
+
+        // Rung 1: `render_svg` == consolidated default.
+        assert_eq!(
+            render_svg(&tiles, &bbox, mode),
+            render_svg_with_options(&tiles, &bbox, mode, RenderOptions::default())
+        );
+        // Rung 2: `render_svg_with_walls`.
+        assert_eq!(
+            render_svg_with_walls(&tiles, &bbox, mode, &ws),
+            render_svg_with_options(
+                &tiles,
+                &bbox,
+                mode,
+                RenderOptions {
+                    walls: &ws,
+                    ..Default::default()
+                }
+            )
+        );
+        // Rungs 3-4: highlight × {off, on} × {off, mirror}.
+        for hl in [false, true] {
+            assert_eq!(
+                render_svg_with_walls_highlight(&tiles, &bbox, mode, &ws, hl),
+                render_svg_with_options(
+                    &tiles,
+                    &bbox,
+                    mode,
+                    RenderOptions {
+                        walls: &ws,
+                        highlight_supertiles: hl,
+                        ..Default::default()
+                    }
+                )
+            );
+            assert_eq!(
+                render_svg_with_walls_highlight_mirrored(&tiles, &bbox, mode, &ws, hl),
+                render_svg_with_options(
+                    &tiles,
+                    &bbox,
+                    mode,
+                    RenderOptions {
+                        walls: &ws,
+                        highlight_supertiles: hl,
+                        mirror: true,
+                        ..Default::default()
+                    }
+                )
+            );
+        }
+        // Rung 5: overlay {None, Some} × mirror {off, on}.
+        let ov = synth_overlay();
+        for mirror in [false, true] {
+            assert_eq!(
+                render_svg_with_walls_overlay(&tiles, &bbox, mode, &ws, true, mirror, None),
+                render_svg_with_options(
+                    &tiles,
+                    &bbox,
+                    mode,
+                    RenderOptions {
+                        walls: &ws,
+                        highlight_supertiles: true,
+                        mirror,
+                        ..Default::default()
+                    }
+                )
+            );
+            assert_eq!(
+                render_svg_with_walls_overlay(&tiles, &bbox, mode, &ws, true, mirror, Some(&ov)),
+                render_svg_with_options(
+                    &tiles,
+                    &bbox,
+                    mode,
+                    RenderOptions {
+                        walls: &ws,
+                        highlight_supertiles: true,
+                        mirror,
+                        overlay: Some(&ov),
+                        ..Default::default()
+                    }
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn e2_parity_rungs_orbits_through_strap_lines() {
+        use legacy_ladder::*;
+        // Two-class tiling: `vertex_orbits` yields two non-empty classes,
+        // so the orbit layer is exercised on-state.
+        let tiles = two_class_tiles();
+        let bbox = BBox::new(pt(0.0, 0.0), pt(3.0, 3.0));
+        let ws = walls(&tiles, 45.0);
+        assert!(!ws.is_empty(), "need a non-empty wall set");
+        let orbits = vertex_orbits(&tiles);
+        assert_eq!(orbits.len(), 2, "the synthetic tiling has two classes");
+        let ov = synth_overlay();
+        let toggles = AperiodicToggles {
+            highlight_reflected: true,
+            large_tile_outline: true,
+        };
+        let marks = sample_marks();
+        let insets = sample_insets();
+        let mode = ColorMode::Pattern;
+
+        for mirror in [false, true] {
+            // Rung 6: orbits (overlay None).
+            let o = RenderOptions {
+                walls: &ws,
+                highlight_supertiles: true,
+                mirror,
+                ..Default::default()
+            };
+            assert_eq!(
+                render_svg_with_walls_orbits(&tiles, &bbox, mode, &ws, true, mirror, None, None),
+                render_svg_with_options(&tiles, &bbox, mode, o)
+            );
+            let o = RenderOptions {
+                orbits: Some(&orbits),
+                ..o
+            };
+            assert_eq!(
+                render_svg_with_walls_orbits(
+                    &tiles,
+                    &bbox,
+                    mode,
+                    &ws,
+                    true,
+                    mirror,
+                    None,
+                    Some(&orbits)
+                ),
+                render_svg_with_options(&tiles, &bbox, mode, o)
+            );
+            // Rung 7: Landing B toggles.
+            let o = RenderOptions { toggles, ..o };
+            assert_eq!(
+                render_svg_with_walls_orbits_aperiodic(
+                    &tiles,
+                    &bbox,
+                    mode,
+                    &ws,
+                    true,
+                    mirror,
+                    None,
+                    Some(&orbits),
+                    toggles
+                ),
+                render_svg_with_options(&tiles, &bbox, mode, o)
+            );
+            // Rung 8: marks.
+            let o = RenderOptions {
+                marks: Some(&marks),
+                ..o
+            };
+            assert_eq!(
+                render_svg_with_walls_orbits_aperiodic_marks(
+                    &tiles,
+                    &bbox,
+                    mode,
+                    &ws,
+                    true,
+                    mirror,
+                    None,
+                    Some(&orbits),
+                    toggles,
+                    Some(&marks)
+                ),
+                render_svg_with_options(&tiles, &bbox, mode, o)
+            );
+            // Rung 9: insets.
+            let o = RenderOptions {
+                insets: Some(&insets),
+                ..o
+            };
+            assert_eq!(
+                render_svg_with_walls_orbits_aperiodic_marks_insets(
+                    &tiles,
+                    &bbox,
+                    mode,
+                    &ws,
+                    true,
+                    mirror,
+                    None,
+                    Some(&orbits),
+                    toggles,
+                    Some(&marks),
+                    Some(&insets)
+                ),
+                render_svg_with_options(&tiles, &bbox, mode, o)
+            );
+            // Rung 10: strap lines, with the full annotation stack on.
+            assert_eq!(
+                render_svg_with_walls_orbits_aperiodic_marks_insets_strap_lines(
+                    &tiles,
+                    &bbox,
+                    mode,
+                    &ws,
+                    true,
+                    mirror,
+                    Some(&ov),
+                    Some(&orbits),
+                    toggles,
+                    Some(&marks),
+                    Some(&insets),
+                    true
+                ),
+                render_svg_with_options(
+                    &tiles,
+                    &bbox,
+                    mode,
+                    RenderOptions {
+                        walls: &ws,
+                        highlight_supertiles: true,
+                        mirror,
+                        overlay: Some(&ov),
+                        orbits: Some(&orbits),
+                        toggles,
+                        marks: Some(&marks),
+                        insets: Some(&insets),
+                        strap_lines: true,
+                        ..Default::default()
+                    }
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn e2_parity_dual_rungs_and_inert_annotations() {
+        use legacy_ladder::*;
+        let primal = square_grid(2);
+        let dual = vec![
+            tile(&[(0.5, 0.5), (2.0, 0.5), (2.0, 2.0), (0.5, 2.0)]),
+            tile(&[(2.0, 2.0), (3.5, 2.0), (3.5, 3.5), (2.0, 3.5)]),
+        ];
+        let ws = walls(&primal, 45.0);
+        assert!(!ws.is_empty(), "need a non-empty wall set");
+        let bbox = BBox::new(pt(-0.5, -0.5), pt(3.5, 3.5));
+        let mode = ColorMode::Pattern;
+        let toggles = AperiodicToggles {
+            highlight_reflected: true,
+            large_tile_outline: true,
+        };
+
+        // Rung 11: dual overlay (no toggles).
+        assert_eq!(
+            render_svg_dual_overlay(&primal, &dual, &bbox, mode, &ws, false, false),
+            render_svg_with_options(
+                &primal,
+                &bbox,
+                mode,
+                RenderOptions {
+                    walls: &ws,
+                    dual: Some(&dual),
+                    ..Default::default()
+                }
+            )
+        );
+        // Rung 12: dual overlay aperiodic (toggles + highlight + mirror).
+        assert_eq!(
+            render_svg_dual_overlay_aperiodic(
+                &primal, &dual, &bbox, mode, &ws, true, true, toggles
+            ),
+            render_svg_with_options(
+                &primal,
+                &bbox,
+                mode,
+                RenderOptions {
+                    walls: &ws,
+                    highlight_supertiles: true,
+                    mirror: true,
+                    toggles,
+                    dual: Some(&dual),
+                    ..Default::default()
+                }
+            )
+        );
+        // The annotation fields are inert in the dual shape — the retired
+        // dual entries took no such parameters, and the consolidated shape
+        // must emit exactly what they emitted.
+        let ov = synth_overlay();
+        let orbits = vertex_orbits(&primal);
+        let marks = sample_marks();
+        let insets = sample_insets();
+        let annotated = render_svg_with_options(
+            &primal,
+            &bbox,
+            mode,
+            RenderOptions {
+                walls: &ws,
+                overlay: Some(&ov),
+                orbits: Some(&orbits),
+                marks: Some(&marks),
+                insets: Some(&insets),
+                strap_lines: true,
+                dual: Some(&dual),
+                ..Default::default()
+            },
+        );
+        let plain_dual = render_svg_with_options(
+            &primal,
+            &bbox,
+            mode,
+            RenderOptions {
+                walls: &ws,
+                dual: Some(&dual),
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            annotated, plain_dual,
+            "dual shape ignores annotation fields"
+        );
     }
 }

@@ -63,29 +63,17 @@ fn outline_svg(theta_e: f64) -> String {
 }
 
 /// CLI-mirrored FLAG-FREE render: the exact entry the `export` command
-/// reaches with no `--strapwork`/`--decoration` (`main.rs` walls arm is
-/// `Vec::new()`, plain `render_svg_with_walls_orbits_aperiodic_marks_
-/// insets`), on the CLI's world-20 square window for 480×480.
+/// reaches with no `--strapwork`/`--decoration` (`main.rs` builds a
+/// default `RenderOptions` — every annotation field off), on the CLI's
+/// world-20 square window for 480×480.
 fn plain_svg(theta_e: f64) -> String {
-    use tess_core::svg::{render_svg_with_walls_orbits_aperiodic_marks_insets, AperiodicToggles};
+    use tess_core::svg::{render_svg_with_options, RenderOptions};
     let t = uniform_field(theta_e);
     let params = ParamSet::default_for(t.params());
     let r = BBox::new(Vec2::new(-10.0, -10.0), Vec2::new(10.0, 10.0));
     let res = t.generate(&params, &Query { region: r });
     assert!(res.message.is_none(), "baseline refused: {:?}", res.message);
-    render_svg_with_walls_orbits_aperiodic_marks_insets(
-        &res.tiles,
-        &r,
-        ColorMode::Pattern,
-        &[],
-        false,
-        false,
-        None,
-        None,
-        AperiodicToggles::default(),
-        None,
-        None,
-    )
+    render_svg_with_options(&res.tiles, &r, ColorMode::Pattern, RenderOptions::default())
 }
 
 fn main() {
