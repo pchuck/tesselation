@@ -6,7 +6,7 @@
 
 CARGO ?= cargo
 # Fleet builds: the compile-heavy targets below (build, check, check-no-features,
-# clippy, test, test-family, test-one) take a slot via
+# clippy, test, test-family, test-one, perf-guard, perf-table) take a slot via
 # scripts/build_slot.sh — one of BUILD_SLOTS flock slots, sccache enabled
 # (CARGO_INCREMENTAL=0). See AGENTS.md "Build admission control". Run/
 # interactive targets (gui, tui, list, export) stay unwrapped.
@@ -24,7 +24,8 @@ OUT    ?= tessellix.svg
 
 .DEFAULT_GOAL := help
 .PHONY: help build release check check-no-features clippy fmt fmt-check \
-        test fast-gate test-family test-one gui tui list export clean
+        test fast-gate test-family test-one perf-guard perf-table \
+        gui tui list export clean
 
 help: ## list available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -65,6 +66,15 @@ test-family: ## per-family integration suite (FAST_FAMILY=<kit name>)
 test-one: ## run tests matching a name: make test-one T=square_covers_region
 	@test -n "$(T)" || { echo "usage: make test-one T=<test name>"; exit 1; }
 	$(SLOT_BUILD) test --workspace $(T)
+
+# T-5 perf lane (M333/M336). Deliberately NOT part of fast-gate: the islamic
+# register() alone is ~2 min CPU and latency numbers are contention-sensitive
+# (PERFAUDIT.md §A.4). Run before landing perf-sensitive changes.
+perf-guard: ## per-family warm-generate latency budget (on-demand slow lane)
+	$(SLOT_BUILD) test -p tess-tilings --test perf_guard
+
+perf-table: ## print the T-5 latency table (ignored measurement companion)
+	$(SLOT_BUILD) test -p tess-tilings --test perf_guard -- --ignored --nocapture
 
 gui: ## desktop GUI (egui window) — needs a display
 	$(CARGO) run -p tess-gui
