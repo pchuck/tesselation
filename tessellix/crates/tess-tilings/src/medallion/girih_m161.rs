@@ -450,6 +450,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "islamic")]
     fn hull_fits_a_landed_patch_decagon() {
         // Landed cross-check: the emitted `girih-decagon-patch` decagon
         // tiles are regular decagons; the record hull is congruent to

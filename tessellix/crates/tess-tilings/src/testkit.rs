@@ -6,6 +6,7 @@
 //! check. They are collected here once so the copies cannot drift.
 //!
 //! `#[cfg(test)]`-only: nothing in the public API depends on these.
+#![allow(dead_code)] // feature-subset builds compile the consuming tests out (T-9).
 
 use std::collections::HashSet;
 

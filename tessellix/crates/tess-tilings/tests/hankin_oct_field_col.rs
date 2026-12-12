@@ -52,6 +52,9 @@
 //! - **(h) Distinctness** vs the checkerboard sibling `ah-oct-50-70`,
 //!   vs each other, and vs `hankin-4-8-8-rosette` — 480×480 raster
 //!   per-pixel channel diff; measured 0.85–0.94, floor 0.5.
+// T-9 feature gate: the kit consumes the islamic family (hankin
+// substrate modules + islamic-gated imports/cards) — islamic-only.
+#![cfg(feature = "islamic")]
 
 use tess_core::geometry::{BBox, Vec2};
 use tess_core::params::{ParamKind, ParamSet, ParamValue};

@@ -31,6 +31,12 @@
 //! from the fused map's contact angle — the selection rule is phase 2.
 //! Zero engine change: the secondary rides the same `extra` slice
 //! through the same `walls_layered` call as the primary record chords.
+// T-9 feature gate: consumes `medallion::weave` (islamic-gated at
+// compile time) and generates the honeycomb card (islamic) plus the
+// square/hexagon/truncated-* (uniform) and penrose/ammann-beenker
+// (quasiperiodic) named-refusal cards at runtime — the honest union
+// of the families it consumes.
+#![cfg(all(feature = "islamic", feature = "quasiperiodic", feature = "uniform"))]
 
 use std::collections::BTreeMap;
 

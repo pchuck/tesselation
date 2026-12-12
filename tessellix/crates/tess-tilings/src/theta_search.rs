@@ -312,6 +312,8 @@ pub const BALANCE_WEIGHT: f64 = 100.0;
 const PLAN_BAND_W: f64 = 0.1;
 
 /// Partition area-identity tolerance for the cell axes.
+// T-9: consumed only by the islamic-gated cell axes below.
+#[cfg(feature = "islamic")]
 const AREA_IDENTITY_TOL: f64 = 1e-6;
 
 /// Golden-section shrink factor (√5−1)/2 (the v2 refinement sweep).
@@ -675,6 +677,8 @@ pub struct TwoPointRow {
 /// The class-0 edge length of a two-point substrate (the δ fraction's
 /// unit; both landed two-point substrates have one class with unit
 /// edges — asserted by the caller's engine round-trip).
+// T-9: all callers (two-point/motif axes) are islamic-gated.
+#[cfg(feature = "islamic")]
 fn class0_edge_len(tiles: &[&[Vec2]]) -> f64 {
     (tiles[0][1] - tiles[0][0]).length()
 }
@@ -862,6 +866,8 @@ pub struct MotifThetaRow {
 
 /// Every per-class offset tuple over [`MOTIF_OFFSET_GRID`] for k classes,
 /// class-0 outermost (deterministic odometer order).
+// T-9: sole caller `motif_grid` is islamic-gated.
+#[cfg(feature = "islamic")]
 fn offset_tuples(k: usize) -> Vec<Vec<f64>> {
     let mut out: Vec<Vec<f64>> = vec![Vec::new()];
     for _ in 0..k {
@@ -1274,6 +1280,9 @@ pub fn motif_offset_cells(
 impl SearchOutcome {
     /// Rows that never competed, across all axes.
     pub fn refused_count(&self) -> usize {
+        // `mut` is unneeded only in builds without the islamic feature
+        // (the two-point/motif rows do not exist there).
+        #[allow(unused_mut)]
         let mut n = self.contact_rows.iter().filter(|r| r.score.is_none()).count();
         #[cfg(feature = "islamic")]
         {

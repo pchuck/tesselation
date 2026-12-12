@@ -16,6 +16,11 @@
 //! angles, and this test pins the honest truth: wall/exit/corner/bad
 //! counts, the outline style passing, and the interlace styles failing
 //! NAMED at δ ∈ {30, 60}. See the design doc implementation record.
+// T-9 feature gate: consumes `medallion::weave` (islamic-gated at
+// compile time) and generates the dodecagon-hexagram-honeycomb card
+// (islamic) plus the square/hexagon/truncated-* off-state cards
+// (uniform) at runtime — the honest union of the families it consumes.
+#![cfg(all(feature = "islamic", feature = "uniform"))]
 
 use std::collections::BTreeMap;
 

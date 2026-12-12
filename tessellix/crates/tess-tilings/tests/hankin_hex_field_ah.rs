@@ -29,6 +29,9 @@
 //! `families/islamic/hankin_3_6_3_6.rs` but exists nowhere as executable
 //! code in-tree (doc-only, verified 2026-12-02) — it is rebuilt here
 //! from that spec, adapted to class-tagged faces.
+// T-9 feature gate: the kit consumes the islamic family (hankin
+// substrate modules + islamic-gated imports/cards) — islamic-only.
+#![cfg(feature = "islamic")]
 
 use std::collections::HashMap;
 

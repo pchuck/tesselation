@@ -10,6 +10,9 @@
 //! - `App::new` seeds from `registry.first()` (single-tiling registry);
 //! - `reset_view` re-seeds from the current tiling;
 //! - `select_id` never touches the viewport (user pan/zoom preserved).
+// T-9 feature gate: imports quasiperiodic carrier types
+// (golden_rhomboid, wis_12_fold) — quasiperiodic-only.
+#![cfg(feature = "quasiperiodic")]
 use tess_core::geometry::Vec2;
 use tess_core::{App, Registry};
 use tess_tilings::families::quasiperiodic::golden_rhomboid::GoldenRhomboidTiling;

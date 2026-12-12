@@ -121,6 +121,9 @@
 //!   never a partial render, never a panic) and refusal-sentinel caching.
 //!
 //! The kit writes no files and touches no code — it only verifies.
+// T-9 feature gate: the kit consumes the islamic family (hankin
+// substrate modules + islamic-gated imports/cards) — islamic-only.
+#![cfg(feature = "islamic")]
 
 
 use tess_core::geometry::{BBox, Vec2};

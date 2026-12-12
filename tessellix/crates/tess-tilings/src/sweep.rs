@@ -641,6 +641,8 @@ fn documented_score(f: &SweepFeatures) -> f64 {
 /// θ-axis score: infeasible rows never compete (score None, rank 0);
 /// incomplete partitions compete with a 1e6 penalty behind complete rows;
 /// complete rows rank by the sliver metric.
+// T-9: the θ axis is islamic-only (sole caller `theta_row` below).
+#[cfg(feature = "islamic")]
 fn documented_theta_score(complete: bool, min_face_area: f64) -> f64 {
     let integrity = if complete { 0.0 } else { 1e6 };
     let sliver = 1.0 / (min_face_area + 1e-9);
@@ -1566,6 +1568,9 @@ mod tests {
     // ------------------------------------------------------------------
 
     /// Undirected segment key on the strapwork engine's 1e-6 endpoint grid.
+    // T-9: consumed only by the feature-gated 4.8.8-host tests below;
+    // unused in partial-feature builds that gate those tests off.
+    #[allow(dead_code)]
     fn seg_key_1e6(a: Vec2, b: Vec2) -> ([i64; 2], [i64; 2]) {
         fn q(p: Vec2) -> [i64; 2] {
             [(p.x * 1e6).round() as i64, (p.y * 1e6).round() as i64]
@@ -1582,6 +1587,7 @@ mod tests {
     /// reduced into `[0,a)²` (with a 1e-9 nudge so midpoints lying exactly
     /// on a cell-boundary line canonicalise consistently), then rounded on
     /// the 1e-6 grid.
+    #[allow(dead_code)] // T-9: see seg_key_1e6 above.
     fn lattice_seg_key(a_pt: Vec2, b_pt: Vec2, lat: f64) -> ([i64; 2], [i64; 2]) {
         let m = (a_pt + b_pt) * 0.5;
         let i = ((m.x + 1e-9) / lat).floor();
@@ -1591,6 +1597,7 @@ mod tests {
     }
 
     /// `|area|` of a polygon by the shoelace formula.
+    #[allow(dead_code)] // T-9: see seg_key_1e6 above.
     fn poly_area(pts: &[Vec2]) -> f64 {
         let mut s = 0.0;
         for i in 0..pts.len() {
@@ -1599,7 +1606,9 @@ mod tests {
         (s * 0.5).abs()
     }
 
-    #[cfg(feature = "uniform")]
+    // T-9 feature gate: the host substrate is the islamic hankin 4.8.8
+    // table (islamic-gated import above); the registered card is uniform.
+    #[cfg(all(feature = "uniform", feature = "islamic"))]
     #[test]
     fn canonical_4_8_8_host_is_the_registered_truncated_square() {
         // The hankin-4-8-8 substrate cell IS the registered

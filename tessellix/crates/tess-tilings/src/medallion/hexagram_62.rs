@@ -373,6 +373,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "islamic")]
     fn record_matches_landed_hexagram_star_tile() {
         use crate::families::islamic::hexagram::HexagramTiling;
         use tess_core::{BBox, ParamSet, Query, Tiling, Vec2};

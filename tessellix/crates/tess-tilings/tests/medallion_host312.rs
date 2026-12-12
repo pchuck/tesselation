@@ -20,6 +20,10 @@
 //! naming M158: the interstitial absorption does not continue through
 //! a host that is not itself wearing its record), `outline` passes,
 //! and `fill` fails unnamed. See the design doc implementation record.
+// T-9 feature gate: consumes `medallion::{host312, wis_m158, ...}`,
+// which are quasiperiodic-gated at compile time; the test is pure
+// record geometry (no registry lookups), so that is the full union.
+#![cfg(feature = "quasiperiodic")]
 
 use std::collections::BTreeMap;
 

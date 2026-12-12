@@ -92,9 +92,34 @@ mod tests {
     use tess_core::symmetry::{LatticeKind, WallpaperGroup};
     use tess_core::tiling::{Query, Tiling};
 
+    /// T-2.1: the process-shared test registry. Building the full
+    /// registry in debug is expensive (review T-2: the two
+    /// registry-wide guards each exceeded 60 s rebuilding it,
+    /// concurrently contending); every in-crate guard that only
+    /// *reads* the registry now shares one instance built on first
+    /// use. `Registry` is `Sync` (its tiles are `Send + Sync` — the
+    /// `Tiling` supertrait bound at tess-core `tiling.rs`), so it can
+    /// live in a static; the stale "not `Sync`" note in
+    /// `interstitial_secondary_battery::card` is corrected there.
+    /// Production `registry()` semantics are untouched — this is
+    /// test-only plumbing.
+    static TEST_REGISTRY: std::sync::OnceLock<tess_core::Registry> =
+        std::sync::OnceLock::new();
+
+    pub(crate) fn test_registry() -> &'static tess_core::Registry {
+        TEST_REGISTRY.get_or_init(crate::registry)
+    }
+
+    // T-9: the check_* helpers + Rng below are consumed by the family test
+    // modules, which are feature-gated — in partial builds with no family
+    // feature enabled they have no consumers. The allow keeps subset
+    // builds warning-free (same convention as `families::classify_into`'s
+    // unused-`id` allow); under default features every helper is used.
     /// Deterministic xorshift64 rng, shared by the test modules in this
     /// crate (`crate::tests::Rng`).
+    #[allow(dead_code)]
     pub(crate) struct Rng(pub(crate) u64);
+    #[allow(dead_code)]
     impl Rng {
         pub(crate) fn new(seed: u64) -> Self {
             Self(seed)
@@ -122,6 +147,7 @@ mod tests {
     /// patch, do not enlarge it. A region dense enough to make one battery
     /// take minutes fails with a bare "gap at …" and no hint why — the
     /// classic geometry-test trap this note exists to prevent.
+    #[allow(dead_code)] // T-9: see the group comment above.
     pub fn check_coverage(t: &dyn Tiling, name: &str, params: &ParamSet, region: BBox) {
         let r = t.generate(params, &Query { region });
         assert!(
@@ -174,6 +200,7 @@ mod tests {
 
     /// Verify generation is deterministic (geometry, prototile class, and
     /// pattern seed must all be identical).
+    #[allow(dead_code)] // T-9: see the group comment above.
     pub fn check_deterministic(t: &dyn Tiling, name: &str, params: &ParamSet, region: BBox) {
         let q = Query { region };
         let a = t.generate(params, &q);
@@ -187,6 +214,7 @@ mod tests {
     }
 
     /// The standard `covers_region` check at default parameters.
+    #[allow(dead_code)] // T-9: see the group comment above.
     pub(crate) fn check_covers(t: &dyn Tiling, name: &str, region: BBox) {
         let p = ParamSet::default_for(t.params());
         check_coverage(t, name, &p, region);
@@ -194,6 +222,7 @@ mod tests {
 
     /// The standard `rotated_scaled` check (coverage must survive a
     /// non-axis-aligned scale + rotation).
+    #[allow(dead_code)] // T-9: see the group comment above.
     pub(crate) fn check_rotated(
         t: &dyn Tiling,
         name: &str,
@@ -208,6 +237,7 @@ mod tests {
     }
 
     /// The standard `deterministic` check at default parameters.
+    #[allow(dead_code)] // T-9: see the group comment above.
     pub(crate) fn check_det(t: &dyn Tiling, name: &str, region: BBox) {
         let p = ParamSet::default_for(t.params());
         check_deterministic(t, name, &p, region);
@@ -224,7 +254,7 @@ mod tests {
     /// below fail the suite if the docs are not updated).
     #[test]
     fn registry_groups_are_complete_and_canonically_ordered() {
-        let r = super::registry();
+        let r = test_registry();
         let tabs = tess_core::browse_tabs(&r);
 
         // Exactly one tab per category, in canonical ALL order.
@@ -1312,6 +1342,9 @@ mod tests {
     /// Shared by the doc-sync guards below (cfg'd per family feature).
     fn family_cases()
     -> Vec<(&'static str, fn(tess_core::Registry) -> tess_core::Registry)> {
+        // `mut` is unneeded only in builds with no family features
+        // (every push below is cfg'd per family).
+        #[allow(unused_mut)]
         let mut cases: Vec<(&'static str, fn(tess_core::Registry) -> tess_core::Registry)> =
             Vec::new();
         #[cfg(feature = "uniform")]
@@ -1372,7 +1405,7 @@ mod tests {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../README.md"),
         )
         .expect("README.md readable from crates/tess-tilings");
-        let r = super::registry();
+        let r = test_registry();
         let tabs = tess_core::browse_tabs(&r);
         let memberships: usize = tabs.iter().map(|t| t.cards.len()).sum();
 
@@ -1594,7 +1627,7 @@ mod tests {
 
         // ---- live values ----------------------------------------------
 
-        let r = super::registry();
+        let r = test_registry();
         let tabs = tess_core::browse_tabs(&r);
         let memberships: usize = tabs.iter().map(|t| t.cards.len()).sum();
         let tab_count = tess_core::TilingCategory::ALL.len();
@@ -2085,7 +2118,7 @@ mod tests {
     fn tiling_docs_match_registry() {
         let docs_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../docs/tilings");
-        let r = super::registry();
+        let r = test_registry();
         for t in r.iter() {
             let path = docs_dir.join(format!("{}.md", t.id()));
             let doc = std::fs::read_to_string(&path)
@@ -2149,7 +2182,7 @@ mod tests {
     fn tiling_docs_metadata_tokens_match_registry() {
         let docs_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../docs/tilings");
-        let r = super::registry();
+        let r = test_registry();
         assert_eq!(
             r.len(),
             285,
@@ -2833,7 +2866,7 @@ mod tests {
             LatticeKind::Oblique
         }
 
-        for t in super::registry().iter() {
+        for t in test_registry().iter() {
             let Some(meta) = t.declared_symmetry() else {
                 continue; // aperiodic / quasiperiodic / parameterized
             };
@@ -2873,7 +2906,7 @@ mod tests {
     fn all_tiles_triangulate() {
         let v2 = |x: f64, y: f64| Vec2::new(x, y);
         let region = BBox::new(v2(-8.0, -6.0), v2(8.0, 6.0));
-        for t in super::registry().iter() {
+        for t in test_registry().iter() {
             let mut p = ParamSet::default_for(t.params());
             p.set(crate::lattice::SCALE_ID, ParamValue::Float(1.0));
             let r = t.generate(&p, &Query { region });
@@ -2937,7 +2970,7 @@ mod tests {
         // it shows only under --nocapture).
         let mut total_tiles = 0usize;
         let mut tilings_checked = 0usize;
-        for t in super::registry().iter() {
+        for t in test_registry().iter() {
             let p = ParamSet::default_for(t.params());
             let r = t.generate(&p, &Query { region });
             assert!(
@@ -3510,21 +3543,24 @@ mod lattice_culling_tests {
 
     #[test]
     fn lattice_culling_matches_brute_force() {
-    let mut lattices: Vec<(&str, LatticeTiling)> = Vec::new();
-    #[cfg(feature = "uniform")]
-    lattices.extend(crate::families::uniform::lattice_tilings());
-    #[cfg(feature = "arrangements")]
-    lattices.extend(crate::families::arrangements::lattice_tilings());
-    #[cfg(feature = "pentagons")]
-    lattices.extend(crate::families::pentagons::lattice_tilings());
-    #[cfg(feature = "laves")]
-    lattices.extend(crate::families::laves::lattice_tilings());
-    #[cfg(feature = "kuniform")]
-    lattices.extend(crate::families::kuniform::lattice_tilings());
-    #[cfg(feature = "pavers")]
-    lattices.extend(crate::families::pavers::lattice_tilings());
-    #[cfg(feature = "islamic")]
-    lattices.extend(crate::families::islamic::lattice_tilings());
+        // `mut` is unneeded only in builds with no lattice-carrying
+        // family features (every extend below is cfg'd per family).
+        #[allow(unused_mut)]
+        let mut lattices: Vec<(&str, LatticeTiling)> = Vec::new();
+        #[cfg(feature = "uniform")]
+        lattices.extend(crate::families::uniform::lattice_tilings());
+        #[cfg(feature = "arrangements")]
+        lattices.extend(crate::families::arrangements::lattice_tilings());
+        #[cfg(feature = "pentagons")]
+        lattices.extend(crate::families::pentagons::lattice_tilings());
+        #[cfg(feature = "laves")]
+        lattices.extend(crate::families::laves::lattice_tilings());
+        #[cfg(feature = "kuniform")]
+        lattices.extend(crate::families::kuniform::lattice_tilings());
+        #[cfg(feature = "pavers")]
+        lattices.extend(crate::families::pavers::lattice_tilings());
+        #[cfg(feature = "islamic")]
+        lattices.extend(crate::families::islamic::lattice_tilings());
         for (name, lt) in &lattices {
             let specs = lt.params();
             // Default parameters and a rotated/scaled variant: the rotated
@@ -3579,6 +3615,9 @@ mod lattice_culling_tests {
     /// its entries, so this list can never go stale.
     #[test]
     fn lattice_area_identity_over_the_lattice_class() {
+        // `mut` is unneeded only in builds with no lattice-carrying
+        // family features (every extend below is cfg'd per family).
+        #[allow(unused_mut)]
         let mut lattices: Vec<(&str, LatticeTiling)> = Vec::new();
         #[cfg(feature = "uniform")]
         lattices.extend(crate::families::uniform::lattice_tilings());
@@ -3604,7 +3643,7 @@ mod lattice_culling_tests {
         // Cross-check: the enumeration is a subset of the registry — every
         // listed tiling is registered (no orphan data-table entry), and the
         // doc-name key is not the identity (the tiling's own id is).
-        let registry = crate::registry();
+        let registry = crate::tests::test_registry();
         for (_, lt) in &lattices {
             let registered = registry.get(lt.id()).unwrap_or_else(|| {
                 panic!("lattice tiling {} not present in the registry", lt.id())
@@ -3705,7 +3744,7 @@ mod strapwork_layer_mode {
     /// endpoints to 1e-9 (best pairing), equal length sums; and stable
     /// against window growth (no boundary artifacts on either side).
     fn check_anchor(substrate_id: &str, pic_id: &str, delta_deg: f64, region: BBox, r: f64) {
-        let registry = crate::registry();
+        let registry = crate::tests::test_registry();
         let substrate = registry.get(substrate_id).expect(substrate_id);
         let pic = registry.get(pic_id).expect(pic_id);
         let grown = BBox::new(
@@ -3834,7 +3873,7 @@ mod decoration_finiteness_battery {
 
     #[test]
     fn classic_delta_matrix_is_finite() {
-        let registry = crate::registry();
+        let registry = crate::tests::test_registry();
         for &(id, delta) in &ROWS {
             let tiling = registry.get(id).unwrap_or_else(|| panic!("missing tiling {id}"));
             let params = ParamSet::default_for(tiling.params());
@@ -4229,7 +4268,7 @@ mod strapwork_bands_on_state_census {
     /// "Islamic" family (the string appears only in islamic.rs's arms).
     #[test]
     fn scope_gate_covers_exactly_the_75_islamic_ids() {
-        let registry = crate::registry();
+        let registry = crate::tests::test_registry();
         for id in ISLAMIC_IDS {
             assert!(
                 registry.get(id).is_some(),
@@ -4262,7 +4301,7 @@ mod strapwork_bands_on_state_census {
     /// faces (the 2-coloring's class 0 / class 1).
     #[test]
     fn ever_clean_cells_render_three_tone_finite() {
-        let registry = crate::registry();
+        let registry = crate::tests::test_registry();
         for (id, delta) in EVER_CLEAN_CELLS {
             let tiling = registry.get(id).unwrap_or_else(|| panic!("missing tiling {id}"));
             let params = ParamSet::default_for(tiling.params());
@@ -4307,7 +4346,7 @@ mod strapwork_bands_on_state_census {
     /// [`DecorationError`], not a paint.
     #[test]
     fn degenerate_90_cells_pass_fill_outline_and_refuse_interlace() {
-        let registry = crate::registry();
+        let registry = crate::tests::test_registry();
         for (id, crossings) in CROSSINGS_90 {
             let tiling = registry.get(id).unwrap_or_else(|| panic!("missing tiling {id}"));
             let params = ParamSet::default_for(tiling.params());
@@ -4363,7 +4402,7 @@ mod strapwork_bands_on_state_census {
     /// 2-tone paint.
     #[test]
     fn never_clean_cards_fail_fast_with_honest_errors() {
-        let registry = crate::registry();
+        let registry = crate::tests::test_registry();
         for (id, kind) in NEVER_CLEAN_60 {
             let tiling = registry.get(id).unwrap_or_else(|| panic!("missing tiling {id}"));
             let params = ParamSet::default_for(tiling.params());
@@ -4469,12 +4508,14 @@ mod interstitial_secondary_battery {
         BBox::new(Vec2::new(-15.0, -10.0), Vec2::new(15.0, 10.0))
     }
 
-    /// The card's registry plus its tiles at the battery region — built
-    /// per test (the registry holds unsized tiling objects and is not
-    /// `Sync`, so it cannot live in a static; the per-test rebuild is
-    /// the pattern the other in-crate batteries use).
-    fn card() -> (tess_core::Registry, Vec<Tile>) {
-        let registry = crate::registry();
+    /// The card's registry plus its tiles at the battery region — the
+    /// registry is the process-shared `test_registry()` (T-2.1). The old
+    /// note here claimed `Registry` is not `Sync` so it "cannot live in a
+    /// static"; that was stale — the tiles are `Send + Sync` (the
+    /// `Tiling` supertrait bound), the `OnceLock` static compiles, and
+    /// the per-test rebuild is gone.
+    fn card() -> (&'static tess_core::Registry, Vec<Tile>) {
+        let registry = crate::tests::test_registry();
         let tiling = registry
             .get("dodecagon-hexagram-honeycomb")
             .expect("M172 card registered");
@@ -5020,7 +5061,7 @@ mod tests_param_surface_pins {
 
     #[test]
     fn registry_params_well_formed() {
-        let registry = crate::registry();
+        let registry = crate::tests::test_registry();
         let mut total = 0usize;
         for t in registry.iter() {
             let specs = t.params();
@@ -5069,7 +5110,7 @@ mod tests_param_surface_pins {
 
     #[test]
     fn registry_params_round_trip() {
-        let registry = crate::registry();
+        let registry = crate::tests::test_registry();
         for t in registry.iter() {
             let specs = t.params();
             let set = ParamSet::default_for(specs);
@@ -5130,7 +5171,7 @@ mod tests_param_surface_pins {
 
     #[test]
     fn registry_fingerprint_stability_sensitivity_order_sensitivity() {
-        let registry = crate::registry();
+        let registry = crate::tests::test_registry();
         for t in registry.iter() {
             let specs = t.params();
             let where_ = format!("{} ({} specs)", t.id(), specs.len());
@@ -5170,7 +5211,7 @@ mod tests_param_surface_pins {
         // Pin the real appended tail, and keep the generic property —
         // appending a spec must be a detectable, non-colliding change —
         // with a fresh hypothetical id.
-        let registry = crate::registry();
+        let registry = crate::tests::test_registry();
         let t = registry.get("glb-binary-n7").unwrap_or_else(|| panic!("missing glb-binary-n7"));
         let specs = t.params();
         let baseline = fingerprint(specs, &ParamSet::default_for(specs));
@@ -5194,7 +5235,7 @@ mod tests_param_surface_pins {
         // structural invariant, not a count (a future fourth param is
         // allowed). If the order flips, the fingerprint re-keying the UIs
         // depend on would silently reshuffle.
-        let registry = crate::registry();
+        let registry = crate::tests::test_registry();
         let t = registry.get("hexagram").unwrap_or_else(|| panic!("missing hexagram"));
         let ids: Vec<&str> = t.params().iter().map(|s| s.id.as_str()).collect();
         assert!(ids.len() >= 2, "hexagram: expected >=2 specs, got {ids:?}");
@@ -5292,7 +5333,7 @@ mod tests_param_surface_doc_pins {
             line.contains("rotation") && line.contains("0–360°") && line.contains("5°"),
             "{what}: README.md:{line_no}: anchor's line must claim rotation (0–360°, step 5°): line: {line}"
         );
-        let registry = crate::registry();
+        let registry = crate::tests::test_registry();
         for t in registry.iter() {
             let specs = t.params();
             let where_ = format!("{}", t.id());
@@ -5330,7 +5371,7 @@ mod tests_param_surface_doc_pins {
         let line_no = anchor_line(&text, pos);
         let line = line_region(&text, pos);
         assert!(line.contains("0.05") && line.contains("0.5"), "{what}: README.md:{line_no}: anchor's line must claim 0.05–0.5: line: {line}");
-        let registry = crate::registry();
+        let registry = crate::tests::test_registry();
         let star_cross = registry.get("star-cross").unwrap_or_else(|| panic!("missing star-cross"));
         let spec = spec_by_label(star_cross.params(), "star radius");
         match spec.kind {

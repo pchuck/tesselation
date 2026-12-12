@@ -67,6 +67,11 @@ pub mod dodecagon_hexagram_honeycomb;
 pub mod najm;
 pub mod najm_63_motifs;
 pub mod rosette_transform;
+// T-9 feature gate: the card consumes `families::quasiperiodic::penrose::
+// PenroseTiling` (cross-family coupling — see the module's substrate
+// docs), so it exists only when both features are on. Under default
+// features the registration below is unchanged.
+#[cfg(feature = "quasiperiodic")]
 pub mod rosette_transform_penrose;
 
 /// The family's registry slice, in within-tab order.
@@ -188,7 +193,12 @@ pub fn register(mut r: Registry) -> Registry {
         r = r.register(andritz_bowtie_hexagon_10gon_1::AndritzBowtieHexagon10gon1Tiling);
         r = r.register(andritz_bowtie_hexagon_10gon_2::AndritzBowtieHexagon10gon2Tiling);
         r = r.register(andritz_bowtie_hexagon_10gon_3::AndritzBowtieHexagon10gon3Tiling);
-        r = r.register(rosette_transform_penrose::RosetteTransformPenroseTiling);
+        // T-9: card module is quasiperiodic-gated (see the mod decl above);
+        // cfg-block pattern per `families::classify_into`.
+        #[cfg(feature = "quasiperiodic")]
+        {
+            r = r.register(rosette_transform_penrose::RosetteTransformPenroseTiling);
+        }
     r
 }
 
@@ -817,6 +827,8 @@ mod census {
         "girih-decagon",
         "girih-pentagon",
         "girih-rhombus",
+        // T-9: registers only with quasiperiodic on (see the gated mod decl).
+        #[cfg(feature = "quasiperiodic")]
         "rosette-transform-penrose",
         "ah-3col-30-45-60",
         "ah-3col-45-60-67p5",
@@ -856,9 +868,16 @@ mod census {
     #[test]
     fn family_census_matches() {
         let r = register(Registry::new());
+        // T-9: rosette-transform-penrose registers only with quasiperiodic
+        // on (cross-family PenroseTiling coupling), so the census count
+        // tracks the feature pair; under default features this is 75.
+        #[cfg(feature = "quasiperiodic")]
+        const EXPECTED_LEN: usize = 75;
+        #[cfg(not(feature = "quasiperiodic"))]
+        const EXPECTED_LEN: usize = 74;
         assert_eq!(
             r.len(),
-            75,
+            EXPECTED_LEN,
             "islamic family census — update when adding a tiling to this family"
         );
         let have: BTreeSet<&str> = r.iter().map(|t| t.id()).collect();

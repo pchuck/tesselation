@@ -30,6 +30,17 @@ say() { printf '\n== %s\n' "$*"; }
 say "compile bar: cargo check --workspace --all-targets"
 cargo check --workspace --all-targets
 
+# T-9 gating hygiene: every family is a cargo feature, so partial-feature
+# builds must compile clean (the regressed property the review caught —
+# `make check-no-features` only covers the all-off lib). Two surfaces:
+# all features off, and one partial (islamic — the family with the
+# medallion/weave cross-couplings). Check-only, ~1 min combined at
+# steady load, inside the <5 min budget.
+say "T-9 gating: tess-tilings --no-default-features --all-targets"
+cargo check -p tess-tilings --no-default-features --all-targets
+say "T-9 gating: tess-tilings --features islamic (partial) --all-targets"
+cargo check -p tess-tilings --no-default-features --features islamic --all-targets
+
 say "tess-core lib (browse fixture pins included)"
 cargo test -p tess-core --lib
 

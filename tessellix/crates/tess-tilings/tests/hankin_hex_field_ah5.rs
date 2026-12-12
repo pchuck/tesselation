@@ -31,6 +31,9 @@
 //! Everything is computed in-process — no image reads (the harness's
 //! file-based-evidence rule). The raster route mirrors the GUI preview's
 //! Pattern mode (`paint::PALETTE`, identity palette, BORDER/GAP sentinels).
+// T-9 feature gate: the kit consumes the islamic family (hankin
+// substrate modules + islamic-gated imports/cards) — islamic-only.
+#![cfg(feature = "islamic")]
 
 use tess_core::geometry::{BBox, Vec2};
 use tess_core::params::{ParamSet, ParamValue};

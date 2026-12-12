@@ -1226,6 +1226,9 @@ pub fn catalog_pairs() -> Vec<(&'static str, usize, usize, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // T-9: the hankin-motif engine lives in the islamic family module,
+    // which `families/mod.rs` gates behind the islamic feature.
+    #[cfg(feature = "islamic")]
     use crate::families::islamic::hankin_motifs::{motif_segments, Motif};
     use crate::medallion::gcd5;
     use crate::medallion::khatam_m53::KhatamM53;
@@ -1237,6 +1240,8 @@ mod tests {
     use crate::medallion::monster::n13::{Monster131, Monster133, Monster135, Monster136};
     use crate::medallion::monster::n16::{Monster164, Monster168};
     use crate::medallion::Medallion;
+    // T-9: consumed only by the islamic-gated m163 star-match tests below.
+    #[cfg(feature = "islamic")]
     use tess_core::Vec2;
 
     #[test]
@@ -1354,7 +1359,9 @@ mod tests {
     /// segments exactly along the record exit-ray lines (and every
     /// exit line is realized). f64 only — the engine is landed float
     /// machinery; the record side is exact and its float view is what
-    /// the engine would consume.
+    /// the engine would consume. T-9: the engine import is islamic-
+    /// gated, so this cross-check rides the same feature.
+    #[cfg(feature = "islamic")]
     fn m163_star_matches<R: Medallion>(name: &str, n: usize, d: usize) {
         let tile: Vec<Vec2> = R::hull_f64().iter().map(|p| Vec2::new(p[0], p[1])).collect();
         let theta = d as f64 * 180.0 / n as f64;
@@ -1399,6 +1406,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "islamic")]
     fn m163_star_matches_all_seventeen_catalog_records() {
         m163_star_matches::<KhatamM53>("(8,2) KhatamM53 {8/2}", 8, 2);
         m163_star_matches::<Monster104>("(10,2) {10/4}", 10, 4);

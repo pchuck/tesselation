@@ -6,6 +6,9 @@
 //! `Tab`/`CardMeta` carry no derived `PartialEq`, so equality here is
 //! exact Debug-string comparison over every rendered field plus
 //! structural checks (tab count, category order, card counts).
+// T-9 feature gate: imports uniform + pentagons + arrangements family
+// cards — honest union of the three.
+#![cfg(all(feature = "uniform", feature = "pentagons", feature = "arrangements"))]
 
 use tess_core::{browse_tabs_with, browse_tabs_with_parallel, Registry, Tab};
 

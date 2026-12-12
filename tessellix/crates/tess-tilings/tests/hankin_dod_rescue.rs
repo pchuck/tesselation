@@ -70,6 +70,9 @@
 //!   geometry, not a shallow-budget artifact.
 //!
 //! The kit writes no files and touches no code — it only verifies.
+// T-9 feature gate: hankin substrate (islamic) plus the uniform archimedean
+// off-state comparisons — honest union islamic+uniform.
+#![cfg(all(feature = "islamic", feature = "uniform"))]
 
 use std::collections::BTreeMap;
 use std::panic::catch_unwind;

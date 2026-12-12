@@ -59,6 +59,9 @@
 //!   `theta_k` spec (bounds/step/default/label, declared after scale and
 //!   rotation), sensitivity, bound clamping and non-finite fallback, the
 //!   honest refusal contract and cache behavior.
+// T-9 feature gate: the kit consumes the islamic family (hankin
+// substrate modules + islamic-gated imports/cards) — islamic-only.
+#![cfg(feature = "islamic")]
 
 use tess_core::geometry::{BBox, Vec2};
 use tess_core::params::{ParamKind, ParamSet, ParamValue};

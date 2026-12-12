@@ -37,6 +37,9 @@
 //! - **(g) Distinctness.** vs the uniform sisters (the two-angle
 //!   checkerboard is not a re-basing of a uniform card) with a margin.
 //! - **(h) Registration.** exact ids and names.
+// T-9 feature gate: the kit consumes the islamic family (hankin
+// substrate modules + islamic-gated imports/cards) — islamic-only.
+#![cfg(feature = "islamic")]
 
 use tess_core::geometry::{BBox, Vec2};
 use tess_core::params::{ParamId, ParamSet, ParamValue};

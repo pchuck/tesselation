@@ -14,6 +14,11 @@
 //! AB diameters and the generic-angle ray ends float free, so no
 //! classic δ closes this weave, exactly the M172 documented-blocker
 //! shape).
+// T-9 feature gate: consumes `medallion::weave` (islamic-gated at
+// compile time) and generates the ammann-beenker/penrose (quasi-
+// periodic) + square (uniform) carrier cards at runtime — the honest
+// union of the families it consumes.
+#![cfg(all(feature = "islamic", feature = "quasiperiodic", feature = "uniform"))]
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 

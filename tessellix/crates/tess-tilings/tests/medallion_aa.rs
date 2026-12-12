@@ -17,6 +17,11 @@
 //! The pentacle-ring is a figure-only chord layer: the existence
 //! question (diss. L1966–1968) stays OPEN — no test here claims it
 //! closed.
+// T-9 feature gate: consumes `medallion::weave` (islamic-gated at
+// compile time) and generates the penrose (quasiperiodic) + square
+// (uniform) carrier cards at runtime — the honest union of the
+// families it consumes.
+#![cfg(all(feature = "islamic", feature = "quasiperiodic", feature = "uniform"))]
 
 use std::collections::BTreeSet;
 

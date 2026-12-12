@@ -27,6 +27,12 @@
 //!   wall lies on a canonical line through the card's own record
 //!   chords, and the wiring adds nothing beyond
 //!   [`tess_core::construction::construction_walls`].
+// T-9 feature gate: consumes `medallion::weave` (islamic-gated at
+// compile time) and generates the honeycomb card (islamic) plus the
+// square/hexagon/truncated-square (uniform) and penrose/ammann-
+// beenker (quasiperiodic) named-refusal cards at runtime — the
+// honest union of the families it consumes.
+#![cfg(all(feature = "islamic", feature = "quasiperiodic", feature = "uniform"))]
 
 use std::collections::BTreeMap;
 

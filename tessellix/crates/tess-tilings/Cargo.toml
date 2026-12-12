@@ -22,3 +22,10 @@ isohedral = []
 
 [dependencies]
 tess-core = { path = "../tess-core" }
+
+# T-9 feature gate: the example consumes the islamic hankin theta-field
+# engine; cargo skips the target entirely when the feature is off (a
+# file-level `#![cfg]` cannot gate an example — no `main` remains).
+[[example]]
+name = "ah_field_uniform_baseline"
+required-features = ["islamic"]

@@ -11,6 +11,9 @@
 //! reachable through the production GUI card path, not theoretical.
 //! This pin is intentionally small (a handful of named tilings) so it
 //! is not brittle against unrelated registry additions.
+// T-9 feature gate: sets the quasiperiodic glb-binary-n7 depth param
+// (DEPTH_ID import) — quasiperiodic-only.
+#![cfg(feature = "quasiperiodic")]
 
 use tess_core::app::{mean_tile_side, preview_window};
 use tess_core::geometry::{BBox, Vec2};

@@ -58,6 +58,9 @@
 //!   ah-3col-45-60-67p5), and vs the uniform baselines (θK = 30°/45°/60°/80°).
 //!   A floor fraction of any-channel |diff|>10 pixels proves the two-tone
 //!   stitch and the uniform/column/tricolor substrates are visibly distinct.
+// T-9 feature gate: the kit consumes the islamic family (hankin
+// substrate modules + islamic-gated imports/cards) — islamic-only.
+#![cfg(feature = "islamic")]
 
 use tess_core::Tiling;
 use tess_core::geometry::{BBox, Vec2};

@@ -31,20 +31,41 @@
 //!
 //! [`Tiling`]: tess_core::Tiling
 
+// Feature gating (T-9): a gated submodule consumes a family module
+// that `families/mod.rs` itself gates behind a cargo feature, so it
+// cannot compile without that feature. The 24b inference cluster
+// (`girih_infer`, `holes`, `host312`, `hostgirih`, `hostwis`, `infer`,
+// `wis_m158`) consumes `families::quasiperiodic::wis_12_fold`;
+// `host312`/`hostgirih` reach the fold through `wis_m158`/`infer`, so
+// `quasiperiodic` is the compile-breaking feature for the whole
+// cluster (the ornaments themselves are Islamic-themed). `weave`'s
+// layer table names the Islamic-family emitters
+// (`dodecagon_hexagram_honeycomb`, `girih_qc_weave`). The remaining
+// submodules are family-independent (exact catalog records; their
+// cross-check tests against landed generators carry per-family arms
+// that are cfg-gated individually).
+#[cfg(feature = "quasiperiodic")]
 pub mod girih_infer;
 pub mod girih_m161;
 pub mod hexagram_62;
+#[cfg(feature = "quasiperiodic")]
 pub mod holes;
+#[cfg(feature = "quasiperiodic")]
 pub mod host312;
+#[cfg(feature = "quasiperiodic")]
 pub mod hostgirih;
+#[cfg(feature = "quasiperiodic")]
 pub mod hostwis;
+#[cfg(feature = "quasiperiodic")]
 pub mod infer;
 pub mod khatam_m53;
 pub mod monster;
 pub mod motif22e;
 pub mod motif_aa;
 pub mod rosette_m56;
+#[cfg(feature = "islamic")]
 pub mod weave;
+#[cfg(feature = "quasiperiodic")]
 pub mod wis_m158;
 pub mod zellij_kit;
 

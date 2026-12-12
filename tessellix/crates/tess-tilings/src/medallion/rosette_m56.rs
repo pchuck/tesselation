@@ -363,6 +363,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "uniform")]
     fn hull_matches_landed_truncated_hexagonal_dodecagon() {
         use tess_core::{BBox, ParamSet, Query, Tiling, Vec2};
         let lt = crate::families::uniform::archimedean::truncated_hexagonal();

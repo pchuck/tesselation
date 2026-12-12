@@ -61,6 +61,9 @@
 //!     motivated the data-driven method — τ(L,0) measures FALSE: the
 //!     parity lattice is NOT the axis-aligned square, which uniform-grid
 //!     candidate scans miss.
+// T-9 feature gate: the kit consumes the islamic family (hankin
+// substrate modules + islamic-gated imports/cards) — islamic-only.
+#![cfg(feature = "islamic")]
 
 use tess_core::geometry::{BBox, Vec2};
 use tess_core::params::{ParamId, ParamSet, ParamValue};

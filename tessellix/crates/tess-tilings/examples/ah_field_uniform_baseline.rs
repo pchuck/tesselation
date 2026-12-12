@@ -9,6 +9,9 @@
 //! (`--strapwork 45 --decoration outline`, band 0.1, region
 //! (-15,-15)-(15,15), two-tone paint), so the persisted bytes hash
 //! identically to the in-test renders (see the SVG_PINS there).
+// T-9: the islamic consumption of this example is gated via
+// `required-features` in Cargo.toml (a file-level `#![cfg]` would
+// strip `main` and fail E0601 in partial-feature builds).
 
 use tess_core::geometry::{BBox, Vec2};
 use tess_core::strapwork::{plan_decoration, walls, Decoration};
