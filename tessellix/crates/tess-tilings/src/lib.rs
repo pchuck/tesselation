@@ -3624,7 +3624,7 @@ mod lattice_culling_tests {
     /// This is the exact identity the doc-determinant pin
     /// (`doc_lattice_determinants_match_constructors`, end of `mod tests`)
     /// asserts against; this pin makes the per-cell-count × prototile-area half
-    /// permanent over the WHOLE data-table class (all 124 lattice tilings),
+    /// permanent over the WHOLE data-table class (all 146 lattice tilings),
     /// parameter-independently (the cell polygons and the basis live in cell
     /// space), instead of only at the two 42- and 27-doc doc-pin scopes.
     ///
