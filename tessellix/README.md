@@ -94,13 +94,13 @@ text and the complete table — is in
 
 ## Supported tilings
 
-285 built-in tilings (380 tab memberships), all discoverable in both UIs
+286 built-in tilings (381 tab memberships), all discoverable in both UIs
 via the registry (`tess-tui -- list`). Every tiling declares a primary
 display category — its family — plus optional secondary tabs (e.g. the
 self-dual regular tilings also appear in Laves, and seventeen periodic
 tilings anchor the per-group Wallpaper catalog — all 17 groups). The
 twelve tabs:
-**Uniform** (11), **Two-Uniform** (20), **Duals & variants** (112,
+**Uniform** (12), **Two-Uniform** (20), **Duals & variants** (112,
 28 primary + 3 self-dual secondaries + 81 isohedral-type realizations),
 **Wallpaper** (17: one card per
 wallpaper group — the full 17-group catalog, completed by M85),
@@ -166,7 +166,7 @@ shipped ih29 (p1), ih7 (p1–p2), ih27 (p1–p3), ih1 (p1–p4), ih6
 
 | Family (tab) | Tilings | Doc |
 |---|---|---|
-| [Uniform](docs/families/uniform.md) | 11 | the three regular + eight semiregular (Archimedean) patterns — a closed set |
+| [Uniform](docs/families/uniform.md) | 12 | the three regular + eight semiregular (Archimedean) patterns plus the chiral snub-trihexagonal mirror enantiomorph — closed at 11 Archimedean + 1 enantiomorph |
 | [Two-Uniform](docs/families/kuniform.md) | 40 | k-uniform tilings: 20 two-uniform forms + 20 face-centroid duals (the duals' primary tab is Laves) |
 | [Laves / Catalan duals](docs/families/laves.md) | 8 | the eight Laves (Catalan-dual) tilings — a closed set; hosts the two-uniform duals |
 | [Wallpaper](docs/families/pavers.md) | 14 | paver bonds + the wallpaper-catalog completers (first realizers of p1, pm, pg, pmg, cm, p3, p31m, p3m1) |
@@ -195,7 +195,7 @@ gallery taxonomy: [docs/TAXONOMY.md](docs/TAXONOMY.md).
 Four crates: `tess-core` holds the `Tiling` trait — generate exactly the
 tiles intersecting a query bbox, no gaps/overlaps/outside tiles — plus
 self-describing parameters, the browse model, and software rendering;
-`tess-tilings` holds the 285 built-ins in eleven families (periodic tilings
+`tess-tilings` holds the 286 built-ins in eleven families (periodic tilings
 are `LatticeTiling` **data tables**, aperiodic/nonperiodic ones direct
 substitution generators with exact-arithmetic anchors); `tess-tui`
 (ratatui) and `tess-gui` (egui) are thin front ends over the shared

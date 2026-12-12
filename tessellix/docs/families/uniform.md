@@ -1,6 +1,6 @@
 # Uniform (Archimedean) family
 
-The eleven uniform (Archimedean) tilings — the three regular patterns plus the eight semiregular ones — as exact `LatticeTiling` data tables. The set is **closed**: no further Archimedean tilings exist.
+The uniform family: the eleven Archimedean tilings — the three regular patterns plus the eight semiregular ones — as exact `LatticeTiling` data tables, plus the mirror enantiomorph of the chiral snub trihexagonal tiling (a twelfth card, not a twelfth Archimedean tiling). The Archimedean set is **closed**: no further Archimedean tilings exist.
 
 Code: `crates/tess-tilings/src/families/uniform/` — cargo feature `uniform` (default-on).
 Adding a tiling here touches only this family: `families/uniform.rs`
@@ -8,7 +8,7 @@ Adding a tiling here touches only this family: `families/uniform.rs`
 `lattice_tilings` entries) plus the new module and its doc row below.
 Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 
-## Implemented (11 tilings)
+## Implemented (12 tilings)
 
 | id | vertex figure | group | notes |
 |---|---|---|---|
@@ -18,14 +18,18 @@ Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 | `truncated-square` | 4.8² | p4m | octagons + squares |
 | `trihexagonal` | 3.6.3.6 | p6m | kagome |
 | `snub-trihexagonal` | 3⁴.6 | p6 | chiral |
+| `snub-trihexagonal-mirror` | 3⁴.6 | p6 | mirror enantiomorph of `snub-trihexagonal` |
 | `elongated-triangular` | 3³.4² | cmm | non-Wythoffian |
 | `rhombitrihexagonal` | 3.4.6.4 | p6m | |
 | `truncated-trihexagonal` | 4.6.12 | p6m | great rhombitrihexagonal |
 | `truncated-hexagonal` | 3.12² | p6m | |
 | `snub-square` | 3.3.4.3.4 | p4g | chiral-looking, mirror-symmetric |
 
-The uniform family is **closed**: all 11 exist, so no further
-Archimedean work is possible (or needed).
+The Archimedean set is **closed**: all 11 exist, so no further
+Archimedean work is possible (or needed). The twelfth card,
+`snub-trihexagonal-mirror`, is the reflected enantiomorph of the chiral
+`snub-trihexagonal` tiling — a distinct uniform tiling (p6 contains no
+reflections), not a new Archimedean species.
 
 ## Build arcs
 
@@ -48,6 +52,7 @@ Each member's full specification — algorithm, exact geometry, verification, so
 - [`truncated-square`](../tilings/truncated-square.md) — Truncated Square (4.8²)
 - [`trihexagonal`](../tilings/trihexagonal.md) — Trihexagonal (3.6.3.6)
 - [`snub-trihexagonal`](../tilings/snub-trihexagonal.md) — Snub Trihexagonal (3⁴.6)
+- [`snub-trihexagonal-mirror`](../tilings/snub-trihexagonal-mirror.md) — Snub Trihexagonal (3⁴.6, mirror enantiomorph)
 - [`elongated-triangular`](../tilings/elongated-triangular.md) — Elongated Triangular (3³.4²)
 - [`rhombitrihexagonal`](../tilings/rhombitrihexagonal.md) — Rhombitrihexagonal (3.4.6.4)
 - [`truncated-trihexagonal`](../tilings/truncated-trihexagonal.md) — Truncated Trihexagonal (4.6.12)

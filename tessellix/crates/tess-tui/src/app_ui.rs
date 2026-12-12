@@ -2026,11 +2026,11 @@ mod tests {
         assert_eq!(tui.tabs.len(), 12, "one tab per TilingCategory::ALL entry");
         // Multi-tab membership (M76): a tiling appears in its primary
         // tab plus every secondary tab, so the tab sizes sum to the
-        // 380 memberships of the 285 registered tilings, not to 285.
+        // 381 memberships of the 286 registered tilings, not to 286.
         let total: usize = tui.tabs.iter().map(|t| t.cards.len()).sum();
-        assert_eq!(total, 380, "285 tilings carry 380 tab memberships");
+        assert_eq!(total, 381, "286 tilings carry 381 tab memberships");
         let counts: Vec<usize> = tui.tabs.iter().map(|t| t.cards.len()).collect();
-        assert_eq!(counts, vec![11, 20, 112, 17, 15, 81, 65, 8, 23, 6, 19, 3]);
+        assert_eq!(counts, vec![12, 20, 112, 17, 15, 81, 65, 8, 23, 6, 19, 3]);
     }
 
     /// Gate (a) of the M254 re-home, at the registry level: the card's
@@ -2215,7 +2215,7 @@ mod tests {
         let text = buffer_text(&term);
         let row0 = text.lines().next().unwrap();
         for (label, n) in [
-            ("Uniform", 11),
+            ("Uniform", 12),
 ("Two-Uniform", 20),
             ("Duals & variants", 112),
             ("Wallpaper", 17),
@@ -3689,7 +3689,7 @@ mod tests {
         // (pane 18 → 19).
         // Deliberately separate
         // from the built-ins census: the registry keeps its 12 tabs
-        // and 380 memberships (see
+        // and 381 memberships (see
         // registry_tabs_classify_every_tiling_once — the pane pin and
         // the membership census are distinct surfaces).
         let ids: Vec<&str> = crate::experimental::entries()
@@ -3724,7 +3724,7 @@ mod tests {
         // The twelve registry labels keep their place ahead of it; the
         // M254 staging tab is a registry tab, so its title is the plain
         // category label, never the all-caps pane marking.
-        assert!(row0.contains("Uniform (11)"), "registry tabs intact: {row0}");
+        assert!(row0.contains("Uniform (12)"), "registry tabs intact: {row0}");
         assert!(row0.contains("Nonperiodic (19)"), "registry tabs intact: {row0}");
         assert!(
             row0.contains("Experimental (3)"),

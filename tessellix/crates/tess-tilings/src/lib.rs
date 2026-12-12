@@ -1338,11 +1338,11 @@ mod tests {
         let sizes: Vec<usize> = tabs.iter().map(|t| t.cards.len()).collect();
         assert_eq!(
             sizes,
-            vec![11, 20, 112, 17, 15, 81, 65, 8, 23, 6, 19, 3],
+            vec![12, 20, 112, 17, 15, 81, 65, 8, 23, 6, 19, 3],
             "per-tab census (update when adding tilings)"
         );
-        assert_eq!(r.len(), 285, "built-in tiling count (update when adding tilings)");
-        assert_eq!(memberships, 380, "membership census (update when adding tilings)");
+        assert_eq!(r.len(), 286, "built-in tiling count (update when adding tilings)");
+        assert_eq!(memberships, 381, "membership census (update when adding tilings)");
 
         // The Wallpaper tab is the group catalog: exactly one card per
         // represented group, and the represented groups are precisely
@@ -1767,10 +1767,10 @@ mod tests {
             "docs/INDEX.md (line {line_no}): eleven-families-with-doc-links word form"
         );
 
-        // "285 files" — the per-tiling-documents count.
+        // "286 files" — the per-tiling-documents count.
         let anchor_pos = unique_anchor(
             &index,
-            "285 files",
+            "286 files",
             "docs/INDEX.md: per-tiling-documents total pin",
         );
         let line_no = anchor_line(&index, anchor_pos);
@@ -2209,7 +2209,7 @@ mod tests {
     /// both tokens. Pinned against the registry, never against a
     /// hand-maintained table: a doc that loses a token, an extra token, or a
     /// stale token (or a registry symmetry change that no doc reflects)
-    /// fails here with the id and the mismatch. Covers all 285 registered
+    /// fails here with the id and the mismatch. Covers all 286 registered
     /// tilings.
     #[test]
     fn tiling_docs_metadata_tokens_match_registry() {
@@ -2218,7 +2218,7 @@ mod tests {
         let r = test_registry();
         assert_eq!(
             r.len(),
-            285,
+            286,
             "registry census (this tier covers all registered docs)"
         );
         let n_docs = std::fs::read_dir(&docs_dir)
@@ -3637,7 +3637,7 @@ mod lattice_culling_tests {
     /// This is the exact identity the doc-determinant pin
     /// (`doc_lattice_determinants_match_constructors`, end of `mod tests`)
     /// asserts against; this pin makes the per-cell-count × prototile-area half
-    /// permanent over the WHOLE data-table class (all 146 lattice tilings),
+    /// permanent over the WHOLE data-table class (all 147 lattice tilings),
     /// parameter-independently (the cell polygons and the basis live in cell
     /// space), instead of only at the two 42- and 27-doc doc-pin scopes.
     ///
@@ -3669,8 +3669,8 @@ mod lattice_culling_tests {
 
         assert_eq!(
             lattices.len(),
-            146,
-            "DESIGN.md claims \"All 146 lattice tilings\" — the lattice class enumerates {}",
+            147,
+            "DESIGN.md claims \"All 147 lattice tilings\" — the lattice class enumerates {}",
             lattices.len()
         );
         // Cross-check: the enumeration is a subset of the registry — every

@@ -1,5 +1,7 @@
-//! Uniform family: the 11 Archimedean/regular layouts (square, hexagon, triangle and
-//! the eight 2-uniform-in-one-orbit Archimedeans)
+//! Uniform family: the 12 uniform cards — the 11 Archimedean/regular
+//! layouts (square, hexagon, triangle and the eight 2-uniform-in-one-orbit
+//! Archimedeans) plus the mirror enantiomorph of the snub trihexagonal
+//! tiling
 //!
 //! Owned here: module declarations, `register` (the family's registry
 //! slice, in within-tab order), `classification` arms, the family's
@@ -43,6 +45,7 @@ pub(crate) const TILINGS: &[(&str, &str, fn() -> LatticeTiling)] = &[
     ("truncated-square", "4.8.8", archimedean::truncated_square),
     ("trihexagonal", "3.6.3.6", archimedean::trihexagonal),
     ("snub-trihexagonal", "3.3.3.3.6", archimedean::snub_trihexagonal),
+    ("snub-trihexagonal-mirror", "3.3.3.3.6 mirror", archimedean::snub_trihexagonal_mirror),
     ("elongated-triangular", "3.3.3.4.4", archimedean::elongated_triangular),
     ("rhombitrihexagonal", "3.4.6.4", archimedean::rhombitrihexagonal),
     ("truncated-trihexagonal", "4.6.12", archimedean::truncated_trihexagonal),
@@ -171,6 +174,23 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             chirality: Some("chiral"),
             ..TilingClass::EMPTY
         },
+        "snub-trihexagonal-mirror" => TilingClass {
+            families: &["Uniform"],
+            vertex_config: Some("3⁴.6"),
+            schlafli: Some("sr{3,6}"),
+            uniformity: Some("semiregular"),
+            dual_of: Some("floret pentagonal"),
+            k: Some(1),
+            // The mirror enantiomorph of `snub-trihexagonal`: same vertex
+            // figure, same tiling-level chirality (p6, no mirrors) — this
+            // card IS the reflected enantiomorph, reachable from the
+            // original only by reflection, never by a p6 motion. Not a
+            // Wallpaper-tab representative (the p6 slot belongs to
+            // `snub-trihexagonal`), hence no "Wallpaper" family tag and
+            // no Wallpaper secondary membership.
+            chirality: Some("chiral"),
+            ..TilingClass::EMPTY
+        },
         _ => return None,
     })
 }
@@ -199,7 +219,7 @@ mod census {
         let r = register(Registry::new());
         assert_eq!(
             r.len(),
-            11,
+            12,
             "uniform family census — update when adding a tiling to this family"
         );
         let ids: Vec<&str> = TILINGS.iter().map(|(id, _, _)| *id).collect();
@@ -358,7 +378,8 @@ mod triangle_tests {
 mod archimedean_tests {
     use crate::tests::{check_coverage, check_covers, check_det, check_rotated};
     use crate::archimedean;
-    use tess_core::geometry::{BBox, Vec2};
+    use crate::lattice::Cell;
+    use tess_core::geometry::{BBox, Polygon, Vec2};
     use tess_core::params::{ParamSet, ParamValue};
     use tess_core::tiling::Tiling;
 
@@ -450,6 +471,166 @@ mod archimedean_tests {
             "3.3.3.3.6",
             BBox::new(v2(-3.0, -3.0), v2(10.0, 10.0)),
         );
+    }
+
+    #[test]
+    fn snub_trihexagonal_mirror_covers_region() {
+        check_covers(
+            &archimedean::snub_trihexagonal_mirror(),
+            "3.3.3.3.6 mirror",
+            BBox::new(v2(-4.0, -3.0), v2(14.0, 12.0)),
+        );
+    }
+
+    #[test]
+    fn snub_trihexagonal_mirror_rotated_scaled() {
+        check_rotated(
+            &archimedean::snub_trihexagonal_mirror(),
+            "3.3.3.3.6 mirror(rot30,scale0.7)",
+            BBox::new(v2(-6.0, -6.0), v2(6.0, 6.0)),
+            0.7,
+            30.0,
+        );
+    }
+
+    #[test]
+    fn snub_trihexagonal_mirror_deterministic() {
+        check_det(
+            &archimedean::snub_trihexagonal_mirror(),
+            "3.3.3.3.6 mirror",
+            BBox::new(v2(-3.0, -3.0), v2(10.0, 10.0)),
+        );
+    }
+
+    /// Mirror-distinctness / orientation: the mirror cell set is the exact
+    /// y -> -y reflection of the original (involution), the lattice
+    /// orientation flips (det sign), and NO p6 motion — a rotation by
+    /// k*60 degrees about the hexagon centre composed with a lattice
+    /// translation — maps the mirror cell set onto the original. Both cell
+    /// sets carry their unique hexagon at the origin, so any congruence
+    /// between them fixes the origin and is a pure rotation by k*60; the
+    /// translation search over both lattices is a generous superset (a
+    /// nonzero translation moves the hexagon off the origin and cannot
+    /// match — the search confirms this empirically).
+    #[test]
+    fn snub_trihexagonal_mirror_is_distinct_enantiomorph() {
+        let orig = archimedean::snub_trihexagonal();
+        let mir = archimedean::snub_trihexagonal_mirror();
+
+        // Orientation flip: det(A1, A2) = +7*sqrt(3)/2 -> -7*sqrt(3)/2.
+        let det_o = orig.lattice[0].cross(orig.lattice[1]);
+        let det_m = mir.lattice[0].cross(mir.lattice[1]);
+        assert!(
+            det_o > 0.0 && det_m < 0.0,
+            "the mirror must flip the lattice orientation"
+        );
+        assert!(
+            (det_o + det_m).abs() < 1e-12,
+            "|det| must be preserved by reflection"
+        );
+        let seven_sqrt3_half = 7.0 * 3.0f64.sqrt() / 2.0;
+        assert!(
+            (det_o.abs() - seven_sqrt3_half).abs() < 1e-12,
+            "det must be 7*sqrt(3)/2"
+        );
+
+        // Same cell inventory and the same area multiset (reflection is an
+        // isometry): one hexagon + eight triangles, areas preserved.
+        assert_eq!(mir.cells.len(), orig.cells.len());
+        let mut areas_o: Vec<f64> = orig.cells.iter().map(|c| c.poly.area()).collect();
+        let mut areas_m: Vec<f64> = mir.cells.iter().map(|c| c.poly.area()).collect();
+        areas_o.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        areas_m.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        for (a, b) in areas_o.iter().zip(&areas_m) {
+            assert!(
+                (a - b).abs() < 1e-12,
+                "cell areas must be reflection-invariant"
+            );
+        }
+
+        // Canonical polygon-set key: per cell, the sorted 6-digit-rounded
+        // vertex set; the whole set sorted. Equality is set equality of
+        // polygon vertex sets.
+        let key = |cells: &[Cell]| -> Vec<Vec<(i64, i64)>> {
+            let mut out: Vec<Vec<(i64, i64)>> = cells
+                .iter()
+                .map(|c| {
+                    let mut v: Vec<(i64, i64)> = c
+                        .poly
+                        .pts
+                        .iter()
+                        .map(|p| ((p.x * 1e6).round() as i64, (p.y * 1e6).round() as i64))
+                        .collect();
+                    v.sort();
+                    v
+                })
+                .collect();
+            out.sort();
+            out
+        };
+
+        // Involution: reflecting the mirror cells recovers the original
+        // cell set exactly — the mirror IS the y -> -y reflection.
+        let reflected: Vec<Cell> = mir
+            .cells
+            .iter()
+            .map(|c| {
+                Cell {
+                    poly: Polygon::from_slice(
+                        &c.poly
+                            .pts
+                            .iter()
+                            .map(|p| Vec2::new(p.x, -p.y))
+                            .collect::<Vec<Vec2>>(),
+                    ),
+                    seed: c.seed,
+                }
+            })
+            .collect();
+        assert_eq!(
+            key(&reflected),
+            key(&orig.cells),
+            "reflect(mirror cells) must equal the original cell set"
+        );
+
+        // No p6 motion maps the mirror cell set onto the original.
+        let orig_key = key(&orig.cells);
+        for k in 0..6u32 {
+            let th = f64::from(k) * std::f64::consts::FRAC_PI_3;
+            let (cos_t, sin_t) = (th.cos(), th.sin());
+            for lat in [orig.lattice, mir.lattice] {
+                for i in -2..=2 {
+                    for j in -2..=2 {
+                        let dx = f64::from(i) * lat[0].x + f64::from(j) * lat[1].x;
+                        let dy = f64::from(i) * lat[0].y + f64::from(j) * lat[1].y;
+                        let mut moved: Vec<Vec<(i64, i64)>> = mir
+                            .cells
+                            .iter()
+                            .map(|c| {
+                                let mut v: Vec<(i64, i64)> = c
+                                    .poly
+                                    .pts
+                                    .iter()
+                                    .map(|p| {
+                                        let x = cos_t * p.x - sin_t * p.y + dx;
+                                        let y = sin_t * p.x + cos_t * p.y + dy;
+                                        ((x * 1e6).round() as i64, (y * 1e6).round() as i64)
+                                    })
+                                    .collect();
+                                v.sort();
+                                v
+                            })
+                            .collect();
+                        moved.sort();
+                        assert_ne!(
+                            moved,
+                            orig_key,
+                            "a p6 motion (rot {k}*60, translation ({dx}, {dy})) must NOT map the mirror cell set onto the original"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

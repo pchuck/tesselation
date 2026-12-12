@@ -4,6 +4,7 @@
 //! * `3.6.3.6` — trihexagonal tiling (hexagons + triangles), p6m
 //! * `3.4.6.4` — rhombitrihexagonal tiling (hexagons + squares + triangles), p6m
 //! * `3.3.3.3.6` — snub trihexagonal tiling (hexagons + triangles), p6
+//! * `3.3.3.3.6 mirror` — mirror enantiomorph of the snub trihexagonal tiling, p6
 //! * `3.3.3.4.4` — elongated triangular tiling (triangle rows + square rows), cmm
 //! * `4.6.12` — truncated trihexagonal tiling (dodecagons + hexagons + squares), p6m
 //! * `3.12.12` — truncated hexagonal tiling (dodecagons + triangles), p6m
@@ -200,6 +201,118 @@ pub fn snub_trihexagonal() -> LatticeTiling {
         lattice_kind: LatticeKind::Hexagonal,
         category: TilingCategory::Uniform,
         secondary: &[TilingCategory::Wallpaper],
+        seed_pattern: SeedPattern::Uniform,
+        params: &SIMILARITY_PARAMS,
+        make_map: similarity_map,
+        color_mode: ColorMode::Pattern,
+    }
+}
+
+/// Mirror enantiomorph of the snub trihexagonal tiling 3.3.3.3.6 (p6):
+/// the exact x-axis reflection (y -> -y) of [`snub_trihexagonal`]'s nine
+/// cell polygons and lattice basis.
+///
+/// The snub tiling is chiral — its wallpaper group p6 contains no
+/// reflections — so the reflected tiling is a distinct uniform tiling: no
+/// p6 motion (a rotation by a multiple of 60 degrees composed with a
+/// lattice translation) maps one enantiomorph onto the other. Verified
+/// before this table was written: a +/-3 by +/-3 lattice patch battery
+/// (exact Q(sqrt(3)) arithmetic, stdlib Python) re-proved every contract
+/// on the reflected data — sum of cell areas = |det| = 7*sqrt(3)/2 to
+/// 8.9e-16 (and exactly in Q(sqrt(3))), every interior edge shared by
+/// exactly two cells, every interior vertex figure 3.3.3.3.6, coverage
+/// exactly once — plus the distinctness proof: the reflected cell set is
+/// not rotation/translation congruent to the original under any of the
+/// 300 p6-motion candidates searched, the lattice orientation flips
+/// (det sign), and a chirality certificate (the signed triangle area
+/// through the hexagon/t2/t3 centroids) changes sign.
+///
+/// Reflection flips the lattice orientation: det(A1', A2') =
+/// -7*sqrt(3)/2 (the original basis is +7*sqrt(3)/2); the area identity
+/// holds on absolute values, so the per-cell area sum is unchanged.
+pub fn snub_trihexagonal_mirror() -> LatticeTiling {
+    // Unit hexagon centered at the origin, vertex at angle 0 — the exact
+    // y -> -y reflection of the snub-trihexagonal hexagon (vertex order
+    // preserved; the reflection reverses the winding).
+    let hex = Polygon::from_slice(&[
+        Vec2::new(1.0, 0.0),
+        Vec2::new(0.5, -H),
+        Vec2::new(-0.5, -H),
+        Vec2::new(-1.0, 0.0),
+        Vec2::new(-0.5, H),
+        Vec2::new(0.5, H),
+    ]);
+    // Eight unit triangles; all coordinates lie in Q(sqrt(3)), each the
+    // exact reflection of the corresponding snub-trihexagonal triangle.
+    let t0 = Polygon::from_slice(&[
+        Vec2::new(-1.0, 0.0),
+        Vec2::new(-0.5, H),
+        Vec2::new(-1.5, H),
+    ]);
+    let t1 = Polygon::from_slice(&[
+        Vec2::new(-0.5, H),
+        Vec2::new(0.5, H),
+        Vec2::new(0.0, 2.0 * H),
+    ]);
+    let t2 = Polygon::from_slice(&[
+        Vec2::new(0.5, H),
+        Vec2::new(1.0, 0.0),
+        Vec2::new(1.5, H),
+    ]);
+    let t3 = Polygon::from_slice(&[
+        Vec2::new(1.0, 0.0),
+        Vec2::new(0.5, -H),
+        Vec2::new(1.5, -H),
+    ]);
+    let t4 = Polygon::from_slice(&[
+        Vec2::new(0.5, -H),
+        Vec2::new(-0.5, -H),
+        Vec2::new(0.0, -2.0 * H),
+    ]);
+    let t5 = Polygon::from_slice(&[
+        Vec2::new(-1.5, H),
+        Vec2::new(-1.0, 0.0),
+        Vec2::new(-2.0, 0.0),
+    ]);
+    let t6 = Polygon::from_slice(&[
+        Vec2::new(-0.5, -H),
+        Vec2::new(-1.0, 0.0),
+        Vec2::new(-1.5, -H),
+    ]);
+    let t7 = Polygon::from_slice(&[
+        Vec2::new(1.0, 0.0),
+        Vec2::new(1.5, -H),
+        Vec2::new(2.0, 0.0),
+    ]);
+    LatticeTiling {
+        id: "snub-trihexagonal-mirror",
+        name: "Snub Trihexagonal (3⁴.6, mirror enantiomorph)",
+        description: "Uniform tiling 3⁴.6 (snub hexagonal tiling), mirror enantiomorph — hexagons and triangles (p6, chiral).",
+        // Reflected lattice basis: (5/2, +sqrt(3)/2), (2, -sqrt(3));
+        // det = -7*sqrt(3)/2 — the orientation flip a reflection must
+        // have. (The ORIGINAL basis cannot be reused: the reflected
+        // tiling's hexagon centers lie on the reflected lattice, and
+        // (5/2, H) is not an integer combination of the original basis —
+        // the patch battery measured the overlap that reuse produces.)
+        lattice: [Vec2::new(2.5, H), Vec2::new(2.0, -2.0 * H)],
+        cells: vec![
+            Cell { poly: hex, seed: 0 },
+            Cell { poly: t0, seed: 1 },
+            Cell { poly: t1, seed: 1 },
+            Cell { poly: t2, seed: 1 },
+            Cell { poly: t3, seed: 1 },
+            Cell { poly: t4, seed: 1 },
+            Cell { poly: t5, seed: 1 },
+            Cell { poly: t6, seed: 1 },
+            Cell { poly: t7, seed: 1 },
+        ],
+        offset: Vec2::ZERO,
+        group: WallpaperGroup::P6,
+        lattice_kind: LatticeKind::Hexagonal,
+        category: TilingCategory::Uniform,
+        // NOT a Wallpaper-tab representative: the p6 slot belongs to
+        // `snub-trihexagonal` (the Wallpaper tab is one card per group).
+        secondary: &[],
         seed_pattern: SeedPattern::Uniform,
         params: &SIMILARITY_PARAMS,
         make_map: similarity_map,

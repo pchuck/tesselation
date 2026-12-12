@@ -28,13 +28,14 @@ const ANDRITZ: [&str; 4] = [
     "andritz-bowtie-hexagon-10gon-2",
     "andritz-bowtie-hexagon-10gon-3",
 ];
-const UNIFORM: [&str; 11] = [
+const UNIFORM: [&str; 12] = [
     "square",
     "hexagon",
     "triangle",
     "truncated-square",
     "trihexagonal",
     "snub-trihexagonal",
+    "snub-trihexagonal-mirror",
     "elongated-triangular",
     "rhombitrihexagonal",
     "truncated-trihexagonal",
@@ -209,7 +210,7 @@ fn preview_tiles(t: &dyn Tiling) -> Vec<tess_core::tiling::Tile> {
 #[test]
 fn family_tag_survives_every_generator() {
     let r = tess_tilings::registry();
-    assert_eq!(r.len(), 285, "registry size pin (zellij-kit landing)");
+    assert_eq!(r.len(), 286, "registry size pin (zellij-kit landing)");
     let mut tagged_cards = 0;
     for t in r.iter() {
         let want = expected_family(t.id());
@@ -253,7 +254,7 @@ fn family_tag_survives_every_generator() {
             }
         }
     }
-    assert_eq!(tagged_cards, 123, "exactly 123 family-tagged cards");
+    assert_eq!(tagged_cards, 124, "exactly 124 family-tagged cards");
 }
 
 /// The hat card's `reflected` set is non-empty and non-total: the flag
