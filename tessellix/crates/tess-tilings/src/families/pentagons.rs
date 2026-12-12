@@ -10,6 +10,7 @@ use tess_core::Registry;
 use tess_core::classify::TilingClass;
 
 use crate::classify::{pentagon};
+use crate::lattice::LatticeTiling;
 
 pub mod pentagon1;
 pub mod pentagon2;
@@ -26,22 +27,129 @@ pub mod pentagon14;
 pub mod pentagon15;
 pub mod hirschhorn;
 
-/// The family's registry slice, in within-tab order.
+/// The family's constructor-result type — the [`TILINGS`] table stores
+/// constructor fn pointers, and this family mixes two constructor
+/// shapes: the 13 pentagon types are [`LatticeTiling`] data tables,
+/// while Hirschhorn implements `Tiling` directly (aperiodic — no
+/// lattice table). The enum lets one table carry both without changing
+/// either constructor's semantics.
+pub(crate) enum Built {
+    /// A periodic lattice data table (the 13 pentagon types).
+    Lattice(LatticeTiling),
+    /// A direct `Tiling` implementor with no lattice table — currently
+    /// only Hirschhorn (aperiodic), the family's one [`LATTICE_EXCLUDED`]
+    /// member.
+    Direct(hirschhorn::HirschhornTiling),
+}
+
+/// The table constructors — one per entry, each wrapping its module's
+/// constructor into the [`Built`] shape (the table itself holds no ids
+/// or order beyond [`TILINGS`]: adding a tiling means adding one
+/// wrapper and one [`TILINGS`] row).
+fn built_pentagon_1() -> Built {
+    Built::Lattice(pentagon1::spec())
+}
+fn built_pentagon_2() -> Built {
+    Built::Lattice(pentagon2::spec())
+}
+fn built_pentagon_3() -> Built {
+    Built::Lattice(pentagon3::spec())
+}
+fn built_pentagon_6() -> Built {
+    Built::Lattice(pentagon6::spec())
+}
+fn built_pentagon_7() -> Built {
+    Built::Lattice(pentagon7::spec())
+}
+fn built_pentagon_8() -> Built {
+    Built::Lattice(pentagon8::spec())
+}
+fn built_pentagon_9() -> Built {
+    Built::Lattice(pentagon9::spec())
+}
+fn built_pentagon_10() -> Built {
+    Built::Lattice(pentagon10::spec())
+}
+fn built_pentagon_11() -> Built {
+    Built::Lattice(pentagon11::spec())
+}
+fn built_pentagon_12() -> Built {
+    Built::Lattice(pentagon12::spec())
+}
+fn built_pentagon_13() -> Built {
+    Built::Lattice(pentagon13::spec())
+}
+fn built_pentagon_14() -> Built {
+    Built::Lattice(pentagon14::spec())
+}
+fn built_pentagon_15() -> Built {
+    Built::Lattice(pentagon15::spec())
+}
+fn built_hirschhorn() -> Built {
+    Built::Direct(hirschhorn::HirschhornTiling::new())
+}
+
+/// The family's tilings — the single source of truth for the family.
+///
+/// Each entry is `(registry id, lattice-culling label, constructor)`:
+///
+/// - `register` calls every constructor in this order, so registration
+///   order is the table's order (the within-tab order the UIs render).
+///   The historical quirk is preserved: the order is 2, 3, 1, 7, 8, 6,
+///   9, 10, …, 15, hirschhorn — not numeric.
+/// - the census derives its expected id set from column 0.
+/// - `lattice_tilings()` reproduces the global lattice-culling entries
+///   from columns 1 and 2 minus [`LATTICE_EXCLUDED`]: the label is the
+///   message key the shared `lattice_culling_tests` battery uses (the
+///   tiling id throughout this family — label == id).
+///
+/// This is the uniform `TILINGS` const-array pattern adapted for a
+/// heap-bearing value type: [`LatticeTiling`] holds a `Vec<Cell>`, so it
+/// cannot be built in a `const` context — the table stores constructor
+/// `fn` pointers (which are const values) and each consumer calls them.
+/// The previous shape listed the same ids three times (`register`,
+/// `lattice_tilings()`, census `IDS`) plus a hard-coded count; only the
+/// count remains hand-edited now (review X1). This family additionally
+/// carries one non-lattice member: Hirschhorn implements `Tiling`
+/// directly (aperiodic), so the constructor column returns [`Built`]
+/// and [`LATTICE_EXCLUDED`] names the ids outside the lattice
+/// cross-check.
+pub(crate) const TILINGS: &[(&str, &str, fn() -> Built)] = &[
+    ("pentagon-2", "pentagon-2", built_pentagon_2),
+    ("pentagon-3", "pentagon-3", built_pentagon_3),
+    ("pentagon-1", "pentagon-1", built_pentagon_1),
+    ("pentagon-7", "pentagon-7", built_pentagon_7),
+    ("pentagon-8", "pentagon-8", built_pentagon_8),
+    ("pentagon-6", "pentagon-6", built_pentagon_6),
+    ("pentagon-9", "pentagon-9", built_pentagon_9),
+    ("pentagon-10", "pentagon-10", built_pentagon_10),
+    ("pentagon-11", "pentagon-11", built_pentagon_11),
+    ("pentagon-12", "pentagon-12", built_pentagon_12),
+    ("pentagon-13", "pentagon-13", built_pentagon_13),
+    ("pentagon-14", "pentagon-14", built_pentagon_14),
+    ("pentagon-15", "pentagon-15", built_pentagon_15),
+    ("hirschhorn", "hirschhorn", built_hirschhorn),
+];
+
+/// Ids outside the family's lattice-culling cross-check: Hirschhorn is
+/// aperiodic (no lattice table), so it is outside the lattice-area
+/// cross-check by design. Must be a strict subset of the [`TILINGS`]
+/// ids (pinned by the census test). Only the test-side consumers (the
+/// lattice-culling entries and the census pin) read it — the
+/// `allow(dead_code)` keeps the 0-warning bar outside `cfg(test)` (the
+/// tess-gui UI-1 precedent).
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) const LATTICE_EXCLUDED: &[&str] = &["hirschhorn"];
+
+/// The family's registry slice, in within-tab order (a by-value loop
+/// over [`TILINGS`] — one source of truth).
 pub fn register(mut r: Registry) -> Registry {
-        r = r.register(pentagon2::spec());
-        r = r.register(pentagon3::spec());
-        r = r.register(pentagon1::spec());
-        r = r.register(pentagon7::spec());
-        r = r.register(pentagon8::spec());
-        r = r.register(pentagon6::spec());
-        r = r.register(pentagon9::spec());
-        r = r.register(pentagon10::spec());
-        r = r.register(pentagon11::spec());
-        r = r.register(pentagon12::spec());
-        r = r.register(pentagon13::spec());
-        r = r.register(pentagon14::spec());
-        r = r.register(pentagon15::spec());
-        r = r.register(hirschhorn::HirschhornTiling::new());
+    for (_, _, make) in TILINGS {
+        match make() {
+            Built::Lattice(t) => r = r.register(t),
+            Built::Direct(t) => r = r.register(t),
+        }
+    }
     r
 }
 
@@ -77,24 +185,20 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
 }
 
 /// This family's entries for the global lattice-culling cross-check
-/// (`lattice_culling_tests` in `lib.rs`).
+/// (`lattice_culling_tests` in `lib.rs`), derived from [`TILINGS`]
+/// (columns 1 and 2) minus [`LATTICE_EXCLUDED`] — one source of truth.
 #[cfg(test)]
-pub(crate) fn lattice_tilings() -> Vec<(&'static str, crate::lattice::LatticeTiling)> {
-    vec![
-            ("pentagon-1", pentagon1::spec()),
-            ("pentagon-2", pentagon2::spec()),
-            ("pentagon-3", pentagon3::spec()),
-            ("pentagon-6", pentagon6::spec()),
-            ("pentagon-7", pentagon7::spec()),
-            ("pentagon-8", pentagon8::spec()),
-            ("pentagon-9", pentagon9::spec()),
-            ("pentagon-10", pentagon10::spec()),
-            ("pentagon-11", pentagon11::spec()),
-            ("pentagon-12", pentagon12::spec()),
-            ("pentagon-13", pentagon13::spec()),
-            ("pentagon-14", pentagon14::spec()),
-            ("pentagon-15", pentagon15::spec()),
-    ]
+pub(crate) fn lattice_tilings() -> Vec<(&'static str, LatticeTiling)> {
+    TILINGS
+        .iter()
+        .filter(|(id, _, _)| !LATTICE_EXCLUDED.contains(id))
+        .map(|(id, label, make)| match make() {
+            Built::Lattice(t) => (*label, t),
+            Built::Direct(_) => unreachable!(
+                "id {id} carries no lattice table but is absent from LATTICE_EXCLUDED"
+            ),
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -102,28 +206,12 @@ mod census {
     use super::*;
     use std::collections::BTreeSet;
 
-    /// The family's registry ids — by construction also its
-    /// classification arm ids. Update alongside any membership change
-    /// (this test fails on drift in either direction: a tiling
-    /// registered but not classified, or classified but not
-    /// registered).
-    const IDS: &[&str] = &[
-        "pentagon-1",
-        "pentagon-2",
-        "pentagon-3",
-        "pentagon-6",
-        "pentagon-7",
-        "pentagon-8",
-        "pentagon-9",
-        "pentagon-10",
-        "pentagon-11",
-        "pentagon-12",
-        "pentagon-13",
-        "pentagon-14",
-        "pentagon-15",
-        "hirschhorn",
-    ];
-
+    /// The family's registry ids, by construction also its
+    /// classification arm ids, derived from [`TILINGS`] column 0 (one
+    /// source of truth). Only the count below is hand-edited: update it
+    /// alongside any membership change. This test fails on drift in
+    /// either direction — a tiling registered but not classified, or
+    /// classified but not registered — and on a duplicated table id.
     #[test]
     fn family_census_matches() {
         let r = register(Registry::new());
@@ -132,18 +220,42 @@ mod census {
             14,
             "pentagons family census — update when adding a tiling to this family"
         );
+        let ids: Vec<&str> = TILINGS.iter().map(|(id, _, _)| *id).collect();
+        assert_eq!(
+            r.len(),
+            ids.len(),
+            "pentagons family census: register() len vs TILINGS len"
+        );
         let have: BTreeSet<&str> = r.iter().map(|t| t.id()).collect();
-        let want: BTreeSet<&str> = IDS.iter().copied().collect();
+        let want: BTreeSet<&str> = ids.iter().copied().collect();
         assert_eq!(
             have, want,
-            "pentagons family membership drift: register() vs IDS"
+            "pentagons family membership drift: register() vs TILINGS"
         );
-        for id in IDS {
+        assert_eq!(
+            want.len(),
+            ids.len(),
+            "pentagons family census: TILINGS carries a duplicated id"
+        );
+        for id in &ids {
             assert!(
                 classification(id).is_some(),
                 "{id} has no classification arm in this family"
             );
         }
+        // The lattice-culling exclusion set is a strict subset of the
+        // table ids: no stale exclusion, and it never covers the whole
+        // family (the cross-check always has entries left).
+        for id in LATTICE_EXCLUDED {
+            assert!(
+                want.contains(id),
+                "pentagons census: LATTICE_EXCLUDED carries stale id {id} (not a TILINGS id)"
+            );
+        }
+        assert!(
+            LATTICE_EXCLUDED.len() < ids.len(),
+            "pentagons census: LATTICE_EXCLUDED must be a strict subset of the TILINGS ids"
+        );
     }
 }
 
