@@ -613,35 +613,3 @@ fn layout_fingerprint(pts: &[tess_core::Vec2]) -> u64 {
     }
     h
 }
-
-/// Endpoints of the segment of the infinite line (point `p`, unit
-/// direction `u`) that crosses the axis-aligned `bbox` — `None` when the
-/// intersection has zero length (the derivation already drops such
-/// lines; the guard is belt-and-braces). A private copy of the CLI's
-/// `line_bbox_endpoints` (`tess_core::svg`) — the same slab-clamp law,
-/// so the canvas's overlay mirrors and glides clip exactly like the
-/// export's.
-fn line_bbox_endpoints(p: tess_core::Vec2, u: tess_core::Vec2, bbox: &tess_core::BBox) -> Option<(tess_core::Vec2, tess_core::Vec2)> {
-    let mut tlo = f64::NEG_INFINITY;
-    let mut thi = f64::INFINITY;
-    for (lo, hi, cu, c0) in [
-        (bbox.min.x, bbox.max.x, u.x, p.x),
-        (bbox.min.y, bbox.max.y, u.y, p.y),
-    ] {
-        if cu.abs() < 1e-12 {
-            if !(lo - 1e-9 <= c0 && c0 <= hi + 1e-9) {
-                return None;
-            }
-        } else {
-            let a = (lo - c0) / cu;
-            let b = (hi - c0) / cu;
-            tlo = tlo.max(a.min(b));
-            thi = thi.min(a.max(b));
-        }
-    }
-    if thi - tlo < 1e-9 {
-        return None;
-    }
-    Some((p + u * tlo, p + u * thi))
-}
-

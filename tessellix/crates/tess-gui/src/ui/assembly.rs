@@ -6,7 +6,8 @@ use tess_core::tiling::Tiling;
 use tess_core::view::ColorMode;
 
 use super::{ExpCache, GuiApp, GuiMode, Meta, RenderCache, RenderKey, ToggleCaps};
-use super::{layout_fingerprint, line_bbox_endpoints};
+use super::layout_fingerprint;
+use tess_core::svg::line_bbox_endpoints;
 use super::cards::*;
 use super::layout::*;
 use super::preview::*;
@@ -3518,8 +3519,9 @@ impl GuiApp {
         // SVG export consumes, fed through the same geometry helpers —
         // cell → closed gold outline, spokes → rose circles (one per
         // center, `fold` spokes at 2πk/fold), mirrors → solid green lines
-        // slab-clipped to the region (via the private `line_bbox_endpoints`,
-        // the same law as the SVG), glides → dashed cyan lines (3:2 dash
+        // slab-clipped to the region (via the shared `tess_core::svg::
+        // line_bbox_endpoints` — literally the function the SVG export
+        // calls), glides → dashed cyan lines (3:2 dash
         // at the shared stroke), orbits → one filled circle per vertex,
         // ORBIT_A (figure class 0) / ORBIT_B (class 1) alternating. Both
         // are skipped when the dual arm is active — the CLI's dual arm
@@ -3550,12 +3552,16 @@ impl GuiApp {
                     let spoke = 0.28 * ov.scale * zoom as f64;
                     // Rotation centers: rose filled circle + `fold` spokes.
                     let mut centers = ov.centers.clone();
+                    // total_cmp (M2 residual float-sort sweep): identical
+                    // ordering to the old partial_cmp().unwrap() chain on
+                    // finite inputs (parity pinned by
+                    // `overlay_comparators_total_cmp_parity` in tests.rs);
+                    // strictly total, so a stray NaN can no longer panic.
                     centers.sort_by(|a, b| {
                         a.point
                             .x
-                            .partial_cmp(&b.point.x)
-                            .unwrap()
-                            .then_with(|| a.point.y.partial_cmp(&b.point.y).unwrap())
+                            .total_cmp(&b.point.x)
+                            .then_with(|| a.point.y.total_cmp(&b.point.y))
                             .then_with(|| a.fold.cmp(&b.fold))
                     });
                     let rose_color = egui::Color32::from_rgb(rr, rg, rb);
@@ -3583,15 +3589,15 @@ impl GuiApp {
                     }
                     // Mirrors: solid green lines clipped to the region.
                     let mut mirrors = ov.mirrors.clone();
+                    // total_cmp — see the centers comparator above.
                     mirrors.sort_by(|a, b| {
                         let sa = a.point.dot(tess_core::Vec2::new(-a.direction.y, a.direction.x));
                         let sb = b.point.dot(tess_core::Vec2::new(-b.direction.y, b.direction.x));
                         a.direction
                             .x
-                            .partial_cmp(&b.direction.x)
-                            .unwrap()
-                            .then_with(|| a.direction.y.partial_cmp(&b.direction.y).unwrap())
-                            .then_with(|| sa.partial_cmp(&sb).unwrap())
+                            .total_cmp(&b.direction.x)
+                            .then_with(|| a.direction.y.total_cmp(&b.direction.y))
+                            .then_with(|| sa.total_cmp(&sb))
                     });
                     for m in &mirrors {
                         if let Some((a, b)) = line_bbox_endpoints(m.point, m.direction, &region) {
@@ -3606,15 +3612,15 @@ impl GuiApp {
                     }
                     // Glides: dashed cyan lines (dash 3× / gap 2× stroke).
                     let mut glides = ov.glides.clone();
+                    // total_cmp — see the centers comparator above.
                     glides.sort_by(|a, b| {
                         let sa = a.point.dot(tess_core::Vec2::new(-a.direction.y, a.direction.x));
                         let sb = b.point.dot(tess_core::Vec2::new(-b.direction.y, b.direction.x));
                         a.direction
                             .x
-                            .partial_cmp(&b.direction.x)
-                            .unwrap()
-                            .then_with(|| a.direction.y.partial_cmp(&b.direction.y).unwrap())
-                            .then_with(|| sa.partial_cmp(&sb).unwrap())
+                            .total_cmp(&b.direction.x)
+                            .then_with(|| a.direction.y.total_cmp(&b.direction.y))
+                            .then_with(|| sa.total_cmp(&sb))
                     });
                     let dash_on = (3.0 * stroke_px as f64).max(0.001 * zoom as f64) as f32;
                     let dash_off = (2.0 * stroke_px as f64).max(0.001 * zoom as f64) as f32;

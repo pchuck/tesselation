@@ -5000,3 +5000,96 @@
             "square's rotation Angle must stay a DragValue: {widgets:?}"
         );
     }
+
+    /// M2 residual float-sort sweep — comparator-equivalence battery.
+    /// The three canvas overlay comparators in `assembly.rs` (rotation
+    /// centers, mirrors, glides) moved from `partial_cmp(...).unwrap()`
+    /// chains to `total_cmp` chains. On finite samples WITHOUT signed
+    /// zeros the two laws produce identical sort orders (asserted for
+    /// both comparator shapes below). The only intentional refinements,
+    /// pinned separately at the end: (a) a stray NaN no longer panics —
+    /// `total_cmp` is a total order — and (b) ±0.0 is now ordered
+    /// (-0.0 < +0.0) instead of "equal", making the sort deterministic
+    /// where the old chain relied on sort stability.
+    #[test]
+    fn overlay_comparators_total_cmp_parity() {
+        // Deterministic LCG samples in [-4, 4); never produces ±0.0
+        // (x*8 - 4 rounds +0.0, never -0.0), and finite by construction.
+        let mut state: u64 = 0x2545F4914F6CDD1D;
+        let mut next = move || {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((state >> 11) as f64) / ((1u64 << 53) as f64) * 8.0 - 4.0
+        };
+
+        // Shape 1 — rotation centers: (x, y, fold), matching the
+        // assembly.rs `centers.sort_by` chain.
+        let centers: Vec<(f64, f64, u8)> = (0..400)
+            .map(|_| (next(), next(), 2 + (next().abs() * 5.0) as u8 % 5))
+            .collect();
+        let legacy_centers = {
+            let mut v = centers.clone();
+            v.sort_by(|a, b| {
+                a.0.partial_cmp(&b.0)
+                    .unwrap()
+                    .then_with(|| a.1.partial_cmp(&b.1).unwrap())
+                    .then_with(|| a.2.cmp(&b.2))
+            });
+            v
+        };
+        let total_centers = {
+            let mut v = centers.clone();
+            v.sort_by(|a, b| {
+                a.0
+                    .total_cmp(&b.0)
+                    .then_with(|| a.1.total_cmp(&b.1))
+                    .then_with(|| a.2.cmp(&b.2))
+            });
+            v
+        };
+        assert_eq!(
+            legacy_centers, total_centers,
+            "centers comparator: legacy vs total_cmp orders must match"
+        );
+
+        // Shape 2 — mirrors/glides: (dir.x, dir.y, offset-scalar), the
+        // shared `sort_by` chain both use (sa/sb precomputed dots).
+        let lines: Vec<(f64, f64, f64)> = (0..400).map(|_| (next(), next(), next())).collect();
+        let legacy_lines = {
+            let mut v = lines.clone();
+            v.sort_by(|a, b| {
+                a.0.partial_cmp(&b.0)
+                    .unwrap()
+                    .then_with(|| a.1.partial_cmp(&b.1).unwrap())
+                    .then_with(|| a.2.partial_cmp(&b.2).unwrap())
+            });
+            v
+        };
+        let total_lines = {
+            let mut v = lines.clone();
+            v.sort_by(|a, b| {
+                a.0
+                    .total_cmp(&b.0)
+                    .then_with(|| a.1.total_cmp(&b.1))
+                    .then_with(|| a.2.total_cmp(&b.2))
+            });
+            v
+        };
+        assert_eq!(
+            legacy_lines, total_lines,
+            "mirrors/glides comparator: legacy vs total_cmp orders must match"
+        );
+
+        // Intentional refinements (NOT parity — documented behaviour):
+        // (a) NaN: legacy chain would panic on unwrap; total order does not.
+        let mut v = [1.0f64, f64::NAN, 0.5, -2.0];
+        v.sort_by(|a, b| a.total_cmp(b));
+        assert!(v[0] == -2.0 && v[3].is_nan(), "NaN must sort last, no panic");
+        // (b) ±0: partial_cmp says Equal; total_cmp refines to -0.0 < +0.0.
+        assert_eq!(0.0f64.partial_cmp(&-0.0f64), Some(std::cmp::Ordering::Equal));
+        assert_eq!(
+            (-0.0f64).total_cmp(&0.0f64),
+            std::cmp::Ordering::Less
+        );
+    }

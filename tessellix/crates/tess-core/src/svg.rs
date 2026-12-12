@@ -652,7 +652,14 @@ pub const ORBIT_B: u32 = 0xA3E635;
 /// direction `u`) that crosses the axis-aligned `bbox` — `None` when the
 /// intersection has zero length (e.g. it only touches a corner, which the
 /// derivation already drops).
-fn line_bbox_endpoints(p: Vec2, u: Vec2, bbox: &BBox) -> Option<(Vec2, Vec2)> {
+///
+/// This is the shared clipping law: the SVG export's symmetry-overlay
+/// mirrors/glides and the tess-gui canvas overlay both call THIS function
+/// (the GUI's private copy was retired in the REVIEW-current sweep —
+/// parity is pinned by `line_bbox_endpoints_matches_retired_gui_copy`
+/// in this module's tests), so a mirror/glide clips identically on the
+/// canvas and in the exported file by construction, not by coincidence.
+pub fn line_bbox_endpoints(p: Vec2, u: Vec2, bbox: &BBox) -> Option<(Vec2, Vec2)> {
     let mut tlo = f64::NEG_INFINITY;
     let mut thi = f64::INFINITY;
     for (lo, hi, cu, c0) in [
@@ -4332,5 +4339,106 @@ mod tests {
             annotated, plain_dual,
             "dual shape ignores annotation fields"
         );
+    }
+
+    /// Verbatim copy of the tess-gui canvas's private
+    /// `line_bbox_endpoints` (`ui/mod.rs`), retained here ONLY as the
+    /// retirement evidence for the REVIEW-current sweep: the GUI copy
+    /// was byte-identical to this module's law (verified by extraction
+    /// + normalization before deletion) and is now gone — the GUI calls
+    /// [`line_bbox_endpoints`] directly. This battery pins that the
+    /// promoted function still agrees with the retired GUI law on a
+    /// sampled set spanning degenerate/tangent cases, so any future
+    /// edit to either side breaks a test instead of silently
+    /// desynchronizing canvas from export.
+    #[allow(dead_code, clippy::too_many_arguments)]
+    fn retired_gui_line_bbox_endpoints(
+        p: Vec2,
+        u: Vec2,
+        bbox: &BBox,
+    ) -> Option<(Vec2, Vec2)> {
+        let mut tlo = f64::NEG_INFINITY;
+        let mut thi = f64::INFINITY;
+        for (lo, hi, cu, c0) in [
+            (bbox.min.x, bbox.max.x, u.x, p.x),
+            (bbox.min.y, bbox.max.y, u.y, p.y),
+        ] {
+            if cu.abs() < 1e-12 {
+                if !(lo - 1e-9 <= c0 && c0 <= hi + 1e-9) {
+                    return None;
+                }
+            } else {
+                let a = (lo - c0) / cu;
+                let b = (hi - c0) / cu;
+                tlo = tlo.max(a.min(b));
+                thi = thi.min(a.max(b));
+            }
+        }
+        if thi - tlo < 1e-9 {
+            return None;
+        }
+        Some((p + u * tlo, p + u * thi))
+    }
+
+    #[test]
+    fn line_bbox_endpoints_matches_retired_gui_copy() {
+        let bbox = BBox::new(Vec2::new(-2.5, -1.25), Vec2::new(3.75, 4.0));
+
+        // Explicit edge cases: axis-parallel inside/outside/boundary,
+        // diagonals through the interior, corner-tangent (zero-length
+        // intersection -> None), sub-epsilon direction (the
+        // `cu.abs() < 1e-12` branch), point-outside-slab, and a line
+        // whose segment covers the whole bbox.
+        let explicit = [
+            (Vec2::new(0.0, 1.0), Vec2::new(1.0, 0.0)), // horizontal inside
+            (Vec2::new(0.0, 5.0), Vec2::new(1.0, 0.0)), // horizontal above slab -> None
+            (Vec2::new(0.0, -1.25), Vec2::new(1.0, 0.0)), // horizontal on bottom edge
+            (Vec2::new(-2.5, -1.25), Vec2::new(0.7071067811865476, 0.7071067811865476)), // corner-tangent diagonal
+            (Vec2::new(1.0, 2.0), Vec2::new(1.0, 1.0)), // diagonal crossing both slabs
+            (Vec2::new(10.0, 10.0), Vec2::new(-0.6, 0.8)), // outside, pointing in
+            (Vec2::new(0.3, 0.7), Vec2::new(1.0, 1e-13)), // near-zero u.y branch
+            (Vec2::new(-9.0, 2.0), Vec2::new(1e-14, 1.0)), // near-zero u.x branch
+            (Vec2::new(0.6, 1.4), Vec2::new(0.0, 1.0)), // vertical through middle
+            (Vec2::new(-2.5, 0.0), Vec2::new(1.0, 0.0)), // starting exactly on left edge
+        ];
+        for (p, u) in explicit {
+            assert_eq!(
+                line_bbox_endpoints(p, u, &bbox),
+                retired_gui_line_bbox_endpoints(p, u, &bbox),
+                "explicit case diverged: p={p:?} u={u:?}"
+            );
+        }
+
+        // Deterministic sampled sweep (LCG, no external RNG): finite
+        // points in a wide range, directions normalized to unit length,
+        // several bbox shapes including a degenerate zero-size one.
+        let mut state: u64 = 0x9E3779B97F4A7C15;
+        let mut next = move || {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((state >> 11) as f64) / ((1u64 << 53) as f64) - 1.0 // [-1, 1)
+        };
+        let bboxes = [
+            bbox,
+            BBox::new(Vec2::new(0.0, 0.0), Vec2::new(1.0, 1.0)),
+            BBox::new(Vec2::new(-0.5, -0.5), Vec2::new(-0.5, -0.5)), // degenerate point
+            BBox::new(Vec2::new(2.0, -3.0), Vec2::new(2.0, 5.0)),    // zero-width
+        ];
+        let mut checked = 0usize;
+        let mut some = 0usize;
+        for _ in 0..2000 {
+            let p = Vec2::new(next() * 8.0, next() * 8.0);
+            let theta = next() * std::f64::consts::PI;
+            let u = Vec2::new(theta.cos(), theta.sin());
+            for bbox in &bboxes {
+                let now = line_bbox_endpoints(p, u, bbox);
+                let then = retired_gui_line_bbox_endpoints(p, u, bbox);
+                assert_eq!(now, then, "sampled case diverged: p={p:?} u={u:?} bbox={bbox:?}");
+                if now.is_some() {
+                    some += 1;
+                }
+                checked += 1;
+            }
+        }
+        assert!(checked > 0 && some > 0, "battery must exercise both arms");
     }
 }
