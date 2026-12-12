@@ -13,6 +13,16 @@
 //! generation: the same ±10-world-unit probe [`App::preview_region`]
 //! uses, so no probe can trigger view-sized generation.
 //!
+//! A probe's outcome depends only on the tiling's identity —
+//! implementors are stateless by the [`Tiling`] contract, and the probe
+//! always runs at the declared default parameters — so the symmetry
+//! facts it reports are memoized process-wide, keyed by the opaque id
+//! plus a fingerprint of the declared parameter specs. The key is
+//! identity-only: it never encodes tiling semantics or classification,
+//! and the host-supplied [`TilingClass`] stays per-call. The memo serves
+//! exactly what a fresh probe would report, so every entry point and UI
+//! sees byte-identical output with a cold or warm memo.
+//!
 //! Two entry points build the same [`Tab`] list: [`browse_tabs_with`]
 //! (serial) and [`browse_tabs_with_parallel`] (scoped-thread fan-out
 //! over the registry's index space). Both share the same private
@@ -32,10 +42,14 @@
 //! [`Tiling`]: crate::tiling::Tiling
 //! [`App::preview_region`]: crate::app::App::preview_region
 
+use std::collections::hash_map::Entry;
+use std::collections::HashMap;
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+
 use crate::category::TilingCategory;
 use crate::classify::TilingClass;
 use crate::geometry::{BBox, Vec2};
-use crate::params::ParamSet;
+use crate::params::{ParamKind, ParamSet, ParamSpec};
 use crate::registry::Registry;
 use crate::symmetry::{LatticeKind, WallpaperGroup};
 use crate::tiling::{Query, Tiling};
@@ -558,8 +572,186 @@ fn description_fragment(c: &CardMeta) -> String {
     out
 }
 
+/// The generate-derived part of a card's metadata: the symmetry facts
+/// one bounded probe reports for a tiling at its default parameters.
+/// Everything else on a [`CardMeta`] is read per call — `id`/`name`/
+/// `description`/`category`/`params` are cheap trait reads, and
+/// `class` is host-supplied per call and never enters the memo.
+#[derive(Debug, Clone, Copy)]
+struct ProbeSymmetry {
+    group: WallpaperGroup,
+    lattice: LatticeKind,
+    notes: Option<&'static str>,
+}
+
+/// One memo entry: the probed facts plus per-identity bookkeeping — how
+/// many probe generations ran for this identity and how many later
+/// lookups the memo served. The counters make the saving measurable
+/// exactly (a warm identity keeps `runs` at one while `hits` grows);
+/// they are plain integer bumps under the lock the lookup already
+/// holds — no extra synchronization anywhere.
+#[derive(Debug, Clone, Copy)]
+struct MemoEntry {
+    sym: ProbeSymmetry,
+    runs: u64,
+    hits: u64,
+}
+
+/// The memo key: the tiling's opaque id plus a fingerprint of its
+/// declared parameter specs. Identity-only — the key never encodes
+/// tiling semantics or classification, and the host-supplied
+/// [`TilingClass`] is attached per call, never cached.
+type MemoKey = (&'static str, u64);
+
+/// The process-wide probe memo: the first browse build pays one bounded
+/// probe generation per card; every later build in the process is served
+/// from here instead. Lazily initialized on first use. The lock is only
+/// ever held around O(1) map operations — probe generation runs outside
+/// it, so [`browse_tabs_with_parallel`]'s fan-out stays parallel.
+static PROBE_MEMO: OnceLock<Mutex<HashMap<MemoKey, MemoEntry>>> = OnceLock::new();
+
+fn probe_memo() -> &'static Mutex<HashMap<MemoKey, MemoEntry>> {
+    PROBE_MEMO.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn lock_probe_memo() -> MutexGuard<'static, HashMap<MemoKey, MemoEntry>> {
+    // The lock is only held around infallible map operations, so
+    // poisoning cannot occur in practice; recover the guard anyway
+    // rather than failing a browse build on another thread's panic.
+    probe_memo().lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// FNV-1a-64 mixing helpers for [`params_fingerprint`].
+fn fp_mix(h: &mut u64, b: u8) {
+    *h ^= b as u64;
+    *h = h.wrapping_mul(0x0000_0100_0000_01b3);
+}
+
+fn fp_text(h: &mut u64, s: &str) {
+    for b in s.as_bytes() {
+        fp_mix(h, *b);
+    }
+    // Terminator: no two (id, label) pairs can run together.
+    fp_mix(h, 0);
+}
+
+fn fp_f64(h: &mut u64, f: f64) {
+    for b in f.to_bits().to_le_bytes() {
+        fp_mix(h, b);
+    }
+}
+
+/// FNV-1a-64 fingerprint of a tiling's declared parameter specs, in
+/// declaration order. The second half of the memo key: two identities
+/// that somehow share an id but declare different parameters cannot
+/// collide in the memo. (The id is the primary key; serving wrong facts
+/// would require both an id collision and a fingerprint collision on
+/// top of it, so the residual risk is negligible.)
+fn params_fingerprint(specs: &[ParamSpec]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in (specs.len() as u64).to_le_bytes() {
+        fp_mix(&mut h, b);
+    }
+    for spec in specs {
+        fp_text(&mut h, spec.id.as_str());
+        fp_text(&mut h, spec.label);
+        match spec.kind {
+            ParamKind::Float { min, max, step, default } => {
+                fp_mix(&mut h, 1);
+                for f in [min, max, step, default] {
+                    fp_f64(&mut h, f);
+                }
+            }
+            ParamKind::Int { min, max, step, default } => {
+                fp_mix(&mut h, 2);
+                for v in [min, max, step, default] {
+                    for b in v.to_le_bytes() {
+                        fp_mix(&mut h, b);
+                    }
+                }
+            }
+            ParamKind::Bool { default } => {
+                fp_mix(&mut h, 3);
+                fp_mix(&mut h, default as u8);
+            }
+            ParamKind::Angle { min, max, step, default } => {
+                fp_mix(&mut h, 4);
+                for f in [min, max, step, default] {
+                    fp_f64(&mut h, f);
+                }
+            }
+        }
+    }
+    h
+}
+
+/// The uncached probe: one bounded generation of `t` at its declared
+/// default parameters, reduced to the generate-derived symmetry facts.
+/// This is the exact computation the memo serves; it stays separate so
+/// the test suite can compare the memoized and uncached paths field for
+/// field.
+fn probe_symmetry_uncached(t: &dyn Tiling) -> ProbeSymmetry {
+    let params = ParamSet::default_for(t.params());
+    let region = BBox::new(PROBE_REGION.0, PROBE_REGION.1);
+    let result = t.generate(&params, &Query { region });
+    ProbeSymmetry {
+        group: result.symmetry.group,
+        lattice: result.symmetry.lattice,
+        notes: result.symmetry.notes,
+    }
+}
+
+/// The symmetry facts [`card_meta_with`] reads from a probe generation,
+/// memoized process-wide by tiling identity (see the module docs). The
+/// first caller for an identity runs the probe; every later caller is
+/// served from the memo. Generators are stateless by the [`Tiling`]
+/// contract and the probe always uses the default parameters, so the
+/// served facts are exactly what a fresh probe would report.
+fn probe_symmetry(t: &dyn Tiling) -> ProbeSymmetry {
+    let key: MemoKey = (t.id(), params_fingerprint(t.params()));
+    {
+        let mut memo = lock_probe_memo();
+        if let Some(entry) = memo.get_mut(&key) {
+            entry.hits += 1;
+            return entry.sym;
+        }
+    }
+    // Miss: generate OUTSIDE the lock so concurrent workers stay
+    // parallel, then insert. A concurrent worker may have probed the
+    // same identity while this thread's probe ran; the stored entry
+    // stays (identical facts by the stateless-generator contract), the
+    // probe that ran is still counted, and this thread returns its own
+    // freshly probed facts.
+    let sym = probe_symmetry_uncached(t);
+    let mut memo = lock_probe_memo();
+    match memo.entry(key) {
+        Entry::Occupied(mut occ) => {
+            occ.get_mut().runs += 1;
+        }
+        Entry::Vacant(vac) => {
+            vac.insert(MemoEntry { sym, runs: 1, hits: 0 });
+        }
+    }
+    sym
+}
+
+/// Test-only instrumentation: `(probe generations run, memo lookups
+/// served)` for one tiling identity, or `None` if the identity has never
+/// been probed. The params-fingerprint half of the key is not exposed;
+/// the test fixtures use unique ids, so matching on the id half is
+/// exact.
+#[cfg(test)]
+fn memo_probe_counts(id: &str) -> Option<(u64, u64)> {
+    let memo = lock_probe_memo();
+    memo.iter()
+        .find(|((memo_id, _), _)| *memo_id == id)
+        .map(|(_, entry)| (entry.runs, entry.hits))
+}
+
 /// Capture a tiling's declared metadata as card data. Symmetry facts are
-/// read from a bounded probe generation (see the module docs).
+/// read from a bounded probe generation (see the module docs); the probe
+/// is memoized process-wide per tiling identity, so repeated browse
+/// builds never re-run it.
 ///
 /// The group/lattice fields are set for the periodic categories (every
 /// category whose cards are wallpaper tilings); they are `None` for the
@@ -574,11 +766,11 @@ pub fn card_meta(t: &dyn Tiling) -> CardMeta {
 
 /// [`card_meta`] with a declared [`TilingClass`] attached (used by
 /// [`browse_tabs_with`]; classification is host-supplied so tess-core
-/// never encodes tiling ids).
+/// never encodes tiling ids). The class is attached per call — the
+/// probe memo caches only the generate-derived symmetry facts, never
+/// the classification.
 pub fn card_meta_with(t: &dyn Tiling, class: TilingClass) -> CardMeta {
-    let params = ParamSet::default_for(t.params());
-    let region = BBox::new(PROBE_REGION.0, PROBE_REGION.1);
-    let result = t.generate(&params, &Query { region });
+    let sym = probe_symmetry(t);
     let periodic = matches!(
         t.category(),
         TilingCategory::Uniform
@@ -596,15 +788,15 @@ pub fn card_meta_with(t: &dyn Tiling, class: TilingClass) -> CardMeta {
         // real wallpaper group, never the P1 "not a wallpaper tiling"
         // placeholder (the M254 rosette reports P1 and keeps its
         // class-based symmetry line).
-        && result.symmetry.group != WallpaperGroup::P1);
+        && sym.group != WallpaperGroup::P1);
     CardMeta {
         id: t.id(),
         name: t.name(),
         description: t.description(),
         category: t.category(),
-        group: periodic.then_some(result.symmetry.group),
-        lattice: periodic.then_some(result.symmetry.lattice),
-        notes: result.symmetry.notes,
+        group: periodic.then_some(sym.group),
+        lattice: periodic.then_some(sym.lattice),
+        notes: sym.notes,
         params: t.params().len(),
         class,
     }
@@ -772,7 +964,7 @@ fn assemble_tabs(registry: &Registry, metas: &[CardMeta]) -> Vec<Tab> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::params::ParamSpec;
+    use crate::params::{ParamId, ParamSpec};
     use crate::symmetry::SymmetryMeta;
     use crate::tiling::TilingResult;
     use crate::view::ColorMode;
@@ -1274,5 +1466,288 @@ mod tests {
             wallpaper_gap_note(),
             "complete catalog: all 17 wallpaper groups represented"
         );
+    }
+
+    // ------------------------------------------------------------------
+    // The probe memo (M6): the generate-derived symmetry facts are
+    // memoized per tiling identity; these tests pin that the memo serves
+    // exactly what an uncached probe reports, that the bookkeeping
+    // counters are exact, that the host-supplied class stays per call,
+    // that the params fingerprint splits same-id identities, that the
+    // Experimental placeholder rules survive a warm memo, and that
+    // repeated/parallel builds stay stable with it.
+    // ------------------------------------------------------------------
+
+    /// Fixture for the memo tests: declares symmetry facts (including
+    /// the free-text note) and an optional parameter list, so both
+    /// halves of the memo key and the whole memo value can be exercised.
+    struct MemoFixture {
+        id: &'static str,
+        cat: TilingCategory,
+        group: WallpaperGroup,
+        lattice: LatticeKind,
+        notes: Option<&'static str>,
+        params: &'static [ParamSpec],
+    }
+
+    impl Tiling for MemoFixture {
+        fn id(&self) -> &'static str {
+            self.id
+        }
+        fn name(&self) -> &'static str {
+            "Memo fixture"
+        }
+        fn description(&self) -> &'static str {
+            "fixture for the probe memo"
+        }
+        fn category(&self) -> TilingCategory {
+            self.cat
+        }
+        fn secondary_categories(&self) -> &'static [TilingCategory] {
+            &[]
+        }
+        fn params(&self) -> &'static [ParamSpec] {
+            self.params
+        }
+        fn default_color_mode(&self) -> ColorMode {
+            ColorMode::Single
+        }
+        fn generate(&self, _: &ParamSet, _: &Query) -> TilingResult {
+            TilingResult {
+                tiles: vec![],
+                symmetry: SymmetryMeta {
+                    group: self.group,
+                    lattice: self.lattice,
+                    notes: self.notes,
+                },
+                periodic: None,
+                message: None,
+            }
+        }
+    }
+
+    /// Render a tab list to a comparable string (`Tab` carries no
+    /// derived `PartialEq`/`Debug`; every `CardMeta` field is rendered
+    /// through its `Debug`, in order).
+    fn render_tabs(tabs: &[Tab]) -> String {
+        let mut out = String::new();
+        for tab in tabs {
+            out.push_str(&format!("{:?}[", tab.category));
+            for (i, c) in tab.cards.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push_str(&format!("{c:?}"));
+            }
+            out.push_str("]\n");
+        }
+        out
+    }
+
+    #[test]
+    fn memo_serves_the_same_card_meta_as_an_uncached_probe() {
+        let t = MemoFixture {
+            id: "memo-wallpaper-p6m",
+            cat: TilingCategory::Wallpaper,
+            group: WallpaperGroup::P6m,
+            lattice: LatticeKind::Hexagonal,
+            notes: Some("hexagonal staging note"),
+            params: &[],
+        };
+        // The uncached reference: the same bounded probe, computed here
+        // directly (the periodic category surfaces the facts).
+        let sym = probe_symmetry_uncached(&t);
+        let reference = CardMeta {
+            id: t.id(),
+            name: t.name(),
+            description: t.description(),
+            category: t.category(),
+            group: Some(sym.group),
+            lattice: Some(sym.lattice),
+            notes: sym.notes,
+            params: t.params().len(),
+            class: TilingClass::EMPTY,
+        };
+        let first = card_meta_with(&t, TilingClass::EMPTY);
+        // Second call: served from the memo.
+        let second = card_meta_with(&t, TilingClass::EMPTY);
+        assert_eq!(
+            format!("{first:?}"),
+            format!("{reference:?}"),
+            "memoized card must equal the uncached probe's card"
+        );
+        assert_eq!(
+            format!("{second:?}"),
+            format!("{reference:?}"),
+            "memo-served card must equal the uncached probe's card"
+        );
+    }
+
+    #[test]
+    fn memo_counts_are_exact_per_identity() {
+        let t = MemoFixture {
+            id: "memo-counts-unique-id",
+            cat: TilingCategory::Wallpaper,
+            group: WallpaperGroup::P2,
+            lattice: LatticeKind::Square,
+            notes: None,
+            params: &[],
+        };
+        // Unique id: no other test can touch this entry.
+        assert_eq!(memo_probe_counts("memo-counts-unique-id"), None);
+        let _ = card_meta(&t);
+        assert_eq!(
+            memo_probe_counts("memo-counts-unique-id"),
+            Some((1, 0)),
+            "first call runs exactly one probe"
+        );
+        let _ = card_meta(&t);
+        let _ = card_meta(&t);
+        assert_eq!(
+            memo_probe_counts("memo-counts-unique-id"),
+            Some((1, 2)),
+            "later calls are served from the memo, zero extra probes"
+        );
+    }
+
+    #[test]
+    fn memo_keeps_the_host_class_per_call() {
+        let t = MemoFixture {
+            id: "memo-class-per-call",
+            cat: TilingCategory::Wallpaper,
+            group: WallpaperGroup::P4m,
+            lattice: LatticeKind::Square,
+            notes: Some("note"),
+            params: &[],
+        };
+        let a = TilingClass { point_order: Some(4), ..TilingClass::EMPTY };
+        let b = TilingClass { method: Some("paver bond"), ..TilingClass::EMPTY };
+        let ma = card_meta_with(&t, a);
+        let mb = card_meta_with(&t, b);
+        assert_eq!(ma.class, a, "class is attached per call, not cached");
+        assert_eq!(mb.class, b, "class is attached per call, not cached");
+        // The symmetry facts are identical across the two calls (the
+        // memo serves them), and a third call with class `a` again
+        // reproduces the first card exactly.
+        assert_eq!(ma.group, mb.group);
+        assert_eq!(ma.notes, mb.notes);
+        let mc = card_meta_with(&t, a);
+        assert_eq!(format!("{mc:?}"), format!("{ma:?}"));
+    }
+
+    #[test]
+    fn memo_key_includes_the_declared_params() {
+        // Two fixtures sharing an id but declaring different parameter
+        // specs must not share a memo entry: the params fingerprint is
+        // the second half of the key. (They are never registered — the
+        // duplicate-id guard is a registry concern — `card_meta` takes
+        // the generator directly.)
+        const SPECS_ONE: &[ParamSpec] = &[ParamSpec::float(
+            ParamId::new("w"),
+            "Width",
+            1.0,
+            10.0,
+            0.5,
+            2.0,
+        )];
+        const SPECS_TWO: &[ParamSpec] = &[
+            ParamSpec::int(ParamId::new("n"), "Count", 1, 8, 1, 4),
+            ParamSpec::bool(ParamId::new("flip"), "Flip", true),
+        ];
+        let t1 = MemoFixture {
+            id: "memo-same-id-different-params",
+            cat: TilingCategory::Wallpaper,
+            group: WallpaperGroup::P2,
+            lattice: LatticeKind::Square,
+            notes: None,
+            params: SPECS_ONE,
+        };
+        let t2 = MemoFixture {
+            id: "memo-same-id-different-params",
+            cat: TilingCategory::Wallpaper,
+            group: WallpaperGroup::P4m,
+            lattice: LatticeKind::Square,
+            notes: None,
+            params: SPECS_TWO,
+        };
+        let m1 = card_meta(&t1);
+        let m2 = card_meta(&t2);
+        assert_eq!(m1.group, Some(WallpaperGroup::P2));
+        assert_eq!(m2.group, Some(WallpaperGroup::P4m));
+        assert_eq!(m1.params, 1);
+        assert_eq!(m2.params, 2);
+        // Repeated calls keep their own facts (warm memo, both keys).
+        assert_eq!(card_meta(&t1).group, Some(WallpaperGroup::P2));
+        assert_eq!(card_meta(&t2).group, Some(WallpaperGroup::P4m));
+    }
+
+    #[test]
+    fn memo_preserves_experimental_and_placeholder_rules() {
+        // Experimental staging: a real reported group is surfaced, the
+        // P1 "not a wallpaper tiling" placeholder is not — with the memo
+        // cold and warm alike.
+        let exp_p1 = MemoFixture {
+            id: "memo-exp-p1",
+            cat: TilingCategory::Experimental,
+            group: WallpaperGroup::P1,
+            lattice: LatticeKind::None,
+            notes: Some("staging note"),
+            params: &[],
+        };
+        let exp_p4m = MemoFixture {
+            id: "memo-exp-p4m",
+            cat: TilingCategory::Experimental,
+            group: WallpaperGroup::P4m,
+            lattice: LatticeKind::Square,
+            notes: None,
+            params: &[],
+        };
+        for _ in 0..2 {
+            let m = card_meta(&exp_p1);
+            assert_eq!(m.group, None, "P1 placeholder is not surfaced");
+            assert_eq!(m.lattice, None);
+            assert_eq!(m.notes, Some("staging note"), "notes stay for every category");
+            let n = card_meta(&exp_p4m);
+            assert_eq!(n.group, Some(WallpaperGroup::P4m));
+            assert_eq!(n.lattice, Some(LatticeKind::Square));
+        }
+        // A periodic category surfaces its declared facts even when the
+        // generator reports the P1/None placeholder (the stepped
+        // hexominoes case).
+        let uni = MemoFixture {
+            id: "memo-uni-p1",
+            cat: TilingCategory::Uniform,
+            group: WallpaperGroup::P1,
+            lattice: LatticeKind::None,
+            notes: None,
+            params: &[],
+        };
+        assert_eq!(card_meta(&uni).group, Some(WallpaperGroup::P1));
+        assert_eq!(card_meta(&uni).lattice, Some(LatticeKind::None));
+    }
+
+    #[test]
+    fn warm_memo_builds_are_stable_and_parallel_identical() {
+        // Repeated serial builds and the parallel fan-out, all with a
+        // warm memo, must agree with the first (cold) build field for
+        // field — ordering and metadata included.
+        let r = reg();
+        let cold = browse_tabs(&r);
+        for rep in 0..2 {
+            let again = browse_tabs(&r);
+            assert_eq!(
+                render_tabs(&cold),
+                render_tabs(&again),
+                "serial build rep {rep} diverged with a warm memo"
+            );
+        }
+        for workers in [1, 3, 8] {
+            let par = browse_tabs_with_parallel(&r, |_| TilingClass::EMPTY, workers);
+            assert_eq!(
+                render_tabs(&cold),
+                render_tabs(&par),
+                "parallel build N={workers} diverged with a warm memo"
+            );
+        }
     }
 }
