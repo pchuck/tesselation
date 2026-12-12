@@ -9,24 +9,53 @@
 use tess_core::Registry;
 use tess_core::classify::TilingClass;
 
+use crate::lattice::LatticeTiling;
+
 pub mod square;
 pub mod hexagon;
 pub mod triangle;
 pub mod archimedean;
 
-/// The family's registry slice, in within-tab order.
+/// The family's tilings — the single source of truth for the family.
+///
+/// Each entry is `(registry id, lattice-culling label, constructor)`:
+///
+/// - `register` calls every constructor in this order, so registration
+///   order is the table's order (the within-tab order the UIs render).
+/// - the census derives its expected id set from column 0.
+/// - `lattice_tilings()` reproduces the global lattice-culling entries
+///   from columns 1 and 2: the label is the message key the shared
+///   `lattice_culling_tests` battery uses (the tiling id for the three
+///   regulars, the face configuration for the eight Archimedean
+///   tilings).
+///
+/// This is the isohedral `TILINGS` const-array pattern adapted for a
+/// heap-bearing value type: [`LatticeTiling`] holds a `Vec<Cell>`, so it
+/// cannot be built in a `const` context — the table stores constructor
+/// `fn` pointers (which are const values) and each consumer calls them.
+/// The previous shape listed the same ids three times (`register`,
+/// `lattice_tilings()`, census `IDS`) plus a hard-coded count; only the
+/// count remains hand-edited now (review X1).
+pub(crate) const TILINGS: &[(&str, &str, fn() -> LatticeTiling)] = &[
+    ("square", "square", square::spec),
+    ("hexagon", "hexagon", hexagon::spec),
+    ("triangle", "triangle", triangle::spec),
+    ("truncated-square", "4.8.8", archimedean::truncated_square),
+    ("trihexagonal", "3.6.3.6", archimedean::trihexagonal),
+    ("snub-trihexagonal", "3.3.3.3.6", archimedean::snub_trihexagonal),
+    ("elongated-triangular", "3.3.3.4.4", archimedean::elongated_triangular),
+    ("rhombitrihexagonal", "3.4.6.4", archimedean::rhombitrihexagonal),
+    ("truncated-trihexagonal", "4.6.12", archimedean::truncated_trihexagonal),
+    ("truncated-hexagonal", "3.12.12", archimedean::truncated_hexagonal),
+    ("snub-square", "3.3.4.3.4", archimedean::snub_square),
+];
+
+/// The family's registry slice, in within-tab order (a by-value loop
+/// over [`TILINGS`] — one source of truth).
 pub fn register(mut r: Registry) -> Registry {
-        r = r.register(square::spec());
-        r = r.register(hexagon::spec());
-        r = r.register(triangle::spec());
-        r = r.register(archimedean::truncated_square());
-        r = r.register(archimedean::trihexagonal());
-        r = r.register(archimedean::snub_trihexagonal());
-        r = r.register(archimedean::elongated_triangular());
-        r = r.register(archimedean::rhombitrihexagonal());
-        r = r.register(archimedean::truncated_trihexagonal());
-        r = r.register(archimedean::truncated_hexagonal());
-        r = r.register(archimedean::snub_square());
+    for (_, _, make) in TILINGS {
+        r = r.register(make());
+    }
     r
 }
 
@@ -147,22 +176,11 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
 }
 
 /// This family's entries for the global lattice-culling cross-check
-/// (`lattice_culling_tests` in `lib.rs`).
+/// (`lattice_culling_tests` in `lib.rs`), derived from [`TILINGS`]
+/// (columns 1 and 2) — one source of truth.
 #[cfg(test)]
-pub(crate) fn lattice_tilings() -> Vec<(&'static str, crate::lattice::LatticeTiling)> {
-    vec![
-            ("square", square::spec()),
-            ("hexagon", hexagon::spec()),
-            ("triangle", triangle::spec()),
-            ("4.8.8", archimedean::truncated_square()),
-            ("3.6.3.6", archimedean::trihexagonal()),
-            ("3.3.3.3.6", archimedean::snub_trihexagonal()),
-            ("3.3.3.4.4", archimedean::elongated_triangular()),
-            ("3.4.6.4", archimedean::rhombitrihexagonal()),
-            ("4.6.12", archimedean::truncated_trihexagonal()),
-            ("3.12.12", archimedean::truncated_hexagonal()),
-            ("3.3.4.3.4", archimedean::snub_square()),
-    ]
+pub(crate) fn lattice_tilings() -> Vec<(&'static str, LatticeTiling)> {
+    TILINGS.iter().map(|(_, label, make)| (*label, make())).collect()
 }
 
 #[cfg(test)]
@@ -170,25 +188,12 @@ mod census {
     use super::*;
     use std::collections::BTreeSet;
 
-    /// The family's registry ids — by construction also its
-    /// classification arm ids. Update alongside any membership change
-    /// (this test fails on drift in either direction: a tiling
-    /// registered but not classified, or classified but not
-    /// registered).
-    const IDS: &[&str] = &[
-        "square",
-        "triangle",
-        "hexagon",
-        "truncated-square",
-        "truncated-hexagonal",
-        "truncated-trihexagonal",
-        "rhombitrihexagonal",
-        "trihexagonal",
-        "elongated-triangular",
-        "snub-square",
-        "snub-trihexagonal",
-    ];
-
+    /// The family's registry ids, by construction also its
+    /// classification arm ids, derived from [`TILINGS`] column 0 (one
+    /// source of truth). Only the count below is hand-edited: update it
+    /// alongside any membership change. This test fails on drift in
+    /// either direction — a tiling registered but not classified, or
+    /// classified but not registered — and on a duplicated table id.
     #[test]
     fn family_census_matches() {
         let r = register(Registry::new());
@@ -197,13 +202,24 @@ mod census {
             11,
             "uniform family census — update when adding a tiling to this family"
         );
+        let ids: Vec<&str> = TILINGS.iter().map(|(id, _, _)| *id).collect();
+        assert_eq!(
+            r.len(),
+            ids.len(),
+            "uniform family census: register() len vs TILINGS len"
+        );
         let have: BTreeSet<&str> = r.iter().map(|t| t.id()).collect();
-        let want: BTreeSet<&str> = IDS.iter().copied().collect();
+        let want: BTreeSet<&str> = ids.iter().copied().collect();
         assert_eq!(
             have, want,
-            "uniform family membership drift: register() vs IDS"
+            "uniform family membership drift: register() vs TILINGS"
         );
-        for id in IDS {
+        assert_eq!(
+            want.len(),
+            ids.len(),
+            "uniform family census: TILINGS carries a duplicated id"
+        );
+        for id in &ids {
             assert!(
                 classification(id).is_some(),
                 "{id} has no classification arm in this family"
