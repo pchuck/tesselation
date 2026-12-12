@@ -532,12 +532,41 @@ mod tests {
         assert!(q3_sqrt(x.n2()).is_none(), "rejected at level 1 (N₂)");
     }
 
+    /// Reproduces the SPIKE §3 table's literal row-8 element exactly —
+    /// the √2-dropped truncation x₀ = 1/2 + (1/8)√3 that the spike's
+    /// `K3` constructor actually built (report D1). The published
+    /// columns are reproduced verbatim: N₂ = 19/64 + (1/8)√3,
+    /// N_full = 169/4096 = (13/64)², verdict REJECT. Review note D9:
+    /// x₀ is p + q√3 with b = 0, so N₂ = a² is trivially a
+    /// Q(√3)-square (root a itself) — the spike trap paragraph's
+    /// "N₂ not a Q(√3)-square" reading is FALSE for the truncation.
+    /// The literal row-8 truncation rejects at the branch-matched u/v
+    /// recovery (level 2), not at N₂; the TRUE cos²(π/24) element —
+    /// the row-8 test above — has N₂ = (2−√3)/16 genuinely
+    /// non-square and rejects at level 1. Both verdicts and the
+    /// top-norm trap shape hold.
+    #[test]
+    fn spike_row8_literal_truncation_reproduces_published_norms() {
+        let x0 = mk12((4, 1, 8), (0, 0, 1)); // 1/2 + (1/8)√3
+        assert_eq!(x0.n2(), zq((19, 8, 64)));
+        assert_eq!(x0.n_full(), zq((169, 0, 4096)));
+        assert!(
+            q3_sqrt(x0.n_full()).is_some(),
+            "published N_full is a rational square"
+        );
+        let s = q3_sqrt(x0.n2()).expect("truncation N₂ IS a Q(√3)-square");
+        assert_eq!(s, x0.a, "N₂ root is the truncation itself");
+        assert!(!K12::admits(x0), "literal spike row 8 rejects");
+    }
+
     /// The named trap (T2-SPIKE.md §3): cos²(π/24) has full norm
     /// 1/256 = (1/16)² — a rational square — so a naive TOP-norm
     /// test would accept it. The gate runs at the intermediate level:
     /// N₂ = 1/8 − (1/16)√3 is not a Q(√3)-square → REJECT. (The spike
     /// table's 169/4096 = (13/64)² is the norm of the √2-dropped
-    /// truncation — report D1; the trap holds for both values.)
+    /// truncation — report D1; the trap holds for both values. The
+    /// literal truncation rejects at u/v recovery instead of N₂ —
+    /// review note D9 above.)
     #[test]
     fn naive_top_norm_would_accept_the_pi_over_24_trap() {
         let x = mk12((1, 0, 2), (1, 1, 8)); // (4 + √6 + √2)/8
