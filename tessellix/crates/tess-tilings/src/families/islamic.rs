@@ -33,6 +33,8 @@ pub mod girih_w85;
 pub mod pic_4_8_8;
 pub mod pic_3_6_3_6;
 pub mod pic_3_12_12;
+pub mod pic_4_8_8_90;
+pub mod pic_3_6_3_6_90;
 pub mod hankin;
 /// Parametric θ-field cards: the five θ-field register families with
 /// their contact angles exposed as editable parameters (2026-12-06
@@ -147,6 +149,8 @@ fn built_zellij_star8_saft_patch() -> Built { Built::ZellijStar8SaftPatch(zellij
 fn built_pic_4_8_8() -> Built { Built::Lattice(pic_4_8_8::pic_4_8_8()) }
 fn built_pic_3_6_3_6() -> Built { Built::Lattice(pic_3_6_3_6::pic_3_6_3_6()) }
 fn built_pic_3_12_12() -> Built { Built::Lattice(pic_3_12_12::pic_3_12_12()) }
+fn built_pic_4_8_8_90() -> Built { Built::Lattice(pic_4_8_8_90::pic_4_8_8_90()) }
+fn built_pic_3_6_3_6_90() -> Built { Built::Lattice(pic_3_6_3_6_90::pic_3_6_3_6_90()) }
 fn built_hankin_4_8_8_rosette() -> Built { Built::Lattice(hankin_4_8_8::hankin_4_8_8_rosette()) }
 fn built_hankin_4_6_12() -> Built { Built::Lattice(hankin_4_6_12::hankin_4_6_12()) }
 fn built_hankin_3_12_12() -> Built { Built::Lattice(hankin_3_12_12::hankin_3_12_12()) }
@@ -258,6 +262,8 @@ pub(crate) const TILINGS: &[(&str, &str, fn() -> Built)] = &[
     ("pic-4-8-8", "pic-4-8-8", built_pic_4_8_8),
     ("pic-3-6-3-6", "pic-3-6-3-6", built_pic_3_6_3_6),
     ("pic-3-12-12", "pic-3-12-12", built_pic_3_12_12),
+    ("pic-4-8-8-90", "pic-4-8-8-90", built_pic_4_8_8_90),
+    ("pic-3-6-3-6-90", "pic-3-6-3-6-90", built_pic_3_6_3_6_90),
     ("hankin-4-8-8-rosette", "hankin-4-8-8-rosette", built_hankin_4_8_8_rosette),
     ("hankin-4-6-12", "hankin-4-6-12", built_hankin_4_6_12),
     ("hankin-3-12-12", "hankin-3-12-12", built_hankin_3_12_12),
@@ -539,6 +545,8 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
         "pic-4-8-8" => hankin_pic("4.8.8", "θK 45°"),
         "pic-3-6-3-6" => hankin_pic("3.6.3.6", "θK 60°"),
         "pic-3-12-12" => hankin_pic("3.12.12", "θK 60°"),
+        "pic-4-8-8-90" => hankin_pic("4.8.8", "θK 90°"),
+        "pic-3-6-3-6-90" => hankin_pic("3.6.3.6", "θK 90°"),
         "hankin-4-8-8-rosette" => hankin_greedy("4.8.8", "θK 67.5°", &[]),
         "hankin-4-6-12" => hankin_greedy("4.6.12", "θK 60°", &[]),
         "hankin-hex-two-point" => TilingClass {
@@ -938,6 +946,8 @@ pub(crate) const LATTICE_ORDER: &[&str] = &[
     "pic-4-8-8",
     "pic-3-6-3-6",
     "pic-3-12-12",
+    "pic-4-8-8-90",
+    "pic-3-6-3-6-90",
     "khatam-girih",
     "dodecagon-hexagram-honeycomb",
     "hankin-4-8-8-rosette",
@@ -1038,11 +1048,11 @@ mod census {
         // T-9: rosette-transform-penrose and rosette-transform-ammann-
         // beenker register only with quasiperiodic on (cross-family
         // substrate coupling), so the census count tracks the feature
-        // pair; under default features (quasiperiodic on) this is 76.
+        // pair; under default features (quasiperiodic on) this is 78.
         #[cfg(feature = "quasiperiodic")]
-        const EXPECTED_LEN: usize = 76;
+        const EXPECTED_LEN: usize = 78;
         #[cfg(not(feature = "quasiperiodic"))]
-        const EXPECTED_LEN: usize = 74;
+        const EXPECTED_LEN: usize = 76;
         assert_eq!(
             r.len(),
             EXPECTED_LEN,
@@ -3317,6 +3327,645 @@ mod pic_3_12_12_tests {
     fn pic_3_12_12_symmetry_metadata() {
         let t = pic_3_12_12();
         assert_eq!(t.id, "pic-3-12-12");
+        assert_eq!(t.group, WallpaperGroup::P6m);
+        assert_eq!(t.lattice_kind, LatticeKind::Hexagonal);
+        assert_eq!(t.category, TilingCategory::Islamic);
+    }
+}
+
+#[cfg(test)]
+mod pic_4_8_8_90_tests {
+    use crate::lattice::LatticeTiling;
+    use super::pic_4_8_8_90::pic_4_8_8_90;
+    use crate::tests::{check_covers, check_det, check_rotated};
+    use tess_core::category::TilingCategory;
+    use tess_core::geometry::{BBox, Vec2};
+    use tess_core::symmetry::{LatticeKind, WallpaperGroup};
+
+    const RT2: f64 = core::f64::consts::SQRT_2;
+    const A: f64 = 1.0 + RT2;
+
+    fn v2(x: f64, y: f64) -> Vec2 {
+        Vec2::new(x, y)
+    }
+
+    fn sub(a: Vec2, b: Vec2) -> Vec2 {
+        v2(a.x - b.x, a.y - b.y)
+    }
+
+    fn norm(a: Vec2) -> f64 {
+        (a.x * a.x + a.y * a.y).sqrt()
+    }
+
+    fn near(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-9
+    }
+
+    type Isometry = Box<dyn Fn(Vec2) -> Vec2>;
+
+    /// Is `k` an exact member of the (1/4)·Z[√2] surd grid? Exhaustive
+    /// over the table's bounded range; distinct q representatives differ
+    /// by √2 ≫ 1e-9, so the decision is exact here.
+    fn on_quarter_surd_grid(k: f64) -> bool {
+        let k4 = 4.0 * k;
+        (-60..=60).any(|q| {
+            let p = k4 - q as f64 * RT2;
+            (p - p.round()).abs() < 1e-9
+        })
+    }
+
+    /// Positive symmetry test: the image of the face `pts` under `f` must
+    /// coincide, vertex for vertex, with some orbit face plus an EXACT
+    /// lattice translation (integer multiples of the basis vectors). With
+    /// all coordinates on the (1/4)·Z[√2] grid the nearest non-lattice
+    /// offset is ≥ √2/4 ≈ 0.35, so the 1e-9 tolerance cannot blur a
+    /// genuine near-miss into a hit.
+    fn image_is_a_face(t: &LatticeTiling, pts: &[Vec2], f: &dyn Fn(Vec2) -> Vec2) -> bool {
+        let img: Vec<Vec2> = pts.iter().map(|p| f(*p)).collect();
+        for cell in &t.cells {
+            let v = &cell.poly.pts;
+            if v.len() != img.len() {
+                continue;
+            }
+            for i in 0..v.len() {
+                let d = sub(img[0], v[i]);
+                let (mx, my) = (d.x / A, d.y / A);
+                if (mx - mx.round()).abs() > 1e-9 || (my - my.round()).abs() > 1e-9 {
+                    continue;
+                }
+                let shift = v2(mx.round() * A, my.round() * A);
+                // Vertex-SET match (orientation-free: mirrors reverse the
+                // winding of the CCW-normalised table).
+                let target: Vec<Vec2> = v.iter().map(|p| *p + shift).collect();
+                let mut used = vec![false; target.len()];
+                let mut ok = true;
+                for p in &img {
+                    let hit = target.iter().position(|q| norm(sub(*p, *q)) < 1e-9);
+                    match hit {
+                        Some(j) if !used[j] => used[j] = true,
+                        _ => {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+                if ok {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn all_faces(t: &LatticeTiling) -> Vec<Vec<Vec2>> {
+        t.cells.iter().map(|c| c.poly.pts.clone()).collect()
+    }
+
+    /// Interior angles of the polygon in degrees, at each vertex in order.
+    fn angles_deg(v: &[Vec2]) -> Vec<f64> {
+        let n = v.len();
+        (0..n)
+            .map(|i| {
+                let e1 = sub(v[(i + n - 1) % n], v[i]);
+                let e2 = sub(v[(i + 1) % n], v[i]);
+                (e1.x * e2.y - e1.y * e2.x)
+                    .abs()
+                    .atan2(e1.x * e2.x + e1.y * e2.y)
+                    .to_degrees()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn pic_4_8_8_90_covers_region() {
+        check_covers(
+            &pic_4_8_8_90(),
+            "pic-4-8-8-90",
+            BBox::new(v2(-24.0, -18.0), v2(24.0, 18.0)),
+        );
+    }
+
+    #[test]
+    fn pic_4_8_8_90_rotated_scaled() {
+        check_rotated(
+            &pic_4_8_8_90(),
+            "pic-4-8-8-90(rot20,scale0.6)",
+            BBox::new(v2(-24.0, -18.0), v2(24.0, 18.0)),
+            0.6,
+            20.0,
+        );
+    }
+
+    #[test]
+    fn pic_4_8_8_90_deterministic() {
+        check_det(
+            &pic_4_8_8_90(),
+            "pic-4-8-8-90",
+            BBox::new(v2(-12.0, -9.0), v2(12.0, 9.0)),
+        );
+    }
+
+    #[test]
+    fn pic_4_8_8_90_unit_structure() {
+        let t = pic_4_8_8_90();
+        assert_eq!(t.cells.len(), 12);
+        let by_seed = |s: u32| t.cells.iter().filter(|c| c.seed == s).count();
+        assert_eq!(
+            (by_seed(0), by_seed(1)),
+            (8, 4),
+            "orbit census: 8 octagon vertex quads + 4 square vertex quads"
+        );
+
+        // Exact Q(√2) construction: every coordinate is a (1/4)·Z[√2] surd.
+        for c in &t.cells {
+            for p in &c.poly.pts {
+                assert!(on_quarter_surd_grid(p.x), "vertex x {} off the grid", p.x);
+                assert!(on_quarter_surd_grid(p.y), "vertex y {} off the grid", p.y);
+            }
+        }
+
+        // Σ(cell areas) = |det(lattice)| — exact over Q(√2) (spike):
+        // 8·(1+√2)/4 + 4·(1/4) = 2+2√2+1 = 3+2√2 = (1+√2)².
+        let det = t.lattice[0].x * t.lattice[1].y - t.lattice[0].y * t.lattice[1].x;
+        assert!((det - A * A).abs() < 1e-12);
+        let sum: f64 = t.cells.iter().map(|c| c.poly.area()).sum();
+        assert!((sum - det).abs() < 1e-12, "Σ areas {sum} vs det {det}");
+
+        // Seed 0 — octagon vertex quads: kites with sides (A/2 spoke, 1/2
+        // half-edge, 1/2, A/2), angles {45°, 90°, 90°, 135°}, all sharing
+        // the octagon centre (A/2, A/2). Area (1+√2)/4 each.
+        let c0 = v2(A / 2.0, A / 2.0);
+        for c in t.cells.iter().filter(|c| c.seed == 0) {
+            let v = &c.poly.pts;
+            assert_eq!(v.len(), 4);
+            assert!(
+                (c.poly.area() - (1.0 + RT2) / 4.0).abs() < 1e-12,
+                "octagon quad area = (1+√2)/4"
+            );
+            assert!(
+                v.iter().any(|p| norm(sub(*p, c0)) < 1e-12),
+                "octagon quad missing the centre vertex"
+            );
+            let mut sides: Vec<f64> = (0..4).map(|i| norm(sub(v[(i + 1) % 4], v[i]))).collect();
+            sides.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            assert!(
+                near(sides[0], 0.5) && near(sides[1], 0.5) && near(sides[2], A / 2.0) && near(sides[3], A / 2.0),
+                "octagon quad sides {sides:?} ≠ [1/2, 1/2, A/2, A/2]"
+            );
+            let mut ang = angles_deg(v);
+            ang.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            assert!(
+                near(ang[0], 45.0) && near(ang[1], 90.0) && near(ang[2], 90.0) && near(ang[3], 135.0),
+                "octagon quad angles {ang:?} ≠ [45, 90, 90, 135]"
+            );
+        }
+
+        // Seed 1 — square vertex quads: true squares of side 1/2 (area
+        // 1/4), all sharing the substrate-square centre (0, 0).
+        for c in t.cells.iter().filter(|c| c.seed == 1) {
+            let v = &c.poly.pts;
+            assert_eq!(v.len(), 4);
+            assert!((c.poly.area() - 0.25).abs() < 1e-12, "square quad area = 1/4");
+            assert!(
+                v.iter().any(|p| norm(*p) < 1e-12),
+                "square quad missing the origin vertex"
+            );
+            for i in 0..4 {
+                assert!(near(norm(sub(v[(i + 1) % 4], v[i])), 0.5), "square quad side");
+            }
+            for a in angles_deg(v) {
+                assert!(near(a, 90.0), "square quad angle {a}");
+            }
+        }
+
+        // Corner census: exactly {45°, 90°, 135°} over all 48 corners —
+        // the δ = 90° spoke partition's spike census.
+        let mut census = [0usize; 3];
+        for c in &t.cells {
+            for a in angles_deg(&c.poly.pts) {
+                if near(a, 45.0) {
+                    census[0] += 1;
+                } else if near(a, 90.0) {
+                    census[1] += 1;
+                } else {
+                    assert!(near(a, 135.0), "angle {a} outside {{45, 90, 135}}");
+                    census[2] += 1;
+                }
+            }
+        }
+        assert_eq!(census, [8, 32, 8], "corner census 45/90/135");
+    }
+
+    #[test]
+    fn pic_4_8_8_90_symmetry_is_p4m() {
+        let t = pic_4_8_8_90();
+        let faces = all_faces(&t);
+
+        // Positive probes: each must map every face to a face. All
+        // matrices are exact integer/reflection maps (no trig). The probe
+        // set mirrors the δ = 45° sibling's and was verified face-by-face
+        // in exact Q(√2) arithmetic by the spike.
+        let c = v2(A / 2.0, A / 2.0); // octagon centre
+        let e1 = v2(A / 2.0, 0.0); // octagon-edge midpoint (vertical wall)
+        let e2 = v2(0.0, A / 2.0); // octagon-edge midpoint (horizontal wall)
+        let positives: Vec<(&str, Isometry)> = vec![
+            ("rot90 @ substrate square centre", Box::new(|p| v2(-p.y, p.x))),
+            (
+                "rot90 @ octagon centre",
+                Box::new(move |p| {
+                    let d = sub(p, c);
+                    v2(c.x - d.y, c.y + d.x)
+                }),
+            ),
+            (
+                "rot180 @ octagon-edge midpoint (A/2, 0)",
+                Box::new(move |p| v2(2.0 * e1.x - p.x, 2.0 * e1.y - p.y)),
+            ),
+            (
+                "rot180 @ octagon-edge midpoint (0, A/2)",
+                Box::new(move |p| v2(2.0 * e2.x - p.x, 2.0 * e2.y - p.y)),
+            ),
+            ("mirror y = 0", Box::new(|p| v2(p.x, -p.y))),
+            ("mirror x = 0", Box::new(|p| v2(-p.x, p.y))),
+            ("mirror y = A/2", Box::new(move |p| v2(p.x, 2.0 * c.y - p.y))),
+            ("mirror x = A/2", Box::new(move |p| v2(2.0 * c.x - p.x, p.y))),
+            ("mirror y = x", Box::new(|p| v2(p.y, p.x))),
+            ("mirror y = -x", Box::new(|p| v2(-p.y, -p.x))),
+        ];
+        for (label, f) in &positives {
+            for (i, face) in faces.iter().enumerate() {
+                assert!(
+                    image_is_a_face(&t, face, f),
+                    "{label} must be a symmetry but fails on face {i}"
+                );
+            }
+        }
+
+        // Negative probes: the symmetry group is EXACTLY p4m — a quarter-
+        // step rotation off the centres, a half-step twirl on a cell edge
+        // line and a glide reflection must all fail on some face.
+        let q = v2(A / 4.0, A / 4.0);
+        let negatives: Vec<(&str, Isometry)> = vec![
+            (
+                "rot90 @ (A/4, A/4)",
+                Box::new(move |p| {
+                    let d = sub(p, q);
+                    v2(q.x - d.y, q.y + d.x)
+                }),
+            ),
+            (
+                "rot180 @ (A/4, 0)",
+                Box::new(move |p| v2(2.0 * q.x - p.x, -p.y)),
+            ),
+            ("glide (A/2, A/2−y)", Box::new(move |p| v2(p.x + A / 2.0, 2.0 * q.y - p.y))),
+        ];
+        for (label, f) in &negatives {
+            let fails = faces.iter().filter(|face| !image_is_a_face(&t, face, f)).count();
+            assert!(fails > 0, "{label} must NOT be a symmetry");
+        }
+    }
+
+    #[test]
+    fn pic_4_8_8_90_symmetry_metadata() {
+        let t = pic_4_8_8_90();
+        assert_eq!(t.id, "pic-4-8-8-90");
+        assert_eq!(t.group, WallpaperGroup::P4m);
+        assert_eq!(t.lattice_kind, LatticeKind::Square);
+        assert_eq!(t.category, TilingCategory::Islamic);
+    }
+}
+
+#[cfg(test)]
+mod pic_3_6_3_6_90_tests {
+    use crate::lattice::LatticeTiling;
+    use super::pic_3_6_3_6_90::pic_3_6_3_6_90;
+    use crate::tests::{check_covers, check_det, check_rotated};
+    use tess_core::category::TilingCategory;
+    use tess_core::geometry::{BBox, Vec2};
+    use tess_core::symmetry::{LatticeKind, WallpaperGroup};
+
+    /// √3 — `2·(√3/2)`, the substrate's apothem constant doubled (exact in
+    /// f64); `consts::SQRT_3` is unstable at this crate's MSRV.
+    const RT3: f64 = 2.0 * 0.866_025_403_784_438_6;
+
+    fn v2(x: f64, y: f64) -> Vec2 {
+        Vec2::new(x, y)
+    }
+
+    fn sub(a: Vec2, b: Vec2) -> Vec2 {
+        v2(a.x - b.x, a.y - b.y)
+    }
+
+    fn norm(a: Vec2) -> f64 {
+        (a.x * a.x + a.y * a.y).sqrt()
+    }
+
+    fn near(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-9
+    }
+
+    type Isometry = Box<dyn Fn(Vec2) -> Vec2>;
+
+    /// Rotation by 60°k about `c`, as an exact matrix in Q(√3) (no trig).
+    fn rot(c: Vec2, k: usize) -> Isometry {
+        let (co, si): (f64, f64) = match k % 6 {
+            0 => (1.0, 0.0),
+            1 => (0.5, RT3 / 2.0),
+            2 => (-0.5, RT3 / 2.0),
+            3 => (-1.0, 0.0),
+            4 => (-0.5, -RT3 / 2.0),
+            _ => (0.5, -RT3 / 2.0),
+        };
+        Box::new(move |p| {
+            let d = sub(p, c);
+            v2(c.x + co * d.x - si * d.y, c.y + si * d.x + co * d.y)
+        })
+    }
+
+    /// Reflection in the line through `c` with unit direction `(u, w)`.
+    fn refl(c: Vec2, u: f64, w: f64) -> Isometry {
+        Box::new(move |p| {
+            let d = sub(p, c);
+            let pr = 2.0 * (u * d.x + w * d.y);
+            v2(c.x + pr * u - d.x, c.y + pr * w - d.y)
+        })
+    }
+
+    /// Is `k` an exact member of the (1/12)·Z[√3] surd grid? Exhaustive
+    /// over the table's bounded range; for |q| ≤ 24 the closest q√3 gets
+    /// to an integer is |11√3 − 19| ≈ 0.053 ≫ 1e-9, so the decision is
+    /// exact here.
+    fn on_twelfth_surd_grid(k: f64) -> bool {
+        let k12 = 12.0 * k;
+        (-24..=24).any(|q| {
+            let p = k12 - q as f64 * RT3;
+            (p - p.round()).abs() < 1e-9
+        })
+    }
+
+    /// Positive symmetry test: the image of the face `pts` under `f` must
+    /// coincide, vertex for vertex, with some orbit face plus an EXACT
+    /// lattice translation `m·(2,0) + n·(1,√3)`. Table vertices live on the
+    /// (1/12)·Z × (√3/12)·Z grid, whose lattice coordinates are multiples
+    /// of 1/24 and 1/12, so the nearest non-lattice offset is ≥ 1/24 ≈
+    /// 0.042 world units and the 1e-9 tolerance cannot blur a genuine
+    /// near-miss into a hit.
+    fn image_is_a_face(t: &LatticeTiling, pts: &[Vec2], f: &dyn Fn(Vec2) -> Vec2) -> bool {
+        let img: Vec<Vec2> = pts.iter().map(|p| f(*p)).collect();
+        for cell in &t.cells {
+            let v = &cell.poly.pts;
+            if v.len() != img.len() {
+                continue;
+            }
+            for i in 0..v.len() {
+                let d = sub(img[0], v[i]);
+                // d = m·(2,0) + n·(1,√3)  ⟹  n = d.y/√3, m = (d.x − n)/2
+                let n = d.y / RT3;
+                let m = (d.x - n) / 2.0;
+                if (m - m.round()).abs() > 1e-9 || (n - n.round()).abs() > 1e-9 {
+                    continue;
+                }
+                let (mi, ni) = (m.round(), n.round());
+                let shift = v2(2.0 * mi + ni, ni * RT3);
+                // Vertex-SET match (orientation-free: mirrors reverse the
+                // winding of the CCW-normalised table).
+                let target: Vec<Vec2> = v.iter().map(|p| *p + shift).collect();
+                let mut used = vec![false; target.len()];
+                let mut ok = true;
+                for p in &img {
+                    let hit = target.iter().position(|q| norm(sub(*p, *q)) < 1e-9);
+                    match hit {
+                        Some(j) if !used[j] => used[j] = true,
+                        _ => {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+                if ok {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn all_faces(t: &LatticeTiling) -> Vec<Vec<Vec2>> {
+        t.cells.iter().map(|c| c.poly.pts.clone()).collect()
+    }
+
+    /// Interior angles of the polygon in degrees, at each vertex in order.
+    fn angles_deg(v: &[Vec2]) -> Vec<f64> {
+        let n = v.len();
+        (0..n)
+            .map(|i| {
+                let e1 = sub(v[(i + n - 1) % n], v[i]);
+                let e2 = sub(v[(i + 1) % n], v[i]);
+                (e1.x * e2.y - e1.y * e2.x)
+                    .abs()
+                    .atan2(e1.x * e2.x + e1.y * e2.y)
+                    .to_degrees()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn pic_3_6_3_6_90_covers_region() {
+        check_covers(
+            &pic_3_6_3_6_90(),
+            "pic-3-6-3-6-90",
+            BBox::new(v2(-24.0, -18.0), v2(24.0, 18.0)),
+        );
+    }
+
+    #[test]
+    fn pic_3_6_3_6_90_rotated_scaled() {
+        check_rotated(
+            &pic_3_6_3_6_90(),
+            "pic-3-6-3-6-90(rot20,scale0.6)",
+            BBox::new(v2(-24.0, -18.0), v2(24.0, 18.0)),
+            0.6,
+            20.0,
+        );
+    }
+
+    #[test]
+    fn pic_3_6_3_6_90_deterministic() {
+        check_det(
+            &pic_3_6_3_6_90(),
+            "pic-3-6-3-6-90",
+            BBox::new(v2(-12.0, -9.0), v2(12.0, 9.0)),
+        );
+    }
+
+    #[test]
+    fn pic_3_6_3_6_90_unit_structure() {
+        let t = pic_3_6_3_6_90();
+        assert_eq!(t.cells.len(), 12);
+        let by_seed = |s: u32| t.cells.iter().filter(|c| c.seed == s).count();
+        assert_eq!(
+            (by_seed(0), by_seed(1)),
+            (6, 6),
+            "orbit census: 6 hexagon vertex quads + 6 triangle vertex quads"
+        );
+
+        // Exact Q(√3) construction: every coordinate is a (1/12)·Z[√3] surd
+        // (the /12 grid is the least common denominator of the triangle
+        // centroids' /3 and the edge midpoints' /4 — module header).
+        for c in &t.cells {
+            for p in &c.poly.pts {
+                assert!(on_twelfth_surd_grid(p.x), "vertex x {} off the grid", p.x);
+                assert!(on_twelfth_surd_grid(p.y), "vertex y {} off the grid", p.y);
+            }
+        }
+
+        // Σ(cell areas) = |det(lattice)| — exact over Q(√3) (spike):
+        // 6·(√3/4) + 6·(√3/12) = 3√3/2 + √3/2 = 2√3.
+        let det = t.lattice[0].x * t.lattice[1].y - t.lattice[0].y * t.lattice[1].x;
+        assert!((det - 2.0 * RT3).abs() < 1e-12, "det = 2√3, got {det}");
+        let sum: f64 = t.cells.iter().map(|c| c.poly.area()).sum();
+        assert!((sum - det).abs() < 1e-12, "Σ areas {sum} vs det {det}");
+
+        // Seed 0 — hexagon vertex quads: kites with sides (√3/2 apothem
+        // spoke, 1/2 half-edge, 1/2, √3/2), angles {60°, 90°, 90°, 120°},
+        // all sharing the hexagon centre O. Area √3/4 each.
+        let o = v2(0.0, 0.0);
+        for c in t.cells.iter().filter(|c| c.seed == 0) {
+            let v = &c.poly.pts;
+            assert_eq!(v.len(), 4);
+            assert!((c.poly.area() - RT3 / 4.0).abs() < 1e-12, "hexagon quad area = √3/4");
+            assert!(
+                v.iter().any(|p| norm(sub(*p, o)) < 1e-12),
+                "hexagon quad missing the centre vertex"
+            );
+            let mut sides: Vec<f64> = (0..4).map(|i| norm(sub(v[(i + 1) % 4], v[i]))).collect();
+            sides.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            assert!(
+                near(sides[0], 0.5) && near(sides[1], 0.5) && near(sides[2], RT3 / 2.0) && near(sides[3], RT3 / 2.0),
+                "hexagon quad sides {sides:?} ≠ [1/2, 1/2, √3/2, √3/2]"
+            );
+            let mut ang = angles_deg(v);
+            ang.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            assert!(
+                near(ang[0], 60.0) && near(ang[1], 90.0) && near(ang[2], 90.0) && near(ang[3], 120.0),
+                "hexagon quad angles {ang:?} ≠ [60, 90, 90, 120]"
+            );
+        }
+
+        // Seed 1 — triangle vertex quads: kites similar to the seed-0 ones
+        // at scale 1/√3 (sides 1/2, 1/2, √3/6, √3/6; same angle
+        // multiset), three per substrate triangle, sharing that triangle's
+        // centroid (1, √3/3) for t0 and (0, 2√3/3) for t1. Area √3/12.
+        let c_t0 = v2(1.0, RT3 / 3.0);
+        let c_t1 = v2(0.0, 2.0 * RT3 / 3.0);
+        let mut n_t0 = 0;
+        let mut n_t1 = 0;
+        for c in t.cells.iter().filter(|c| c.seed == 1) {
+            let v = &c.poly.pts;
+            assert_eq!(v.len(), 4);
+            assert!((c.poly.area() - RT3 / 12.0).abs() < 1e-12, "triangle quad area = √3/12");
+            let mut sides: Vec<f64> = (0..4).map(|i| norm(sub(v[(i + 1) % 4], v[i]))).collect();
+            sides.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            assert!(
+                near(sides[0], RT3 / 6.0) && near(sides[1], RT3 / 6.0) && near(sides[2], 0.5) && near(sides[3], 0.5),
+                "triangle quad sides {sides:?} ≠ [√3/6, √3/6, 1/2, 1/2]"
+            );
+            let mut ang = angles_deg(v);
+            ang.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            assert!(
+                near(ang[0], 60.0) && near(ang[1], 90.0) && near(ang[2], 90.0) && near(ang[3], 120.0),
+                "triangle quad angles {ang:?} ≠ [60, 90, 90, 120]"
+            );
+            if v.iter().any(|p| norm(sub(*p, c_t0)) < 1e-12) {
+                n_t0 += 1;
+            } else if v.iter().any(|p| norm(sub(*p, c_t1)) < 1e-12) {
+                n_t1 += 1;
+            } else {
+                panic!("triangle quad missing its centroid vertex");
+            }
+        }
+        assert_eq!((n_t0, n_t1), (3, 3), "three quads per substrate triangle");
+
+        // Corner census: exactly {60°, 90°, 120°} over all 48 corners —
+        // the δ = 90° spoke partition's spike census.
+        let mut census = [0usize; 3];
+        for c in &t.cells {
+            for a in angles_deg(&c.poly.pts) {
+                if near(a, 60.0) {
+                    census[0] += 1;
+                } else if near(a, 90.0) {
+                    census[1] += 1;
+                } else {
+                    assert!(near(a, 120.0), "angle {a} outside {{60, 90, 120}}");
+                    census[2] += 1;
+                }
+            }
+        }
+        assert_eq!(census, [12, 24, 12], "corner census 60/90/120");
+    }
+
+    #[test]
+    fn pic_3_6_3_6_90_symmetry_is_p6m() {
+        let t = pic_3_6_3_6_90();
+        let faces = all_faces(&t);
+
+        // Positive probes: each must map every face to a face. Every centre
+        // and axis below is an exact Q(√3) point and every map an exact
+        // Q(√3) matrix (no trig). The rot180 centres are the hexagon
+        // VERTICES (vertex-type 2-folds) — the edge midpoints are NOT
+        // 2-fold centres of this centre-based spoke partition; the probe
+        // set was verified face-by-face in exact Q(√3) arithmetic by the
+        // spike.
+        let o = v2(0.0, 0.0); // hexagon centre
+        let w = v2(1.0, 0.0); // hexagon vertex (2-fold)
+        let w2 = v2(0.5, RT3 / 2.0); // hexagon vertex (2-fold)
+        let tri0 = v2(1.0, RT3 / 3.0); // t0 centroid (3-fold)
+        let tri1 = v2(0.0, 2.0 * RT3 / 3.0); // t1 centroid (3-fold)
+        let positives: Vec<(&str, Isometry)> = vec![
+            ("rot60 @ hexagon centre", rot(o, 1)),
+            ("rot120 @ t0 centroid", rot(tri0, 2)),
+            ("rot120 @ t1 centroid", rot(tri1, 2)),
+            ("rot180 @ hexagon vertex (1, 0)", rot(w, 3)),
+            ("rot180 @ hexagon vertex (1/2, √3/2)", rot(w2, 3)),
+            ("mirror y = 0", refl(o, 1.0, 0.0)),
+            ("mirror x = 0", refl(o, 0.0, 1.0)),
+            ("mirror y = √3", refl(v2(0.0, RT3), 1.0, 0.0)),
+            ("mirror x = 2", refl(v2(2.0, 0.0), 0.0, 1.0)),
+            ("mirror at 60° through O", refl(o, 0.5, RT3 / 2.0)),
+        ];
+        for (label, f) in &positives {
+            for (i, face) in faces.iter().enumerate() {
+                assert!(
+                    image_is_a_face(&t, face, f),
+                    "{label} must be a symmetry but fails on face {i}"
+                );
+            }
+        }
+
+        // Negative probes: the symmetry group is EXACTLY p6m — a right-angle
+        // turn on the sixfold centre, sixfold turns on the 2-fold and 3-fold
+        // sites, a half turn off the 2-fold sites and a mirror between two
+        // mirror lines must all fail on some face.
+        let negatives: Vec<(&str, Isometry)> = vec![
+            ("rot90 @ hexagon centre", Box::new(|p| v2(-p.y, p.x))),
+            ("rot60 @ hexagon vertex (1, 0) — a 2-fold, not 6-fold, site", rot(w, 1)),
+            ("rot60 @ t0 centroid — a 3-fold, not 6-fold, site", rot(tri0, 1)),
+            (
+                "rot180 @ (3/8, √3/8)",
+                Box::new(|p| v2(0.75 - p.x, RT3 / 4.0 - p.y)),
+            ),
+            ("mirror y = √3/4", refl(v2(0.0, RT3 / 4.0), 1.0, 0.0)),
+        ];
+        for (label, f) in &negatives {
+            let fails = faces.iter().filter(|face| !image_is_a_face(&t, face, f)).count();
+            assert!(fails > 0, "{label} must NOT be a symmetry");
+        }
+    }
+
+    #[test]
+    fn pic_3_6_3_6_90_symmetry_metadata() {
+        let t = pic_3_6_3_6_90();
+        assert_eq!(t.id, "pic-3-6-3-6-90");
         assert_eq!(t.group, WallpaperGroup::P6m);
         assert_eq!(t.lattice_kind, LatticeKind::Hexagonal);
         assert_eq!(t.category, TilingCategory::Islamic);

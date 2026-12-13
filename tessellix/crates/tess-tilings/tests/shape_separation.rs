@@ -194,7 +194,7 @@ fn shape_class_is_invariant_under_similarity_of_real_tiles() {
 /// 4 → 10 — the supercell's merged orbit shapes dwarf the checkerboard
 /// reading of the same field) and the three Kaplan-register uniforms
 /// (`ah-dec-k75/k80/k85`, each 3 → 4).
-const COLLAPSED: [(&str, usize, usize); 73] = [
+const COLLAPSED: [(&str, usize, usize); 74] = [
         ("ah-dec-20-72", 6, 13),
         ("ah-dec-45-72", 6, 11),
         ("ah-dec-85-20", 4, 10),
@@ -273,6 +273,13 @@ const COLLAPSED: [(&str, usize, usize); 73] = [
         ("penrose-pentagon", 1, 4),
         ("penrose_p2", 2, 4),
         ("pic-3-12-12", 4, 6),
+        // PIC-sweep δ=90° landing: the 4.8.8 spoke partition's two
+        // face classes — octagon vertex quads (kites 45-90-90-135°)
+        // and true squares — are both 4-gons under the old key;
+        // geometric classes 2, measured in this file's preview
+        // pipeline. `pic-3-6-3-6-90`'s twelve quads are mutually
+        // similar kites (one geometric class) and do not collapse.
+        ("pic-4-8-8-90", 1, 2),
         ("rosette-transform-ammann-beenker", 3, 4),
         ("rosette-transform-penrose", 3, 7),
         ("shifted-trapezoid-courses", 1, 2),

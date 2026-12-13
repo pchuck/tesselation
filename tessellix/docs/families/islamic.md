@@ -8,7 +8,7 @@ Adding a tiling here touches only this family: `families/islamic.rs`
 `lattice_tilings` entries) plus the new module and its doc row below.
 Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 
-## Implemented (76 tilings)
+## Implemented (78 tilings)
 
 ### 1. Classic compositions
 
@@ -45,6 +45,8 @@ Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 | `pic-4-8-8` | Hankin PIC fourfold khatam (median) | p4m | polygons-in-contact strapwork on the 4.8.8 substrate at δ = 45°: rays run edge-midpoint to edge-midpoint ({8/2} two-square octagram per octagon, midpoint chords per square), face-to-face partition into octagon + small square + 4 house pentagons + 8 star tips, 14 faces per A·Z² cell (A = 1+√2), exact Q(√2) with all vertices (p+q√2)/4; un-interlaced, mirrors and glide probe verified (M53) |
 | `pic-3-6-3-6` | Hankin PIC sixfold khatam | p6m | polygons-in-contact strapwork on the trihexagonal 3.6.3.6 substrate at δ = 60°: rays run edge-midpoint to edge-midpoint ({6/2} hexagram per hexagon, midsegments per triangle), face-to-face partition — the wall network *is* a half-scale 3.6.3.6 — into 4 hexagram-core hexagons + 6 hexagram tips + 2 midsegment triangles, 12 faces per ⟨(2,0),(1,√3)⟩ cell, Σ = 2√3 = |det| exact over Q(√3) with all vertices on the (p+q√3)/4 grid; un-interlaced, rot60/rot120/rot180 + five mirrors probe verified (M54) |
 | `pic-3-12-12` | Hankin PIC twelvefold khatam | p6m | polygons-in-contact strapwork on the truncated-hexagonal 3.12.12 substrate at δ = 60°: the tangent-chord theorem closes a midpoint ray onto another midpoint only at δ = 180°·k/n, so δ = 60° is the single angle that closes both polygons — 12 chords `M_i→M_{i+4}` per dodecagon (the {12/4} rosette, four overlaid triangles) plus the triangle midsegments; face-to-face partition into 45 faces per ⟨(3/2+√3, 1+√3/2),(0,2+√3)⟩ cell in six orbits (1 rosette-core dodecagon + 6 vertex pentagons + 12 band quads + 2 medial triangles + 12 inner quads + 12 star notches), Σ = 6 + 7√3/2 = |det| exact over Q(√3) with all vertices on the (p+q√3)/24 grid and corners only 30–150°; un-interlaced, rot60/rot120/rot180 + three mirrors probe verified and 7 negative probes pin the group to p6m (M56) |
+| `pic-4-8-8-90` | Hankin PIC δ=90° spoke partition (4.8.8) | p4m | polygons-in-contact on the 4.8.8 substrate at δ = 90°: rays depart edge midpoints along the inward perpendicular, concurring at each tile centre (Kaplan cluster reading — distinct from the `sweep.rs` full-chord reading, which resolves δ = 90° onto the registered tetrakis-square, M175). Walls = centre-to-midpoint spokes; partition faces are the vertex quads between adjacent spokes — 8 octagon kites (45-90-90-135°, area (1+√2)/4) + 4 true squares (area 1/4), 12 faces per A·Z² cell, Σ = 3+2√2 = |det| exact over Q(√2) with all vertices on the (p+q√2)/4 grid, corners only {45°, 90°, 135°}; the M170 leaderboard's δ = 90° headline row, exact-pinned here under the cluster reading; positive and negative symmetry probes pin p4m |
+| `pic-3-6-3-6-90` | Hankin PIC δ=90° spoke partition (3.6.3.6) | p6m | the δ = 90° cluster reading on the 3.6.3.6 substrate (distinct from the full-chord resolution onto the registered rhombille, M175). Vertex quads per cell — 6 hexagon kites (60-90-90-120°, area √3/4) + 6 similar triangle kites (same shape class at scale 1/√3, area √3/12): one geometric kite class over two seed classes, 12 faces per ⟨(2,0),(1,√3)⟩ cell, Σ = 2√3 = |det| exact over Q(√3) with all vertices on the (p+q√3)/12 grid (the least common denominator of the centroids' /3 and the midpoints' /4), corners only {60°, 90°, 120°}; positive and negative symmetry probes pin p6m |
 | `hankin-4-8-8-rosette` | Hankin inference fourfold rosette | p4m | M94 inference on 4.8.8 (θK = 67.5°, δ = 0): 8-petal rosette + core octagon per octagon, 4-pointed star + core diamond per diamond; exact Q(√2) (§44 config A) |
 | `hankin-4-6-12` | Hankin inference twelvefold | p6m | M94 inference on 4.6.12 (θK = 60°, δ = 0): 12-petal dodecagon rosette, 4-pointed stars in the squares, 6-petal hexagon rosettes; exact Q(√3) (§44 config B) |
 | `hankin-3-12-12` | Hankin twelvefold khatam (3.12.12) | p6m | M99 inference on 3.12.12 (θK = 45°, δ = 0): 24-gon star core + 12 petals per dodecagon, 4-pointed stars + hexagon tips per triangle orbit; exact Q(√3) (§53) |
@@ -1190,6 +1192,8 @@ Each member's full specification — algorithm, exact geometry, verification, so
 - [`pic-4-8-8`](../tilings/pic-4-8-8.md) — Hankin PIC fourfold khatam
 - [`pic-3-6-3-6`](../tilings/pic-3-6-3-6.md) — Hankin PIC sixfold khatam
 - [`pic-3-12-12`](../tilings/pic-3-12-12.md) — Hankin PIC twelvefold khatam
+- [`pic-4-8-8-90`](../tilings/pic-4-8-8-90.md) — Hankin PIC δ=90° spoke partition (4.8.8)
+- [`pic-3-6-3-6-90`](../tilings/pic-3-6-3-6-90.md) — Hankin PIC δ=90° spoke partition (3.6.3.6)
 - [`hankin-4-8-8-rosette`](../tilings/hankin-4-8-8-rosette.md) — Hankin rosette khatam (4.8.8)
 - [`hankin-4-6-12`](../tilings/hankin-4-6-12.md) — Hankin dodecagonal rosette (4.6.12)
 - [`hankin-hex-two-point`](../tilings/hankin-hex-two-point.md) — Hankin two-point hex weave (6³)
