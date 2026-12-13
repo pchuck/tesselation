@@ -1,10 +1,10 @@
-//! Uniform family: the 15 uniform cards — the 11 Archimedean/regular
+//! Uniform family: the 17 uniform cards — the 11 Archimedean/regular
 //! layouts (square, hexagon, triangle and the eight 2-uniform-in-one-orbit
 //! Archimedeans), the mirror enantiomorph of the snub trihexagonal tiling,
-//! and the three uniform star tilings of the G&S Table 12.3.1 / McNeill
+//! and the five uniform star tilings of the G&S Table 12.3.1 / McNeill
 //! 22-form catalogue (star-dodecagonal, star-octagonal,
-//! hexagram-hexagon-triangle), each registered under the Experimental
-//! browse tab pending evaluation
+//! hexagram-hexagon-triangle, star-square-hexagon, tristar-dodecagonal),
+//! each registered under the Experimental browse tab pending evaluation
 //!
 //! Owned here: module declarations, `register` (the family's registry
 //! slice, in within-tab order), `classification` arms, the family's
@@ -23,7 +23,9 @@ pub mod archimedean;
 pub mod star_dodecagonal;
 pub mod star_octagonal;
 pub mod hexagram_hexagon_triangle;
-/// Shared test machinery for the three uniform-star cards (TEST-ONLY).
+pub mod star_square_hexagon;
+pub mod tristar_dodecagonal;
+/// Shared test machinery for the five uniform-star cards (TEST-ONLY).
 #[cfg(test)]
 pub(crate) mod star_testkit;
 
@@ -61,12 +63,16 @@ pub(crate) const TILINGS: &[(&str, &str, fn() -> LatticeTiling)] = &[
     ("truncated-hexagonal", "3.12.12", archimedean::truncated_hexagonal),
     ("snub-square", "3.3.4.3.4", archimedean::snub_square),
     // Uniform star tilings (G&S Table 12.3.1 / McNeill 22-form catalogue):
-    // the three periodic members, registered under the Experimental browse
-    // tab (pending evaluation); the dense true-star {8/3,8} and {12/5,12}
-    // forms have no periodic realization and are not buildable here.
+    // the periodic members, registered under the Experimental browse tab
+    // (pending evaluation); the dense true-star {8/3,8} and {12/5,12}
+    // forms have no periodic realization and are not buildable here, and
+    // the (6.6*π/3)² form duplicates the islamic hexagram card — both
+    // excluded (wave 1: o/l/f; wave 2: g/n).
     ("star-dodecagonal", "12.12.4*π/3", star_dodecagonal::spec),
     ("star-octagonal", "(8.4*π/4)²", star_octagonal::spec),
     ("hexagram-hexagon-triangle", "3.6.6*π/3.6", hexagram_hexagon_triangle::spec),
+    ("star-square-hexagon", "4.6.4*π/6.6", star_square_hexagon::spec),
+    ("tristar-dodecagonal", "(12.3*π/6)²", tristar_dodecagonal::spec),
 ];
 
 /// The family's registry slice, in within-tab order (a by-value loop
@@ -208,12 +214,12 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         // Uniform star tilings (G&S Table 12.3.1 / McNeill 22-form
-        // catalogue): the three periodic members. Registered under the
-        // Experimental browse tab (pending evaluation); the dense
-        // true-star {8/3,8} and {12/5,12} forms have no periodic
-        // realization. Vertex configs use the G&S star notation
-        // (*π/n = star polygon of order n with notch angle π/n... see
-        // the per-module docs for the exact reading).
+        // catalogue): the five periodic members (wave 1: o/l/f; wave 2:
+        // g/n). Registered under the Experimental browse tab (pending
+        // evaluation); the dense true-star {8/3,8} and {12/5,12} forms
+        // have no periodic realization. Vertex configs use the G&S star
+        // notation (*π/n = star polygon of order n with notch angle π/n...
+        // see the per-module docs for the exact reading).
         "star-dodecagonal" => TilingClass {
             families: &["Uniform"],
             method: Some("G&S Table 12.3.1 uniform star tiling; exact Q(√3) closed forms"),
@@ -232,6 +238,20 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             families: &["Uniform"],
             method: Some("G&S Table 12.3.1 uniform star tiling; exact Q(√3) closed forms"),
             base_tiling: Some("3.6.6*π/3.6"),
+            source: Some("McNeill 22-form catalogue (uniform star tilings)"),
+            ..TilingClass::EMPTY
+        },
+        "star-square-hexagon" => TilingClass {
+            families: &["Uniform"],
+            method: Some("G&S Table 12.3.1 uniform star tiling; exact Q(√3) closed forms"),
+            base_tiling: Some("4.6.4*π/6.6"),
+            source: Some("McNeill 22-form catalogue (uniform star tilings)"),
+            ..TilingClass::EMPTY
+        },
+        "tristar-dodecagonal" => TilingClass {
+            families: &["Uniform"],
+            method: Some("G&S Table 12.3.1 uniform star tiling; exact Q(√2,√3) closed forms"),
+            base_tiling: Some("(12.3*π/6)²"),
             source: Some("McNeill 22-form catalogue (uniform star tilings)"),
             ..TilingClass::EMPTY
         },
@@ -263,7 +283,7 @@ mod census {
         let r = register(Registry::new());
         assert_eq!(
             r.len(),
-            15,
+            17,
             "uniform family census — update when adding a tiling to this family"
         );
         let ids: Vec<&str> = TILINGS.iter().map(|(id, _, _)| *id).collect();

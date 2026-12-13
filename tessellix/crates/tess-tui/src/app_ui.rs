@@ -2026,11 +2026,11 @@ mod tests {
         assert_eq!(tui.tabs.len(), 12, "one tab per TilingCategory::ALL entry");
         // Multi-tab membership (M76): a tiling appears in its primary
         // tab plus every secondary tab, so the tab sizes sum to the
-        // 388 memberships of the 293 registered tilings, not to 293.
+        // 390 memberships of the 295 registered tilings, not to 295.
         let total: usize = tui.tabs.iter().map(|t| t.cards.len()).sum();
-        assert_eq!(total, 388, "293 tilings carry 388 tab memberships");
+        assert_eq!(total, 390, "295 tilings carry 390 tab memberships");
         let counts: Vec<usize> = tui.tabs.iter().map(|t| t.cards.len()).collect();
-        assert_eq!(counts, vec![12, 20, 112, 17, 15, 81, 67, 8, 23, 6, 20, 7]);
+        assert_eq!(counts, vec![12, 20, 112, 17, 15, 81, 67, 8, 23, 6, 20, 9]);
     }
 
     /// Gate (a) of the M254 re-home, at the registry level: the card's
@@ -2080,10 +2080,11 @@ mod tests {
     }
 
     /// Gate (b): the new tab's contents and the tab the card left —
-    /// `Experimental` is exactly the two CARD-11 spaced cards plus the
-    /// re-homed Penrose rosette and the Fig. 3.42d Ammann–Beenker rosette
-    /// (registry order), the Quasiperiodic tab no longer lists the Penrose
-    /// rosette and drops to 23.
+    /// `Experimental` is exactly the five uniform star cards (wave 1:
+    /// dodecagonal, octagonal, hexagram; wave 2: square-hexagon,
+    /// tri-star) plus the re-homed Penrose rosette and the Fig. 3.42d
+    /// Ammann–Beenker rosette (registry order), the Quasiperiodic tab
+    /// no longer lists the Penrose rosette and drops to 23.
     #[test]
     fn experimental_tab_houses_the_rehomed_rosette_card() {
         let tui = Tui::new();
@@ -2097,6 +2098,8 @@ mod tests {
                 "star-dodecagonal",
                 "star-octagonal",
                 "hexagram-hexagon-triangle",
+                "star-square-hexagon",
+                "tristar-dodecagonal",
                 "ah-oct-sp-cb-50-70",
                 "ah-oct-sp-tri-50-70-50p0001",
                 "rosette-transform-penrose",
@@ -2231,7 +2234,7 @@ mod tests {
             ("Quasiperiodic", 23),
             ("Aperiodic", 6),
             ("Nonperiodic", 20),
-            ("Experimental", 7),
+            ("Experimental", 9),
         ] {
             assert!(
                 row0.contains(&format!("{} ({n})", label)),
@@ -3733,10 +3736,10 @@ mod tests {
         assert!(row0.contains("Uniform (12)"), "registry tabs intact: {row0}");
         assert!(row0.contains("Nonperiodic (20)"), "registry tabs intact: {row0}");
         assert!(
-            row0.contains("Experimental (7)"),
+            row0.contains("Experimental (9)"),
             "the staging registry tab must sit before the pane: {row0}"
         );
-        let exp_tab_at = row0.find("Experimental (7)").unwrap();
+        let exp_tab_at = row0.find("Experimental (9)").unwrap();
         let pane_at = row0.find("EXPERIMENTAL PANE (19)").unwrap();
         assert!(
             exp_tab_at < pane_at,

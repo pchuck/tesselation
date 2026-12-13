@@ -60,7 +60,7 @@ Vertex census per cell domain: deg4 (60°, 60°, 120°, 120°) ×6 + deg2
 ## See also
 
 - Family doc (catalog table + build arcs): [docs/families/uniform.md](../families/uniform.md)
-- Companion star cards: [star-dodecagonal](star-dodecagonal.md), [star-octagonal](star-octagonal.md)
+- Companion star cards: [star-dodecagonal](star-dodecagonal.md), [star-octagonal](star-octagonal.md), [star-square-hexagon](star-square-hexagon.md), [tristar-dodecagonal](tristar-dodecagonal.md)
 - The islamic hexagram card (a different tiling): [hexagram](hexagram.md)
 - Mathematical background: [docs/2D_Tilings_Reference.md](../2D_Tilings_Reference.md)
 - Render it: `cargo run -p tess-tui -- export --tiling hexagram-hexagon-triangle --mode proto --out hexagram-hexagon-triangle.svg`
