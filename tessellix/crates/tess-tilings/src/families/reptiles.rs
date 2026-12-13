@@ -18,13 +18,14 @@ pub mod pentiamond_ac3;
 pub mod pentiamond_ad2;
 pub mod p_pentomino;
 pub mod pregnant_chair;
+pub mod right_isosceles_rep_4;
 pub mod sphinx;
 pub mod tangram;
 
 /// The family's constructor-result type — the [`TILINGS`] table stores
 /// constructor fn pointers, and every member of this family is a unit
 /// struct implementing `Tiling` directly (rep-tile layouts, aperiodic —
-/// no lattice table). The ten unit-struct types are distinct, so the
+/// no lattice table). The eleven unit-struct types are distinct, so the
 /// enum lets one table carry all of them without changing any
 /// constructor's semantics.
 pub(crate) enum Built {
@@ -48,6 +49,9 @@ pub(crate) enum Built {
     PentiamondAc3(pentiamond_ac3::PentiamondAcFactor3Tiling),
     /// A direct `Tiling` implementor: pentiamonds A + D, factor 2.
     PentiamondAd2(pentiamond_ad2::PentiamondAdFactor2Tiling),
+    /// A direct `Tiling` implementor: the right-isosceles-triangle rep-4
+    /// reptile (classic midpoint subdivision).
+    RightIsoscelesRep4(right_isosceles_rep_4::RightIsoscelesRep4Tiling),
 }
 
 /// The table constructors — one per entry, each wrapping its module's
@@ -84,6 +88,9 @@ fn built_pentiamond_ac3() -> Built {
 fn built_pentiamond_ad2() -> Built {
     Built::PentiamondAd2(pentiamond_ad2::PentiamondAdFactor2Tiling)
 }
+fn built_right_isosceles_rep4() -> Built {
+    Built::RightIsoscelesRep4(right_isosceles_rep_4::RightIsoscelesRep4Tiling)
+}
 
 /// The family's tilings — the single source of truth for the family.
 ///
@@ -99,7 +106,7 @@ fn built_pentiamond_ad2() -> Built {
 ///   kept so the tuple shape stays uniform across families.
 ///
 /// This is the uniform `TILINGS` const-array pattern adapted for a
-/// non-uniform value type: the ten constructors return ten distinct
+/// non-uniform value type: the eleven constructors return eleven distinct
 /// unit-struct types, so — following the pentagons/arrangements
 /// precedent — the constructor column returns [`Built`] and
 /// `register` matches the variants. The previous shape listed the
@@ -116,6 +123,7 @@ pub(crate) const TILINGS: &[(&str, &str, fn() -> Built)] = &[
     ("pentiamond-ac-factor-2", "", built_pentiamond_ac2),
     ("pentiamond-ac-factor-3", "", built_pentiamond_ac3),
     ("pentiamond-ad-factor-2", "", built_pentiamond_ad2),
+    ("right-isosceles-rep-4", "", built_right_isosceles_rep4),
 ];
 
 /// The family's registry slice, in within-tab order (a by-value loop
@@ -133,6 +141,7 @@ pub fn register(mut r: Registry) -> Registry {
             Built::PentiamondAc2(t) => r = r.register(t),
             Built::PentiamondAc3(t) => r = r.register(t),
             Built::PentiamondAd2(t) => r = r.register(t),
+            Built::RightIsoscelesRep4(t) => r = r.register(t),
         }
     }
     r
@@ -217,6 +226,14 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             source: Some("Bielefeld substitution index"),
             ..TilingClass::EMPTY
         },
+        "right-isosceles-rep-4" => TilingClass {
+            // The right-isosceles triangle is congruent to its own mirror
+            // image (achiral), and the classic midpoint rep-4 dissection is
+            // a standard rep-tile-table entry.
+            chirality: Some("achiral"),
+            source: Some("standard rep-tile tables"),
+            ..rep_tile("right-isosceles triangle")
+        },
         _ => return None,
     })
 }
@@ -244,7 +261,7 @@ mod census {
         let r = register(Registry::new());
         assert_eq!(
             r.len(),
-            10,
+            11,
             "reptiles family census — update when adding a tiling to this family"
         );
         let ids: Vec<&str> = TILINGS.iter().map(|(id, _, _)| *id).collect();
@@ -662,6 +679,52 @@ mod pentiamond_ad2_tests {
         check_det(
             &pentiamond_ad2::PentiamondAdFactor2Tiling,
             "pentiamond-ad-factor-2",
+            BBox::new(v2(-5.0, -5.0), v2(5.0, 5.0)),
+        );
+    }
+}
+
+#[cfg(test)]
+mod right_isosceles_rep4_tests {
+    use super::right_isosceles_rep_4;
+    use crate::tests::{check_coverage, check_det, check_rotated};
+    use tess_core::geometry::{BBox, Vec2};
+    use tess_core::params::{ParamSet, ParamValue};
+    use tess_core::tiling::Tiling;
+
+    fn v2(x: f64, y: f64) -> Vec2 {
+        Vec2::new(x, y)
+    }
+
+    #[test]
+    fn right_isosceles_rep4_covers_region() {
+        let t = right_isosceles_rep_4::RightIsoscelesRep4Tiling;
+        let mut p = ParamSet::default_for(t.params());
+        p.set(crate::lattice::SCALE_ID, ParamValue::Float(1.0));
+        check_coverage(
+            &t,
+            "right-isosceles-rep-4",
+            &p,
+            BBox::new(v2(-8.0, -6.0), v2(8.0, 6.0)),
+        );
+    }
+
+    #[test]
+    fn right_isosceles_rep4_rotated_scaled() {
+        check_rotated(
+            &right_isosceles_rep_4::RightIsoscelesRep4Tiling,
+            "right-isosceles-rep-4(rot25,scale0.6)",
+            BBox::new(v2(-7.0, -7.0), v2(7.0, 7.0)),
+            0.6,
+            25.0,
+        );
+    }
+
+    #[test]
+    fn right_isosceles_rep4_deterministic() {
+        check_det(
+            &right_isosceles_rep_4::RightIsoscelesRep4Tiling,
+            "right-isosceles-rep-4",
             BBox::new(v2(-5.0, -5.0), v2(5.0, 5.0)),
         );
     }

@@ -2026,11 +2026,11 @@ mod tests {
         assert_eq!(tui.tabs.len(), 12, "one tab per TilingCategory::ALL entry");
         // Multi-tab membership (M76): a tiling appears in its primary
         // tab plus every secondary tab, so the tab sizes sum to the
-        // 384 memberships of the 289 registered tilings, not to 289.
+        // 385 memberships of the 290 registered tilings, not to 290.
         let total: usize = tui.tabs.iter().map(|t| t.cards.len()).sum();
-        assert_eq!(total, 384, "289 tilings carry 384 tab memberships");
+        assert_eq!(total, 385, "290 tilings carry 385 tab memberships");
         let counts: Vec<usize> = tui.tabs.iter().map(|t| t.cards.len()).collect();
-        assert_eq!(counts, vec![12, 20, 112, 17, 15, 81, 67, 8, 23, 6, 19, 4]);
+        assert_eq!(counts, vec![12, 20, 112, 17, 15, 81, 67, 8, 23, 6, 20, 4]);
     }
 
     /// Gate (a) of the M254 re-home, at the registry level: the card's
@@ -2227,7 +2227,7 @@ mod tests {
             ("Bonds & dissections", 8),
             ("Quasiperiodic", 23),
             ("Aperiodic", 6),
-            ("Nonperiodic", 19),
+            ("Nonperiodic", 20),
             ("Experimental", 4),
         ] {
             assert!(
@@ -3691,7 +3691,7 @@ mod tests {
         // (pane 18 → 19).
         // Deliberately separate
         // from the built-ins census: the registry keeps its 12 tabs
-        // and 381 memberships (see
+        // and 383 memberships (see
         // registry_tabs_classify_every_tiling_once — the pane pin and
         // the membership census are distinct surfaces).
         let ids: Vec<&str> = crate::experimental::entries()
@@ -3727,7 +3727,7 @@ mod tests {
         // M254 staging tab is a registry tab, so its title is the plain
         // category label, never the all-caps pane marking.
         assert!(row0.contains("Uniform (12)"), "registry tabs intact: {row0}");
-        assert!(row0.contains("Nonperiodic (19)"), "registry tabs intact: {row0}");
+        assert!(row0.contains("Nonperiodic (20)"), "registry tabs intact: {row0}");
         assert!(
             row0.contains("Experimental (4)"),
             "the staging registry tab must sit before the pane: {row0}"

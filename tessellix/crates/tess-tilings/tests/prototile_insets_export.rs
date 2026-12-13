@@ -5,8 +5,8 @@
 //!
 //! 1. **Off state** — the deepest render entry with `insets = None` is
 //!    byte-identical to the C4 marks entry (no `data-prototile-insets`
-//!    group anywhere) for all 18 Nonperiodic cards.
-//! 2. **On state** — the 14 shaped cards emit, per parent tile, its
+//!    group anywhere) for all 19 Nonperiodic cards.
+//! 2. **On state** — the 15 shaped cards emit, per parent tile, its
 //!    substitution children (census per card, parsed from the SVG), and
 //!    the 4 degenerate cards emit NOTHING.
 //! 3. **Geometry** — every emitted child lies inside its parent frame
@@ -19,7 +19,7 @@ use tess_core::svg::InsetSpec;
 use tess_core::tiling::{Query, Tile};
 use tess_core::view::ColorMode;
 
-/// The 14 shaped Nonperiodic cards (the ones whose `Tiling` impl
+/// The 15 shaped Nonperiodic cards (the ones whose `Tiling` impl
 /// overrides `prototile_insets`).
 const SHAPED: &[&str] = &[
     "armchair",
@@ -36,6 +36,7 @@ const SHAPED: &[&str] = &[
     "pinwheel",
     "girih-decagon-patch",
     "hirschhorn",
+    "right-isosceles-rep-4",
 ];
 
 /// The 4 degenerate Nonperiodic cards (default hook — no insets).
@@ -86,7 +87,7 @@ fn view_of(id: &str) -> (Vec<Tile>, ParamSet) {
 fn kids_per_parent(id: &str, tiles: &[Tile]) -> Vec<usize> {
     match id {
         "armchair" | "chair" | "sphinx" | "p-pentomino" | "half-hex"
-        | "pentiamond-ac-factor-2" | "pentiamond-ad-factor-2" => {
+        | "pentiamond-ac-factor-2" | "pentiamond-ad-factor-2" | "right-isosceles-rep-4" => {
             vec![4; tiles.len()]
         }
         "octiamond-reptile" | "pentiamond-ac-factor-3" => vec![9; tiles.len()],
@@ -146,7 +147,7 @@ fn render_marks_only(tiles: &[Tile], region: &BBox) -> String {
     tess_core::svg::render_svg_with_options(tiles, region, ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: tess_core::svg::AperiodicToggles::default(), marks: None, ..Default::default() })
 }
 
-/// 1. Off state: for every one of the 18 Nonperiodic cards, the deepest
+/// 1. Off state: for every one of the 19 Nonperiodic cards, the deepest
 /// entry with `insets = None` is byte-identical to the C4 marks entry —
 /// the flag adds nothing when off.
 #[test]
@@ -166,10 +167,10 @@ fn off_state_byte_identical_all_cards() {
     }
 }
 
-/// 2a. On state: the 14 shaped cards' per-card census, parsed from the
+/// 2a. On state: the 15 shaped cards' per-card census, parsed from the
 /// emitted SVG (`<path` count in the inset group).
 #[test]
-fn on_state_svg_census_14_shaped() {
+fn on_state_svg_census_15_shaped() {
     for id in SHAPED {
         // Girih's patch is larger than the default 30×20 view, so use a
         // box that encloses the whole finite patch for its census.

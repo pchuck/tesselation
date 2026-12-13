@@ -1,6 +1,6 @@
 # Rep-tiles family
 
-Rep-tile substitutions (the chair family, sphinx, P-pentomino), each implementing `Tiling` directly with a dissection forced by exhaustive enumeration.
+Rep-tile substitutions (the chair family, sphinx, P-pentomino), each implementing `Tiling` directly with an exact dissection verified by exhaustive enumeration (the right-isosceles-triangle card measures two exact covers and pins the canonical midpoint one).
 
 Code: `crates/tess-tilings/src/families/reptiles/` — cargo feature `reptiles` (default-on).
 Adding a tiling here touches only this family: `families/reptiles.rs`
@@ -8,7 +8,7 @@ Adding a tiling here touches only this family: `families/reptiles.rs`
 `lattice_tilings` entries) plus the new module and its doc row below.
 Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 
-## Implemented (10 tilings)
+## Implemented (11 tilings)
 
 ### Rep-tiles (nonperiodic / limit-periodic)
 
@@ -24,6 +24,7 @@ Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 | `pentiamond-ac-factor-2` | Pentiamonds A + C (2-prototile rep-4, triangular lattice) | Bielefeld substitution index entry "Pentiamond AC factor 2" (discovered: folklore; Info empty — rule image the sole source): λ = 2, A → 3A + 1C, C → 2A + 2C with the achiral C double-labeled (mirror dissections T1 = 8·T0 + (0,6) under pose pairs {g, g∘8}; canonical pin = table 0 for all poses, frame probe 108/108 + label invariance 24/24); M = [[3,2],[1,2]] char poly (x−1)(x−4), PF 4 = λ², primitive index 1, per-A-seed closed form A_d = (2·4^d+1)/3; 3×5 rectangular seed block (4 A poses 3/4/6/9 + 2 C poses 1/5), whole-block homothety on the (3·2^d, 0) × (0, 5·2^d) block lattice; limit-periodic construction, aperiodic limit — zero exact periods in the unit tiling (|v| ≤ 16, top near-miss 0.6953 < 1); chiral A balanced 1:1 at every depth; folkloric 9945-tile patch reproduced exactly by the pinned rule (recon E PASS, coverage 1.0); exact integer cell arithmetic, floats only at emission |
 | `pentiamond-ac-factor-3` | Pentiamonds A + C (2-prototile rep-9, triangular lattice) | Bielefeld substitution index entry "Pentiamond AC factor 3" (discovered: folklore; Info empty; header says 3 prototiles but the **D row is absent from the rule image and the patch** — blocker, implemented as 2 prototiles, flagged): λ = 3, A → 6A + 3C, C → 5A + 4C (achiral C double-labeled, mirror pair via (8, (0,9)); canonical pin = table 0 for all poses, frame probe 108/108 + label invariance 24/24); A/C block [[6,5],[3,4]] char poly (x−9)(x−1), PF 9 = λ², primitive index 1 (no sum-9 D column makes the 3×3 primitive — 55-candidate scan), per-A-seed closed form A_d = (5·9^d+3)/8; 2×5 seed block (A poses 4,7 both P2 + C poses 1,4; block charge −2 — the folklore patch's P2-heavy 617:1899 depth-2 census, decaying to 1:1 in the limit, measured 0.9999 by d = 20); whole-block homothety on the (2·3^d, 0) × (0, 5·3^d) block lattice; limit-periodic construction, aperiodic limit — zero exact periods in the unit tiling (|v| ≤ 12, top near-miss 0.5712); folkloric 4024-tile patch reproduced exactly (recon E PASS, coverage 1.0); the A/C block is closed and the seed D-free ⇒ D count 0 at every depth regardless of the missing D row; exact integer cell arithmetic, floats only at emission |
 | `pentiamond-ad-factor-2` | Pentiamonds A + D (2-prototile rep-4, triangular lattice) | Bielefeld substitution index entry "Pentiamond AD factor 2" (discovered: folklore; Info empty — rule image the sole source): λ = 2, A → 2A + 2D, D → 2A + 2D (D dissection SELF-MIRROR — single table under both achiral labels); M = [[2,2],[2,2]] = rank-1 (x²−4x), PF 4 = λ², primitive index 1, per-seed (2·4^{d−1}, 2·4^{d−1}); UNIQUE 1×5 seed block (2 D tiles, poses 2 and 8); whole-block homothety on the (1·2^d, 0) × (0, 5·2^d) block lattice; limit-periodic construction, aperiodic limit — zero exact periods in the unit tiling (|v| ≤ 10, top near-miss 0.6270); A balanced 1:1 at every depth; folkloric 9969-tile patch reproduced exactly (recon E PASS, coverage 1.0; the entry is depth-3 nested — the only one of the three); exact integer cell arithmetic, floats only at emission |
+| `right-isosceles-rep-4` | Right-isosceles triangle (rep-4) | standard rep-tile tables (classic midpoint subdivision, published): λ = 2 rep-4 on the integer square grid; legs-1 triangle (hypotenuse √2, area 1/2), legs-2 parent (0,0),(2,0),(0,2) splits at the leg midpoints into A/B/C (rotation class 0) plus the 180° central child; exhaustive exact-integer census of the legs-2 parent finds 6 candidate legs-1 triangles and exactly 2 covers — the canonical descending cover {0,0,0,2} (pinned) and an alternative ascending cover {0,0,1,3} (rule choice explicit, not silently unique); rotation-only rule (achiral triangle — congruent to its mirror), 2 classes reachable, substitution M = [[3,1],[1,3]] on {1,3} (doubly stochastic, rows/columns sum to 4, PF 4 = λ², limit balanced); **edge-to-edge** — T-junction census 0 at every scale and generation (the central child's hypotenuse is exactly A's hypotenuse); 2×2 square seed block split by its ascending diagonal (T1 class 1 at (2,0), T2 class 3 at (0,2)), octave-g homothety `2^g` with two legs-`2^g` parents on ⟨(2^g,0),(0,2^g)⟩, g deflations land unit scale, census `2·4^g` tiles per block (`4^g` each class, 2× area conserved); limit-periodic, octave-anchored like chair; exact integer cell arithmetic, floats only at emission |
 
 ## Build arcs
 
@@ -202,6 +203,7 @@ Each member's full specification — algorithm, exact geometry, verification, so
 - [`pentiamond-ac-factor-2`](../tilings/pentiamond-ac-factor-2.md) — Pentiamond AC factor 2 (A + C rep-4)
 - [`pentiamond-ac-factor-3`](../tilings/pentiamond-ac-factor-3.md) — Pentiamond AC factor 3 (A + C rep-9)
 - [`pentiamond-ad-factor-2`](../tilings/pentiamond-ad-factor-2.md) — Pentiamond AD factor 2 (A + D rep-4)
+- [`right-isosceles-rep-4`](../tilings/right-isosceles-rep-4.md) — Right-isosceles triangle (rep-4)
 
 ---
 
