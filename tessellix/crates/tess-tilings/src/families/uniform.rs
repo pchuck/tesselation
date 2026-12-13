@@ -1,9 +1,10 @@
-//! Uniform family: the 17 uniform cards — the 11 Archimedean/regular
+//! Uniform family: the 19 uniform cards — the 11 Archimedean/regular
 //! layouts (square, hexagon, triangle and the eight 2-uniform-in-one-orbit
 //! Archimedeans), the mirror enantiomorph of the snub trihexagonal tiling,
-//! and the five uniform star tilings of the G&S Table 12.3.1 / McNeill
+//! and the seven uniform star tilings of the G&S Table 12.3.1 / McNeill
 //! 22-form catalogue (star-dodecagonal, star-octagonal,
-//! hexagram-hexagon-triangle, star-square-hexagon, tristar-dodecagonal),
+//! hexagram-hexagon-triangle, star-square-hexagon, tristar-dodecagonal,
+//! dodecagram-triangle, dodecagram-triangle-square-hexagon),
 //! each registered under the Experimental browse tab pending evaluation
 //!
 //! Owned here: module declarations, `register` (the family's registry
@@ -25,7 +26,9 @@ pub mod star_octagonal;
 pub mod hexagram_hexagon_triangle;
 pub mod star_square_hexagon;
 pub mod tristar_dodecagonal;
-/// Shared test machinery for the five uniform-star cards (TEST-ONLY).
+pub mod dodecagram_triangle;
+pub mod dodecagram_triangle_square_hexagon;
+/// Shared test machinery for the seven uniform-star cards (TEST-ONLY).
 #[cfg(test)]
 pub(crate) mod star_testkit;
 
@@ -67,12 +70,14 @@ pub(crate) const TILINGS: &[(&str, &str, fn() -> LatticeTiling)] = &[
     // (pending evaluation); the dense true-star {8/3,8} and {12/5,12}
     // forms have no periodic realization and are not buildable here, and
     // the (6.6*π/3)² form duplicates the islamic hexagram card — both
-    // excluded (wave 1: o/l/f; wave 2: g/n).
+    // excluded (wave 1: o/l/f; wave 2: g/n; wave 3: a/d).
     ("star-dodecagonal", "12.12.4*π/3", star_dodecagonal::spec),
     ("star-octagonal", "(8.4*π/4)²", star_octagonal::spec),
     ("hexagram-hexagon-triangle", "3.6.6*π/3.6", hexagram_hexagon_triangle::spec),
     ("star-square-hexagon", "4.6.4*π/6.6", star_square_hexagon::spec),
     ("tristar-dodecagonal", "(12.3*π/6)²", tristar_dodecagonal::spec),
+    ("dodecagram-triangle", "3.3.3.12*π/6.3.3.12*π/6", dodecagram_triangle::spec),
+    ("dodecagram-triangle-square-hexagon", "3.4.6.3.12*π/6", dodecagram_triangle_square_hexagon::spec),
 ];
 
 /// The family's registry slice, in within-tab order (a by-value loop
@@ -214,8 +219,8 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         // Uniform star tilings (G&S Table 12.3.1 / McNeill 22-form
-        // catalogue): the five periodic members (wave 1: o/l/f; wave 2:
-        // g/n). Registered under the Experimental browse tab (pending
+        // catalogue): the seven periodic members (wave 1: o/l/f; wave 2:
+        // g/n; wave 3: a/d). Registered under the Experimental browse tab (pending
         // evaluation); the dense true-star {8/3,8} and {12/5,12} forms
         // have no periodic realization. Vertex configs use the G&S star
         // notation (*π/n = star polygon of order n with notch angle π/n...
@@ -255,6 +260,20 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             source: Some("McNeill 22-form catalogue (uniform star tilings)"),
             ..TilingClass::EMPTY
         },
+        "dodecagram-triangle" => TilingClass {
+            families: &["Uniform"],
+            method: Some("G&S Table 12.3.1 uniform star tiling; exact Q(√3) closed forms"),
+            base_tiling: Some("3.3.3.12*π/6.3.3.12*π/6"),
+            source: Some("McNeill 22-form catalogue (uniform star tilings)"),
+            ..TilingClass::EMPTY
+        },
+        "dodecagram-triangle-square-hexagon" => TilingClass {
+            families: &["Uniform"],
+            method: Some("G&S Table 12.3.1 uniform star tiling; exact Q(√3) closed forms"),
+            base_tiling: Some("3.4.6.3.12*π/6"),
+            source: Some("McNeill 22-form catalogue (uniform star tilings)"),
+            ..TilingClass::EMPTY
+        },
         _ => return None,
     })
 }
@@ -283,7 +302,7 @@ mod census {
         let r = register(Registry::new());
         assert_eq!(
             r.len(),
-            17,
+            19,
             "uniform family census — update when adding a tiling to this family"
         );
         let ids: Vec<&str> = TILINGS.iter().map(|(id, _, _)| *id).collect();

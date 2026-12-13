@@ -59,7 +59,7 @@ Vertex census per cell domain: deg2 (150°, 210°) ×6 + deg4 (30°, 30°,
 ## See also
 
 - Family doc (catalog table + build arcs): [docs/families/uniform.md](../families/uniform.md)
-- Companion star cards: [star-dodecagonal](star-dodecagonal.md), [star-octagonal](star-octagonal.md), [hexagram-hexagon-triangle](hexagram-hexagon-triangle.md), [star-square-hexagon](star-square-hexagon.md)
+- Companion star cards: [star-dodecagonal](star-dodecagonal.md), [star-octagonal](star-octagonal.md), [hexagram-hexagon-triangle](hexagram-hexagon-triangle.md), [star-square-hexagon](star-square-hexagon.md), [dodecagram-triangle](dodecagram-triangle.md), [dodecagram-triangle-square-hexagon](dodecagram-triangle-square-hexagon.md)
 - Mathematical background: [docs/2D_Tilings_Reference.md](../2D_Tilings_Reference.md)
 - Render it: `cargo run -p tess-tui -- export --tiling tristar-dodecagonal --mode proto --out tristar-dodecagonal.svg`
 

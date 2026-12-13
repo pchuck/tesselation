@@ -1,6 +1,7 @@
-//! Shared test machinery for the five uniform-star cards
+//! Shared test machinery for the seven uniform-star cards
 //! (`star_dodecagonal`, `star_octagonal`, `hexagram_hexagon_triangle`,
-//! `star_square_hexagon`, `tristar_dodecagonal`).
+//! `star_square_hexagon`, `tristar_dodecagonal`, `dodecagram_triangle`,
+//! `dodecagram_triangle_square_hexagon`).
 //! TEST-ONLY: the module is `#[cfg(test)]`-gated at its declaration, so
 //! it ships in no build.
 //!

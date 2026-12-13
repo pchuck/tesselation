@@ -1,6 +1,6 @@
 # Uniform (Archimedean) family
 
-The uniform family: the eleven Archimedean tilings — the three regular patterns plus the eight semiregular ones — as exact `LatticeTiling` data tables, plus the mirror enantiomorph of the chiral snub trihexagonal tiling (a twelfth card, not a twelfth Archimedean tiling), plus the five periodic uniform star tilings of the G&S Table 12.3.1 / McNeill 22-form catalogue (a thirteenth–seventeenth card; Experimental-primary pending evaluation). The Archimedean set is **closed**: no further Archimedean tilings exist.
+The uniform family: the eleven Archimedean tilings — the three regular patterns plus the eight semiregular ones — as exact `LatticeTiling` data tables, plus the mirror enantiomorph of the chiral snub trihexagonal tiling (a twelfth card, not a twelfth Archimedean tiling), plus the seven periodic uniform star tilings of the G&S Table 12.3.1 / McNeill 22-form catalogue (a thirteenth–nineteenth card; Experimental-primary pending evaluation). The Archimedean set is **closed**: no further Archimedean tilings exist.
 
 Code: `crates/tess-tilings/src/families/uniform/` — cargo feature `uniform` (default-on).
 Adding a tiling here touches only this family: `families/uniform.rs`
@@ -8,7 +8,7 @@ Adding a tiling here touches only this family: `families/uniform.rs`
 `lattice_tilings` entries) plus the new module and its doc row below.
 Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 
-## Implemented (17 tilings)
+## Implemented (19 tilings)
 
 | id | vertex figure | group | notes |
 |---|---|---|---|
@@ -29,17 +29,21 @@ Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 | `hexagram-hexagon-triangle` | 3.6.6*π/3.6 | p6m | uniform star tiling (G&S Table 12.3.1); Experimental-primary |
 | `star-square-hexagon` | 4.6.4*π/6.6 | p4m | uniform star tiling (G&S Table 12.3.1); Experimental-primary |
 | `tristar-dodecagonal` | (12.3*π/6)² | p6m | uniform star tiling (G&S Table 12.3.1); Experimental-primary |
+| `dodecagram-triangle` | 3.3.3.12*π/6.3.3.12*π/6 | p6m | uniform star tiling (G&S Table 12.3.1); Experimental-primary |
+| `dodecagram-triangle-square-hexagon` | 3.4.6.3.12*π/6 | p6m | uniform star tiling (G&S Table 12.3.1); Experimental-primary |
 
 The Archimedean set is **closed**: all 11 exist, so no further
 Archimedean work is possible (or needed). The twelfth card,
 `snub-trihexagonal-mirror`, is the reflected enantiomorph of the chiral
 `snub-trihexagonal` tiling — a distinct uniform tiling (p6 contains no
-reflections), not a new Archimedean species. Cards thirteen–seventeen
-are the five periodic uniform star tilings of the G&S Table 12.3.1 /
+reflections), not a new Archimedean species. Cards thirteen–nineteen
+are the seven periodic uniform star tilings of the G&S Table 12.3.1 /
 McNeill 22-form catalogue (Grünbaum, Miller & Shephard 1981) —
 `star-dodecagonal` (4*π/3), `star-octagonal` (4*π/4),
 `hexagram-hexagon-triangle` (3.6.6*π/3.6), `star-square-hexagon`
-(4.6.4*π/6.6, wave 2) and `tristar-dodecagonal` ((12.3*π/6)², wave 2);
+(4.6.4*π/6.6, wave 2), `tristar-dodecagonal` ((12.3*π/6)², wave 2),
+`dodecagram-triangle` (3.3.3.12*π/6.3.3.12*π/6, wave 3) and
+`dodecagram-triangle-square-hexagon` (3.4.6.3.12*π/6, wave 3);
 they extend the family's data-table machinery, not the (closed)
 Archimedean set, and are registered under the Experimental browse tab
 pending user evaluation. The dense true-star {8/3,8} and {12/5,12}
@@ -79,6 +83,8 @@ Each member's full specification — algorithm, exact geometry, verification, so
 - [`hexagram-hexagon-triangle`](../tilings/hexagram-hexagon-triangle.md) — {6/2} hexagram, hexagons & triangles (3.6.6*π/3.6)
 - [`star-square-hexagon`](../tilings/star-square-hexagon.md) — 4*π/6 star, squares & hexagons (4.6.4*π/6.6)
 - [`tristar-dodecagonal`](../tilings/tristar-dodecagonal.md) — 3*π/6 tri-star & dodecagon ((12.3*π/6)²)
+- [`dodecagram-triangle`](../tilings/dodecagram-triangle.md) — {12/5} dodecagram & triangles (3.3.3.12*π/6.3.3.12*π/6)
+- [`dodecagram-triangle-square-hexagon`](../tilings/dodecagram-triangle-square-hexagon.md) — {12/5} dodecagram, triangles, squares & hexagons (3.4.6.3.12*π/6)
 
 ---
 

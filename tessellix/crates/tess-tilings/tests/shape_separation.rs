@@ -396,10 +396,16 @@ const OVER_CAPACITY: [(&str, usize, usize); 10] = [
 /// `ah-dec-k75` and `ah-dec-k80` (each 1 shared: 4 merged orbit classes
 /// over 3 tones), while `ah-dec-k85` measured clean (4/4). All six
 /// also collapse under the old key (matching their collapsed-census
-/// entries above). Closed list: any other card
+/// entries above). The uniform-star wave-3 follow-up (G&S Table 12.3.1
+/// / McNeill 22-form catalogue, forms a+d, Experimental) adds
+/// `dodecagram-triangle` (1 shared: 2 classes over 1 tone) and
+/// `dodecagram-triangle-square-hexagon` (1 shared: 4 classes over 3
+/// tones): the {12/5} dodecagram folds onto the triangle's slot and
+/// re-derivation was ruled out (slot-preserving probe z3-UNSAT; no fix
+/// within Hamming 8) — measured 2026-12-13. Closed list: any other card
 /// with a shared tone fails the sweep, and a drift of the shared count here
 /// fails too.
-const PALETTE_COLLISIONS: [(&str, usize); 16] = [
+const PALETTE_COLLISIONS: [(&str, usize); 18] = [
     ("ah-3col-30-45-60", 1),
     ("ah-col-35-60", 1),
     ("ah-col-45-60", 1),
@@ -427,6 +433,21 @@ const PALETTE_COLLISIONS: [(&str, usize); 16] = [
     // classes over 3 tones); k85 measured clean (4/4, absent here).
     ("ah-dec-k75", 1),
     ("ah-dec-k80", 1),
+    // Uniform-star wave 3 (G&S Table 12.3.1 / McNeill 22-form catalogue,
+    // forms a+d, Experimental category): the {12/5} dodecagram's
+    // 49-value signature folds onto the equilateral triangle's slot
+    // under the current SHAPE_SLOT_WEIGHTS — measured 2026-12-13 in
+    // this file's preview pipeline (a: 2 classes over 1 tone; d: 4
+    // classes over 3 tones). Re-derivation was ruled out, not skipped:
+    // a slot-preserving fix is z3-UNSAT (every table fixing the
+    // collision repaints an existing card's Shape slot — the sanction
+    // condition above), and no fix within Hamming 8 of the current
+    // table exists (exhaustive, exact-result z3; the unconstrained
+    // witness alone moves 46 of 48 slots and misses 15 of the 23
+    // exempt-card cardinality pins). SHAPE_SLOT_WEIGHTS stays
+    // byte-for-byte untouched (M273 precedent).
+    ("dodecagram-triangle", 1),
+    ("dodecagram-triangle-square-hexagon", 1),
 ];
 
 #[test]

@@ -466,6 +466,18 @@ const SHAPE_COLLINEAR_TOL: f64 = 1e-9;
 /// Hamming valid re-solve — z3 found it at k = 7, so no smaller fix
 /// exists (7 of 48 slots changed vs the 246-tiling table: slots 6, 8,
 /// 19, 29, 32, 45, 47).
+///
+/// 2026-12-13: the sweep reported a collision — the uniform-star wave-3
+/// cards `dodecagram-triangle` / `dodecagram-triangle-square-hexagon`
+/// fold their {12/5} dodecagram (49-value signature) onto the
+/// equilateral triangle's slot. Re-derivation was ruled out for this
+/// wave, not skipped: a slot-preserving fix is z3-UNSAT (every table
+/// fixing the collision repaints an existing card's Shape slot), and no
+/// fix within Hamming 8 of this table exists (exhaustive, exact-result
+/// z3); the unconstrained witness alone moves 46 of 48 slots. The two
+/// cards landed as closed, count-pinned `PALETTE_COLLISIONS` exemptions
+/// (shape_separation.rs — its sanction condition; M273 precedent) and
+/// this table is untouched byte-for-byte.
 const SHAPE_SLOT_WEIGHTS: [u64; 48] = [
     7, 5, 7, 5, 7, 1, 6, 4, 4, 5, 3, 7, 4, 7, 6, 2, 3, 0, 5, 0, 0, 0, 4, 2,
     7, 4, 1, 7, 6, 1, 7, 1, 4, 1, 5, 6, 4, 0, 7, 3, 3, 6, 2, 3, 7, 1, 7, 4,
