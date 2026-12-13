@@ -3255,6 +3255,7 @@ mod tests {
                 "pinwheel",
                 "hirschhorn",
                 "tangram",
+                "right-isosceles-rep-4",
                 "half-hex",
                 "domino",
                 "period-doubling",
