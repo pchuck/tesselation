@@ -94,7 +94,7 @@ text and the complete table — is in
 
 ## Supported tilings
 
-295 built-in tilings (390 tab memberships), all discoverable in both UIs
+296 built-in tilings (391 tab memberships), all discoverable in both UIs
 via the registry (`tess-tui -- list`). Every tiling declares a primary
 display category — its family — plus optional secondary tabs (e.g. the
 self-dual regular tilings also appear in Laves, and seventeen periodic
@@ -123,7 +123,7 @@ fibonacci-fibonacci,
 wis 12-fold, girih 14-fold), **Aperiodic** (6: einstein family, CAP
 cut-and-project,
 Taylor-Socolar, Jeandel-Rao 11-tile Wang tiles),
-**Nonperiodic** (20: limit-periodic rep-tiles, Hirschhorn,
+**Nonperiodic** (21: limit-periodic rep-tiles, Hirschhorn,
 pregnant-chair, tangram, octiamond reptile, pentiamond AC factor-2,
 pentiamond AC factor-3, pentiamond AD factor-2, pinwheel, the Darb-i
 Imam decagon documentary patch, the zellij star-8 + saft finite patch,
@@ -179,7 +179,7 @@ shipped ih29 (p1), ih7 (p1–p2), ih27 (p1–p3), ih1 (p1–p4), ih6
 | [Arrangements](docs/families/arrangements.md) | 3 | Pythagorean two-square, periodic pinwheel spin, pinwheel substitution |
 | [Quasiperiodic](docs/families/quasiperiodic.md) | 18 | Penrose family, Ammann–Beenker, Stampfli, shield, golden A2 members, GLB binary n = 7, fibonacci product, WIS 12-fold, girih 14-fold |
 | [Aperiodic](docs/families/aperiodic.md) | 11 | einstein family (hat, turtle, spectre), CAP cut-and-project, Wang tiles, Taylor-Socolar, limit-periodic substitution set |
-| [Nonperiodic](docs/families/reptiles.md) | 11 | rep-tiles (chair, armchair, sphinx, P-pentomino, tangram, octiamond + pentiamonds), pregnant-chair, right-isosceles-triangle rep-4 |
+| [Nonperiodic](docs/families/reptiles.md) | 12 | rep-tiles (chair, armchair, sphinx, P-pentomino, tangram, octiamond + pentiamonds), pregnant-chair, right-isosceles-triangle rep-4, rhombus hexiamond rep-4 |
 | [Isohedral types](docs/families/isohedral.md) | 81 | parameterized isohedral (IH) types — incidence symbols over their topologies with exact per-orbit shaped edges (the Escher arc; design doc docs/isohedral-generator-design.md) |
 
 Tab counts above include secondary memberships; the **Tilings** column
@@ -199,7 +199,7 @@ gallery taxonomy: [docs/TAXONOMY.md](docs/TAXONOMY.md).
 Four crates: `tess-core` holds the `Tiling` trait — generate exactly the
 tiles intersecting a query bbox, no gaps/overlaps/outside tiles — plus
 self-describing parameters, the browse model, and software rendering;
-`tess-tilings` holds the 295 built-ins in eleven families (periodic tilings
+`tess-tilings` holds the 296 built-ins in eleven families (periodic tilings
 are `LatticeTiling` **data tables**, aperiodic/nonperiodic ones direct
 substitution generators with exact-arithmetic anchors); `tess-tui`
 (ratatui) and `tess-gui` (egui) are thin front ends over the shared

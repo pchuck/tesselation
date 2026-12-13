@@ -18,6 +18,7 @@ pub mod pentiamond_ac3;
 pub mod pentiamond_ad2;
 pub mod p_pentomino;
 pub mod pregnant_chair;
+pub mod rhombus_hexiamond_rep_4;
 pub mod right_isosceles_rep_4;
 pub mod sphinx;
 pub mod tangram;
@@ -25,7 +26,7 @@ pub mod tangram;
 /// The family's constructor-result type — the [`TILINGS`] table stores
 /// constructor fn pointers, and every member of this family is a unit
 /// struct implementing `Tiling` directly (rep-tile layouts, aperiodic —
-/// no lattice table). The eleven unit-struct types are distinct, so the
+/// no lattice table). The twelve unit-struct types are distinct, so the
 /// enum lets one table carry all of them without changing any
 /// constructor's semantics.
 pub(crate) enum Built {
@@ -52,6 +53,9 @@ pub(crate) enum Built {
     /// A direct `Tiling` implementor: the right-isosceles-triangle rep-4
     /// reptile (classic midpoint subdivision).
     RightIsoscelesRep4(right_isosceles_rep_4::RightIsoscelesRep4Tiling),
+    /// A direct `Tiling` implementor: the 3×1 rhombus hexiamond rep-4
+    /// reptile (unique translation-only cover — periodic lattice).
+    RhombusHexiamondRep4(rhombus_hexiamond_rep_4::RhombusHexiamondRep4Tiling),
 }
 
 /// The table constructors — one per entry, each wrapping its module's
@@ -91,6 +95,9 @@ fn built_pentiamond_ad2() -> Built {
 fn built_right_isosceles_rep4() -> Built {
     Built::RightIsoscelesRep4(right_isosceles_rep_4::RightIsoscelesRep4Tiling)
 }
+fn built_rhombus_hexiamond_rep4() -> Built {
+    Built::RhombusHexiamondRep4(rhombus_hexiamond_rep_4::RhombusHexiamondRep4Tiling)
+}
 
 /// The family's tilings — the single source of truth for the family.
 ///
@@ -106,7 +113,7 @@ fn built_right_isosceles_rep4() -> Built {
 ///   kept so the tuple shape stays uniform across families.
 ///
 /// This is the uniform `TILINGS` const-array pattern adapted for a
-/// non-uniform value type: the eleven constructors return eleven distinct
+/// non-uniform value type: the twelve constructors return twelve distinct
 /// unit-struct types, so — following the pentagons/arrangements
 /// precedent — the constructor column returns [`Built`] and
 /// `register` matches the variants. The previous shape listed the
@@ -124,6 +131,7 @@ pub(crate) const TILINGS: &[(&str, &str, fn() -> Built)] = &[
     ("pentiamond-ac-factor-3", "", built_pentiamond_ac3),
     ("pentiamond-ad-factor-2", "", built_pentiamond_ad2),
     ("right-isosceles-rep-4", "", built_right_isosceles_rep4),
+    ("rhombus-hexiamond-rep-4", "", built_rhombus_hexiamond_rep4),
 ];
 
 /// The family's registry slice, in within-tab order (a by-value loop
@@ -142,6 +150,7 @@ pub fn register(mut r: Registry) -> Registry {
             Built::PentiamondAc3(t) => r = r.register(t),
             Built::PentiamondAd2(t) => r = r.register(t),
             Built::RightIsoscelesRep4(t) => r = r.register(t),
+        Built::RhombusHexiamondRep4(t) => r = r.register(t),
         }
     }
     r
@@ -234,6 +243,23 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             source: Some("standard rep-tile tables"),
             ..rep_tile("right-isosceles triangle")
         },
+        "rhombus-hexiamond-rep-4" => TilingClass {
+            // The 3×1 rhombus hexiamond is chiral, and its rep-4
+            // dissection is unique (exhaustive enumeration — see the
+            // module's census test): pure translation, so the generated
+            // tiling is a periodic lattice tiling. The translational
+            // tag overrides `rep_tile()`'s "limit-periodic" default
+            // with the honest "periodic"; the card stays in the
+            // Nonperiodic category per the program mandate, with the
+            // periodic fact declared on the card itself.
+            translational: Some("periodic"),
+            chirality: Some("homochiral"),
+            reflections: Some(false),
+            source: Some(
+                "standard rep-tile tables / hexiamond rep-4 census (sphinx.rs enumeration, M358)",
+            ),
+            ..rep_tile("3×1 rhombus hexiamond (6-triangle parallelogram of the triangular lattice)")
+        },
         _ => return None,
     })
 }
@@ -261,7 +287,7 @@ mod census {
         let r = register(Registry::new());
         assert_eq!(
             r.len(),
-            11,
+            12,
             "reptiles family census — update when adding a tiling to this family"
         );
         let ids: Vec<&str> = TILINGS.iter().map(|(id, _, _)| *id).collect();
@@ -725,6 +751,52 @@ mod right_isosceles_rep4_tests {
         check_det(
             &right_isosceles_rep_4::RightIsoscelesRep4Tiling,
             "right-isosceles-rep-4",
+            BBox::new(v2(-5.0, -5.0), v2(5.0, 5.0)),
+        );
+    }
+}
+
+#[cfg(test)]
+mod rhombus_hexiamond_rep4_tests {
+    use super::rhombus_hexiamond_rep_4;
+    use crate::tests::{check_coverage, check_det, check_rotated};
+    use tess_core::geometry::{BBox, Vec2};
+    use tess_core::params::{ParamSet, ParamValue};
+    use tess_core::tiling::Tiling;
+
+    fn v2(x: f64, y: f64) -> Vec2 {
+        Vec2::new(x, y)
+    }
+
+    #[test]
+    fn rhombus_hexiamond_rep4_covers_region() {
+        let t = rhombus_hexiamond_rep_4::RhombusHexiamondRep4Tiling;
+        let mut p = ParamSet::default_for(t.params());
+        p.set(crate::lattice::SCALE_ID, ParamValue::Float(1.0));
+        check_coverage(
+            &t,
+            "rhombus-hexiamond-rep-4",
+            &p,
+            BBox::new(v2(-8.0, -6.0), v2(8.0, 6.0)),
+        );
+    }
+
+    #[test]
+    fn rhombus_hexiamond_rep4_rotated_scaled() {
+        check_rotated(
+            &rhombus_hexiamond_rep_4::RhombusHexiamondRep4Tiling,
+            "rhombus-hexiamond-rep-4(rot25,scale0.6)",
+            BBox::new(v2(-7.0, -7.0), v2(7.0, 7.0)),
+            0.6,
+            25.0,
+        );
+    }
+
+    #[test]
+    fn rhombus_hexiamond_rep4_deterministic() {
+        check_det(
+            &rhombus_hexiamond_rep_4::RhombusHexiamondRep4Tiling,
+            "rhombus-hexiamond-rep-4",
             BBox::new(v2(-5.0, -5.0), v2(5.0, 5.0)),
         );
     }

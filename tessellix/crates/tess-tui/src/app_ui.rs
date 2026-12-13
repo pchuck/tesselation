@@ -2026,11 +2026,11 @@ mod tests {
         assert_eq!(tui.tabs.len(), 12, "one tab per TilingCategory::ALL entry");
         // Multi-tab membership (M76): a tiling appears in its primary
         // tab plus every secondary tab, so the tab sizes sum to the
-        // 390 memberships of the 295 registered tilings, not to 295.
+        // 391 memberships of the 296 registered tilings, not to 296.
         let total: usize = tui.tabs.iter().map(|t| t.cards.len()).sum();
-        assert_eq!(total, 390, "295 tilings carry 390 tab memberships");
+        assert_eq!(total, 391, "296 tilings carry 391 tab memberships");
         let counts: Vec<usize> = tui.tabs.iter().map(|t| t.cards.len()).collect();
-        assert_eq!(counts, vec![12, 20, 112, 17, 15, 81, 67, 8, 23, 6, 20, 9]);
+        assert_eq!(counts, vec![12, 20, 112, 17, 15, 81, 67, 8, 23, 6, 21, 9]);
     }
 
     /// Gate (a) of the M254 re-home, at the registry level: the card's
@@ -2233,7 +2233,7 @@ mod tests {
             ("Bonds & dissections", 8),
             ("Quasiperiodic", 23),
             ("Aperiodic", 6),
-            ("Nonperiodic", 20),
+            ("Nonperiodic", 21),
             ("Experimental", 9),
         ] {
             assert!(
@@ -3045,7 +3045,13 @@ mod tests {
     /// no attribute line is ever empty, no line ever renders a
     /// placeholder like "— · —" or "N/A", and nonperiodic cards
     /// (no declared group) state their translational character
-    /// instead.
+    /// instead. The exact `"periodic"` clause covers the one card
+    /// whose substitution is a pure translation (a periodic lattice
+    /// tiling kept in the Nonperiodic category per the program
+    /// mandate) — it must stay an exact match, because every other
+    /// character ("quasiperiodic", "aperiodic", "limit-periodic",
+    /// "non-periodic") *contains* "periodic" as a substring, and a
+    /// `contains` clause would make the whole check vacuous.
     #[test]
     fn attr_lines_never_render_placeholders() {
         let tabs = shared_tabs();
@@ -3058,7 +3064,8 @@ mod tests {
                 assert!(!l2.contains("N/A"), "{}: N/A in summary", c.id);
                 if c.group.is_none() {
                     assert!(
-                        l1.contains("quasiperiodic")
+                        l1 == "periodic"
+                            || l1.contains("quasiperiodic")
                             || l1.contains("aperiodic")
                             || l1.contains("limit-periodic")
                             || l1.contains("non-periodic"),
@@ -3255,6 +3262,7 @@ mod tests {
                 "pentiamond-ac-factor-2",
                 "pentiamond-ac-factor-3",
                 "pentiamond-ad-factor-2",
+                "rhombus-hexiamond-rep-4",
                 "pinwheel",
                 "hirschhorn",
                 "tangram",
@@ -3734,7 +3742,7 @@ mod tests {
         // M254 staging tab is a registry tab, so its title is the plain
         // category label, never the all-caps pane marking.
         assert!(row0.contains("Uniform (12)"), "registry tabs intact: {row0}");
-        assert!(row0.contains("Nonperiodic (20)"), "registry tabs intact: {row0}");
+        assert!(row0.contains("Nonperiodic (21)"), "registry tabs intact: {row0}");
         assert!(
             row0.contains("Experimental (9)"),
             "the staging registry tab must sit before the pane: {row0}"
