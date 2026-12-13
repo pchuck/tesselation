@@ -94,7 +94,7 @@ text and the complete table — is in
 
 ## Supported tilings
 
-290 built-in tilings (385 tab memberships), all discoverable in both UIs
+293 built-in tilings (388 tab memberships), all discoverable in both UIs
 via the registry (`tess-tui -- list`). Every tiling declares a primary
 display category — its family — plus optional secondary tabs (e.g. the
 self-dual regular tilings also appear in Laves, and seventeen periodic
@@ -129,12 +129,14 @@ pentiamond AC factor-3, pentiamond AD factor-2, pinwheel, the Darb-i
 Imam decagon documentary patch, the zellij star-8 + saft finite patch,
 half-hex, domino (table),
 period-doubling, thue-morse, period-tripling), and
-**Experimental** (4: the staging tab for cards whose gallery placement is
+**Experimental** (7: the staging tab for cards whose gallery placement is
 under review — Kaplan rosette transform over the Penrose P3 substrate,
 re-homed from Quasiperiodic at M254, its Ammann–Beenker A5 sibling
-(Fig. 3.42d), plus the two spaced extended-ray cards ah-oct-sp-cb-50-70 /
-ah-oct-sp-tri-50-70-50p0001 from the CARD-11 landing, unproven pending
-user evaluation). Categories
+(Fig. 3.42d), the two spaced extended-ray cards ah-oct-sp-cb-50-70 /
+ah-oct-sp-tri-50-70-50p0001 from the CARD-11 landing, and the three
+uniform star tilings of the G&S Table 12.3.1 / McNeill 22-form
+catalogue — 4*π/3 star & dodecagon, 4*π/4 star & octagon, {6/2}
+hexagram with hexagons & triangles — unproven pending user evaluation). Categories
 are declared on the tiling (never derived from its symmetry), so the
 grouping is honest about what the mathematics distinguishes; see
 `tess-core/src/category.rs`.
@@ -167,7 +169,7 @@ shipped ih29 (p1), ih7 (p1–p2), ih27 (p1–p3), ih1 (p1–p4), ih6
 
 | Family (tab) | Tilings | Doc |
 |---|---|---|
-| [Uniform](docs/families/uniform.md) | 12 | the three regular + eight semiregular (Archimedean) patterns plus the chiral snub-trihexagonal mirror enantiomorph — closed at 11 Archimedean + 1 enantiomorph |
+| [Uniform](docs/families/uniform.md) | 15 | the three regular + eight semiregular (Archimedean) patterns, the chiral snub-trihexagonal mirror enantiomorph (closed at 11 Archimedean + 1 enantiomorph), and the three uniform star tilings of the G&S Table 12.3.1 catalogue (Experimental-primary) |
 | [Two-Uniform](docs/families/kuniform.md) | 40 | k-uniform tilings: 20 two-uniform forms + 20 face-centroid duals (the duals' primary tab is Laves) |
 | [Laves / Catalan duals](docs/families/laves.md) | 8 | the eight Laves (Catalan-dual) tilings — a closed set; hosts the two-uniform duals |
 | [Wallpaper](docs/families/pavers.md) | 14 | paver bonds + the wallpaper-catalog completers (first realizers of p1, pm, pg, pmg, cm, p3, p31m, p3m1) |
@@ -196,7 +198,7 @@ gallery taxonomy: [docs/TAXONOMY.md](docs/TAXONOMY.md).
 Four crates: `tess-core` holds the `Tiling` trait — generate exactly the
 tiles intersecting a query bbox, no gaps/overlaps/outside tiles — plus
 self-describing parameters, the browse model, and software rendering;
-`tess-tilings` holds the 290 built-ins in eleven families (periodic tilings
+`tess-tilings` holds the 293 built-ins in eleven families (periodic tilings
 are `LatticeTiling` **data tables**, aperiodic/nonperiodic ones direct
 substitution generators with exact-arithmetic anchors); `tess-tui`
 (ratatui) and `tess-gui` (egui) are thin front ends over the shared

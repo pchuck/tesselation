@@ -22,7 +22,7 @@
 //!   four DOD-RESCUE multi-class dodecagon fields, 11-16; and the
 //!   dec-rescue girih-decagon supercell trio, 13/11/10) share tones by
 //!   construction;
-//! * the 72 tilings that collapsed under the old key are enumerated with
+//! * the 75 tilings that collapsed under the old key are enumerated with
 //!   their old vertex-count class count and their new geometric class
 //!   count, which the sweep must reproduce exactly (the AH-DEC
 //!   girih-decagon θ-field cards join the census: ah-dec-20/45/85
@@ -167,7 +167,7 @@ fn shape_class_is_invariant_under_similarity_of_real_tiles() {
     }
 }
 
-/// The collapsed census: the 72 tilings whose distinct shapes the old
+/// The collapsed census: the 75 tilings whose distinct shapes the old
 /// vertex-count key merged, with the old key's class count and the new
 /// key's geometric class count in the default preview window (the
 /// derived pin list; re-derive with this file's sweep if the registry
@@ -194,7 +194,7 @@ fn shape_class_is_invariant_under_similarity_of_real_tiles() {
 /// 4 → 10 — the supercell's merged orbit shapes dwarf the checkerboard
 /// reading of the same field) and the three Kaplan-register uniforms
 /// (`ah-dec-k75/k80/k85`, each 3 → 4).
-const COLLAPSED: [(&str, usize, usize); 74] = [
+const COLLAPSED: [(&str, usize, usize); 75] = [
         ("ah-dec-20-72", 6, 13),
         ("ah-dec-45-72", 6, 11),
         ("ah-dec-85-20", 4, 10),
@@ -286,6 +286,15 @@ const COLLAPSED: [(&str, usize, usize); 74] = [
         ("stampfli", 2, 3),
         ("star-cross", 1, 2),
         ("star-cross-8-2", 1, 2),
+        // Uniform-star landing: `star-octagonal`'s two face classes —
+        // the hollow 4-tip isotoxal star outline and the regular
+        // octagon — are both 8-gons under the old vertex-count key;
+        // geometric classes 2, measured in this file's preview
+        // pipeline. `star-dodecagonal` (8-gon star vs 12-gon
+        // dodecagon, old 2 / new 2) and `hexagram-hexagon-triangle`
+        // (12-gon hexagram, 6-gon hexagon, 3-gon triangle, old 3 /
+        // new 3) both measured clean and do not collapse.
+        ("star-octagonal", 1, 2),
         ("tangram", 2, 3),
         ("taylor-socolar", 3, 4),
         ("trapezoid-courses", 1, 2),

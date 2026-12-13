@@ -2026,11 +2026,11 @@ mod tests {
         assert_eq!(tui.tabs.len(), 12, "one tab per TilingCategory::ALL entry");
         // Multi-tab membership (M76): a tiling appears in its primary
         // tab plus every secondary tab, so the tab sizes sum to the
-        // 385 memberships of the 290 registered tilings, not to 290.
+        // 388 memberships of the 293 registered tilings, not to 293.
         let total: usize = tui.tabs.iter().map(|t| t.cards.len()).sum();
-        assert_eq!(total, 385, "290 tilings carry 385 tab memberships");
+        assert_eq!(total, 388, "293 tilings carry 388 tab memberships");
         let counts: Vec<usize> = tui.tabs.iter().map(|t| t.cards.len()).collect();
-        assert_eq!(counts, vec![12, 20, 112, 17, 15, 81, 67, 8, 23, 6, 20, 4]);
+        assert_eq!(counts, vec![12, 20, 112, 17, 15, 81, 67, 8, 23, 6, 20, 7]);
     }
 
     /// Gate (a) of the M254 re-home, at the registry level: the card's
@@ -2094,6 +2094,9 @@ mod tests {
         assert_eq!(
             ids,
             vec![
+                "star-dodecagonal",
+                "star-octagonal",
+                "hexagram-hexagon-triangle",
                 "ah-oct-sp-cb-50-70",
                 "ah-oct-sp-tri-50-70-50p0001",
                 "rosette-transform-penrose",
@@ -2228,7 +2231,7 @@ mod tests {
             ("Quasiperiodic", 23),
             ("Aperiodic", 6),
             ("Nonperiodic", 20),
-            ("Experimental", 4),
+            ("Experimental", 7),
         ] {
             assert!(
                 row0.contains(&format!("{} ({n})", label)),
@@ -3729,10 +3732,10 @@ mod tests {
         assert!(row0.contains("Uniform (12)"), "registry tabs intact: {row0}");
         assert!(row0.contains("Nonperiodic (20)"), "registry tabs intact: {row0}");
         assert!(
-            row0.contains("Experimental (4)"),
+            row0.contains("Experimental (7)"),
             "the staging registry tab must sit before the pane: {row0}"
         );
-        let exp_tab_at = row0.find("Experimental (4)").unwrap();
+        let exp_tab_at = row0.find("Experimental (7)").unwrap();
         let pane_at = row0.find("EXPERIMENTAL PANE (19)").unwrap();
         assert!(
             exp_tab_at < pane_at,
