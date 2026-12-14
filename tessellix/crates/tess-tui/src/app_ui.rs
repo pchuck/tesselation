@@ -2026,11 +2026,11 @@ mod tests {
         assert_eq!(tui.tabs.len(), 12, "one tab per TilingCategory::ALL entry");
         // Multi-tab membership (M76): a tiling appears in its primary
         // tab plus every secondary tab, so the tab sizes sum to the
-        // 396 memberships of the 301 registered tilings, not to 301.
+        // 397 memberships of the 302 registered tilings, not to 302.
         let total: usize = tui.tabs.iter().map(|t| t.cards.len()).sum();
-        assert_eq!(total, 396, "301 tilings carry 396 tab memberships");
+        assert_eq!(total, 397, "302 tilings carry 397 tab memberships");
         let counts: Vec<usize> = tui.tabs.iter().map(|t| t.cards.len()).collect();
-        assert_eq!(counts, vec![12, 20, 112, 17, 15, 81, 67, 8, 23, 6, 21, 14]);
+        assert_eq!(counts, vec![12, 20, 112, 17, 15, 81, 68, 8, 23, 6, 21, 14]);
     }
 
     /// Gate (a) of the M254 re-home, at the registry level: the card's
@@ -2236,7 +2236,7 @@ mod tests {
             ("Wallpaper", 17),
 ("Pentagon Types", 15),
 ("Isohedral", 81),
-("Islamic", 67),
+("Islamic", 68),
             ("Bonds & dissections", 8),
             ("Quasiperiodic", 23),
             ("Aperiodic", 6),

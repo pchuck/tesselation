@@ -35,6 +35,7 @@ pub mod pic_3_6_3_6;
 pub mod pic_3_12_12;
 pub mod pic_4_8_8_90;
 pub mod pic_3_6_3_6_90;
+pub mod pic_square_45;
 pub mod hankin;
 /// Parametric θ-field cards: the five θ-field register families with
 /// their contact angles exposed as editable parameters (2026-12-06
@@ -151,6 +152,7 @@ fn built_pic_3_6_3_6() -> Built { Built::Lattice(pic_3_6_3_6::pic_3_6_3_6()) }
 fn built_pic_3_12_12() -> Built { Built::Lattice(pic_3_12_12::pic_3_12_12()) }
 fn built_pic_4_8_8_90() -> Built { Built::Lattice(pic_4_8_8_90::pic_4_8_8_90()) }
 fn built_pic_3_6_3_6_90() -> Built { Built::Lattice(pic_3_6_3_6_90::pic_3_6_3_6_90()) }
+fn built_pic_square_45() -> Built { Built::Lattice(pic_square_45::pic_square_45()) }
 fn built_hankin_4_8_8_rosette() -> Built { Built::Lattice(hankin_4_8_8::hankin_4_8_8_rosette()) }
 fn built_hankin_4_6_12() -> Built { Built::Lattice(hankin_4_6_12::hankin_4_6_12()) }
 fn built_hankin_3_12_12() -> Built { Built::Lattice(hankin_3_12_12::hankin_3_12_12()) }
@@ -264,6 +266,7 @@ pub(crate) const TILINGS: &[(&str, &str, fn() -> Built)] = &[
     ("pic-3-12-12", "pic-3-12-12", built_pic_3_12_12),
     ("pic-4-8-8-90", "pic-4-8-8-90", built_pic_4_8_8_90),
     ("pic-3-6-3-6-90", "pic-3-6-3-6-90", built_pic_3_6_3_6_90),
+    ("pic-square-45", "pic-square-45", built_pic_square_45),
     ("hankin-4-8-8-rosette", "hankin-4-8-8-rosette", built_hankin_4_8_8_rosette),
     ("hankin-4-6-12", "hankin-4-6-12", built_hankin_4_6_12),
     ("hankin-3-12-12", "hankin-3-12-12", built_hankin_3_12_12),
@@ -547,6 +550,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
         "pic-3-12-12" => hankin_pic("3.12.12", "θK 60°"),
         "pic-4-8-8-90" => hankin_pic("4.8.8", "θK 90°"),
         "pic-3-6-3-6-90" => hankin_pic("3.6.3.6", "θK 90°"),
+        "pic-square-45" => hankin_pic("4.4.4.4", "θK 45°"),
         "hankin-4-8-8-rosette" => hankin_greedy("4.8.8", "θK 67.5°", &[]),
         "hankin-4-6-12" => hankin_greedy("4.6.12", "θK 60°", &[]),
         "hankin-hex-two-point" => TilingClass {
@@ -911,15 +915,15 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
 }
 
 /// The family's lattice-culling membership and order: the ids of the
-/// [`TILINGS`] rows that carry a `LatticeTiling` table (59 — the roster
+/// [`TILINGS`] rows that carry a `LatticeTiling` table (62 — the roster
 /// is feature-invariant: the gated rosette row is outside it), in the
 /// order the pre-X1 `lattice_tilings()` listed them.
 ///
 /// Why a hand-pinned order list rather than the pentagons/arrangements
 /// `LATTICE_EXCLUDED` or the uniform/pavers filter-over-`TILINGS`
 /// shape: this family's lattice subset is neither a simple exclusion
-/// nor in register order — the 16 non-table members carry no lattice
-/// table: the 11 direct unit-struct cards — among them the
+/// nor in register order — the 17 non-table members carry no lattice
+/// table: the 12 direct unit-struct cards — among them the
 /// feature-gated T-9 Penrose rosette — and the five [`ah_param`]
 /// θ-field cards, whose generate delegates to a temporary
 /// `LatticeTiling` (coverage proven in the field kits); two labels
@@ -948,6 +952,7 @@ pub(crate) const LATTICE_ORDER: &[&str] = &[
     "pic-3-12-12",
     "pic-4-8-8-90",
     "pic-3-6-3-6-90",
+    "pic-square-45",
     "khatam-girih",
     "dodecagon-hexagram-honeycomb",
     "hankin-4-8-8-rosette",
@@ -1048,11 +1053,11 @@ mod census {
         // T-9: rosette-transform-penrose and rosette-transform-ammann-
         // beenker register only with quasiperiodic on (cross-family
         // substrate coupling), so the census count tracks the feature
-        // pair; under default features (quasiperiodic on) this is 78.
+        // pair; under default features (quasiperiodic on) this is 79.
         #[cfg(feature = "quasiperiodic")]
-        const EXPECTED_LEN: usize = 78;
+        const EXPECTED_LEN: usize = 79;
         #[cfg(not(feature = "quasiperiodic"))]
-        const EXPECTED_LEN: usize = 76;
+        const EXPECTED_LEN: usize = 77;
         assert_eq!(
             r.len(),
             EXPECTED_LEN,
@@ -3968,6 +3973,309 @@ mod pic_3_6_3_6_90_tests {
         assert_eq!(t.id, "pic-3-6-3-6-90");
         assert_eq!(t.group, WallpaperGroup::P6m);
         assert_eq!(t.lattice_kind, LatticeKind::Hexagonal);
+        assert_eq!(t.category, TilingCategory::Islamic);
+    }
+}
+
+#[cfg(test)]
+mod pic_square_45_tests {
+    use crate::lattice::LatticeTiling;
+    use super::pic_square_45::pic_square_45;
+    use crate::tests::{check_covers, check_det, check_rotated};
+    use tess_core::category::TilingCategory;
+    use tess_core::geometry::{BBox, Vec2};
+    use tess_core::symmetry::{LatticeKind, WallpaperGroup};
+
+    fn v2(x: f64, y: f64) -> Vec2 {
+        Vec2::new(x, y)
+    }
+
+    fn sub(a: Vec2, b: Vec2) -> Vec2 {
+        v2(a.x - b.x, a.y - b.y)
+    }
+
+    fn norm(a: Vec2) -> f64 {
+        (a.x * a.x + a.y * a.y).sqrt()
+    }
+
+    fn near(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-9
+    }
+
+    type Isometry = Box<dyn Fn(Vec2) -> Vec2>;
+
+    /// Is `k` an exact member of the (1/2)·Z dyadic grid? Exhaustive over
+    /// the table's bounded range; distinct half-grid representatives
+    /// differ by ≥ 1/2 ≫ 1e-9, so the decision is exact here.
+    fn on_half_grid(k: f64) -> bool {
+        let k2 = 2.0 * k;
+        (-60..=60).any(|p| (k2 - p as f64).abs() < 1e-9)
+    }
+
+    /// Positive symmetry test: the image of the face `pts` under `f` must
+    /// coincide, vertex for vertex, with some orbit face plus an EXACT
+    /// lattice translation (integer multiples of the basis vectors — the
+    /// lattice here is Z²). With all coordinates on the (1/2)·Z grid the
+    /// nearest non-lattice offset is ≥ 1/2, so the 1e-9 tolerance cannot
+    /// blur a genuine near-miss into a hit.
+    fn image_is_a_face(t: &LatticeTiling, pts: &[Vec2], f: &dyn Fn(Vec2) -> Vec2) -> bool {
+        let img: Vec<Vec2> = pts.iter().map(|p| f(*p)).collect();
+        for cell in &t.cells {
+            let v = &cell.poly.pts;
+            if v.len() != img.len() {
+                continue;
+            }
+            for i in 0..v.len() {
+                let d = sub(img[0], v[i]);
+                let (mx, my) = (d.x, d.y); // lattice = identity
+                if (mx - mx.round()).abs() > 1e-9 || (my - my.round()).abs() > 1e-9 {
+                    continue;
+                }
+                let shift = v2(mx.round(), my.round());
+                // Vertex-SET match (orientation-free: mirrors reverse the
+                // winding of the CCW-normalised table).
+                let target: Vec<Vec2> = v.iter().map(|p| *p + shift).collect();
+                let mut used = vec![false; target.len()];
+                let mut ok = true;
+                for p in &img {
+                    let hit = target.iter().position(|q| norm(sub(*p, *q)) < 1e-9);
+                    match hit {
+                        Some(j) if !used[j] => used[j] = true,
+                        _ => {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+                if ok {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn all_faces(t: &LatticeTiling) -> Vec<Vec<Vec2>> {
+        t.cells.iter().map(|c| c.poly.pts.clone()).collect()
+    }
+
+    /// Interior angles of the polygon in degrees, at each vertex in order.
+    fn angles_deg(v: &[Vec2]) -> Vec<f64> {
+        let n = v.len();
+        (0..n)
+            .map(|i| {
+                let e1 = sub(v[(i + n - 1) % n], v[i]);
+                let e2 = sub(v[(i + 1) % n], v[i]);
+                (e1.x * e2.y - e1.y * e2.x)
+                    .abs()
+                    .atan2(e1.x * e2.x + e1.y * e2.y)
+                    .to_degrees()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn pic_square_45_covers_region() {
+        check_covers(
+            &pic_square_45(),
+            "pic-square-45",
+            BBox::new(v2(-24.0, -18.0), v2(24.0, 18.0)),
+        );
+    }
+
+    #[test]
+    fn pic_square_45_rotated_scaled() {
+        check_rotated(
+            &pic_square_45(),
+            "pic-square-45(rot20,scale0.6)",
+            BBox::new(v2(-24.0, -18.0), v2(24.0, 18.0)),
+            0.6,
+            20.0,
+        );
+    }
+
+    #[test]
+    fn pic_square_45_deterministic() {
+        check_det(
+            &pic_square_45(),
+            "pic-square-45",
+            BBox::new(v2(-12.0, -9.0), v2(12.0, 9.0)),
+        );
+    }
+
+    #[test]
+    fn pic_square_45_unit_structure() {
+        let t = pic_square_45();
+        assert_eq!(t.cells.len(), 5);
+        // Two seed classes — seed = the pattern-colour class, the law
+        // shared with pic_4_8_8_90's "12 faces in two seed classes":
+        // seed 0 = the diamond (1 face), seed 1 = the four congruent
+        // corner triangles (one class, one seed). Census (1, 4).
+        assert_eq!(
+            t.cells.iter().filter(|c| c.seed == 0).count(),
+            1,
+            "seed census: one diamond (seed 0)"
+        );
+        assert_eq!(
+            t.cells.iter().filter(|c| c.seed == 1).count(),
+            4,
+            "seed census: four corner triangles in one class (seed 1)"
+        );
+        assert!(
+            t.cells.iter().all(|c| c.seed <= 1),
+            "no seed outside the two classes"
+        );
+
+        // Exact dyadic construction: every coordinate is a (1/2)·Z dyadic.
+        for c in &t.cells {
+            for p in &c.poly.pts {
+                assert!(on_half_grid(p.x), "vertex x {} off the grid", p.x);
+                assert!(on_half_grid(p.y), "vertex y {} off the grid", p.y);
+            }
+        }
+
+        // Σ(cell areas) = |det(lattice)| = 1 exactly (dyadic spike):
+        // 1/2 + 4·(1/8) = 1.
+        let det = t.lattice[0].x * t.lattice[1].y - t.lattice[0].y * t.lattice[1].x;
+        assert!((det - 1.0).abs() < 1e-12);
+        let sum: f64 = t.cells.iter().map(|c| c.poly.area()).sum();
+        assert!((sum - det).abs() < 1e-12, "Σ areas {sum} vs det {det}");
+
+        // Seed 0 — inscribed midpoint diamond [M0, M1, M2, M3]: a square
+        // of side √2/2 (all angles 90°), area 1/2, centred at (1/2, 1/2).
+        let dia = &t.cells.iter().find(|c| c.seed == 0).unwrap().poly.pts;
+        assert_eq!(dia.len(), 4);
+        assert!(
+            (t.cells.iter().find(|c| c.seed == 0).unwrap().poly.area() - 0.5).abs() < 1e-12,
+            "diamond area = 1/2"
+        );
+        for i in 0..4 {
+            assert!(
+                near(norm(sub(dia[(i + 1) % 4], dia[i])), core::f64::consts::FRAC_1_SQRT_2),
+                "diamond side = sqrt(2)/2"
+            );
+        }
+        for a in angles_deg(dia) {
+            assert!(near(a, 90.0), "diamond angle {a}");
+        }
+        let cx = dia.iter().map(|p| p.x).sum::<f64>() / 4.0;
+        let cy = dia.iter().map(|p| p.y).sum::<f64>() / 4.0;
+        assert!(near(cx, 0.5) && near(cy, 0.5), "diamond centre (1/2, 1/2)");
+
+        // Seed 1 — the four corner 45-45-90 triangles at V0..V3 (one
+        // class): legs 1/2 along the substrate edges, hypotenuse² 1/2 on
+        // a wall chord, area 1/8; the right angle sits at the lattice
+        // vertex.
+        let vk = [v2(0.0, 0.0), v2(1.0, 0.0), v2(1.0, 1.0), v2(0.0, 1.0)];
+        let mut covered = [false; 4];
+        for c in t.cells.iter().filter(|c| c.seed == 1) {
+            let v = &c.poly.pts;
+            assert_eq!(v.len(), 3);
+            assert!((c.poly.area() - 0.125).abs() < 1e-12, "triangle area = 1/8");
+            let mut sides: Vec<f64> = (0..3).map(|i| norm(sub(v[(i + 1) % 3], v[i]))).collect();
+            sides.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            assert!(
+                near(sides[0], 0.5) && near(sides[1], 0.5)
+                    && near(sides[2], core::f64::consts::FRAC_1_SQRT_2),
+                "triangle sides {sides:?} ≠ [1/2, 1/2, sqrt(2)/2]"
+            );
+            let mut ang = angles_deg(v);
+            ang.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            assert!(
+                near(ang[0], 45.0) && near(ang[1], 45.0) && near(ang[2], 90.0),
+                "triangle angles {ang:?} ≠ [45, 45, 90]"
+            );
+            // Exactly one lattice vertex per triangle, and the four
+            // triangles cover V0..V3 exactly once each.
+            let hits: Vec<usize> = (0..4)
+                .filter(|k| v.iter().any(|p| norm(sub(*p, vk[*k])) < 1e-12))
+                .collect();
+            assert_eq!(hits.len(), 1, "triangle carries exactly one lattice vertex");
+            covered[hits[0]] = true;
+        }
+        assert!(
+            covered.iter().all(|&s| s),
+            "the four seed-1 triangles cover V0..V3 once each"
+        );
+
+        // Corner census per cell: exactly {45°, 90°} × {8, 8} — the
+        // δ = 45° partition's spike census (diamond 4×90°, each triangle
+        // 45°+45°+90°).
+        let mut census = [0usize; 2];
+        for c in &t.cells {
+            for a in angles_deg(&c.poly.pts) {
+                if near(a, 45.0) {
+                    census[0] += 1;
+                } else {
+                    assert!(near(a, 90.0), "angle {a} outside {{45, 90}}");
+                    census[1] += 1;
+                }
+            }
+        }
+        assert_eq!(census, [8, 8], "corner census 45/90");
+    }
+
+    #[test]
+    fn pic_square_45_symmetry_is_p4m() {
+        let t = pic_square_45();
+        let faces = all_faces(&t);
+
+        // Positive probes: each must map every face to a face. All
+        // matrices are exact integer/reflection maps (no trig). The probe
+        // set was verified face-by-face in exact rational arithmetic by
+        // the derivation spike (.scratch/pic-square-sweep/).
+        let positives: Vec<(&str, Isometry)> = vec![
+            ("rot90 @ lattice point (0, 0)", Box::new(|p| v2(-p.y, p.x))),
+            (
+                "rot90 @ diamond centre (1/2, 1/2)",
+                Box::new(|p| v2(1.0 - p.y, p.x)),
+            ),
+            ("rot180 @ lattice point (0, 0)", Box::new(|p| v2(-p.x, -p.y))),
+            ("rot180 @ midpoint (1/2, 0)", Box::new(|p| v2(1.0 - p.x, -p.y))),
+            ("rot180 @ midpoint (0, 1/2)", Box::new(|p| v2(-p.x, 1.0 - p.y))),
+            ("mirror x = 0", Box::new(|p| v2(-p.x, p.y))),
+            ("mirror x = 1/2", Box::new(|p| v2(1.0 - p.x, p.y))),
+            ("mirror y = 0", Box::new(|p| v2(p.x, -p.y))),
+            ("mirror y = 1/2", Box::new(|p| v2(p.x, 1.0 - p.y))),
+            ("mirror y = x", Box::new(|p| v2(p.y, p.x))),
+            ("mirror y = 1 - x", Box::new(|p| v2(1.0 - p.y, 1.0 - p.x))),
+        ];
+        for (label, f) in &positives {
+            for (i, face) in faces.iter().enumerate() {
+                assert!(
+                    image_is_a_face(&t, face, f),
+                    "{label} must be a symmetry but fails on face {i}"
+                );
+            }
+        }
+
+        // Negative probes: the symmetry group is EXACTLY p4m — a
+        // midpoint 4-fold (edge midpoints are 2-fold, not 4-fold), a
+        // quarter-step rotation off every 4-fold site, and an off-axis
+        // mirror must all fail on some face.
+        let negatives: Vec<(&str, Isometry)> = vec![
+            (
+                "rot90 @ midpoint (1/2, 0)",
+                Box::new(|p| v2(0.5 - p.y, p.x - 0.5)),
+            ),
+            (
+                "rot90 @ (1/4, 1/4)",
+                Box::new(|p| v2(0.25 - (p.y - 0.25), 0.25 + (p.x - 0.25))),
+            ),
+            ("mirror y = 1/4", Box::new(|p| v2(p.x, 0.5 - p.y))),
+        ];
+        for (label, f) in &negatives {
+            let fails = faces.iter().filter(|face| !image_is_a_face(&t, face, f)).count();
+            assert!(fails > 0, "{label} must NOT be a symmetry");
+        }
+    }
+
+    #[test]
+    fn pic_square_45_symmetry_metadata() {
+        let t = pic_square_45();
+        assert_eq!(t.id, "pic-square-45");
+        assert_eq!(t.group, WallpaperGroup::P4m);
+        assert_eq!(t.lattice_kind, LatticeKind::Square);
         assert_eq!(t.category, TilingCategory::Islamic);
     }
 }

@@ -19,9 +19,9 @@
 //! outranks a borrowed Hankin motif method), the first-appearance section
 //! order, and the contiguous on-tab runs.
 //!
-//! The pinned counts below track the live registry (78 family / 67 tab)
+//! The pinned counts below track the live registry (79 family / 68 tab)
 //! and are cross-guarded by the tess-tilings census
-//! `scope_gate_covers_exactly_the_78_islamic_ids`. When an islamic landing
+//! `scope_gate_covers_exactly_the_79_islamic_ids`. When an islamic landing
 //! changes the family, update both here and that census.
 
 use tess_core::browse::islamic_section_key;
@@ -142,13 +142,13 @@ fn islamic_browse_schema_follows_live_classification() {
     );
 
     // ---- pinned counts (live registry; replaces the frozen 54/48/33) -----
-    // Family total: 78 Islamic-family cards.
-    assert_eq!(cards.len(), 78, "the islamic family is 78 cards");
+    // Family total: 79 Islamic-family cards.
+    assert_eq!(cards.len(), 79, "the islamic family is 79 cards");
     // Full-family section partition §1/§2/§3/§4/Andritz.
-    assert_eq!(full, [9, 8, 52, 5, 4], "full-family section partition");
+    assert_eq!(full, [9, 8, 53, 5, 4], "full-family section partition");
     // On-tab (Islamic tab) total + partition. Andritz has no on-tab member.
-    assert_eq!(isl.cards.len(), 67, "the Islamic tab is 67 cards");
-    assert_eq!(on_tab, [6, 6, 50, 5, 0], "on-tab section partition");
+    assert_eq!(isl.cards.len(), 68, "the Islamic tab is 68 cards");
+    assert_eq!(on_tab, [6, 6, 51, 5, 0], "on-tab section partition");
     // On-tab sections appear in first-appearance order (Andritz is off-tab).
     assert_eq!(
         on_tab_seen,
@@ -166,7 +166,7 @@ fn islamic_browse_schema_follows_live_classification() {
         vec![
             ("§1 — Classic compositions", 6),
             ("§2 — Girih tiles", 6),
-            ("§3 — Hankin constructions", 50),
+            ("§3 — Hankin constructions", 51),
             ("§4 — Najm templates", 5),
         ],
         "exactly four contiguous runs in first-appearance order"

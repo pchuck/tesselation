@@ -101,7 +101,7 @@ pinned catalog.
 
 ## The `LatticeTiling` framework (`tess-tilings`)
 
-All 159 lattice tilings are **data tables**, not code. A
+All 160 lattice tilings are **data tables**, not code. A
 `LatticeTiling` is:
 
 - a lattice basis (two cell-space vectors),
