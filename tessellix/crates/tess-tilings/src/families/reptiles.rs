@@ -18,6 +18,7 @@ pub mod pentiamond_ac3;
 pub mod pentiamond_ad2;
 pub mod p_pentomino;
 pub mod pregnant_chair;
+pub mod rep_4_trapezoid;
 pub mod rhombus_hexiamond_rep_4;
 pub mod right_isosceles_rep_4;
 pub mod sphinx;
@@ -26,7 +27,7 @@ pub mod tangram;
 /// The family's constructor-result type — the [`TILINGS`] table stores
 /// constructor fn pointers, and every member of this family is a unit
 /// struct implementing `Tiling` directly (rep-tile layouts, aperiodic —
-/// no lattice table). The twelve unit-struct types are distinct, so the
+/// no lattice table). The thirteen unit-struct types are distinct, so the
 /// enum lets one table carry all of them without changing any
 /// constructor's semantics.
 pub(crate) enum Built {
@@ -56,6 +57,10 @@ pub(crate) enum Built {
     /// A direct `Tiling` implementor: the 3×1 rhombus hexiamond rep-4
     /// reptile (unique translation-only cover — periodic lattice).
     RhombusHexiamondRep4(rhombus_hexiamond_rep_4::RhombusHexiamondRep4Tiling),
+    /// A direct `Tiling` implementor: the (1,1,1,2) 3-triangle
+    /// trapezoid rep-4 reptile (unique mixed-orientation cover —
+    /// limit-periodic).
+    Rep4Trapezoid(rep_4_trapezoid::Rep4TrapezoidTiling),
 }
 
 /// The table constructors — one per entry, each wrapping its module's
@@ -98,6 +103,9 @@ fn built_right_isosceles_rep4() -> Built {
 fn built_rhombus_hexiamond_rep4() -> Built {
     Built::RhombusHexiamondRep4(rhombus_hexiamond_rep_4::RhombusHexiamondRep4Tiling)
 }
+fn built_rep4_trapezoid() -> Built {
+    Built::Rep4Trapezoid(rep_4_trapezoid::Rep4TrapezoidTiling)
+}
 
 /// The family's tilings — the single source of truth for the family.
 ///
@@ -113,7 +121,7 @@ fn built_rhombus_hexiamond_rep4() -> Built {
 ///   kept so the tuple shape stays uniform across families.
 ///
 /// This is the uniform `TILINGS` const-array pattern adapted for a
-/// non-uniform value type: the twelve constructors return twelve distinct
+/// non-uniform value type: the thirteen constructors return thirteen distinct
 /// unit-struct types, so — following the pentagons/arrangements
 /// precedent — the constructor column returns [`Built`] and
 /// `register` matches the variants. The previous shape listed the
@@ -132,6 +140,7 @@ pub(crate) const TILINGS: &[(&str, &str, fn() -> Built)] = &[
     ("pentiamond-ad-factor-2", "", built_pentiamond_ad2),
     ("right-isosceles-rep-4", "", built_right_isosceles_rep4),
     ("rhombus-hexiamond-rep-4", "", built_rhombus_hexiamond_rep4),
+    ("rep-4-trapezoid", "", built_rep4_trapezoid),
 ];
 
 /// The family's registry slice, in within-tab order (a by-value loop
@@ -151,6 +160,7 @@ pub fn register(mut r: Registry) -> Registry {
             Built::PentiamondAd2(t) => r = r.register(t),
             Built::RightIsoscelesRep4(t) => r = r.register(t),
         Built::RhombusHexiamondRep4(t) => r = r.register(t),
+        Built::Rep4Trapezoid(t) => r = r.register(t),
         }
     }
     r
@@ -260,6 +270,20 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ),
             ..rep_tile("3×1 rhombus hexiamond (6-triangle parallelogram of the triangular lattice)")
         },
+        "rep-4-trapezoid" => TilingClass {
+            // The 3-triangle trapezoid is achiral (isosceles), and its
+            // rep-4 dissection is unique (exhaustive enumeration — see
+            // the module's census test). The substitution mixes
+            // orientations (the shape-class matrix is mixed and
+            // primitive, not a scalar identity), so the generated
+            // tiling is limit-periodic — `rep_tile()`'s default stands,
+            // the sphinx convention.
+            chirality: Some("achiral"),
+            source: Some(
+                "standard rep-tile tables (rep-n² trapezoid family) / rep-4 unique-dissection census (exhaustive enumeration)",
+            ),
+            ..rep_tile("3-triangle trapezoid of the triangular lattice (1,1,1,2) isosceles trapezoid")
+        },
         _ => return None,
     })
 }
@@ -287,7 +311,7 @@ mod census {
         let r = register(Registry::new());
         assert_eq!(
             r.len(),
-            12,
+            13,
             "reptiles family census — update when adding a tiling to this family"
         );
         let ids: Vec<&str> = TILINGS.iter().map(|(id, _, _)| *id).collect();
@@ -797,6 +821,52 @@ mod rhombus_hexiamond_rep4_tests {
         check_det(
             &rhombus_hexiamond_rep_4::RhombusHexiamondRep4Tiling,
             "rhombus-hexiamond-rep-4",
+            BBox::new(v2(-5.0, -5.0), v2(5.0, 5.0)),
+        );
+    }
+}
+
+#[cfg(test)]
+mod rep4_trapezoid_tests {
+    use super::rep_4_trapezoid;
+    use crate::tests::{check_coverage, check_det, check_rotated};
+    use tess_core::geometry::{BBox, Vec2};
+    use tess_core::params::{ParamSet, ParamValue};
+    use tess_core::tiling::Tiling;
+
+    fn v2(x: f64, y: f64) -> Vec2 {
+        Vec2::new(x, y)
+    }
+
+    #[test]
+    fn rep4_trapezoid_covers_region() {
+        let t = rep_4_trapezoid::Rep4TrapezoidTiling;
+        let mut p = ParamSet::default_for(t.params());
+        p.set(crate::lattice::SCALE_ID, ParamValue::Float(1.0));
+        check_coverage(
+            &t,
+            "rep-4-trapezoid",
+            &p,
+            BBox::new(v2(-8.0, -6.0), v2(8.0, 6.0)),
+        );
+    }
+
+    #[test]
+    fn rep4_trapezoid_rotated_scaled() {
+        check_rotated(
+            &rep_4_trapezoid::Rep4TrapezoidTiling,
+            "rep-4-trapezoid(rot25,scale0.6)",
+            BBox::new(v2(-7.0, -7.0), v2(7.0, 7.0)),
+            0.6,
+            25.0,
+        );
+    }
+
+    #[test]
+    fn rep4_trapezoid_deterministic() {
+        check_det(
+            &rep_4_trapezoid::Rep4TrapezoidTiling,
+            "rep-4-trapezoid",
             BBox::new(v2(-5.0, -5.0), v2(5.0, 5.0)),
         );
     }
