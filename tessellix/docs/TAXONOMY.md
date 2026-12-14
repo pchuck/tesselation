@@ -8,7 +8,7 @@ the Experimental staging tab joined —: **Uniform** (12) · **Two-Uniform** (20
 Types** (15) · **Isohedral** (81) · **Islamic** (68) · **Bonds & dissections** (8) ·
 **Quasiperiodic** (23) · **Aperiodic** (6) · **Nonperiodic** (22) ·
 **Experimental** (14) —
-398 memberships over the 303 implemented tilings; the 95 extra are
+399 memberships over the 304 implemented tilings; the 95 extra are
 secondary memberships. (Counts at this commit; the per-tab figures
 are pinned by `registry_groups_are_complete_and_canonically_ordered`.)
 

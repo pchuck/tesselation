@@ -23,6 +23,7 @@ pub mod girih_rhombus;
 pub mod girih_qc;
 pub mod girih_qc_weave;
 pub mod girih_decagon_patch;
+pub mod girih_isfahan_portal;
 pub mod zellij_star8_saft_patch;
 pub mod andritz_bowtie_hexagon;
 pub mod andritz_bowtie_hexagon_10gon_1;
@@ -106,6 +107,8 @@ pub(crate) enum Built {
     GirihQuasiperiodic(girih_qc::GirihQuasiperiodicTiling),
     /// The girih decagon finite-patch card (unit struct).
     GirihDecagonPatch(girih_decagon_patch::GirihDecagonPatchTiling),
+    /// The girih Isfahan portal finite-patch card (unit struct).
+    GirihIsfahanPortal(girih_isfahan_portal::GirihIsfahanPortalTiling),
     /// The zellij star8+saft finite-patch card (unit struct).
     ZellijStar8SaftPatch(zellij_star8_saft_patch::ZellijStar8SaftPatchTiling),
     /// A parametric θ-field card (one of the five [`ah_param`] cards).
@@ -146,6 +149,7 @@ fn built_girih_pentagon() -> Built { Built::Lattice(girih_pentagon::girih_pentag
 fn built_girih_rhombus() -> Built { Built::Lattice(girih_rhombus::girih_rhombus()) }
 fn built_girih_quasiperiodic() -> Built { Built::GirihQuasiperiodic(girih_qc::GirihQuasiperiodicTiling) }
 fn built_girih_decagon_patch() -> Built { Built::GirihDecagonPatch(girih_decagon_patch::GirihDecagonPatchTiling) }
+fn built_girih_isfahan_portal() -> Built { Built::GirihIsfahanPortal(girih_isfahan_portal::GirihIsfahanPortalTiling) }
 fn built_zellij_star8_saft_patch() -> Built { Built::ZellijStar8SaftPatch(zellij_star8_saft_patch::ZellijStar8SaftPatchTiling) }
 fn built_pic_4_8_8() -> Built { Built::Lattice(pic_4_8_8::pic_4_8_8()) }
 fn built_pic_3_6_3_6() -> Built { Built::Lattice(pic_3_6_3_6::pic_3_6_3_6()) }
@@ -256,6 +260,11 @@ pub(crate) const TILINGS: &[(&str, &str, fn() -> Built)] = &[
     ("girih-rhombus", "girih-rhombus", built_girih_rhombus),
     ("girih-quasiperiodic", "girih-quasiperiodic", built_girih_quasiperiodic),
     ("girih-decagon-patch", "girih-decagon-patch", built_girih_decagon_patch),
+    // The second documented two-level girih panel (frontier job
+    // girih-ls07): the Friday Mosque of Isfahan NW-iwan portal band as
+    // reconstructed in LS07's supplementary figure S7B — a staggered
+    // 14-large-tile strip infilled with the certified closed clusters.
+    ("girih-isfahan-portal", "girih-isfahan-portal", built_girih_isfahan_portal),
     // The 22h(a) zellij piece-library foundation's one rendered
     // example region (BRIEF §4/ODM-4): the exact 8-point star + 8
     // safts finite patch, registered beside its girih finite-patch
@@ -383,6 +392,7 @@ pub fn register(mut r: Registry) -> Registry {
             Built::Lattice(t) => r = r.register(t),
             Built::GirihQuasiperiodic(t) => r = r.register(t),
             Built::GirihDecagonPatch(t) => r = r.register(t),
+            Built::GirihIsfahanPortal(t) => r = r.register(t),
             Built::ZellijStar8SaftPatch(t) => r = r.register(t),
             Built::AhParam(t) => r = r.register(t),
             Built::AndritzBowtieHexagon(t) => r = r.register(t),
@@ -492,6 +502,27 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             // line states the finite-patch character while satisfying
             // the tess-tui invariant that a group-less card names its
             // translational character (review E17/A12).
+            translational: Some("finite patch (non-periodic)"),
+            ..TilingClass::EMPTY
+        },
+        "girih-isfahan-portal" => TilingClass {
+            families: &["Islamic", "Nonperiodic"],
+            // Same certified two-level girih (Darb-i Imam) machinery as
+            // the decagon-patch precedent — the §2 section key maps on
+            // this exact method string — with the panel layout taken
+            // from LS07's supplementary figure S7B (Isfahan NW-iwan
+            // portal band).
+            method: Some("Darb-i Imam substitution (finite patch)"),
+            inflation: Some("2φ³"),
+            point_order: Some(10),
+            prototiles: Some(3),
+            tile_set: Some("girih decagon + bow-tie closed-cluster infill"),
+            source: Some("Lu & Steinhardt"),
+            year: Some("2007"),
+            // "finite patch (non-periodic)" so the Nonperiodic-tab card
+            // line states the finite-patch character while satisfying
+            // the tess-tui invariant that a group-less card names its
+            // translational character (the girih-decagon-patch precedent).
             translational: Some("finite patch (non-periodic)"),
             ..TilingClass::EMPTY
         },
@@ -1053,11 +1084,11 @@ mod census {
         // T-9: rosette-transform-penrose and rosette-transform-ammann-
         // beenker register only with quasiperiodic on (cross-family
         // substrate coupling), so the census count tracks the feature
-        // pair; under default features (quasiperiodic on) this is 79.
+        // pair; under default features (quasiperiodic on) this is 80.
         #[cfg(feature = "quasiperiodic")]
-        const EXPECTED_LEN: usize = 79;
+        const EXPECTED_LEN: usize = 80;
         #[cfg(not(feature = "quasiperiodic"))]
-        const EXPECTED_LEN: usize = 77;
+        const EXPECTED_LEN: usize = 78;
         assert_eq!(
             r.len(),
             EXPECTED_LEN,

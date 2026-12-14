@@ -22,7 +22,7 @@
 //!   four DOD-RESCUE multi-class dodecagon fields, 11-16; and the
 //!   dec-rescue girih-decagon supercell trio, 13/11/10) share tones by
 //!   construction;
-//! * the 75 tilings that collapsed under the old key are enumerated with
+//! * the 76 tilings that collapsed under the old key are enumerated with
 //!   their old vertex-count class count and their new geometric class
 //!   count, which the sweep must reproduce exactly (the AH-DEC
 //!   girih-decagon θ-field cards join the census: ah-dec-20/45/85
@@ -167,7 +167,7 @@ fn shape_class_is_invariant_under_similarity_of_real_tiles() {
     }
 }
 
-/// The collapsed census: the 75 tilings whose distinct shapes the old
+/// The collapsed census: the 76 tilings whose distinct shapes the old
 /// vertex-count key merged, with the old key's class count and the new
 /// key's geometric class count in the default preview window (the
 /// derived pin list; re-derive with this file's sweep if the registry
@@ -194,7 +194,7 @@ fn shape_class_is_invariant_under_similarity_of_real_tiles() {
 /// 4 → 10 — the supercell's merged orbit shapes dwarf the checkerboard
 /// reading of the same field) and the three Kaplan-register uniforms
 /// (`ah-dec-k75/k80/k85`, each 3 → 4).
-const COLLAPSED: [(&str, usize, usize); 75] = [
+const COLLAPSED: [(&str, usize, usize); 76] = [
         ("ah-dec-20-72", 6, 13),
         ("ah-dec-45-72", 6, 11),
         ("ah-dec-85-20", 4, 10),
@@ -251,6 +251,7 @@ const COLLAPSED: [(&str, usize, usize); 75] = [
         ("fibonacci-fibonacci", 1, 2),
         ("girih-14-fold", 3, 7),
         ("girih-decagon-patch", 2, 3),
+        ("girih-isfahan-portal", 2, 3),
         ("girih-quasiperiodic", 2, 3),
         ("girih-star-cross", 8, 536),
         ("girih-w85", 5, 7),

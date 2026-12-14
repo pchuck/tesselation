@@ -8,7 +8,7 @@ Adding a tiling here touches only this family: `families/islamic.rs`
 `lattice_tilings` entries) plus the new module and its doc row below.
 Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 
-## Implemented (79 tilings)
+## Implemented (80 tilings)
 
 ### 1. Classic compositions
 
@@ -36,6 +36,7 @@ Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 |---|---|---|
 | `girih-quasiperiodic` | girih star-and-cross {10/3} (quasiperiodic) | quasiperiodic; Darb-i Imam 3-prototile substitution (Lu & Steinhardt 2007, IF = 2φ³); exact 10-fold seed rosette, edge-to-edge at every generation |
 | `girih-decagon-patch` | two-level girih decagon-and-bowtie patch (finite) | the classic LS07 documentary figure: the seed decagon + its 10 edge-adjacent large bow-ties, each large tile infilled by its closed Darb-i Imam cluster (real children + boundary edge trios) — 611 small tiles (270 bobbin + 220 bow-tie + 121 decagon), assembled from `girih_qc`'s certified tables, exact Q(2cos 18°); duplicate-free topological disk (χ = 2, boundary 530 edges), 0 T-junctions, exact 10-fold symmetry, every large-tile outline covered exactly once (33 976-sample coverage battery, 0 gaps/overlaps); strapwork bands not shipped (the {10/3}-star weave exceeds the exact-partition contract) |
+| `girih-isfahan-portal` | two-level girih Isfahan portal band (finite) | the second LS07 documentary panel (SOM Fig. S7B): the Friday Mosque of Isfahan NW-iwan portal band as a staggered two-column strip of 14 large tiles (7 decagons + 7 bow-ties, row pitch d = (a³−a)/2), each large tile infilled by its closed Darb-i Imam cluster (real children + boundary edge trios) — 1682 small tiles (706 bobbin + 658 bow-tie + 318 decagon), assembled from `girih_qc`'s certified tables, exact Q(2cos 18°); duplicate-free topological disk (χ = 2, boundary 528 edges), 0 T-junctions, exact midline-mirror symmetry (half-turn and vertical mirror genuinely broken by the stagger), every large-tile outline covered exactly once (150 927-sample coverage battery, 0 gaps/overlaps); strapwork bands not shipped (the {10/3}-star weave exceeds the exact-partition contract) |
 | `zellij-star8-saft-patch` | zellij 8-point star + saft finite patch | the 22h(a) Moroccan piece-library foundation's one rendered example region (`medallion::zellij_kit`, finite patch): one unit 8-point star (two overlapping squares, R = 1, cusp radius √(2−√2)) plus eight safts (square + two isosceles triangles, s = 2−√2, h = s/2 pinned as a derived choice), two per cardinal-axis star tip; 9 tiles, exact Q(√2) edge-to-edge topological disk (52 unique segments, 12 shared, 40 boundary), area 80 − 52√2; Nonperiodic-primary; provenance: source-anchored 8-point/45° skeleton family (Kaplan 2022, Castéra 2010), saft proportions undocumented — derived, not transcribed |
 
 ### 3. Hankin constructions
@@ -1262,6 +1263,7 @@ Each member's full specification — algorithm, exact geometry, verification, so
 - [`ah-dec-k80`](../tilings/ah-dec-k80.md) — Extended-ray Hankin θ-field on the girih decagon grid, Kaplan register (θK 80)
 - [`ah-dec-k85`](../tilings/ah-dec-k85.md) — Extended-ray Hankin θ-field on the girih decagon grid, Kaplan register (θK 85)
 - [`girih-decagon-patch`](../tilings/girih-decagon-patch.md) — Girih Decagon Patch (Darb-i Imam, two-level)
+- [`girih-isfahan-portal`](../tilings/girih-isfahan-portal.md) — Girih Isfahan Portal (LS07 Fig. S7B)
 - [`zellij-star8-saft-patch`](../tilings/zellij-star8-saft-patch.md) — Zellij Star-8 and Saft Patch (finite)
 
 ---

@@ -1126,15 +1126,15 @@
     /// (120x90): probe → shrink-retry window → raster → texture
     /// handle. Generation must not panic, and exactly one texture
     /// handle must be cached per registry id. The count assert is
-    /// pinned to 303, so a registry change fails loudly right here.
+    /// pinned to 304, so a registry change fails loudly right here.
     #[test]
     fn card_generation_sweep_covers_full_registry() {
         let registry = tess_tilings::registry();
         let ids: Vec<&'static str> = registry.iter().map(|t| t.id()).collect();
         assert_eq!(
             ids.len(),
-            303,
-            "sweep must enumerate the full registry — {} ids, expected 303",
+            304,
+            "sweep must enumerate the full registry — {} ids, expected 304",
             ids.len()
         );
 
@@ -3466,8 +3466,8 @@
     #[test]
     fn islamic_section_keys_partition_the_registry() {
         // The tess-core derivation must partition the live islamic-family
-        // cards exactly — the full 79-card family across the five
-        // sections (classic 9 / girih 8 / hankin 53 / najm 5 / andritz
+        // cards exactly — the full 80-card family across the five
+        // sections (classic 9 / girih 9 / hankin 53 / najm 5 / andritz
         // 4), and the 68 primary-Islamic cards on the Islamic tab across
         // the four on-tab sections (classic 6 / girih 6 / hankin 51 /
         // najm 5). Live-registry counterpart of the tess-core fixture
@@ -3480,10 +3480,10 @@
             .copied()
             .filter(|id| tess_tilings::classification(id).families.contains(&"Islamic"))
             .collect();
-        assert_eq!(islamic.len(), 79, "expected 79 islamic-family tilings");
+        assert_eq!(islamic.len(), 80, "expected 80 islamic-family tilings");
 
         // Full-family partition over the live browse model: every
-        // Islamic-family card, wherever its primary tab is (the 11
+        // Islamic-family card, wherever its primary tab is (the 12
         // off-tab members sit under Quasiperiodic / Nonperiodic /
         // Experimental — the two spaced cards ah-oct-sp-* are
         // Experimental-primary since the CARD-11 landing, pending user
@@ -3494,7 +3494,7 @@
             .flat_map(|t| t.cards.iter())
             .filter(|c| c.class.families.contains(&"Islamic"))
             .collect();
-        assert_eq!(islamic_cards.len(), 79, "the browse model carries all 79 islamic cards");
+        assert_eq!(islamic_cards.len(), 80, "the browse model carries all 80 islamic cards");
         let mut browse_ids: Vec<&'static str> = islamic_cards.iter().map(|c| c.id).collect();
         let mut sorted_live = islamic.clone();
         sorted_live.sort_unstable();
@@ -3508,17 +3508,18 @@
             *counts.entry(tess_core::browse::islamic_section_key(c)).or_insert(0) += 1;
         }
         assert_eq!(counts.get("§1 — Classic compositions"), Some(&9), "§1 must hold 9 ids");
-        assert_eq!(counts.get("§2 — Girih tiles"), Some(&8), "§2 must hold 8 ids");
+        assert_eq!(counts.get("§2 — Girih tiles"), Some(&9), "§2 must hold 9 ids");
         assert_eq!(counts.get("§3 — Hankin constructions"), Some(&53), "§3 must hold 53 ids");
         assert_eq!(counts.get("§4 — Najm templates"), Some(&5), "§4 must hold 5 ids");
         assert_eq!(counts.get("Andritz σ-frame walks"), Some(&4), "Andritz must hold 4 ids");
-        assert_eq!(counts.values().sum::<usize>(), 79, "full family partitions to 79");
+        assert_eq!(counts.values().sum::<usize>(), 80, "full family partitions to 80");
 
-        // On-tab partition over the Islamic tab alone: the 11 off-tab
+        // On-tab partition over the Islamic tab alone: the 12 off-tab
         // family members (incl. rosette-transform-penrose, the two
         // spaced cards ah-oct-sp-*, primary Experimental since the M254
-        // re-home / CARD-11 landing, and this finite zellij patch,
-        // primary Nonperiodic) drop out, and the Andritz section
+        // re-home / CARD-11 landing, and the two finite patches — this
+        // zellij patch and the girih-isfahan-portal — primary
+        // Nonperiodic) drop out, and the Andritz section
         // has no on-tab member.
         let isl = tabs
             .iter()
