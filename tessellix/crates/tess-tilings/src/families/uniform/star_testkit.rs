@@ -1,14 +1,16 @@
-//! Shared test machinery for the seven uniform-star cards
+//! Shared test machinery for the ten uniform-star cards
 //! (`star_dodecagonal`, `star_octagonal`, `hexagram_hexagon_triangle`,
 //! `star_square_hexagon`, `tristar_dodecagonal`, `dodecagram_triangle`,
-//! `dodecagram_triangle_square_hexagon`).
+//! `dodecagram_triangle_square_hexagon`, `heavy_star_square_triangle`,
+//! `heavy_star_tetrastar_triangle`, `heavy_star_octagon_square_triangle`).
 //! TEST-ONLY: the module is `#[cfg(test)]`-gated at its declaration, so
 //! it ships in no build.
 //!
 //! Every routine here is a faithful Rust mirror of the pre-landing
-//! Python battery `.scratch/uniform-stars/verify_stars.py` (green at the
-//! spec commit; evidence `battery_output.txt`), so the in-repo tests
-//! re-run the exact checks the specs were verified with:
+//! Python battery (`.scratch/uniform-stars/verify_stars.py` for waves
+//! 1–3; `.scratch/uniform-star-wave4/verify_bce.py` for wave 4 — both
+//! green at their spec commits, evidence `battery_output.txt`), so the
+//! in-repo tests re-run the exact checks the specs were verified with:
 //!
 //! - [`vertex_census`]: interior-angle vertex census over a generated
 //!   cell window, canonicalised by lattice-orbit (fractional u) key —

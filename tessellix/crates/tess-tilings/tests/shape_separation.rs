@@ -402,10 +402,19 @@ const OVER_CAPACITY: [(&str, usize, usize); 10] = [
 /// `dodecagram-triangle-square-hexagon` (1 shared: 4 classes over 3
 /// tones): the {12/5} dodecagram folds onto the triangle's slot and
 /// re-derivation was ruled out (slot-preserving probe z3-UNSAT; no fix
-/// within Hamming 8) — measured 2026-12-13. Closed list: any other card
+/// within Hamming 8) — measured 2026-12-13. The uniform-star wave-4
+/// follow-up (G&S Table 12.3.1 / McNeill 22-form catalogue, forms
+/// b/c/e, Experimental) adds `heavy-star-octagon-square-triangle`
+/// (1 shared: 4 classes over 3 tones): the regular octagon's signature
+/// folds onto the equilateral triangle's slot — the triangle/octagon
+/// slot-3 fold already documented on `uniform_polygon_slot` (paint.rs),
+/// here made visible because the two co-occur in one window for the
+/// first time; b and c measured clean (b: 3 classes over 3 tones; c's
+/// 4*π/3 star folds off the triangle's slot). SHAPE_SLOT_WEIGHTS stays
+/// byte-for-byte untouched (M273/M377 precedent). Closed list: any other card
 /// with a shared tone fails the sweep, and a drift of the shared count here
 /// fails too.
-const PALETTE_COLLISIONS: [(&str, usize); 18] = [
+const PALETTE_COLLISIONS: [(&str, usize); 19] = [
     ("ah-3col-30-45-60", 1),
     ("ah-col-35-60", 1),
     ("ah-col-45-60", 1),
@@ -448,6 +457,13 @@ const PALETTE_COLLISIONS: [(&str, usize); 18] = [
     // byte-for-byte untouched (M273 precedent).
     ("dodecagram-triangle", 1),
     ("dodecagram-triangle-square-hexagon", 1),
+    // Uniform-star wave 4 (G&S Table 12.3.1 / McNeill 22-form catalogue,
+    // forms b/c/e, Experimental category): the octagon+triangle co-
+    // occurrence on the heavy-star card folds the octagon onto the
+    // triangle's slot under the current SHAPE_SLOT_WEIGHTS — measured
+    // 2026-12-13 in this file's preview pipeline (e: 4 classes over 3
+    // tones; b and c clean).
+    ("heavy-star-octagon-square-triangle", 1),
 ];
 
 #[test]

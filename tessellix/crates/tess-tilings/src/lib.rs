@@ -1366,14 +1366,26 @@ mod tests {
         //  (Experimental-primary cards), uniform family 17 -> 19,
         //  built-ins 296 -> 298, memberships 391 -> 393, Experimental
         //  tab 9 -> 11, lattice class 154 -> 156.
+        //  UNIFORM-STAR WAVE-4 (2026-12-13): the three heavy-star (8*π/12)
+        //  catalogue forms — heavy-star-square-triangle
+        //  (3.3.8*π/12.3.4.3.8*π/12, topological 4.8.8, p4m),
+        //  heavy-star-tetrastar-triangle (3.3.8*π/12.4*π/3.8*π/12,
+        //  topological 4.8.8, p4m) and heavy-star-octagon-square-
+        //  triangle (3.4.8.3.8*π/12, topological 4.8.8, p4m) —
+        //  registered via families/uniform.rs under the Experimental
+        //  tab (same M254 staging; the wave-1 exclusions stand).
+        //  Uniform tab stays 12 (Experimental-primary cards), uniform
+        //  family 19 -> 22, built-ins 298 -> 301, memberships
+        //  393 -> 396, Experimental tab 11 -> 14, lattice class
+        //  156 -> 159.
         let sizes: Vec<usize> = tabs.iter().map(|t| t.cards.len()).collect();
         assert_eq!(
             sizes,
-            vec![12, 20, 112, 17, 15, 81, 67, 8, 23, 6, 21, 11],
+            vec![12, 20, 112, 17, 15, 81, 67, 8, 23, 6, 21, 14],
             "per-tab census (update when adding tilings)"
         );
-        assert_eq!(r.len(), 298, "built-in tiling count (update when adding tilings)");
-        assert_eq!(memberships, 393, "membership census (update when adding tilings)");
+        assert_eq!(r.len(), 301, "built-in tiling count (update when adding tilings)");
+        assert_eq!(memberships, 396, "membership census (update when adding tilings)");
 
         // The Wallpaper tab is the group catalog: exactly one card per
         // represented group, and the represented groups are precisely
@@ -1798,10 +1810,10 @@ mod tests {
             "docs/INDEX.md (line {line_no}): eleven-families-with-doc-links word form"
         );
 
-        // "298 files" — the per-tiling-documents count.
+        // "301 files" — the per-tiling-documents count.
         let anchor_pos = unique_anchor(
             &index,
-            "298 files",
+            "301 files",
             "docs/INDEX.md: per-tiling-documents total pin",
         );
         let line_no = anchor_line(&index, anchor_pos);
@@ -2240,7 +2252,7 @@ mod tests {
     /// both tokens. Pinned against the registry, never against a
     /// hand-maintained table: a doc that loses a token, an extra token, or a
     /// stale token (or a registry symmetry change that no doc reflects)
-    /// fails here with the id and the mismatch. Covers all 298 registered
+    /// fails here with the id and the mismatch. Covers all 301 registered
     /// tilings.
     #[test]
     fn tiling_docs_metadata_tokens_match_registry() {
@@ -2249,7 +2261,7 @@ mod tests {
         let r = test_registry();
         assert_eq!(
             r.len(),
-            298,
+            301,
             "registry census (this tier covers all registered docs)"
         );
         let n_docs = std::fs::read_dir(&docs_dir)
@@ -3668,7 +3680,7 @@ mod lattice_culling_tests {
     /// This is the exact identity the doc-determinant pin
     /// (`doc_lattice_determinants_match_constructors`, end of `mod tests`)
     /// asserts against; this pin makes the per-cell-count × prototile-area half
-    /// permanent over the WHOLE data-table class (all 156 lattice tilings),
+    /// permanent over the WHOLE data-table class (all 159 lattice tilings),
     /// parameter-independently (the cell polygons and the basis live in cell
     /// space), instead of only at the two 42- and 27-doc doc-pin scopes.
     ///
@@ -3700,8 +3712,8 @@ mod lattice_culling_tests {
 
         assert_eq!(
             lattices.len(),
-            156,
-            "DESIGN.md claims \"All 156 lattice tilings\" — the lattice class enumerates {}",
+            159,
+            "DESIGN.md claims \"All 159 lattice tilings\" — the lattice class enumerates {}",
             lattices.len()
         );
         // Cross-check: the enumeration is a subset of the registry — every

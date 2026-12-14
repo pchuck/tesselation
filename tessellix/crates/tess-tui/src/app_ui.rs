@@ -2026,11 +2026,11 @@ mod tests {
         assert_eq!(tui.tabs.len(), 12, "one tab per TilingCategory::ALL entry");
         // Multi-tab membership (M76): a tiling appears in its primary
         // tab plus every secondary tab, so the tab sizes sum to the
-        // 393 memberships of the 298 registered tilings, not to 298.
+        // 396 memberships of the 301 registered tilings, not to 301.
         let total: usize = tui.tabs.iter().map(|t| t.cards.len()).sum();
-        assert_eq!(total, 393, "298 tilings carry 393 tab memberships");
+        assert_eq!(total, 396, "301 tilings carry 396 tab memberships");
         let counts: Vec<usize> = tui.tabs.iter().map(|t| t.cards.len()).collect();
-        assert_eq!(counts, vec![12, 20, 112, 17, 15, 81, 67, 8, 23, 6, 21, 11]);
+        assert_eq!(counts, vec![12, 20, 112, 17, 15, 81, 67, 8, 23, 6, 21, 14]);
     }
 
     /// Gate (a) of the M254 re-home, at the registry level: the card's
@@ -2080,12 +2080,13 @@ mod tests {
     }
 
     /// Gate (b): the new tab's contents and the tab the card left —
-    /// `Experimental` is exactly the seven uniform star cards (wave 1:
+    /// `Experimental` is exactly the ten uniform star cards (wave 1:
     /// dodecagonal, octagonal, hexagram; wave 2: square-hexagon,
-    /// tri-star; wave 3: the two {12/5} dodecagram forms) plus the
-    /// re-homed Penrose rosette and the Fig. 3.42d Ammann–Beenker
-    /// rosette (registry order), the Quasiperiodic tab no longer lists
-    /// the Penrose rosette and drops to 23.
+    /// tri-star; wave 3: the two {12/5} dodecagram forms; wave 4: the
+    /// three 8*π/12 heavy-star forms) plus the re-homed Penrose rosette
+    /// and the Fig. 3.42d Ammann–Beenker rosette (registry order), the
+    /// Quasiperiodic tab no longer lists the Penrose rosette and drops
+    /// to 23.
     #[test]
     fn experimental_tab_houses_the_rehomed_rosette_card() {
         let tui = Tui::new();
@@ -2103,6 +2104,9 @@ mod tests {
                 "tristar-dodecagonal",
                 "dodecagram-triangle",
                 "dodecagram-triangle-square-hexagon",
+                "heavy-star-square-triangle",
+                "heavy-star-tetrastar-triangle",
+                "heavy-star-octagon-square-triangle",
                 "ah-oct-sp-cb-50-70",
                 "ah-oct-sp-tri-50-70-50p0001",
                 "rosette-transform-penrose",
@@ -2237,7 +2241,7 @@ mod tests {
             ("Quasiperiodic", 23),
             ("Aperiodic", 6),
             ("Nonperiodic", 21),
-            ("Experimental", 11),
+            ("Experimental", 14),
         ] {
             assert!(
                 row0.contains(&format!("{} ({n})", label)),
@@ -3747,10 +3751,10 @@ mod tests {
         assert!(row0.contains("Uniform (12)"), "registry tabs intact: {row0}");
         assert!(row0.contains("Nonperiodic (21)"), "registry tabs intact: {row0}");
         assert!(
-            row0.contains("Experimental (11)"),
+            row0.contains("Experimental (14)"),
             "the staging registry tab must sit before the pane: {row0}"
         );
-        let exp_tab_at = row0.find("Experimental (11)").unwrap();
+        let exp_tab_at = row0.find("Experimental (14)").unwrap();
         let pane_at = row0.find("EXPERIMENTAL PANE (19)").unwrap();
         assert!(
             exp_tab_at < pane_at,

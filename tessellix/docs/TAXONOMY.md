@@ -7,8 +7,8 @@ the Experimental staging tab joined —: **Uniform** (12) · **Two-Uniform** (20
 **Duals & variants** (112) · **Wallpaper** (17) · **Pentagon
 Types** (15) · **Isohedral** (81) · **Islamic** (67) · **Bonds & dissections** (8) ·
 **Quasiperiodic** (23) · **Aperiodic** (6) · **Nonperiodic** (21) ·
-**Experimental** (11) —
-393 memberships over the 298 implemented tilings; the 95 extra are
+**Experimental** (14) —
+396 memberships over the 301 implemented tilings; the 95 extra are
 secondary memberships. (Counts at this commit; the per-tab figures
 are pinned by `registry_groups_are_complete_and_canonically_ordered`.)
 
@@ -23,13 +23,16 @@ are pinned by `registry_groups_are_complete_and_canonically_ordered`.)
   classify, unproven pending user evaluation), plus the Fig. 3.42d
   Kaplan rule-2 rosette transform on the Ammann–Beenker A5 substrate
   (`rosette-transform-ammann-beenker`, kinship-gated on `quasiperiodic`,
-  Experimental-primary pending user evaluation), plus the seven uniform
+  Experimental-primary pending user evaluation), plus the ten uniform
   star tilings of the G&S Table 12.3.1 / McNeill 22-form catalogue —
   `star-dodecagonal` (4*π/3), `star-octagonal` (4*π/4),
   `hexagram-hexagon-triangle` (3.6.6*π/3.6), `star-square-hexagon`
   (4.6.4*π/6.6), `tristar-dodecagonal` ((12.3*π/6)²),
   `dodecagram-triangle` (3.3.3.12*π/6.3.3.12*π/6),
-  `dodecagram-triangle-square-hexagon` (3.4.6.3.12*π/6) —
+  `dodecagram-triangle-square-hexagon` (3.4.6.3.12*π/6),
+  `heavy-star-square-triangle` (3.3.8*π/12.3.4.3.8*π/12),
+  `heavy-star-tetrastar-triangle` (3.3.8*π/12.4*π/3.8*π/12),
+  `heavy-star-octagon-square-triangle` (3.4.8.3.8*π/12) —
   Uniform-*family*
   members, Experimental-primary from birth, unproven pending user
   evaluation. A registry category, listed in
