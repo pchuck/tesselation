@@ -272,7 +272,7 @@ pub struct GuiApp {
     /// and painted as open polylines trailing every grout line. Off adds no
     /// shape at all; non-isohedral cards emit an empty list.
     tile_marks: bool,
-    /// Render-canvas toggle: prototile-inset overlay for the 14 shaped
+    /// Render-canvas toggle: prototile-inset overlay for the 16 shaped
     /// Nonperiodic cards (D4's `--prototile-insets` in the canvas
     /// vocabulary) — inside each parent tile, the substitution children's
     /// outlines at child scale. Built through the same

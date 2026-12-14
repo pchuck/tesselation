@@ -169,7 +169,7 @@
 //!                                  decoration replaces the tiling render)
 //!                                  and --dual-overlay (the marks name the
 //!                                  copies of one single-tiling render).
-//!     [--prototile-insets]       prototile-inset overlay for the 14 shaped
+//!     [--prototile-insets]       prototile-inset overlay for the 16 shaped
 //!                                  Nonperiodic cards — inside each parent
 //!                                  tile, draw the substitution children the
 //!                                  card's own children()/child-table
@@ -519,7 +519,7 @@ struct ExportArgs {
     /// only the families that own a copy-identity model (the IH cards)
     /// draw anything; any other card renders byte-identical.
     tile_marks: bool,
-    /// `--prototile-insets`: prototile-inset overlay for the 14 shaped
+    /// `--prototile-insets`: prototile-inset overlay for the 16 shaped
     /// Nonperiodic cards (D4) — inside each parent tile, the outlines of
     /// the substitution children its `children()`/child-table encodes, in
     /// violet at 0.6× the base tile-border stroke, as one group
@@ -3009,7 +3009,7 @@ mod tests_export_contract {
             ("lightened accent of their own mode color", "--highlight-reflected"),
             ("large tile of an aperiodic family", "--large-tile-outline"),
             ("copy across that edge", "--tile-marks"),
-            ("prototile-inset overlay for the 14 shaped", "--prototile-insets"),
+            ("prototile-inset overlay for the 16 shaped", "--prototile-insets"),
             ("strap-line render style", "--strap-lines"),
             ("restrained islamic 3-tone palette", "--strapwork-bands"),
             ("role→color taxonomy", "--palette"),
@@ -4150,7 +4150,7 @@ mod tests_export_contract {
         // --prototile-insets default off (D4).
         let (line_no, _line, cells) = export_table_row(
             &doc,
-            "prototile-inset overlay for the 14 shaped",
+            "prototile-inset overlay for the 16 shaped",
             "docs/USAGE.md: --prototile-insets default pin",
         );
         assert_eq!(
