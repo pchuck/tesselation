@@ -111,6 +111,25 @@ pub const OCT_K_PARAMS: [ParamSpec; 3] = [
 /// sweep closes at (50, 70), (45, 65), (55, 70) and (30, 80) and refuses
 /// at (0, 0), (15, 45), (20, 80), (50, 65), (60, 60), (70, 70), (90, 0)
 /// and (90, 90).
+///
+/// The closure CORRIDOR is measured (2026-12-14, 2°-phase sweep θa odd
+/// 25..59 × θb even 60..84 — 234 pairs; the raw engine sweep and the
+/// card-level re-walk, fresh cache per pair, agree pair-for-pair):
+/// **39 closers / 195 refusals** in two lobes — a HIGH band θb 80–84
+/// closing at θa 25–31 (all odd) plus θa 33 and θa 45 at θb 82/84 only
+/// (16 pairs) — and a MAIN corridor θa 45–59 (odd) × θb 62–76 (even),
+/// densest 47–59 × 68–72, with a 74–76 arm out to θa 49 and θa 45
+/// reaching only 62–66 (23 pairs). Isolated refusals sit INSIDE both
+/// lobes — the whole θa 35–43 band refuses for every θb, (33, 80)
+/// refuses, θa 45 refuses 60 and 68–80 — and the main corridor's upper
+/// edge tightens as θa grows (θb max 76/74/72/70/68 at θa 47/49/51–53/
+/// 55–57/59), so no sub-rectangle of the window closes wholesale. The
+/// declared bounds stay 0..90 (the [`HEX_PARAMS`] precedent): the
+/// corridor is a measurement, not a range constraint — out-of-corridor
+/// pairs refuse with the named honest message. Grid parity: the sweep
+/// walked θa ODD × θb EVEN on the 2° grid; the complementary parity is
+/// unmeasured here — the known even-θa closer (30, 80), the default
+/// (50, 70) and the odd-θb closer (45, 65) sit outside this window.
 pub const COL_PARAMS: [ParamSpec; 4] = [
     SIMILARITY_PARAMS[0],
     SIMILARITY_PARAMS[1],

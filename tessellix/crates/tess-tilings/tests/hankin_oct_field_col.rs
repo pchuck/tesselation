@@ -52,6 +52,12 @@
 //! - **(h) Distinctness** vs the checkerboard sibling `ah-oct-50-70`,
 //!   vs each other, and vs `hankin-4-8-8-rosette` — 480×480 raster
 //!   per-pixel channel diff; measured 0.85–0.94, floor 0.5.
+//! - **(j) The measured closure corridor** (2026-12-14, 2°-phase sweep
+//!   θa odd 25..59 × θb even 60..84, 234 pairs): ALL 39 measured
+//!   closers close at card level (a fresh card per pair — no cached
+//!   refusal sentinel can fake a result), and the refusal companion set
+//!   (the 2026-12-07 named refusers plus corridor-adjacent pairs)
+//!   refuses with the named honest message.
 // T-9 feature gate: the kit consumes the islamic family (hankin
 // substrate modules + islamic-gated imports/cards) — islamic-only.
 #![cfg(feature = "islamic")]
@@ -909,4 +915,91 @@ fn refusal_is_cached_like_any_other_angle() {
     let ok = query_col(&card, 50.0, 70.0);
     assert!(ok.message.is_none(), "(50,70) after refusal: {:?}", ok.message);
     assert_eq!(card.cache_len(), 2, "one entry per queried angle pair");
+}
+
+// ---------------------------------------------------------------------------
+// (j) The measured closure corridor (2026-12-14, 2°-phase sweep).
+// ---------------------------------------------------------------------------
+
+/// The 2026-12-14 corridor sweep's 39 closers, grouped by lobe: the 2°-
+/// phase grid θa odd 25..59 × θb even 60..84 (234 pairs) walked through
+/// the CARD's public build path — the raw engine sweep and the card-level
+/// re-walk (fresh card per pair) agree pair-for-pair: 39 closers / 195
+/// refusals. Two lobes: a HIGH band θb 80–84 (θa 25–31 all odd; θa 33 and
+/// 45 at θb 82/84 only — (33, 80) refuses) and a MAIN corridor θa 45–59
+/// (odd) × θb 62–76 (even), densest 47–59 × 68–72, with a 74–76 arm out
+/// to θa 49 and θa 45 reaching only 62–66.
+const CORRIDOR_CLOSERS: [(f64, f64); 39] = [
+    // High band: θa 25–31 (odd) × θb 80–84, plus θa 33/45 at 82/84.
+    (25.0, 80.0), (25.0, 82.0), (25.0, 84.0),
+    (27.0, 80.0), (27.0, 82.0), (27.0, 84.0),
+    (29.0, 80.0), (29.0, 82.0), (29.0, 84.0),
+    (31.0, 80.0), (31.0, 82.0), (31.0, 84.0),
+    (33.0, 82.0), (33.0, 84.0),
+    (45.0, 82.0), (45.0, 84.0),
+    // Main corridor: θa 45–59 (odd) × θb 62–76 (even).
+    (45.0, 62.0), (45.0, 64.0), (45.0, 66.0),
+    (47.0, 68.0), (47.0, 70.0), (47.0, 72.0), (47.0, 74.0), (47.0, 76.0),
+    (49.0, 68.0), (49.0, 70.0), (49.0, 72.0), (49.0, 74.0),
+    (51.0, 68.0), (51.0, 70.0), (51.0, 72.0),
+    (53.0, 68.0), (53.0, 70.0), (53.0, 72.0),
+    (55.0, 68.0), (55.0, 70.0),
+    (57.0, 68.0), (57.0, 70.0),
+    (59.0, 68.0),
+];
+
+#[test]
+fn corridor_closers_all_close_at_card_level() {
+    // A FRESH card per pair: a fresh angle cache, so no refusal sentinel
+    // cached by an earlier pair can fake a result (the census that
+    // produced this table ran the same way). The card's BUILD_SERIAL
+    // mutex engine-serialises every guarded build, so the walk is serial
+    // by construction — measured 2026-12-14: closer median 1.8 s (mean
+    // 2.6 s), this 39-closer walk ≈ 100 s; the full 234-pair card-level
+    // census cost 766.6 s (the raw engine sweep: 525.5 s).
+    for &(ta, tb) in &CORRIDOR_CLOSERS {
+        let card = ah_param::ah_oct_col_50_70();
+        let res = query_col(&card, ta, tb);
+        assert!(
+            res.message.is_none(),
+            "corridor closer ({ta}, {tb}) refused at card level: {:?}",
+            res.message
+        );
+        assert!(
+            !res.tiles.is_empty(),
+            "corridor closer ({ta}, {tb}) closed with no tiles in the window"
+        );
+    }
+}
+
+/// The refusal companion set: the 2026-12-07 doc's named refusers plus
+/// corridor-adjacent pairs from the 2026-12-14 sweep — including the
+/// isolated INSIDE-lobe refusers ((35, 80) in the dead θa 35–43 band,
+/// (45, 70) between the 45×62–66 pocket and the 45×82/84 closers,
+/// (51, 80) above the main corridor's 51×68–72 top).
+const CORRIDOR_REFUSALS: [(f64, f64); 12] = [
+    (0.0, 0.0),
+    (15.0, 45.0),
+    (20.0, 80.0),
+    (50.0, 65.0),
+    (60.0, 60.0),
+    (70.0, 70.0),
+    (90.0, 0.0),
+    (90.0, 90.0),
+    (35.0, 80.0),
+    (41.0, 70.0),
+    (45.0, 70.0),
+    (51.0, 80.0),
+];
+
+#[test]
+fn corridor_refusals_stay_named() {
+    // Fresh card per pair (the same sentinel-hygiene rule as the closers
+    // walk): every pair must answer with the honest refusal shape — the
+    // named message, zero tiles, the lattice kept.
+    for &(ta, tb) in &CORRIDOR_REFUSALS {
+        let card = ah_param::ah_oct_col_50_70();
+        let res = query_col(&card, ta, tb);
+        assert_honest_refusal(&res, &format!("({ta}, {tb})"));
+    }
 }
