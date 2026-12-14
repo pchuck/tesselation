@@ -1364,7 +1364,7 @@ mod tests {
         //  families/uniform.rs under the Experimental tab (same M254
         //  staging; the wave-1 exclusions stand). Uniform tab stays 12
         //  (Experimental-primary cards), uniform family 17 -> 19,
-        //  built-ins 295 -> 297, memberships 390 -> 392, Experimental
+        //  built-ins 296 -> 298, memberships 391 -> 393, Experimental
         //  tab 9 -> 11, lattice class 154 -> 156.
         let sizes: Vec<usize> = tabs.iter().map(|t| t.cards.len()).collect();
         assert_eq!(
