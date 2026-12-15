@@ -25,6 +25,7 @@ pub mod girih_qc_weave;
 pub mod girih_decagon_patch;
 pub mod girih_isfahan_portal;
 pub mod zellij_star8_saft_patch;
+pub mod zellij_vcvc_filler_patch;
 pub mod andritz_bowtie_hexagon;
 pub mod andritz_bowtie_hexagon_10gon_1;
 pub mod andritz_bowtie_hexagon_10gon_2;
@@ -116,6 +117,8 @@ pub(crate) enum Built {
     GirihIsfahanPortal(girih_isfahan_portal::GirihIsfahanPortalTiling),
     /// The zellij star8+saft finite-patch card (unit struct).
     ZellijStar8SaftPatch(zellij_star8_saft_patch::ZellijStar8SaftPatchTiling),
+    /// The zellij VCVC filler finite-patch card (unit struct).
+    ZellijVcvcFillerPatch(zellij_vcvc_filler_patch::ZellijVcvcFillerPatchTiling),
     /// A parametric θ-field card (one of the five [`ah_param`] cards).
     AhParam(ah_param::AhParamCard),
     /// The andritz bowtie-hexagon card (unit struct).
@@ -156,6 +159,7 @@ fn built_girih_quasiperiodic() -> Built { Built::GirihQuasiperiodic(girih_qc::Gi
 fn built_girih_decagon_patch() -> Built { Built::GirihDecagonPatch(girih_decagon_patch::GirihDecagonPatchTiling) }
 fn built_girih_isfahan_portal() -> Built { Built::GirihIsfahanPortal(girih_isfahan_portal::GirihIsfahanPortalTiling) }
 fn built_zellij_star8_saft_patch() -> Built { Built::ZellijStar8SaftPatch(zellij_star8_saft_patch::ZellijStar8SaftPatchTiling) }
+fn built_zellij_vcvc_filler_patch() -> Built { Built::ZellijVcvcFillerPatch(zellij_vcvc_filler_patch::ZellijVcvcFillerPatchTiling) }
 fn built_pic_4_8_8() -> Built { Built::Lattice(pic_4_8_8::pic_4_8_8()) }
 fn built_pic_3_6_3_6() -> Built { Built::Lattice(pic_3_6_3_6::pic_3_6_3_6()) }
 fn built_pic_3_12_12() -> Built { Built::Lattice(pic_3_12_12::pic_3_12_12()) }
@@ -276,6 +280,11 @@ pub(crate) const TILINGS: &[(&str, &str, fn() -> Built)] = &[
     // safts finite patch, registered beside its girih finite-patch
     // precedent.
     ("zellij-star8-saft-patch", "zellij-star8-saft-patch", built_zellij_star8_saft_patch),
+    // The second rendered region of the 22h(a) zellij piece library:
+    // Kaplan's published GenerativeZellij filler VCVC:0 (key VCVC,
+    // cluster 0), lattice-snapped to exact Q(sqrt2) — registered
+    // beside its star8+saft finite-patch precedent.
+    ("zellij-vcvc-filler-patch", "zellij-vcvc-filler-patch", built_zellij_vcvc_filler_patch),
     ("pic-4-8-8", "pic-4-8-8", built_pic_4_8_8),
     ("pic-3-6-3-6", "pic-3-6-3-6", built_pic_3_6_3_6),
     ("pic-3-12-12", "pic-3-12-12", built_pic_3_12_12),
@@ -405,6 +414,7 @@ pub fn register(mut r: Registry) -> Registry {
             Built::GirihDecagonPatch(t) => r = r.register(t),
             Built::GirihIsfahanPortal(t) => r = r.register(t),
             Built::ZellijStar8SaftPatch(t) => r = r.register(t),
+            Built::ZellijVcvcFillerPatch(t) => r = r.register(t),
             Built::AhParam(t) => r = r.register(t),
             Built::AndritzBowtieHexagon(t) => r = r.register(t),
             Built::AndritzBowtieHexagon10gon1(t) => r = r.register(t),
@@ -544,6 +554,20 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             tile_set: Some("8-point star + saft hexagons"),
             source: Some("Kaplan 2022; Castéra 2010"),
             year: Some("2022; 2010"),
+            // "finite patch (non-periodic)" so the Nonperiodic-tab card
+            // line states the finite-patch character while satisfying
+            // the tess-tui invariant that a group-less card names its
+            // translational character (the girih-decagon-patch precedent).
+            translational: Some("finite patch (non-periodic)"),
+            ..TilingClass::EMPTY
+        },
+        "zellij-vcvc-filler-patch" => TilingClass {
+            families: &["Islamic", "Nonperiodic"],
+            method: Some("GenerativeZellij VCVC filler assembly (finite patch)"),
+            prototiles: Some(5),
+            tile_set: Some("8-point stars + hexagon/kite/dart fillers"),
+            source: Some("Kaplan 2022 (GenerativeZellij VCVC library)"),
+            year: Some("2022"),
             // "finite patch (non-periodic)" so the Nonperiodic-tab card
             // line states the finite-patch character while satisfying
             // the tess-tui invariant that a group-less card names its
@@ -1119,13 +1143,13 @@ mod census {
         // T-9: rosette-transform-penrose and rosette-transform-ammann-
         // beenker register only with quasiperiodic on (cross-family
         // substrate coupling), so the census count tracks the feature
-        // pair; under default features (quasiperiodic on) this is 81
-        // (the ungated rosette-transform-trihexagonal card counts in
-        // both configurations).
+        // pair; under default features (quasiperiodic on) this is 82
+        // (the ungated rosette-transform-trihexagonal and
+        // zellij-vcvc-filler-patch cards count in both configurations).
         #[cfg(feature = "quasiperiodic")]
-        const EXPECTED_LEN: usize = 81;
+        const EXPECTED_LEN: usize = 82;
         #[cfg(not(feature = "quasiperiodic"))]
-        const EXPECTED_LEN: usize = 79;
+        const EXPECTED_LEN: usize = 80;
         assert_eq!(
             r.len(),
             EXPECTED_LEN,

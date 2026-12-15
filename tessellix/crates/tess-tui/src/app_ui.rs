@@ -2026,11 +2026,11 @@ mod tests {
         assert_eq!(tui.tabs.len(), 12, "one tab per TilingCategory::ALL entry");
         // Multi-tab membership (M76): a tiling appears in its primary
         // tab plus every secondary tab, so the tab sizes sum to the
-        // 400 memberships of the 305 registered tilings, not to 305.
+        // 401 memberships of the 306 registered tilings, not to 306.
         let total: usize = tui.tabs.iter().map(|t| t.cards.len()).sum();
-        assert_eq!(total, 400, "305 tilings carry 400 tab memberships");
+        assert_eq!(total, 401, "306 tilings carry 401 tab memberships");
         let counts: Vec<usize> = tui.tabs.iter().map(|t| t.cards.len()).collect();
-        assert_eq!(counts, vec![12, 20, 112, 17, 15, 81, 68, 8, 23, 6, 23, 15]);
+        assert_eq!(counts, vec![12, 20, 112, 17, 15, 81, 68, 8, 23, 6, 24, 15]);
     }
 
     /// Gate (a) of the M254 re-home, at the registry level: the card's
@@ -2242,7 +2242,7 @@ mod tests {
             ("Bonds & dissections", 8),
             ("Quasiperiodic", 23),
             ("Aperiodic", 6),
-            ("Nonperiodic", 23),
+            ("Nonperiodic", 24),
             ("Experimental", 15),
         ] {
             assert!(
@@ -3285,6 +3285,7 @@ mod tests {
                 "girih-decagon-patch",
                 "girih-isfahan-portal",
                 "zellij-star8-saft-patch",
+                "zellij-vcvc-filler-patch",
             ]
         );
     }
@@ -3753,7 +3754,7 @@ mod tests {
         // M254 staging tab is a registry tab, so its title is the plain
         // category label, never the all-caps pane marking.
         assert!(row0.contains("Uniform (12)"), "registry tabs intact: {row0}");
-        assert!(row0.contains("Nonperiodic (23)"), "registry tabs intact: {row0}");
+        assert!(row0.contains("Nonperiodic (24)"), "registry tabs intact: {row0}");
         assert!(
             row0.contains("Experimental (15)"),
             "the staging registry tab must sit before the pane: {row0}"

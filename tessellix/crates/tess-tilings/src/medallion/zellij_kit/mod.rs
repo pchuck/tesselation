@@ -10,9 +10,11 @@
 //! program (pillar-3 machinery): the exact polygon pieces of the 8-point/
 //! 45° skeleton family, their declared edge semantics, and the exact
 //! batteries that pin them. It is data + tests only — no `Tiling`, no
-//! registry entry of its own (the one rendered example region is the
+//! registry entry of its own (the rendered example regions are the
 //! [`zellij-star8-saft-patch`](crate::families::islamic::zellij_star8_saft_patch)
-//! finite-patch card in `families/islamic/`, per the ruled ODM).
+//! and
+//! [`zellij-vcvc-filler-patch`](crate::families::islamic::zellij_vcvc_filler_patch)
+//! finite-patch cards in `families/islamic/`, per the ruled ODM).
 //!
 //! ## Sources (read-only, open access)
 //!
@@ -66,15 +68,30 @@
 //!   orientation/radius per piece, G2 region edge-mate consistency
 //!   (52 segments / 12 shared / 40 boundary / area identity 80 − 52√2),
 //!   G3 float cross-checks (< 1e-9).
+//! - [`fillers`] — Kaplan's GenerativeZellij filler library (the
+//!   companion to *Generative Zellij*, Bridges 2022), key `VCVC`,
+//!   cluster 0: the four derived filler piece classes + the VCVC:0
+//!   assembly table (20 pieces) + the F-batteries (exact segment /
+//!   vertex / angle censuses, area identity 38 − 6√2, float
+//!   cross-checks < 1e-9).
 //!
 //! The example region closes exactly (the REGION-SPIKE pin, re-verified
 //! independently in [`batteries`]): one unit 8-pt star (R = 1) + 8 safts
 //! (2 per each of the 4 cardinal-axis tips) — 9 pieces, 52 unique
 //! segments, 12 shared (8 star-saft legs + 4 saft-saft long edges), 40
 //! boundary segments, exact area 80 − 52√2 ≈ 6.46089475659905746.
+//!
+//! The second rendered region closes exactly too (the F-batteries in
+//! [`fillers`], re-verified independently): Kaplan's published
+//! GenerativeZellij filler `VCVC:0`, lattice-snapped to exact Q(√2) —
+//! 20 pieces (4 star8 + 2 hexagon(long, unit) + 4 hexagon(√2, unit) +
+//! 8 kite(unit, leg) + 2 dart(long, √2)), 100 unique segments (40
+//! shared + 60 boundary), 81 vertices with 21 exact-360° interior
+//! vertices, exact area 38 − 6√2 ≈ 29.51471862576142971.
 
 pub mod batteries;
 pub mod edges;
+pub mod fillers;
 pub mod pieces;
 
 pub use edges::{mates, edge_key, EdgeKey, Orientation};

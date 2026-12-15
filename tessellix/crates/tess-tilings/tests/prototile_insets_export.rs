@@ -20,8 +20,9 @@ use tess_core::tiling::{Query, Tile};
 use tess_core::view::ColorMode;
 
 /// The 16 shaped Nonperiodic cards (the ones whose `Tiling` impl
-/// overrides `prototile_insets`). `zellij-star8-saft-patch` carries no
-/// hook, so the surface walks 20 of the tab's 21 Nonperiodic cards.
+/// overrides `prototile_insets`). `zellij-star8-saft-patch` and
+/// `zellij-vcvc-filler-patch` carry no
+/// hook, so the surface walks 20 of the tab's 22 Nonperiodic cards.
 const SHAPED: &[&str] = &[
     "armchair",
     "chair",

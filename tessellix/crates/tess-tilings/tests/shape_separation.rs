@@ -22,7 +22,7 @@
 //!   four DOD-RESCUE multi-class dodecagon fields, 11-16; and the
 //!   dec-rescue girih-decagon supercell trio, 13/11/10) share tones by
 //!   construction;
-//! * the 76 tilings that collapsed under the old key are enumerated with
+//! * the 77 tilings that collapsed under the old key are enumerated with
 //!   their old vertex-count class count and their new geometric class
 //!   count, which the sweep must reproduce exactly (the AH-DEC
 //!   girih-decagon θ-field cards join the census: ah-dec-20/45/85
@@ -167,7 +167,7 @@ fn shape_class_is_invariant_under_similarity_of_real_tiles() {
     }
 }
 
-/// The collapsed census: the 76 tilings whose distinct shapes the old
+/// The collapsed census: the 77 tilings whose distinct shapes the old
 /// vertex-count key merged, with the old key's class count and the new
 /// key's geometric class count in the default preview window (the
 /// derived pin list; re-derive with this file's sweep if the registry
@@ -194,7 +194,13 @@ fn shape_class_is_invariant_under_similarity_of_real_tiles() {
 /// 4 → 10 — the supercell's merged orbit shapes dwarf the checkerboard
 /// reading of the same field) and the three Kaplan-register uniforms
 /// (`ah-dec-k75/k80/k85`, each 3 → 4).
-const COLLAPSED: [(&str, usize, usize); 76] = [
+const COLLAPSED: [(&str, usize, usize); 77] = [
+        // The VCVC filler patch: the preview window (aperiodic span over
+        // the mean side) shows the patch's core — the 16-gon star8, the
+        // two distinct hexagon orbits and the kite/dart 4-gons share the
+        // old key's 6-gon / 4-gon vertex-count slots; measured 3 old over
+        // 5 geometric classes.
+        ("zellij-vcvc-filler-patch", 3, 5),
         ("ah-dec-20-72", 6, 13),
         ("ah-dec-45-72", 6, 11),
         ("ah-dec-85-20", 4, 10),
@@ -415,7 +421,7 @@ const OVER_CAPACITY: [(&str, usize, usize); 10] = [
 /// byte-for-byte untouched (M273/M377 precedent). Closed list: any other card
 /// with a shared tone fails the sweep, and a drift of the shared count here
 /// fails too.
-const PALETTE_COLLISIONS: [(&str, usize); 19] = [
+const PALETTE_COLLISIONS: [(&str, usize); 20] = [
     ("ah-3col-30-45-60", 1),
     ("ah-col-35-60", 1),
     ("ah-col-45-60", 1),
@@ -465,6 +471,14 @@ const PALETTE_COLLISIONS: [(&str, usize); 19] = [
     // 2026-12-13 in this file's preview pipeline (e: 4 classes over 3
     // tones; b and c clean).
     ("heavy-star-octagon-square-triangle", 1),
+    // The VCVC filler patch (zellij, finite patch): the kite and dart
+    // 4-gons fold onto one slot and the two hexagon orbits (long+unit
+    // vs √2+unit) fold onto another, while the 16-gon star8 takes a
+    // third — measured 2026-12-15 in this file's preview pipeline
+    // (5 classes over 3 tones, 2 shared; within the 8-slot palette,
+    // not forced — the ah-oct-sp-cb-50-70 pattern). SHAPE_SLOT_WEIGHTS
+    // stays byte-for-byte untouched.
+    ("zellij-vcvc-filler-patch", 2),
 ];
 
 #[test]
