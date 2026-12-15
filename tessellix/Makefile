@@ -76,8 +76,11 @@ perf-guard: ## per-family warm-generate latency budget (on-demand slow lane)
 perf-table: ## print the T-5 latency table (ignored measurement companion)
 	$(SLOT_BUILD) test -p tess-tilings --test perf_guard -- --ignored --nocapture
 
-gui: ## desktop GUI (egui window) — needs a display
+gui-debug: ## desktop GUI (egui window) — needs a display
 	$(CARGO) run -p tess-gui
+
+gui: ## desktop GUI (egui window), optimized — needs a display
+	$(CARGO) run --release -p tess-gui
 
 tui: ## terminal UI — needs a REAL terminal (raw mode); not for headless scripts
 	$(CARGO) run -p tess-tui
