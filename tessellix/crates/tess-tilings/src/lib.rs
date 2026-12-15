@@ -1990,10 +1990,14 @@ mod tests {
         // "353 memberships over the 258 implemented tilings; the 95 extra
         // are" — the live membership census and the derived "extra"
         // arithmetic: extra == memberships - built-ins, both live
-        // values. The per-tab figures in the same file
-        // are already pinned against the registry by
-        // registry_groups_are_complete_and_canonically_ordered (the
-        // per-tab vector) and are intentionally not re-pinned.
+        // values. The per-tab `**Label** (N)` figures in the same file
+        // are pinned against the live per-tab census further below
+        // (M384 audit repair: a stale comment here used to claim
+        // `registry_groups_are_complete_and_canonically_ordered` pinned
+        // them — it pins the lib.rs vector, not this doc — and the
+        // unguarded surface let two stale-figure defects through:
+        // README's caught by the M383 pool, TAXONOMY's by the
+        // M380-383 audit).
         let anchor_pos = unique_anchor(
             &taxonomy,
             " memberships over the",
@@ -2031,6 +2035,21 @@ mod tests {
             memberships - r.len(),
             "docs/TAXONOMY.md (line {line_no}): extra secondary-memberships arithmetic"
         );
+
+        // The twelve-tab `**Label** (N)` figure list (M384 audit repair
+        // F1/F2): every pair is pinned against the live per-tab census.
+        // The haystack is whitespace-normalized (the doc hard-wraps the
+        // list, including MID-LABEL — `**Pentagon\nTypes** (15)` — so a
+        // raw-text match is not wrap-safe), and each pair is matched
+        // independently so a stale figure fails with the tab named.
+        let taxonomy_flat = taxonomy.split_whitespace().collect::<Vec<_>>().join(" ");
+        for tab in &tabs {
+            let pair = format!("**{}** ({})", tab.category.label(), tab.cards.len());
+            assert!(
+                taxonomy_flat.contains(&pair),
+                "docs/TAXONOMY.md: per-tab figure missing/stale — expected {pair} (the twelve-tab list must carry the live per-tab census)"
+            );
+        }
 
         // "seventeen tilings appear under the Wallpaper catalog" — the
         // wallpaper-catalog card count word.
