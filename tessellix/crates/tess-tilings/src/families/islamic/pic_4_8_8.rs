@@ -56,8 +56,11 @@
 //!
 //! Positive probes (each mapping every orbit face onto an orbit face
 //! plus an exact lattice translation): rot90 about the substrate-square
-//! centre and about the octagon centre, rot180 about the two edge-contact
-//! classes, mirrors y = 0, x = 0, y = A/2, y = x and y = −x. Negative
+//! centre and about the octagon centre, rot180 about the octagon–octagon
+//! edge-contact class (M385 correction: the original text claimed both
+//! edge-contact classes; measured, the octagon–square class FAILS 0/28 —
+//! an honest negative that helps pin the group), mirrors y = 0, x = 0,
+//! y = A/2, y = x and y = −x. Negative
 //! probes (must fail, pinning the group to *exactly* p4m): rot90 about
 //! (A/4, A/4), rot180 about (A/4, 0), and the glide (x, y) ↦
 //! (x + A/2, A/2 − y). The partition is un-interlaced (over/under strand

@@ -582,6 +582,15 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
         "pic-4-8-8-90" => hankin_pic("4.8.8", "θK 90°"),
         "pic-3-6-3-6-90" => hankin_pic("3.6.3.6", "θK 90°"),
         "pic-square-45" => hankin_pic("4.4.4.4", "θK 45°"),
+        // M385 δ-register refusals (exact battery, `.scratch/pic-continuation/`):
+        // the M170 leaderboard's rank-8 truncated-square δ=45° resolves onto
+        // `pic-4-8-8` at similarity ratio EXACTLY 1 (wall orbit set == card
+        // edge orbit set 28/28 over Q(√2); V/E/F 14/28/14; p4m) and rank-13
+        // trihexagonal δ=60° onto `pic-3-6-3-6` at ratio exactly 1 (24/24
+        // over Q(√3); V/E/F 12/24/12; p6m) — per the M175/M380 precedent a
+        // δ reading that resolves onto a registered tiling owes no card.
+        // Next genuinely un-landed envelope candidate: rank 21
+        // (truncated-hexagonal δ=60°, score 27.7).
         "hankin-4-8-8-rosette" => hankin_greedy("4.8.8", "θK 67.5°", &[]),
         "hankin-4-6-12" => hankin_greedy("4.6.12", "θK 60°", &[]),
         "hankin-hex-two-point" => TilingClass {

@@ -75,8 +75,14 @@
 //! about an edge midline point, and the mirrors `y = 0`, `x = 0`, `y = √3`,
 //! `x = 2` and the 60° mirror through `O`. Negative probes (must fail, which
 //! is what pins the group to *exactly* p6m rather than a supergroup): rot90
-//! about `O`, rot60 about the triangle centre, rot180 about a quarter-point
-//! and the mirror `y = √3/4`. The partition is un-interlaced (over/under
+//! about `O`, rot60 about the triangle centre, rot180 about the basis
+//! quarter-point `(1/4, 0)` and the mirror `y = √3/4`. (M385 correction:
+//! the original text said "a quarter-point", which is ambiguous — rot180
+//! holds exactly at the `(i/4, j√3/4)` quarter-grid points with `i + j`
+//! even (32/64 measured; the δ60 reading's translation lattice is
+//! ½·lat_th, so the card's 12-face cell is a 4× supercell listing), and
+//! the honest negative names an `i + j`-odd point.) The partition is
+//! un-interlaced (over/under
 //! strand crossing is a rendering concern), which is what keeps the mirrors
 //! and the full p6m holonomy exact.
 //!

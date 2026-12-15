@@ -11,5 +11,10 @@ gui-tools/lib/
 
 # local tooling + stray scratch dumps (never commit)
 gui-tools/
+# fleet scratch (persistent orchestrator/worker state; the pattern ALSO
+# lives in .git/info/exclude for this clone — committed here so fresh
+# clones are protected too; the M385 near-miss: a worktree landing
+# committed a whole .scratch/ job dir before this was in place)
+.scratch/
 # opencode fleet worktrees (one per in-flight landing)
 .worktrees/
