@@ -210,7 +210,7 @@ fn preview_tiles(t: &dyn Tiling) -> Vec<tess_core::tiling::Tile> {
 #[test]
 fn family_tag_survives_every_generator() {
     let r = tess_tilings::registry();
-    assert_eq!(r.len(), 304, "registry size pin (rep-4-trapezoid + girih-isfahan-portal landings)");
+    assert_eq!(r.len(), 305, "registry size pin (rosette-transform-trihexagonal landing)");
     let mut tagged_cards = 0;
     for t in r.iter() {
         let want = expected_family(t.id());

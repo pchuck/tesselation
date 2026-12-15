@@ -1,6 +1,6 @@
 # Islamic-geometric family
 
-Islamic-geometric constructions: star-and-cross, girih strapwork, the PIC/Hankin inference engines and their substrate tables, khatam, najm — plus the quasiperiodic members (girih Darb-i Imam, the decagon documentary patch, the Andritz fivefold substitutions, and the rosette-transformed Penrose P3 and Ammann–Beenker A5).
+Islamic-geometric constructions: star-and-cross, girih strapwork, the PIC/Hankin inference engines and their substrate tables, khatam, najm — plus the quasiperiodic members (girih Darb-i Imam, the decagon documentary patch, the Andritz fivefold substitutions, and the rosette-transformed Penrose P3 and Ammann–Beenker A5) and the periodic rosette-transformed trihexagonal 3.6.3.6.
 
 Code: `crates/tess-tilings/src/families/islamic/` — cargo feature `islamic` (default-on).
 Adding a tiling here touches only this family: `families/islamic.rs`
@@ -8,7 +8,7 @@ Adding a tiling here touches only this family: `families/islamic.rs`
 `lattice_tilings` entries) plus the new module and its doc row below.
 Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 
-## Implemented (80 tilings)
+## Implemented (81 tilings)
 
 ### 1. Classic compositions
 
@@ -20,6 +20,7 @@ Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 | `khatam-girih` | khatam ({8/3}) girih-tile decomposition | p4m | classical kissing star-and-cross cut into 8 rhombi + square + 4 pentagons per cell; exact Q(√2) kitab (M36) |
 | `dodecagon-hexagram-honeycomb` | dodecagon + {6/2} hexagram medallion cell on the honeycomb net | p6m | composition family (24d instance 1): dodecagons (circumradius 1/2, vertices 30k°) at the hexagon centers + kissing hexagrams (tip radius 1/2, rot30 of the `hexagram_62` record frame) at the net vertices, interstices filled edge-to-edge by one reflex-hexagon class (6/site, 2 dodecagon + 4 star edges, area √3/6 − 1/8); star tips land on the dodecagon vertices at center–vertex midpoints and kiss tip-to-tip at the net-edge (= dual-edge) midpoints, so the circumcentric dual passes vertex-to-vertex through the partition (dual-net fill; glue sites = hexagon long diagonals); 9 tiles/cell, Σ = 3√3/2 = |det| exact over Q(√3) on the (p+r√3, q+s√3)/12 grid; vertex figures 60.60.120.120 / 60.75.75.150 / 120.240 / 150.210; hole-inference reading deferred (24b) (§82) |
 | `girih-w85` | 12-pointed girih star interlace | p6 | Wichmann data18/W85 (Alhambra Mexuar): exact Q(√3) strap-line grid (L = 283.92, strap 9, all vertices (p+q√3)/50), 42 tiles per hexagonal cell; motif is *632 but the drawn over/under interlace is chiral → p6 (M52) |
+| `rosette-transform-trihexagonal` | rosette-transformed trihexagonal (3.6.3.6) | p6m | Kaplan rosette transform (diss. §3.8) on the periodic trihexagonal 3.6.3.6 substrate — the periodic sibling of the two quasiperiodic rosette-transform cards above (both rules fire, so no rule suffix): each hexagon → rule 1 (regular geometry: inner hexagon rotated 30°, radius √3/3, + 6 pentagons with spokes = s′/2 = √3/6; 0 intersections, no cluster), each triangle → rule 2 (truncated perpendicular bisectors: all 3 bisectors concur at the centroid — Kaplan's cluster heuristic, triangle 3→1 — yielding 3 kites per triangle around the centroid cluster, area √3/12 each); 13 faces per ⟨(2,0),(1,√3)⟩ cell (1 inner hexagon √3/2 + 6 pentagons √3/6 + 6 kites), Σ = 2√3 = \|det\| exact over Q(√3) with all vertices on the (p+q√3)/12 grid (q ≡ 0 — the substrate is mirror-symmetric about the hexagon-centre y-axis), 0 T-junctions (conformal); exact /12-grid face table machine-emitted and pinned; Experimental-primary staging (M371 lane), unproven pending user evaluation (§83) |
 
 ### 2. Girih tiles
 
@@ -1181,6 +1182,11 @@ Hard-won lessons:
 - **Motif:** composition-family instance 1 (`docs/briefs/composition-families.md`, REDUCED SCOPE per its Gate-2 clause): dodecagon medallions at the hexagon centers + hexagrams at the vertices of the honeycomb 6.6.6 net, the interstice read off the honeycomb circumcentric dual (`dodecagon-hexagram-honeycomb`, `dodecagon_hexagram_honeycomb.rs`; family islamic; `LatticeTiling` data table). The name is **descriptive, not literature-verified** — no canonical name for this exact composition was found.
 - **Key facts:** geometry uniquely determined by contact identities (honeycomb R = 1; dodecagon circumradius = hexagram tip radius = 1/2): star tips land on the dodecagon vertices at the center–vertex midpoints and kiss tip-to-tip at the net-edge midpoints — which are also the dual-edge midpoints, so the dual (triangles at the net vertices) passes vertex-to-vertex through the partition, cutting no tile interior. 9 tiles/cell = 1 dodecagon + 2 hexagrams + 6 reflex interstice hexagons (area √3/6 − 1/8, 2 dodecagon + 4 star edges each, reflex 210° corner wrapping a dodecagon vertex on a dual line); Σ = 3√3/2 = |det(a1, a2)| exact over Q(√3), all vertices emitted as (p + r√3, q + s√3)/12 integer tuples (bit-identical shared vertices). Verification: Python ±3×±3 battery (441 tiles; 1628 interior edges shared exactly 2, 0 T-junctions; vertex figures 60.60.120.120 / 60.75.75.150 / 120.240 / 150.210; 5029-point irrational-offset grid 0 gaps/0 overlaps; p6m probes rot60 + mirror-x 31/31, rot30/rot90/mirror-15 1/31) re-pinned exactly in Rust via the medallion Zq engine (record identities vs `hexagram_62` tips_natural·rot30 and the `rosette_m56` dodecagon similarity invariant edge²/R² = 2 − √3; 36 interstice edges land once each on the 12 + 24 medallion edges mod lattice; cell closure Σ area2 = 3√3). The dual-net fill is the shipped reading; the hole-inference reading is deferred to 24b (its glue-site boundary: hexagon long diagonals along the dual lines). `families/kuniform/dual.rs` read-only.
 
+### 83. Rosette-transformed trihexagonal (3.6.3.6) ✅ (fleet job rosette-transform-next)
+
+- **Motif:** Kaplan §3.8 rosette map applied to the periodic trihexagonal 3.6.3.6 substrate (`rosette-transform-trihexagonal`, `rosette_transform_trihexagonal.rs`; family islamic; `LatticeTiling` data table) — the periodic sibling of the quasiperiodic Penrose P3 and Ammann–Beenker A5 rosette-transform cards (Fig. 3.42d residual family). Both Kaplan rules fire on this substrate (hexagon → rule 1, triangles → rule 2), so the method string carries no rule suffix. Experimental-primary from birth (M371 lane): unproven pending user evaluation.
+- **Key facts:** the hexagon (n ≥ 5, CCW) takes rule 1 — regular geometry: inner hexagon rotated 30° at radius √3/3 + 6 pentagons whose Kaplan spokes have length s′/2 = √3/6 (7 faces, 0 intersections, no cluster); each triangle takes rule 2 — truncated perpendicular bisectors, and all 3 bisector-pair intersections concur at the centroid (one cluster; triangle 3→1), yielding 3 kites of area √3/12 each. 13 faces per ⟨(2,0),(1,√3)⟩ cell = 1 inner hexagon (√3/2) + 6 pentagons (√3/6) + 6 kites (√3/12), Σ = 2√3 = |det| exact over Q(√3); all vertices on the (p+q√3)/12 grid with q ≡ 0 (mirror symmetry about the y-axis through the hexagon centre); conformal — 0 T-junctions, parity {2:702, 1:96}, 378 interior vertices each exactly 2π, coverage 400/400, ±2-lattice patch 325 faces = 13/cell × 25 (premise battery: `.scratch/rosette-next/`); the full engine output is pinned as an exact integer /12-grid table (`EXPECTED_FACES`, machine-emitted) in the module tests.
+
 ## Per-tiling documents
 
 Each member's full specification — algorithm, exact geometry, verification, sources — lives in its own document under [docs/tilings/](../tilings/):
@@ -1229,6 +1235,7 @@ Each member's full specification — algorithm, exact geometry, verification, so
 - [`andritz-bowtie-hexagon-10gon-3`](../tilings/andritz-bowtie-hexagon-10gon-3.md) — Andritz 10gon-3 (quasiperiodic)
 - [`rosette-transform-penrose`](../tilings/rosette-transform-penrose.md) — Rosette Transform (Penrose P3)
 - [`rosette-transform-ammann-beenker`](../tilings/rosette-transform-ammann-beenker.md) — Rosette Transform (Ammann–Beenker)
+- [`rosette-transform-trihexagonal`](../tilings/rosette-transform-trihexagonal.md) — Rosette Transform (Trihexagonal)
 - [`ah-3col-30-45-60`](../tilings/ah-3col-30-45-60.md) — Hankin theta-field tricolor sweep (6³, 30/45/60)
 - [`ah-3col-45-60-67p5`](../tilings/ah-3col-45-60-67p5.md) — Hankin theta-field tricolor stars (6³, 45/60/67.5)
 - [`ah-col-45-60`](../tilings/ah-col-45-60.md) — Hankin theta-field duotone columns (6³, 45/60)

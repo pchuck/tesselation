@@ -83,6 +83,11 @@ pub mod rosette_transform_penrose;
 // exists only when both features are on.
 #[cfg(feature = "quasiperiodic")]
 pub mod rosette_transform_ammann_beenker;
+// Ungated: the trihexagonal rosette card consumes only the islamic
+// engine (`rosette_transform`) and the lattice machinery — no
+// cross-family coupling, so no feature gate (the hankin_4_8_8_
+// rosette_transform precedent for engine-only rosette cards).
+pub mod rosette_transform_trihexagonal;
 
 /// The family's constructor-result type — the [`TILINGS`] table stores
 /// constructor fn pointers, and this family mixes three constructor
@@ -217,6 +222,7 @@ fn built_andritz_bowtie_hexagon_10gon_3() -> Built { Built::AndritzBowtieHexagon
 fn built_rosette_transform_penrose() -> Built { Built::RosetteTransformPenrose(rosette_transform_penrose::RosetteTransformPenroseTiling) }
 #[cfg(feature = "quasiperiodic")]
 fn built_rosette_transform_ammann_beenker() -> Built { Built::RosetteTransformAmmannBeenker(rosette_transform_ammann_beenker::RosetteTransformAmmannBeenkerTiling) }
+fn built_rosette_transform_trihexagonal() -> Built { Built::Lattice(rosette_transform_trihexagonal::rosette_transform_trihexagonal()) }
 
 /// The family's tilings — the single source of truth for the family.
 ///
@@ -379,6 +385,11 @@ pub(crate) const TILINGS: &[(&str, &str, fn() -> Built)] = &[
     // residual, sibling of the row above (same module gate).
     #[cfg(feature = "quasiperiodic")]
     ("rosette-transform-ammann-beenker", "rosette-transform-ammann-beenker", built_rosette_transform_ammann_beenker),
+    // Kaplan §3.8 rosette map on the periodic 3.6.3.6 substrate — the
+    // periodic sibling of the two rows above. No cross-family coupling
+    // (the substrate table is local), so ungated; Experimental-primary
+    // staging (M371 lane): family Islamic, tab Experimental.
+    ("rosette-transform-trihexagonal", "rosette-transform-trihexagonal", built_rosette_transform_trihexagonal),
 ];
 
 /// The family's registry slice, in within-tab order (a by-value loop
@@ -950,12 +961,26 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             inflation: Some("1+√2 (substrate)"),
             ..TilingClass::EMPTY
         },
+        // Kaplan §3.8 rosette map on the periodic trihexagonal
+        // (3.6.3.6) substrate — the periodic sibling of the two cards
+        // above. Both rules fire on this substrate (hexagon → rule 1,
+        // triangles → rule 2), so the method string carries no rule
+        // suffix; `islamic_section_key` matches no §3 Hankin arm on it
+        // and routes it (like its siblings) to the §1 Classic bucket.
+        // Experimental-primary staging (M371 lane): the Islamic family
+        // claim is unchanged.
+        "rosette-transform-trihexagonal" => TilingClass {
+            families: &["Islamic"],
+            method: Some("rosette transform (Kaplan §3.8)"),
+            base_tiling: Some("3.6.3.6"),
+            ..TilingClass::EMPTY
+        },
         _ => return None,
     })
 }
 
 /// The family's lattice-culling membership and order: the ids of the
-/// [`TILINGS`] rows that carry a `LatticeTiling` table (62 — the roster
+/// [`TILINGS`] rows that carry a `LatticeTiling` table (63 — the roster
 /// is feature-invariant: the gated rosette row is outside it), in the
 /// order the pre-X1 `lattice_tilings()` listed them.
 ///
@@ -1042,6 +1067,7 @@ pub(crate) const LATTICE_ORDER: &[&str] = &[
     "ah-dec-k75",
     "ah-dec-k80",
     "ah-dec-k85",
+    "rosette-transform-trihexagonal",
 ];
 
 /// This family's entries for the global lattice-culling cross-check
@@ -1093,11 +1119,13 @@ mod census {
         // T-9: rosette-transform-penrose and rosette-transform-ammann-
         // beenker register only with quasiperiodic on (cross-family
         // substrate coupling), so the census count tracks the feature
-        // pair; under default features (quasiperiodic on) this is 80.
+        // pair; under default features (quasiperiodic on) this is 81
+        // (the ungated rosette-transform-trihexagonal card counts in
+        // both configurations).
         #[cfg(feature = "quasiperiodic")]
-        const EXPECTED_LEN: usize = 80;
+        const EXPECTED_LEN: usize = 81;
         #[cfg(not(feature = "quasiperiodic"))]
-        const EXPECTED_LEN: usize = 78;
+        const EXPECTED_LEN: usize = 79;
         assert_eq!(
             r.len(),
             EXPECTED_LEN,

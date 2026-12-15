@@ -2026,11 +2026,11 @@ mod tests {
         assert_eq!(tui.tabs.len(), 12, "one tab per TilingCategory::ALL entry");
         // Multi-tab membership (M76): a tiling appears in its primary
         // tab plus every secondary tab, so the tab sizes sum to the
-        // 399 memberships of the 304 registered tilings, not to 304.
+        // 400 memberships of the 305 registered tilings, not to 305.
         let total: usize = tui.tabs.iter().map(|t| t.cards.len()).sum();
-        assert_eq!(total, 399, "304 tilings carry 399 tab memberships");
+        assert_eq!(total, 400, "305 tilings carry 400 tab memberships");
         let counts: Vec<usize> = tui.tabs.iter().map(|t| t.cards.len()).collect();
-        assert_eq!(counts, vec![12, 20, 112, 17, 15, 81, 68, 8, 23, 6, 23, 14]);
+        assert_eq!(counts, vec![12, 20, 112, 17, 15, 81, 68, 8, 23, 6, 23, 15]);
     }
 
     /// Gate (a) of the M254 re-home, at the registry level: the card's
@@ -2083,8 +2083,9 @@ mod tests {
     /// `Experimental` is exactly the ten uniform star cards (wave 1:
     /// dodecagonal, octagonal, hexagram; wave 2: square-hexagon,
     /// tri-star; wave 3: the two {12/5} dodecagram forms; wave 4: the
-    /// three 8*π/12 heavy-star forms) plus the re-homed Penrose rosette
-    /// and the Fig. 3.42d Ammann–Beenker rosette (registry order), the
+    /// three 8*π/12 heavy-star forms) plus the re-homed Penrose rosette,
+    /// the Fig. 3.42d Ammann–Beenker rosette and the periodic
+    /// trihexagonal 3.6.3.6 rosette (registry order), the
     /// Quasiperiodic tab no longer lists the Penrose rosette and drops
     /// to 23.
     #[test]
@@ -2111,6 +2112,7 @@ mod tests {
                 "ah-oct-sp-tri-50-70-50p0001",
                 "rosette-transform-penrose",
                 "rosette-transform-ammann-beenker",
+                "rosette-transform-trihexagonal",
             ]
         );
         let qp = &tui.tabs[TilingCategory::ALL
@@ -2241,7 +2243,7 @@ mod tests {
             ("Quasiperiodic", 23),
             ("Aperiodic", 6),
             ("Nonperiodic", 23),
-            ("Experimental", 14),
+            ("Experimental", 15),
         ] {
             assert!(
                 row0.contains(&format!("{} ({n})", label)),
@@ -3753,10 +3755,10 @@ mod tests {
         assert!(row0.contains("Uniform (12)"), "registry tabs intact: {row0}");
         assert!(row0.contains("Nonperiodic (23)"), "registry tabs intact: {row0}");
         assert!(
-            row0.contains("Experimental (14)"),
+            row0.contains("Experimental (15)"),
             "the staging registry tab must sit before the pane: {row0}"
         );
-        let exp_tab_at = row0.find("Experimental (14)").unwrap();
+        let exp_tab_at = row0.find("Experimental (15)").unwrap();
         let pane_at = row0.find("EXPERIMENTAL PANE (19)").unwrap();
         assert!(
             exp_tab_at < pane_at,
