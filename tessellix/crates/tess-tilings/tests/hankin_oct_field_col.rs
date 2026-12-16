@@ -4,9 +4,15 @@
 //! `hankin_oct_field_col`, engine entry [`hankin::build_cells_ray_lines`].
 //!
 //! The 2026-12-06 consolidation merged the two column registers into ONE
-//! card with both per-class field angles editable (`theta_a`, `theta_b`):
-//! the removed `ah-oct-col-45-65` (θe 45°/65°, θK 45°/25°) is this card at
-//! (45°, 65°) — gate (f) pins its landed digest through the parameters.
+//! card with both per-class field angles editable (`theta_a`, `theta_b`).
+//! The removed `ah-oct-col-45-65` (θe 45°/65°, θK 45°/25°) stays at the
+//! ENGINE level (gates (b)–(d) pin its census through the measured
+//! builder); the 2026-12-16 slider narrowing (user directive) RETIRED its
+//! card-level reachability — the declared range is now the user-confirmed
+//! envelope of the measured 1° closing corridor (48..57 × 68..72; 44/50
+//! pairs close, the 6 interior refusers take the named honest message),
+//! and gate (f)'s 45/65 render digest
+//! pin is retired with it (historical values kept in the pin table's doc).
 //!
 //! The column coloring: the 4.8.8 octagon grid two-colored by the
 //! VERTICAL-COLUMN parity `m mod 2` — x-neighbours are opposite-class,
@@ -41,23 +47,32 @@
 //! - **(e) Never-clean @60 gate** (odd-degree Fill refusal at both landed
 //!   angle pairs, mirroring the lib.rs NEVER_CLEAN_60 entries: 2832 / 2200
 //!   odd-degree vertices, every one degree-1, in the ±5 census region).
-//! - **(f) Determinism + register reachability** — double plain-export
-//!   renders byte-identical; byte length + FNV-1a-64 pinned to BOTH former
-//!   registers' landed digests, produced through the card's parameters
-//!   (measured 2026-12-07: both reproduce exactly).
+//! - **(f) Determinism** — double plain-export renders byte-identical;
+//!   byte length + FNV-1a-64 pinned to the landed register's digest,
+//!   produced through the card's parameters (measured 2026-12-07:
+//!   reproduces exactly). The removed register's 45/65 digest pin is
+//!   RETIRED with the 2026-12-16 slider narrowing (historical values in
+//!   the pin table's doc).
 //! - **(g) Registration + parameter surface** — exact id and name, the
-//!   `theta_a`/`theta_b` specs (bounds/step/defaults/labels, declared after
-//!   scale and rotation), sensitivity, the honest refusal contract LIVE on
-//!   angle pairs the closure gate rejects, and refusal-sentinel caching.
+//!   `theta_a`/`theta_b` specs (the 2026-12-16-narrowed corridor bounds
+//!   48..57 × 68..72 at step 1, defaults/labels, declared after scale and
+//!   rotation), sensitivity, the honest refusal contract LIVE on angle
+//!   pairs the closure gate rejects, and refusal-sentinel caching.
 //! - **(h) Distinctness** vs the checkerboard sibling `ah-oct-50-70`,
 //!   vs each other, and vs `hankin-4-8-8-rosette` — 480×480 raster
-//!   per-pixel channel diff; measured 0.85–0.94, floor 0.5.
-//! - **(j) The measured closure corridor** (2026-12-14, 2°-phase sweep
-//!   θa odd 25..59 × θb even 60..84, 234 pairs): ALL 39 measured
-//!   closers close at card level (a fresh card per pair — no cached
-//!   refusal sentinel can fake a result), and the refusal companion set
-//!   (the 2026-12-07 named refusers plus corridor-adjacent pairs)
-//!   refuses with the named honest message.
+//!   per-pixel channel diff; measured 0.85–0.94, floor 0.5. The second
+//!   column pair is (57, 68) — the 2026-12-16 re-pairing that retired
+//!   the (45, 65) probe with the narrowing.
+//! - **(j) The declared envelope of the closing corridor** (2026-12-16,
+//!   1°-resolution card-layer measurement, fresh card per pair): the
+//!   full declared rectangle 48..57 × 68..72 is walked with its measured
+//!   classification — 44 closers / 6 interior refusers ((54..57, 72) and
+//!   (56..57, 71); the checkerboard sibling measured the IDENTICAL
+//!   rectangle) — every closer closes, every interior refuser
+//!   answers with the named honest message, no pair panics. The
+//!   2026-12-14 2°-phase sweep table (39 closers over θa odd 25..59 ×
+//!   θb even 60..84) is retired at card level with the narrowing — its
+//!   record lives in the `COL_PARAMS` doc and docs/tilings/ah-oct-col-50-70.md.
 // T-9 feature gate: the kit consumes the islamic family (hankin
 // substrate modules + islamic-gated imports/cards) — islamic-only.
 #![cfg(feature = "islamic")]
@@ -578,9 +593,16 @@ fn cards_refuse_delta60_fill() {
 /// `ah-oct-col-45-65` included), reproduced on the merged card through its
 /// `theta_a`/`theta_b` parameters (measured 2026-12-07: exact; originally
 /// measured 2026-12-05 in probe `oct_col_render_probe`).
-const RENDER_PINS: [(&str, f64, f64, usize, u64); 2] = [
+///
+/// 2026-12-16 retirement: the second pin — `("ah-oct-col-45-65
+/// (θa/θb = 45/65)", 45.0, 65.0, 207583, 0xfda5b1ea8e1165b2)` — is
+/// RETIRED with the slider narrowing (the declared range is now the
+/// user-confirmed envelope of the measured corridor 48..57 × 68..72, so the card no longer renders the
+/// removed register's pair). Its engine-level census pins (gates (b)–(d))
+/// and the historical render digest stay on record here; the determinism
+/// gate keeps the landed register's double-render pin.
+const RENDER_PINS: [(&str, f64, f64, usize, u64); 1] = [
     ("ah-oct-col-50-70", 50.0, 70.0, 245176, 0x98bcbdeb77e8ac94),
-    ("ah-oct-col-45-65 (θa/θb = 45/65)", 45.0, 65.0, 207583, 0xfda5b1ea8e1165b2),
 ];
 
 #[test]
@@ -633,7 +655,11 @@ fn cards_registered_with_exact_names() {
         .expect("ah-oct-col-50-70 not registered");
     assert_eq!(t.name(), COL_CARD_NAME, "ah-oct-col-50-70: name drifted");
     // The 2026-12-06 consolidation removed `ah-oct-col-45-65`; its geometry
-    // is this card at (θa, θb) = (45°, 65°) (digest pinned in gate (f)).
+    // stays at the ENGINE level (gate (f) pins its digest through the
+    // measured builder), but the 2026-12-16 slider narrowing RETIRED the
+    // card-level reachability at (θa, θb) = (45°, 65°) — the card's
+    // declared range is now the user-confirmed envelope of the measured
+    // corridor 48..57 × 68..72.
     assert!(
         registry.get("ah-oct-col-45-65").is_none(),
         "ah-oct-col-45-65: removed register must not be registered"
@@ -701,7 +727,14 @@ fn distinctness_matrix() {
     }
     let jobs = [
         Job::Theta(50.0, 70.0),
-        Job::Theta(45.0, 65.0),
+        // 2026-12-16 re-pairing: the removed `ah-oct-col-45-65` probe
+        // (45, 65) is RETIRED at card level with the slider narrowing —
+        // its geometry stays pinned at engine level by gate (f). The
+        // second column pair is now (57, 68): a confirmed corridor
+        // closer INSIDE the declared range (2026-12-14 table; re-measured
+        // at 1° on 2026-12-16), maximally distant from the default
+        // within [48, 57] × [68, 72].
+        Job::Theta(57.0, 68.0),
         Job::Card("ah-oct-50-70"),
         Job::Card("hankin-4-8-8-rosette"),
     ];
@@ -711,34 +744,32 @@ fn distinctness_matrix() {
         Job::Card(id) => raster_rgb(&registry_tiles_in(&registry, id), &r),
     });
     let col50 = &rasters[0];
-    // The removed `ah-oct-col-45-65`, reproduced at its parameter pair.
-    let col45 = &rasters[1];
+    // The corridor pair (57, 68) — inside the declared range.
+    let col57 = &rasters[1];
     let cb = &rasters[2];
     let ros = &rasters[3];
 
-    // Measured 2026-12-05 (probe `oct_col_render_probe`):
-    //   col50 vs col45 0.9443 · col50 vs cb 0.9101 · col45 vs cb 0.8513
-    //   col50 vs rosette 0.9209 · col45 vs rosette 0.9208
-    // The loosest measured pair is 0.8513 (col45 vs the checkerboard
-    // reading of the same field — the column coloring is a genuine
-    // rearrangement, not a re-basing artifact). Floor 0.5 = a ~1.7×
-    // margin below the loosest measurement; honest calibration, no
-    // accidental-duplicate risk.
-    let f_cc = diff_fraction(&col50, &col45);
+    // Measured 2026-12-05 (probe `oct_col_render_probe`, for the former
+    // (45, 65) pair): col50-vs-col45 0.9443 · col50-vs-cb 0.9101 ·
+    // col45-vs-cb 0.8513 · col50-vs-rosette 0.9209 · col45-vs-rosette
+    // 0.9208. The 2026-12-16 re-pairing to (57, 68) keeps the same
+    // distinctness claim over corridor pairs; the floor stays at the
+    // ~1.7× margin below the loosest historical measurement.
+    let f_cc = diff_fraction(&col50, &col57);
     let f_c_cb = diff_fraction(&col50, &cb);
-    let f_c45_cb = diff_fraction(&col45, &cb);
+    let f_c57_cb = diff_fraction(&col57, &cb);
     let f_c_ros = diff_fraction(&col50, &ros);
-    let f_c45_ros = diff_fraction(&col45, &ros);
+    let f_c57_ros = diff_fraction(&col57, &ros);
     eprintln!(
-        "col50-vs-col45 {f_cc:.4}  col50-vs-cb {f_c_cb:.4}  col45-vs-cb {f_c45_cb:.4}  \
-         col50-vs-ros {f_c_ros:.4}  col45-vs-ros {f_c45_ros:.4}"
+        "col50-vs-col57/68 {f_cc:.4}  col50-vs-cb {f_c_cb:.4}  col57/68-vs-cb {f_c57_cb:.4}  \
+         col50-vs-ros {f_c_ros:.4}  col57/68-vs-ros {f_c57_ros:.4}"
     );
     for (name, f) in [
-        ("col(50,70) vs col(45,65)", f_cc),
+        ("col(50,70) vs col(57,68)", f_cc),
         ("col(50,70) vs ah-oct-50-70 (checkerboard)", f_c_cb),
-        ("col(45,65) vs ah-oct-50-70 (checkerboard)", f_c45_cb),
+        ("col(57,68) vs ah-oct-50-70 (checkerboard)", f_c57_cb),
         ("col(50,70) vs hankin-4-8-8-rosette", f_c_ros),
-        ("col(45,65) vs hankin-4-8-8-rosette", f_c45_ros),
+        ("col(57,68) vs hankin-4-8-8-rosette", f_c57_ros),
     ] {
         assert!(f > 0.5, "{name} only {f:.4} (floor 0.5)");
     }
@@ -794,9 +825,13 @@ fn theta_pair_spec_is_declared_after_scale_and_rotation() {
         ["scale", "rotation", "theta_a", "theta_b"],
         "spec order: scale, rotation, then the two angle parameters"
     );
-    for (id, label, default) in [
-        (THETA_A_ID, "θa (engine field angle, deg)", 50.0f64),
-        (THETA_B_ID, "θb (engine field angle, deg)", 70.0),
+    // 2026-12-16 narrowing (user directive): the declared bounds are the
+    // user-confirmed envelope of the measured 1° closing corridor —
+    // θa 48..57, θb 68..72, step 1 (44/50 pairs close; the 6 interior
+    // refusers take the named honest refusal).
+    for (id, label, default, want_min, want_max) in [
+        (THETA_A_ID, "θa (engine field angle, deg)", 50.0f64, 48.0, 57.0),
+        (THETA_B_ID, "θb (engine field angle, deg)", 70.0, 68.0, 72.0),
     ] {
         let spec = card.params().iter().find(|s| s.id == id).expect("spec");
         assert_eq!(spec.label, label, "{id}: label drifted");
@@ -808,10 +843,11 @@ fn theta_pair_spec_is_declared_after_scale_and_rotation() {
                 default: d,
             } => {
                 assert!(
-                    (min - 0.0).abs() < 1e-12 && (max - 90.0).abs() < 1e-12,
-                    "{id}: range {min}..{max} ≠ 0..90"
+                    (min - want_min).abs() < 1e-12 && (max - want_max).abs() < 1e-12,
+                    "{id}: range {min}..{max} ≠ {want_min}..{want_max} (the declared \
+                     envelope of the 2026-12-16-narrowed measured corridor)"
                 );
-                assert!((step - 5.0).abs() < 1e-12, "{id}: step {step} ≠ 5");
+                assert!((step - 1.0).abs() < 1e-12, "{id}: step {step} ≠ 1");
                 assert!(
                     (d - default).abs() < 1e-12,
                     "{id}: default {d} ≠ {default} (the landed register)"
@@ -826,70 +862,95 @@ fn theta_pair_spec_is_declared_after_scale_and_rotation() {
 fn param_sensitivity_and_refusal() {
     let card = ah_param::ah_oct_col_50_70();
 
-    // The two landed pairs close, with distinct geometry (the removed
-    // `ah-oct-col-45-65` is not a re-labelled copy of the default).
+    // The default pair and an off-default in-corridor pair close, with
+    // distinct geometry. (2026-12-16 re-pairing: the former second landed
+    // pair (45, 65) — the removed `ah-oct-col-45-65` register — is RETIRED
+    // at card level with the slider narrowing; its geometry stays pinned
+    // at engine level by gates (b)–(d).)
     let a = query_col(&card, 50.0, 70.0);
-    let b = query_col(&card, 45.0, 65.0);
+    let b = query_col(&card, 57.0, 68.0);
     assert!(a.message.is_none(), "(50,70): {:?}", a.message);
-    assert!(b.message.is_none(), "(45,65): {:?}", b.message);
+    assert!(b.message.is_none(), "(57,68): {:?}", b.message);
     assert_ne!(
         tiles_digest(&a.tiles),
         tiles_digest(&b.tiles),
-        "the two landed pairs collapse onto the same geometry"
+        "the two in-corridor pairs collapse onto the same geometry"
     );
 
-    // The surface is genuinely editable: an off-register pair the original
-    // 16-pair probe never tried also closes (measured 2026-12-07:
-    // (55°, 70°)), with its own digest.
+    // The surface is genuinely editable: another corridor closer (measured
+    // 2026-12-07, re-confirmed by the 2026-12-16 1° rect map) closes with
+    // its own digest.
     let c = query_col(&card, 55.0, 70.0);
     assert!(c.message.is_none(), "(55,70): {:?}", c.message);
     let dc = tiles_digest(&c.tiles);
     assert_ne!(dc, tiles_digest(&a.tiles), "(55,70) = (50,70)?");
-    assert_ne!(dc, tiles_digest(&b.tiles), "(55,70) = (45,65)?");
+    assert_ne!(dc, tiles_digest(&b.tiles), "(55,70) = (57,68)?");
 
-    // And the closure gate rejects the pairs that do not close — measured
-    // refusals, pinned live with the honest shape (this is the card where
-    // the refusal path is reachable inside the declared range).
-    for (ta, tb) in [(50.0f64, 65.0), (0.0, 0.0), (90.0, 90.0)] {
+    // And the closure gate rejects the pairs that do not close — the
+    // 2026-12-16 1°-map's INTERIOR refusers of the declared rectangle
+    // (54..57 × 72 and 56..57 × 71), pinned live with the honest shape
+    // (this is the card where the refusal path is reachable inside the
+    // declared range).
+    for (ta, tb) in [(54.0f64, 72.0), (56.0, 71.0), (57.0, 72.0)] {
         let res = query_col(&card, ta, tb);
         assert_honest_refusal(&res, &format!("({ta}, {tb})"));
     }
 }
 
+/// The measured 2026-12-16 1°-resolution card-layer map of the DECLARED
+/// rectangle 48..57 × 68..72 (fresh card per pair; `C` = closes with
+/// tiles, `r` = the named honest refusal). Rows = θb descending 72..68,
+/// columns = θa ascending 48..57. Both octagon-grid cards measured the
+/// IDENTICAL rectangle map (44 closers / 6 refusers each) — the
+/// checkerboard's map is enumerated in docs/tilings/ah-oct-50-70.md.
+const RECT_MAP: [&str; 5] = [
+    "CCCCCCrrrr", // θb 72 — closes 48..53, refuses 54..57
+    "CCCCCCCCrr", // θb 71 — closes 48..55, refuses 56..57
+    "CCCCCCCCCC", // θb 70 — closes throughout
+    "CCCCCCCCCC", // θb 69 — closes throughout
+    "CCCCCCCCCC", // θb 68 — closes throughout
+];
+
 #[test]
-fn never_panics_over_a_coarse_angle_grid() {
-    // A coarse sweep across the declared square, mixing closers and
-    // refusers: every query answers (tiles, no message) or (zero tiles, the
-    // named message, the lattice) — the engine's closure panic never
-    // escapes the card.
-    let card = ah_param::ah_oct_col_50_70();
-    let pairs = [
-        (0.0f64, 0.0f64),
-        (15.0, 45.0),
-        (20.0, 80.0),
-        (30.0, 80.0),
-        (45.0, 65.0),
-        (50.0, 65.0),
-        (50.0, 70.0),
-        (55.0, 70.0),
-        (60.0, 60.0),
-        (70.0, 70.0),
-        (90.0, 0.0),
-        (90.0, 90.0),
-    ];
-    for (ta, tb) in pairs {
-        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            query_col(&card, ta, tb)
-        }))
-        .unwrap_or_else(|_| panic!("({ta}, {tb}): the card let a panic escape"));
-        match &res.message {
-            None => assert!(
-                !res.tiles.is_empty(),
-                "({ta}, {tb}): closed with no tiles"
-            ),
-            Some(m) => {
-                assert_eq!(*m, REFUSAL_MESSAGE, "({ta}, {tb}): unnamed refusal");
-                assert!(res.tiles.is_empty(), "({ta}, {tb}): refusal with tiles");
+fn declared_rectangle_walk_matches_measured_map() {
+    // The full declared rectangle at 1° resolution, walked with its
+    // measured classification: every 'C' closes with tiles, every 'r'
+    // answers with the named message and the lattice kept, and NO pair
+    // panics — the engine's closure panic never escapes the card. A FRESH
+    // card per pair (the sentinel-hygiene rule of the retired 2026-12-14
+    // corridor walks): a cached refusal sentinel can never fake a result.
+    // Replaces `never_panics_over_a_coarse_angle_grid` and the retired
+    // 2026-12-14 corridor walks — the declared range is the user-confirmed
+    // envelope of the measured corridor, so the rectangle walk is the
+    // honest surface (the 2026-12-14 2°-phase tables' pairs mostly lie
+    // outside it and would clamp).
+    let tha: Vec<f64> = (48..=57).map(|v| v as f64).collect();
+    // RECT_MAP row order is θb DESCENDING (row 0 = θb 72, row 4 = θb 68),
+    // so the queried θb is 72 − row — the row index and the angle agree
+    // by construction (the 2026-12-16 first run paired row 4 with θb 72
+    // and failed exactly there; this loop keeps map[row] ↔ θb consistent).
+    for (row, _) in RECT_MAP.iter().enumerate() {
+        let tb = 72.0 - row as f64;
+        for (col, &ta) in tha.iter().enumerate() {
+            let card = ah_param::ah_oct_col_50_70();
+            let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                query_col(&card, ta, tb)
+            }))
+            .unwrap_or_else(|_| panic!("({ta}, {tb}): the card let a panic escape"));
+            match RECT_MAP[row].as_bytes()[col] {
+                b'C' => {
+                    assert!(
+                        res.message.is_none(),
+                        "({ta}, {tb}): map says CLOSER, card refused: {:?}",
+                        res.message
+                    );
+                    assert!(
+                        !res.tiles.is_empty(),
+                        "({ta}, {tb}): closer with no tiles in the window"
+                    );
+                }
+                b'r' => assert_honest_refusal(&res, &format!("({ta}, {tb}) — map says refuser")),
+                other => unreachable!("RECT_MAP charset violation: {}", other as char),
             }
         }
     }
@@ -898,14 +959,17 @@ fn never_panics_over_a_coarse_angle_grid() {
 #[test]
 fn refusal_is_cached_like_any_other_angle() {
     // Fresh card: a refused pair builds once, its sentinel answers every
-    // later query — the refusal is a measured answer, not a retry.
+    // later query — the refusal is a measured answer, not a retry. The
+    // refuser is (57°, 72°), an INTERIOR refuser of the declared rectangle
+    // (2026-12-16 1° map; the former (50°, 65°) probe is retired with the
+    // narrowing — it would clamp to (50°, 68°), a closer).
     let card = ah_param::ah_oct_col_50_70();
     assert_eq!(card.cache_len(), 0, "fresh card has an empty cache");
-    let first = query_col(&card, 50.0, 65.0);
-    assert_honest_refusal(&first, "cold (50, 65)");
+    let first = query_col(&card, 57.0, 72.0);
+    assert_honest_refusal(&first, "cold (57, 72)");
     assert_eq!(card.cache_len(), 1, "the refusal must cache one sentinel");
-    let second = query_col(&card, 50.0, 65.0);
-    assert_honest_refusal(&second, "warm (50, 65)");
+    let second = query_col(&card, 57.0, 72.0);
+    assert_honest_refusal(&second, "warm (57, 72)");
     assert_eq!(
         card.cache_len(),
         1,
@@ -918,88 +982,19 @@ fn refusal_is_cached_like_any_other_angle() {
 }
 
 // ---------------------------------------------------------------------------
-// (j) The measured closure corridor (2026-12-14, 2°-phase sweep).
+// (j) The declared envelope of the closing corridor (2026-12-16 narrowing).
 // ---------------------------------------------------------------------------
-
-/// The 2026-12-14 corridor sweep's 39 closers, grouped by lobe: the 2°-
-/// phase grid θa odd 25..59 × θb even 60..84 (234 pairs) walked through
-/// the CARD's public build path — the raw engine sweep and the card-level
-/// re-walk (fresh card per pair) agree pair-for-pair: 39 closers / 195
-/// refusals. Two lobes: a HIGH band θb 80–84 (θa 25–31 all odd; θa 33 and
-/// 45 at θb 82/84 only — (33, 80) refuses) and a MAIN corridor θa 45–59
-/// (odd) × θb 62–76 (even), densest 47–59 × 68–72, with a 74–76 arm out
-/// to θa 49 and θa 45 reaching only 62–66.
-const CORRIDOR_CLOSERS: [(f64, f64); 39] = [
-    // High band: θa 25–31 (odd) × θb 80–84, plus θa 33/45 at 82/84.
-    (25.0, 80.0), (25.0, 82.0), (25.0, 84.0),
-    (27.0, 80.0), (27.0, 82.0), (27.0, 84.0),
-    (29.0, 80.0), (29.0, 82.0), (29.0, 84.0),
-    (31.0, 80.0), (31.0, 82.0), (31.0, 84.0),
-    (33.0, 82.0), (33.0, 84.0),
-    (45.0, 82.0), (45.0, 84.0),
-    // Main corridor: θa 45–59 (odd) × θb 62–76 (even).
-    (45.0, 62.0), (45.0, 64.0), (45.0, 66.0),
-    (47.0, 68.0), (47.0, 70.0), (47.0, 72.0), (47.0, 74.0), (47.0, 76.0),
-    (49.0, 68.0), (49.0, 70.0), (49.0, 72.0), (49.0, 74.0),
-    (51.0, 68.0), (51.0, 70.0), (51.0, 72.0),
-    (53.0, 68.0), (53.0, 70.0), (53.0, 72.0),
-    (55.0, 68.0), (55.0, 70.0),
-    (57.0, 68.0), (57.0, 70.0),
-    (59.0, 68.0),
-];
-
-#[test]
-fn corridor_closers_all_close_at_card_level() {
-    // A FRESH card per pair: a fresh angle cache, so no refusal sentinel
-    // cached by an earlier pair can fake a result (the census that
-    // produced this table ran the same way). The card's BUILD_SERIAL
-    // mutex engine-serialises every guarded build, so the walk is serial
-    // by construction — measured 2026-12-14: closer median 1.8 s (mean
-    // 2.6 s), this 39-closer walk ≈ 100 s; the full 234-pair card-level
-    // census cost 766.6 s (the raw engine sweep: 525.5 s).
-    for &(ta, tb) in &CORRIDOR_CLOSERS {
-        let card = ah_param::ah_oct_col_50_70();
-        let res = query_col(&card, ta, tb);
-        assert!(
-            res.message.is_none(),
-            "corridor closer ({ta}, {tb}) refused at card level: {:?}",
-            res.message
-        );
-        assert!(
-            !res.tiles.is_empty(),
-            "corridor closer ({ta}, {tb}) closed with no tiles in the window"
-        );
-    }
-}
-
-/// The refusal companion set: the 2026-12-07 doc's named refusers plus
-/// corridor-adjacent pairs from the 2026-12-14 sweep — including the
-/// isolated INSIDE-lobe refusers ((35, 80) in the dead θa 35–43 band,
-/// (45, 70) between the 45×62–66 pocket and the 45×82/84 closers,
-/// (51, 80) above the main corridor's 51×68–72 top).
-const CORRIDOR_REFUSALS: [(f64, f64); 12] = [
-    (0.0, 0.0),
-    (15.0, 45.0),
-    (20.0, 80.0),
-    (50.0, 65.0),
-    (60.0, 60.0),
-    (70.0, 70.0),
-    (90.0, 0.0),
-    (90.0, 90.0),
-    (35.0, 80.0),
-    (41.0, 70.0),
-    (45.0, 70.0),
-    (51.0, 80.0),
-];
-
-#[test]
-fn corridor_refusals_stay_named() {
-    // Fresh card per pair (the same sentinel-hygiene rule as the closers
-    // walk): every pair must answer with the honest refusal shape — the
-    // named message, zero tiles, the lattice kept.
-    for &(ta, tb) in &CORRIDOR_REFUSALS {
-        let card = ah_param::ah_oct_col_50_70();
-        let res = query_col(&card, ta, tb);
-        assert_honest_refusal(&res, &format!("({ta}, {tb})"));
-    }
-}
+//
+// RETIRED with the narrowing: the 2026-12-14 2°-phase corridor walks
+// (`corridor_closers_all_close_at_card_level` / `corridor_refusals_stay_named`
+// and their 39-closer / 12-refuser tables) — most of those pairs lie
+// OUTSIDE the declared range 48..57 × 68..72 and would silently clamp, so
+// the walks no longer pin what they claim. The historical record stands in
+// the `COL_PARAMS` doc, docs/tilings/ah-oct-col-50-70.md, and the job's
+// checkpoint (.scratch/octslider/corridor-2deg-2026-12-14-retired.txt):
+// 234 pairs over θa odd 25..59 × θb even 60..84 → 39 closers / 195
+// refusals in two lobes (high band θb 80–84 at θa 25–31 + (33, 45)×(82, 84);
+// main corridor θa 45–59 × θb 62–76, densest 47–59 × 68–72). The
+// replacement walk above (`declared_rectangle_walk_matches_measured_map`)
+// covers the FULL declared rectangle at 1° with its measured
+// classification — 44 closers / 6 interior refusers.

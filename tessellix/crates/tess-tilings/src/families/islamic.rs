@@ -696,7 +696,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             families: &["Islamic"],
             method: Some("Hankin θ-field (octagon checkerboard, extended rays)"),
             base_tiling: Some("4.8.8"),
-            contact_angle: Some("θa/θb editable 0..90 (5° grid), defaults 50°/70° by class, δ = 0 (extended rays)"),
+            contact_angle: Some("θa/θb editable 48..57 / 68..72 (1° grid, measured closing corridor, narrowed 2026-12-16), defaults 50°/70° by class, δ = 0 (extended rays)"),
             ..TilingClass::EMPTY
         },
         "ah-oct-k70" => TilingClass {
@@ -717,7 +717,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             families: &["Islamic"],
             method: Some("Hankin θ-field (octagon column pairs, extended rays)"),
             base_tiling: Some("4.8.8"),
-            contact_angle: Some("θe_a/θe_b editable 0..90 (5° grid), defaults 50°/70° (θK = 90° − θe); δ = 0 (extended rays)"),
+            contact_angle: Some("θe_a/θe_b editable 48..57 / 68..72 (1° grid, measured closing corridor, narrowed 2026-12-16), defaults 50°/70° (θK = 90° − θe); δ = 0 (extended rays)"),
             ..TilingClass::EMPTY
         },
         "ah-oct-sp-cb-50-70" => TilingClass {

@@ -34,6 +34,19 @@
 //! | `ah-oct-50-70`              | θe pair `theta_a`/`theta_b` 0..90 step 5 (50°/70°) | converted (id unchanged) |
 //! | `ah-dod-5`                  | θe `theta` 0.5..90 step 0.5 (5°)         | converted (id unchanged) |
 //!
+//! 2026-12-16 user directive (the visual evaluator explored both
+//! octagon-grid cards, then re-checked): the two cards' DECLARED angle
+//! ranges are narrowed to the same measured 1° closing-corridor envelope —
+//! `COL_PARAMS` and `OCT_CB_PARAMS` both 48..57 × 68..72 at 1° (the
+//! tables above record the consolidation-time declarations; the
+//! narrowing lives in the const docs below). The measured rectangle is
+//! 44/50 closers on BOTH cards; its 6 interior refusers ((54..57, 72) and
+//! (56..57, 71)) take the named honest refusal, and corridor pairs beyond
+//! the bounds are unreachable by design. The wave-1 promise that the
+//! removed `ah-oct-col-45-65` stays reachable at θa = 45, θb = 65 through
+//! the merged card is RETIRED with the narrowing (its geometry remains in
+//! git history and at the engine level).
+//!
 //! The wave-2 builders call the same measured engine entries as the
 //! removed registers — `hankin_hex_field_ah6::cells_for_angles` (group
 //! `ah-col-35-60`, whose shared ray-only path reproduces the removed
@@ -152,11 +165,15 @@ pub const OCT_K_PARAMS: [ParamSpec; 3] = [
 ];
 
 /// Parameters of the octagon-columns card: similarity pair, then the two
-/// per-class engine field angles. This is the card whose closure gate
-/// rejects most of the declared square: measured 2026-12-07 the coarse
-/// sweep closes at (50, 70), (45, 65), (55, 70) and (30, 80) and refuses
-/// at (0, 0), (15, 45), (20, 80), (50, 65), (60, 60), (70, 70), (90, 0)
-/// and (90, 90).
+/// per-class engine field angles. NARROWED 2026-12-16 (user directive —
+/// the visual evaluator explored the card): the declared bounds ARE the
+/// measured 1° closing corridor [48°, 57°] × [68°, 72°]; out-of-corridor
+/// requests clamp to the bounds in `angles()`, and interior pairs the
+/// engine's closure gate rejects still answer with the named honest
+/// message. Historical measurement record below. Measured 2026-12-07 the
+/// coarse sweep over the then-declared square closes at (50, 70),
+/// (45, 65), (55, 70) and (30, 80) and refuses at (0, 0), (15, 45),
+/// (20, 80), (50, 65), (60, 60), (70, 70), (90, 0) and (90, 90).
 ///
 /// The closure CORRIDOR is measured (2026-12-14, 2°-phase sweep θa odd
 /// 25..59 × θb even 60..84 — 234 pairs; the raw engine sweep and the
@@ -169,18 +186,22 @@ pub const OCT_K_PARAMS: [ParamSpec; 3] = [
 /// lobes — the whole θa 35–43 band refuses for every θb, (33, 80)
 /// refuses, θa 45 refuses 60 and 68–80 — and the main corridor's upper
 /// edge tightens as θa grows (θb max 76/74/72/70/68 at θa 47/49/51–53/
-/// 55–57/59), so no sub-rectangle of the window closes wholesale. The
-/// declared bounds stay 0..90 (the [`HEX_PARAMS`] precedent): the
-/// corridor is a measurement, not a range constraint — out-of-corridor
-/// pairs refuse with the named honest message. Grid parity: the sweep
-/// walked θa ODD × θb EVEN on the 2° grid; the complementary parity is
-/// unmeasured here — the known even-θa closer (30, 80), the default
-/// (50, 70) and the odd-θb closer (45, 65) sit outside this window.
+/// 55–57/59), so no sub-rectangle of the window closes wholesale. At
+/// measurement time the declared bounds stayed 0..90 (the [`HEX_PARAMS`]
+/// precedent); the 2026-12-16 narrowing makes the declared range the
+/// corridor core, and the 1°-resolution card-layer walk (2026-12-16,
+/// fresh cache per pair) is enumerated in docs/tilings/ah-oct-col-50-70.md.
+/// Grid parity: the sweep walked θa ODD × θb EVEN on the 2° grid; the
+/// complementary parity is unmeasured here — the known even-θa closer
+/// (30, 80), the default (50, 70) and the odd-θb closer (45, 65) sit
+/// outside this window. The wave-1 reachability of (45, 65) through the
+/// card is RETIRED with the narrowing (geometry stays in git history and
+/// at the engine level).
 pub const COL_PARAMS: [ParamSpec; 4] = [
     SIMILARITY_PARAMS[0],
     SIMILARITY_PARAMS[1],
-    ParamSpec::float(THETA_A_ID, "θa (engine field angle, deg)", 0.0, 90.0, 5.0, 50.0),
-    ParamSpec::float(THETA_B_ID, "θb (engine field angle, deg)", 0.0, 90.0, 5.0, 70.0),
+    ParamSpec::float(THETA_A_ID, "θa (engine field angle, deg)", 48.0, 57.0, 1.0, 50.0),
+    ParamSpec::float(THETA_B_ID, "θb (engine field angle, deg)", 68.0, 72.0, 1.0, 70.0),
 ];
 
 /// Parameters of the orthogonal-hexagons card: similarity pair, then the
@@ -325,9 +346,15 @@ pub const DEC_K_PARAMS: [ParamSpec; 3] = [
 
 /// Parameters of the parameterized octagon-checkerboard card
 /// (`ah-oct-50-70`): similarity pair, then the two per-class engine
-/// field angles on the checkerboard parity cell. Declared bounds 0..90 at
-/// the 5° grid (the [`COL_PARAMS`] precedent); the registered pair
-/// (50, 70) is a grid value. Measured 2026-12-15 (sweep battery, the full
+/// field angles on the checkerboard parity cell. NARROWED 2026-12-16
+/// (user directive — the visual evaluator explored the card; the user
+/// re-checked and the checkerboard range matches the columns card): the
+/// declared bounds ARE the measured 1° closing corridor [48°, 57°] ×
+/// [68°, 72°]; the registered default (50, 70) sits INSIDE the range.
+/// Out-of-corridor requests clamp to the bounds in `angles()`; interior
+/// pairs the engine's closure gate rejects still answer with the named
+/// honest message. Historical measurement record below. Measured
+/// 2026-12-15 (sweep battery, the full
 /// 19×19 5° grid, engine-certified complete + partitioned): 18 of 361 pairs
 /// close — the far-corner region {(25,80), (25,85), (25,90), (30,80),
 /// (30,85), (30,90), (35,90)} and its class-swap mirror, plus the registered
@@ -339,8 +366,8 @@ pub const DEC_K_PARAMS: [ParamSpec; 3] = [
 pub const OCT_CB_PARAMS: [ParamSpec; 4] = [
     SIMILARITY_PARAMS[0],
     SIMILARITY_PARAMS[1],
-    ParamSpec::float(THETA_A_ID, "θa (engine field angle, deg)", 0.0, 90.0, 5.0, 50.0),
-    ParamSpec::float(THETA_B_ID, "θb (engine field angle, deg)", 0.0, 90.0, 5.0, 70.0),
+    ParamSpec::float(THETA_A_ID, "θa (engine field angle, deg)", 48.0, 57.0, 1.0, 50.0),
+    ParamSpec::float(THETA_B_ID, "θb (engine field angle, deg)", 68.0, 72.0, 1.0, 70.0),
 ];
 
 /// Parameters of the parameterized interior-gated uniform dodecagon card
@@ -777,15 +804,23 @@ pub fn ah_oct_k70() -> AhParamCard {
 /// The parametric octagon-columns card (`ah-oct-col-50-70`, defaults
 /// θe_a 50° / θe_b 70°): the two-angle column alternation consolidated.
 /// The 4.8.8 octagon grid two-colored by vertical-column parity, per-class
-/// engine field angles editable over [0°, 90°]; measured closing pairs
-/// (50, 70) — the default, byte-identical to the landed `ah-oct-col-50-70`
-/// — and (45, 65) (the removed `ah-oct-col-45-65`, reachable at params).
-/// Wallpaper group pmm, rectangular lattice ⟨(2L,0),(0,L)⟩.
+/// engine field angles NARROWED 2026-12-16 (user directive) to [48°, 57°]
+/// × [68°, 72°] — the user-confirmed envelope of the measured 1° closing
+/// corridor: 44 of the rectangle's 50 pairs close; the 6 measured interior
+/// refusers ((54..57, 72) and (56..57, 71)) answer with the named honest
+/// refusal, and corridor pairs beyond the bounds are unreachable by design.
+/// Measured closing pair (50, 70) — the default,
+/// byte-identical to the landed `ah-oct-col-50-70`. The wave-1 promise
+/// that the removed `ah-oct-col-45-65` stays reachable at θa = 45,
+/// θb = 65 through the merged card is RETIRED with the narrowing (its
+/// geometry remains in git history and at the engine level, but the
+/// card's sliders no longer reach it). Wallpaper group pmm, rectangular
+/// lattice ⟨(2L,0),(0,L)⟩.
 pub fn ah_oct_col_50_70() -> AhParamCard {
     AhParamCard {
         id: "ah-oct-col-50-70",
         name: "Extended-ray Hankin θ-field on the octagon columns (parametric θa/θb, defaults 50°/70°)",
-        description: "Parametric consolidation (2026-12-06 directive) of the two column cards ah-oct-col-50-70/45-65: the 4.8.8 octagon grid two-colored by the vertical-column parity m mod 2 (rectangular period cell ⟨(2L,0),(0,L)⟩, L = 1+√2, det = 2(3+2√2)) with the per-class extended-ray engine field angles EDITABLE over [0°, 90°]: class 0 (even columns) fires at θa and class 1 (odd columns) at θb (Kaplan contacts 90° − θa/90° − θb; gap squares carry no rays of their own). Defaults θa = 50°, θb = 70° reproduce the landed ah-oct-col-50-70 register byte-identically; the removed ah-oct-col-45-65 geometry is reachable at θa = 45°, θb = 65°. Σ orbit areas = |det| exactly at every closing pair; other pairs are judged by the engine's closure gate and refused with an honest message, never a panic. Wallpaper group pmm (the column coloring breaks p4m); rectangular lattice.",
+        description: "Parametric consolidation (2026-12-06 directive) of the two column cards ah-oct-col-50-70/45-65: the 4.8.8 octagon grid two-colored by the vertical-column parity m mod 2 (rectangular period cell ⟨(2L,0),(0,L)⟩, L = 1+√2, det = 2(3+2√2)) with the per-class extended-ray engine field angles EDITABLE over [48°, 57°] × [68°, 72°] in 1° steps (NARROWED 2026-12-16, user directive — the visual evaluator explored the card; the declared range is the user-confirmed envelope of the measured 1° closing corridor: 44/50 pairs close, the 6 measured interior refusers ((54..57, 72), (56..57, 71)) take the named honest refusal, corridor pairs beyond the bounds are unreachable by design; out-of-bounds requests clamp): class 0 (even columns) fires at θa and class 1 (odd columns) at θb (Kaplan contacts 90° − θa/90° − θb; gap squares carry no rays of their own). Defaults θa = 50°, θb = 70° reproduce the landed ah-oct-col-50-70 register byte-identically; the removed ah-oct-col-45-65 register's former reachability at θa = 45°, θb = 65° is RETIRED with the narrowing — its geometry remains in git history and at the engine level (the kit's engine gates still build it), the card's sliders no longer reach it. Σ orbit areas = |det| exactly at every closing pair; interior pairs the engine's closure gate rejects answer with an honest message, never a panic. Wallpaper group pmm (the column coloring breaks p4m); rectangular lattice.",
         lattice: col::LATTICE_COL,
         group: WallpaperGroup::Pmm,
         lattice_kind: LatticeKind::Rectangular,
@@ -1005,13 +1040,19 @@ pub fn ah_dec_k75() -> AhParamCard {
 }
 
 /// The parameterized octagon-checkerboard card (`ah-oct-50-70`, id
-/// unchanged): two per-class engine field angles editable over [0°, 90°]
-/// at 5° on the bipartite parity cell.
+/// unchanged): two per-class engine field angles NARROWED 2026-12-16
+/// (user directive — the user re-checked and the checkerboard range
+/// matches the columns card) to [48°, 57°] × [68°, 72°] on the bipartite
+/// parity cell — the user-confirmed envelope of the measured 1° closing
+/// corridor: 44 of the rectangle's 50 pairs close; the 6 measured interior
+/// refusers ((54..57, 72) and (56..57, 71)) answer with the named honest
+/// refusal, and corridor pairs beyond the bounds are unreachable by design.
+/// The registered default (50, 70) sits INSIDE the range.
 pub fn ah_oct_50_70() -> AhParamCard {
     AhParamCard {
         id: "ah-oct-50-70",
         name: "Extended-ray Hankin θ-field on the octagon checkerboard (parametric θa/θb, defaults 50°/70°)",
-        description: "Parametric conversion (2026-12-15 directive; id unchanged): the 4.8.8 octagon grid two-colored by (m+n) mod 2 on its bipartite axis-edge adjacency, parity period cell ⟨(2L,0),(L,L)⟩ (L = 1+√2, det = 2(3+2√2)), with the per-class engine field angles EDITABLE over [0°, 90°] in 5° steps: class 0 fires at θa and class 1 at θb (Kaplan contacts 90° − θa/90° − θb; the gap squares carry NO rays of their own — crossed only). At a midpoint shared by opposite-class octagons the two inward rays are NOT colinear — no continuous strap — eight directed arms cross with consecutive-gap multiset {2θa (×2), θb−θa (×4), 180°−2θb (×2)}. Defaults θa = 50°, θb = 70° reproduce the landed ah-oct-50-70 register byte-identically (twenty-eight orbit faces per parity cell, Σ orbit areas = |det| = 2(3+2√2) exactly). The closing corridor is MEASURED (2026-12-15 sweep battery, the full 19×19 5° grid, engine-certified complete + partitioned): 18 of 361 pairs close — the far-corner region and its class-swap mirror, plus the registered pair's 5°-neighbourhood (enumerated in docs/tilings/ah-oct-50-70.md); any pair the engine's closure gate rejects answers with the honest message and the lattice kept, never a panic (the engine's own closure panics are caught at the card layer). Wallpaper group p4m (the checkerboard ornament retains the octagon grid's p4m point symmetry; the parity cell is a valid coloring period, not a rectangular relabeling); square lattice.",
+        description: "Parametric conversion (2026-12-15 directive; id unchanged): the 4.8.8 octagon grid two-colored by (m+n) mod 2 on its bipartite axis-edge adjacency, parity period cell ⟨(2L,0),(L,L)⟩ (L = 1+√2, det = 2(3+2√2)), with the per-class engine field angles EDITABLE over [48°, 57°] × [68°, 72°] in 1° steps (NARROWED 2026-12-16, user directive — the visual evaluator explored the card and re-checked the range, which matches the columns card; the declared range is the user-confirmed envelope of the measured 1° closing corridor: 44/50 pairs close, the 6 measured interior refusers ((54..57, 72), (56..57, 71)) take the named honest refusal, corridor pairs beyond the bounds are unreachable by design; and the registered default (50, 70) sits inside it): class 0 fires at θa and class 1 at θb (Kaplan contacts 90° − θa/90° − θb; the gap squares carry NO rays of their own — crossed only). At a midpoint shared by opposite-class octagons the two inward rays are NOT colinear — no continuous strap — eight directed arms cross with consecutive-gap multiset {2θa (×2), θb−θa (×4), 180°−2θb (×2)}. Defaults θa = 50°, θb = 70° reproduce the landed ah-oct-50-70 register byte-identically (twenty-eight orbit faces per parity cell, Σ orbit areas = |det| = 2(3+2√2) exactly). The closing corridor is MEASURED (2026-12-15 sweep battery, the full 19×19 5° grid: 18 of 361 pairs close — the far-corner region {(25,80), (25,85), (25,90), (30,80), (30,85), (30,90), (35,90)} and its class-swap mirror, plus the registered pair's 5°-neighbourhood; those far corners lie OUTSIDE the narrowed sliders, and the 2026-12-16 1°-resolution card-layer measurement inside the declared corridor is enumerated in docs/tilings/ah-oct-50-70.md); interior pairs the engine's closure gate rejects answer with the honest message and the lattice kept, never a panic (the engine's own closure panics are caught at the card layer). Wallpaper group p4m (the checkerboard ornament retains the octagon grid's p4m point symmetry; the parity cell is a valid coloring period, not a rectangular relabeling); square lattice.",
         lattice: oct_cb::LATTICE_CB,
         group: WallpaperGroup::P4m,
         lattice_kind: LatticeKind::Square,

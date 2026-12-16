@@ -3768,9 +3768,16 @@ impl GuiApp {
                  interior gate k=3 (engine θe = 90° − θK)."
             }
             "theta_a" | "theta_b" => {
-                "Per-class engine field angle over the declared 0..90° square; the \
-                 closure gate refuses most pairs honestly. Measured closing pairs \
-                 (θa, θb): (50,70), (45,65), (55,70), (30,80)."
+                "Per-class engine field angle within the card's declared slider \
+                 envelope. The octagon-grid cards declare the user-confirmed \
+                 envelope of their 1°-measured closing corridors (2026-12-16 \
+                 narrowing: both octagon-grid cards, columns and checkerboard, \
+                 48..57 × 68..72 — 44/50 pairs close, the 6 interior refusers \
+                 answer with the named message); the \
+                 girih-decagon checkerboard declares 20..85° at 1° and its \
+                 corridor is a measurement inside the square. Out-of-bounds \
+                 requests clamp to the bounds; interior refusers answer with \
+                 the named honest message."
             }
             "theta_k_hex" => {
                 "θK_hex closes ≤70° and refuses ≥75° (measured 2026-12-07, 5° grid); \

@@ -148,10 +148,13 @@ fn registry_tiles_in(registry: &tess_core::Registry, id: &str) -> Vec<Tile> {
     tiles_of(tiling)
 }
 
-/// The former register `ah-oct-col-45-65` (removed 2026-12-06) is now
-/// reachable on the merged parametric column card: tiles of
-/// `ah-oct-col-50-70` at θa = 45°, θb = 65° — identical geometry. PERF
-/// helper: the route runs over ONE shared registry build.
+/// The column card `ah-oct-col-50-70` rendered at an IN-CORRIDOR pair
+/// (2026-12-16 re-pairing: the former (45°, 65°) probe — the removed
+/// `ah-oct-col-45-65` register's pair — is RETIRED at card level with the
+/// slider narrowing to the user-confirmed corridor envelope 48..57 ×
+/// 68..72; the old register's geometry stays pinned at engine level by
+/// the col kit's gates). PERF helper: the route runs over ONE shared
+/// registry build.
 fn col_tiles_at_in(registry: &tess_core::Registry, theta_a: f64, theta_b: f64) -> Vec<Tile> {
     let tiling = registry
         .get("ah-oct-col-50-70")
@@ -638,7 +641,10 @@ fn spaced_distinctness_matrix() {
         Job::Card("ah-oct-sp-cb-50-70"),
         Job::Card("ah-oct-sp-tri-50-70-50p0001"),
         Job::Card("ah-oct-50-70"),
-        Job::Col(45.0, 65.0),
+        // 2026-12-16 re-pairing: (57, 68) — a confirmed corridor closer
+        // inside the declared range (the former (45, 65) probe retired
+        // with the slider narrowing; see col_tiles_at_in's doc).
+        Job::Col(57.0, 68.0),
     ];
     let registry = registry();
     let rasters: Vec<Vec<u32>> = par_map(&jobs, |job| match job {
@@ -655,18 +661,22 @@ fn spaced_distinctness_matrix() {
     let f_tri = diff_fraction(&sptri, &landed);
     let f_col = diff_fraction(&spcb, &col);
     eprintln!(
-        "spcb vs sptri {f_pair:.4}  spcb vs landed {f_cb:.4}  sptri vs landed {f_tri:.4}  spcb vs col@45/65 {f_col:.4}"
+        "spcb vs sptri {f_pair:.4}  spcb vs landed {f_cb:.4}  sptri vs landed {f_tri:.4}  spcb vs col@57/68 {f_col:.4}"
     );
-    // Measured (run-3): 0.8551 / 0.9308 / 0.9254 / 0.9-ish — the spaced
-    // cards are genuine new ornaments, not re-basings. Floor 0.2. The
-    // col comparison renders the merged parametric column card at
-    // (θa, θb) = (45°, 65°) — the removed `ah-oct-col-45-65` register's
-    // exact geometry, so the measured floor carries over unchanged.
+    // Measured (run-3, for the former (45, 65) col probe): 0.8551 /
+    // 0.9308 / 0.9254 / 0.9-ish — the spaced cards are genuine new
+    // ornaments, not re-basings. Floor 0.2. The 2026-12-16 re-pairing
+    // renders the column card at (θa, θb) = (57°, 68°) — a confirmed
+    // corridor closer INSIDE the declared range — so the floor carries
+    // over unchanged (re-measured live by this test).
     for (name, f) in [
         ("sp-cb vs sp-tri", f_pair),
         ("sp-cb vs landed cb(50,70)", f_cb),
         ("sp-tri vs landed cb(50,70)", f_tri),
-        ("sp-cb vs column card @45/65 (old ah-oct-col-45-65)", f_col),
+        (
+            "sp-cb vs column card @57/68 (in-corridor pair; the (45,65) probe retired 2026-12-16)",
+            f_col,
+        ),
     ] {
         assert!(f > 0.2, "{name} only {f:.4} (floor 0.2)");
     }

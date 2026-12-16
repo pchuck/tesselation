@@ -4942,8 +4942,14 @@
         let cases = [
             ("ah-oct-25", "theta", 25.0, 85.0, 5.0),
             ("ah-oct-k70", "theta_k", 70.0, 80.0, 10.0),
-            ("ah-oct-col-50-70", "theta_a", 0.0, 90.0, 5.0),
-            ("ah-oct-col-50-70", "theta_b", 0.0, 90.0, 5.0),
+            // 2026-12-16 narrowing: both octagon-grid cards' declared
+            // envelopes ARE their 1°-measured closing corridors (user
+            // directive; the user re-checked the checkerboard range,
+            // which matches the columns card).
+            ("ah-oct-col-50-70", "theta_a", 48.0, 57.0, 1.0),
+            ("ah-oct-col-50-70", "theta_b", 68.0, 72.0, 1.0),
+            ("ah-oct-50-70", "theta_a", 48.0, 57.0, 1.0),
+            ("ah-oct-50-70", "theta_b", 68.0, 72.0, 1.0),
             ("ah-hsq-60-60", "theta_k_hex", 0.0, 70.0, 5.0),
             ("ah-hsq-60-60", "theta_k_sq", 0.0, 90.0, 5.0),
             ("ah-check-45-60", "theta_k_island", 0.0, 90.0, 5.0),

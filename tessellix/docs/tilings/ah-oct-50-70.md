@@ -5,7 +5,8 @@
 > **Wave-2 consolidation (2026-12-15).** This card was CONVERTED to a
 > parametric carrier (id unchanged; engine entry `hankin_oct_field_cb::cells`):
 > parameters `theta_a`/`theta_b` (the two per-class engine field angles,
-> declared 0°–90° at 5° steps, defaults 50°/70°). No register was absorbed;
+> declared 0°–90° at 5° steps at conversion time, defaults 50°/70°). No
+> register was absorbed;
 > the default pair renders byte-identically to the pre-conversion card
 > (pinned by the `ah_param` identity test). The closing corridor is MEASURED
 > (2026-12-15 sweep battery, the full 19×19 5° grid, engine-certified
@@ -17,10 +18,47 @@
 > construction's class-swap translation symmetry requires (a consistency
 > check on the measurement). Every other pair answers with the card's honest
 > refusal — zero tiles, lattice kept, never a panic (the engine's own
-> closure gates are caught at the card layer). The declared bounds stay wide
-> per the COL_PARAMS precedent: the corridor is a measurement, not a clamp.
+> closure gates are caught at the card layer). The declared bounds stayed
+> wide at conversion time per the COL_PARAMS precedent: the corridor was a
+> measurement, not a clamp — superseded by the narrowing below.
+
+> **Slider narrowing (2026-12-16, user directive).** The visual evaluator
+> explored both octagon-grid cards and re-checked the range: the declared
+> angle ranges are narrowed to **48..57 × 68..72 at 1° steps** — the
+> user-confirmed envelope of the measured 1° closing corridor (44 of the
+> rectangle's 50 pairs close; the 6 measured interior refusers take the
+> named honest refusal — enumerated under Parameters) — the SAME range as
+> the columns card `ah-oct-col-50-70`. The registered default (50, 70)
+> sits inside the range; the default export is byte-identical.
+> Out-of-bounds requests clamp to the bounds; interior pairs the engine's
+> closure gate rejects still answer with the named honest message (the
+> honest-refusal contract covers interior refusers). The 2026-12-15
+> far-corner clusters lie OUTSIDE the narrowed sliders (they remain
+> engine-level facts, recorded above); the 1°-resolution card-layer map
+> of the declared rectangle is enumerated under Parameters.
 
 The orthogonal octagon grid (the truncated-square tiling 4.8.8) **two-colored by `(m + n) mod 2`** — a genuine two-coloring of its edge-adjacency graph, which is the square lattice itself and therefore bipartite. Class-0 octagons fire Hankin rays at engine field angle θ = 50°, class-1 octagons at θ = 70° (δ = 0); the rays are extended across the substrate exactly as in the uniform `ah-oct-*` series (each ray runs until it meets a ray from an adjacent octagon). Because the two classes meet at every axis edge, the two fields interlace and no continuous strap passes through a shared midpoint: eight directed arms cross there. The emitted cells are the faces of the global arrangement merged one per orbit of the parity lattice.
+
+## Parameters
+
+- `theta_a` — engine field angle of the class-0 octagons, range **48..57**, step 1, **default 50** (Kaplan θK = 90° − θa).
+- `theta_b` — engine field angle of the class-1 octagons, range **68..72**, step 1, **default 70**.
+- `scale` / `rotation` — the standard similarity pair.
+
+The declared bounds 48..57 × 68..72 are the user-confirmed envelope of the measured 1° closing corridor (2026-12-16 narrowing; the same range as the columns card). The measured rectangle is **44 closers / 6 interior refusers** — the six refusers are (54°, 72°), (55°, 72°), (56°, 72°), (57°, 72°), (56°, 71°), (57°, 71°), and they still answer with the named honest message, zero tiles, and the lattice (the honest-refusal contract covers interior refusers; the bounds land as the user ruled). The corridor also extends BEYOND the declared bounds: the wide-window card-layer sweep (bounding window θa 46..60 × θb 65..75, pre-narrowing card) closed θa 46–47 for every θb 68–75, θa 58–60 at θb 68–69, and θa 48–51 at θb 73–75 — those pairs are unreachable by design. Values are read clamped to the declared bounds (non-finite values fall back to the defaults 50°/70°).
+
+The 1°-resolution card-layer map of the declared rectangle (fresh card per pair, 2026-12-16 battery; rows = θb descending, columns = θa ascending 48..57; `C` = closes with tiles, `r` = the named honest refusal):
+
+```
+θa     48 49 50 51 52 53 54 55 56 57
+θb 72 | C  C  C  C  C  C  r  r  r  r |
+θb 71 | C  C  C  C  C  C  C  C  r  r |
+θb 70 | C  C  C  C  C  C  C  C  C  C |
+θb 69 | C  C  C  C  C  C  C  C  C  C |
+θb 68 | C  C  C  C  C  C  C  C  C  C |
+```
+
+The columns sibling `ah-oct-col-50-70` measured the IDENTICAL rectangle map (44/6, same six refusers).
 
 ## Specification
 
