@@ -8,7 +8,7 @@ Adding a tiling here touches only this family: `families/pentagons.rs`
 `lattice_tilings` entries) plus the new module and its doc row below.
 Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 
-## Implemented (14 tilings)
+## Implemented (15 tilings)
 
 The convex pentagonal tiling census as `LatticeTiling` data tables;
 ids are the type numbers. Types 4 and 5 are realized by the Laves-tab
@@ -33,11 +33,12 @@ shipped hirschhorn member's type-8 label (it is type 1).
 | `pentagon-2` | Reinhardt pentagon, type 2 (family 2, 1918) | pgg | 1-isohedral, 4 tiles (two chiral pairs) per rectangular cell, exact Q(√3) at the pinned a = 1 member (A = B = D = 90°, C = 120°, E = 150°, sides a = 1, b = d = 1 + √3/2, c = e = 1/2; the family conditions c = e, d = b, B + D = 180°); edge-to-edge; two perpendicular glide families squaring to w1 and −w2, no mirrors; M112 seed audit: seeds track chirality — the direct pair carries 0, the mirror pair 1 (the same coloring that drops the group to p2) (M65) |
 | `pentagon-7` | Kershner pentagon, type 7 (1968) | pgg | 2-isohedral (seeds 0/1 — four direct, four mirror), 8 tiles per rectangular cell, edge-to-edge (every side matched by exactly one full partner side); family b = c = d = e, B + 2E = 2C + D = 360° at the published E = 106° member (A ≈ 58.86°, B = 148°, C ≈ 132.86°, D ≈ 94.27°, a ≈ 1.0357942, b = c = d = e = 1/2 — prototile computed at runtime, the family's published members are not surd angles); two perpendicular glide families squaring to w1 and −w2, no mirrors (M72) |
 
-### Non-edge-to-edge member (no build arc)
+### Non-edge-to-edge members (no build arc)
 
 | id | motif | notes |
 |---|---|---|
 | `hirschhorn` | Hirschhorn–Hunt pentagon (140°/60°/160°/80°/100°) | not locally forced; C6-symmetric constrained-growth realization |
+| `sugimoto-decagonal` | Sugimoto decagonal pentagon (156°/36°/168°/84°/96°, sides 1, 1, 1, e, 1 with e = 2 sin 18° = (√5−1)/2) | n=10 member of the C11-T1A family (Sugimoto 2020, arXiv:2005.08470 Eq. 2; published realization Fig. 12); two edge lengths, outside the Hirschhorn–Hunt equilateral census; not locally forced; C10-symmetric constrained-growth realization; nonperiodic by crystallographic restriction (10 ∉ {1, 2, 3, 4, 6}) |
 
 ## Build arcs
 
@@ -949,6 +950,7 @@ Each member's full specification — algorithm, exact geometry, verification, so
 - [`pentagon-2`](../tilings/pentagon-2.md) — Pentagon type 2 (Reinhardt)
 - [`pentagon-7`](../tilings/pentagon-7.md) — Pentagon type 7 (Kershner)
 - [`hirschhorn`](../tilings/hirschhorn.md) — Hirschhorn pentagon
+- [`sugimoto-decagonal`](../tilings/sugimoto-decagonal.md) — Sugimoto decagonal pentagon
 
 ---
 

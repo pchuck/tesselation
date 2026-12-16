@@ -1126,15 +1126,15 @@
     /// (120x90): probe → shrink-retry window → raster → texture
     /// handle. Generation must not panic, and exactly one texture
     /// handle must be cached per registry id. The count assert is
-    /// pinned to 306, so a registry change fails loudly right here.
+    /// pinned to 307, so a registry change fails loudly right here.
     #[test]
     fn card_generation_sweep_covers_full_registry() {
         let registry = tess_tilings::registry();
         let ids: Vec<&'static str> = registry.iter().map(|t| t.id()).collect();
         assert_eq!(
             ids.len(),
-            306,
-            "sweep must enumerate the full registry — {} ids, expected 306",
+            307,
+            "sweep must enumerate the full registry — {} ids, expected 307",
             ids.len()
         );
 

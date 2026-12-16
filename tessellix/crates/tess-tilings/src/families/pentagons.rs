@@ -1,5 +1,5 @@
 //! Pentagons family: the convex pentagonal tiling census: types 1-3 and 6-15 as data tables,
-//! plus the Hirschhorn non-edge-to-edge pentagon
+//! plus the Hirschhorn non-edge-to-edge pentagon and the Sugimoto decagonal pentagon
 //!
 //! Owned here: module declarations, `register` (the family's registry
 //! slice, in within-tab order), `classification` arms, the family's
@@ -26,20 +26,23 @@ pub mod pentagon13;
 pub mod pentagon14;
 pub mod pentagon15;
 pub mod hirschhorn;
+pub mod sugimoto_decagonal;
 
 /// The family's constructor-result type — the [`TILINGS`] table stores
 /// constructor fn pointers, and this family mixes two constructor
 /// shapes: the 13 pentagon types are [`LatticeTiling`] data tables,
-/// while Hirschhorn implements `Tiling` directly (aperiodic — no
+/// while the two nonperiodic members implement `Tiling` directly (no
 /// lattice table). The enum lets one table carry both without changing
-/// either constructor's semantics.
+/// either constructor's semantics (one variant per concrete direct
+/// type, the aperiodic-family pattern).
 pub(crate) enum Built {
     /// A periodic lattice data table (the 13 pentagon types).
     Lattice(LatticeTiling),
-    /// A direct `Tiling` implementor with no lattice table — currently
-    /// only Hirschhorn (aperiodic), the family's one [`LATTICE_EXCLUDED`]
-    /// member.
-    Direct(hirschhorn::HirschhornTiling),
+    /// A direct `Tiling` implementor with no lattice table — the
+    /// family's nonperiodic members (Hirschhorn and the Sugimoto
+    /// decagonal pentagon), the [`LATTICE_EXCLUDED`] entries.
+    Hirschhorn(hirschhorn::HirschhornTiling),
+    SugimotoDecagonal(sugimoto_decagonal::SugimotoDecagonalTiling),
 }
 
 /// The table constructors — one per entry, each wrapping its module's
@@ -86,7 +89,10 @@ fn built_pentagon_15() -> Built {
     Built::Lattice(pentagon15::spec())
 }
 fn built_hirschhorn() -> Built {
-    Built::Direct(hirschhorn::HirschhornTiling::new())
+    Built::Hirschhorn(hirschhorn::HirschhornTiling::new())
+}
+fn built_sugimoto_decagonal() -> Built {
+    Built::SugimotoDecagonal(sugimoto_decagonal::SugimotoDecagonalTiling::new())
 }
 
 /// The family's tilings — the single source of truth for the family.
@@ -96,7 +102,7 @@ fn built_hirschhorn() -> Built {
 /// - `register` calls every constructor in this order, so registration
 ///   order is the table's order (the within-tab order the UIs render).
 ///   The historical quirk is preserved: the order is 2, 3, 1, 7, 8, 6,
-///   9, 10, …, 15, hirschhorn — not numeric.
+///   9, 10, …, 15, hirschhorn, sugimoto-decagonal — not numeric.
 /// - the census derives its expected id set from column 0.
 /// - `lattice_tilings()` reproduces the global lattice-culling entries
 ///   from columns 1 and 2 minus [`LATTICE_EXCLUDED`]: the label is the
@@ -110,10 +116,10 @@ fn built_hirschhorn() -> Built {
 /// The previous shape listed the same ids three times (`register`,
 /// `lattice_tilings()`, census `IDS`) plus a hard-coded count; only the
 /// count remains hand-edited now (review X1). This family additionally
-/// carries one non-lattice member: Hirschhorn implements `Tiling`
-/// directly (aperiodic), so the constructor column returns [`Built`]
-/// and [`LATTICE_EXCLUDED`] names the ids outside the lattice
-/// cross-check.
+/// carries two non-lattice members: Hirschhorn and the Sugimoto
+/// decagonal pentagon implement `Tiling` directly (nonperiodic), so
+/// the constructor column returns [`Built`] and [`LATTICE_EXCLUDED`]
+/// names the ids outside the lattice cross-check.
 pub(crate) const TILINGS: &[(&str, &str, fn() -> Built)] = &[
     ("pentagon-2", "pentagon-2", built_pentagon_2),
     ("pentagon-3", "pentagon-3", built_pentagon_3),
@@ -129,17 +135,19 @@ pub(crate) const TILINGS: &[(&str, &str, fn() -> Built)] = &[
     ("pentagon-14", "pentagon-14", built_pentagon_14),
     ("pentagon-15", "pentagon-15", built_pentagon_15),
     ("hirschhorn", "hirschhorn", built_hirschhorn),
+    ("sugimoto-decagonal", "sugimoto-decagonal", built_sugimoto_decagonal),
 ];
 
-/// Ids outside the family's lattice-culling cross-check: Hirschhorn is
-/// aperiodic (no lattice table), so it is outside the lattice-area
-/// cross-check by design. Must be a strict subset of the [`TILINGS`]
+/// Ids outside the family's lattice-culling cross-check: Hirschhorn and
+/// the Sugimoto decagonal pentagon are nonperiodic (no lattice table),
+/// so they are outside the lattice-area cross-check by design. Must be
+/// a strict subset of the [`TILINGS`]
 /// ids (pinned by the census test). Only the test-side consumers (the
 /// lattice-culling entries and the census pin) read it — the
 /// `allow(dead_code)` keeps the 0-warning bar outside `cfg(test)` (the
 /// tess-gui UI-1 precedent).
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const LATTICE_EXCLUDED: &[&str] = &["hirschhorn"];
+pub(crate) const LATTICE_EXCLUDED: &[&str] = &["hirschhorn", "sugimoto-decagonal"];
 
 /// The family's registry slice, in within-tab order (a by-value loop
 /// over [`TILINGS`] — one source of truth).
@@ -147,7 +155,8 @@ pub fn register(mut r: Registry) -> Registry {
     for (_, _, make) in TILINGS {
         match make() {
             Built::Lattice(t) => r = r.register(t),
-            Built::Direct(t) => r = r.register(t),
+            Built::Hirschhorn(t) => r = r.register(t),
+            Built::SugimotoDecagonal(t) => r = r.register(t),
         }
     }
     r
@@ -180,6 +189,13 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             translational: Some("non-periodic"),
             ..TilingClass::EMPTY
         },
+        "sugimoto-decagonal" => TilingClass {
+            families: &["Pentagon", "Nonperiodic"],
+            source: Some("Sugimoto"),
+            year: Some("2020"),
+            translational: Some("non-periodic"),
+            ..TilingClass::EMPTY
+        },
         _ => return None,
     })
 }
@@ -194,7 +210,7 @@ pub(crate) fn lattice_tilings() -> Vec<(&'static str, LatticeTiling)> {
         .filter(|(id, _, _)| !LATTICE_EXCLUDED.contains(id))
         .map(|(id, label, make)| match make() {
             Built::Lattice(t) => (*label, t),
-            Built::Direct(_) => unreachable!(
+            Built::Hirschhorn(_) | Built::SugimotoDecagonal(_) => unreachable!(
                 "id {id} carries no lattice table but is absent from LATTICE_EXCLUDED"
             ),
         })
@@ -217,7 +233,7 @@ mod census {
         let r = register(Registry::new());
         assert_eq!(
             r.len(),
-            14,
+            15,
             "pentagons family census — update when adding a tiling to this family"
         );
         let ids: Vec<&str> = TILINGS.iter().map(|(id, _, _)| *id).collect();
@@ -307,6 +323,60 @@ mod hirschhorn_tests {
         check_deterministic(
             &t,
             "hirschhorn",
+            &p,
+            BBox::new(v2(-5.0, -5.0), v2(5.0, 5.0)),
+        );
+    }
+}
+
+#[cfg(test)]
+mod sugimoto_decagonal_tests {
+    use crate::tests::{check_coverage, check_deterministic, check_rotated};
+    use crate::sugimoto_decagonal;
+    use tess_core::geometry::{BBox, Vec2};
+    use tess_core::params::{ParamSet, ParamValue};
+    use tess_core::tiling::Tiling;
+
+    fn v2(x: f64, y: f64) -> Vec2 {
+        Vec2::new(x, y)
+    }
+
+    #[test]
+    fn sugimoto_decagonal_covers_region() {
+        let t = sugimoto_decagonal::SugimotoDecagonalTiling::new();
+        let mut p = ParamSet::default_for(t.params());
+        p.set(crate::lattice::SCALE_ID, ParamValue::Float(1.0));
+        check_coverage(
+            &t,
+            "sugimoto-decagonal",
+            &p,
+            BBox::new(v2(-8.0, -6.0), v2(8.0, 6.0)),
+        );
+    }
+
+    #[test]
+    fn sugimoto_decagonal_rotated_scaled() {
+        check_rotated(
+            &sugimoto_decagonal::SugimotoDecagonalTiling::new(),
+            "sugimoto-decagonal(rot25,scale0.6)",
+            BBox::new(v2(-7.0, -7.0), v2(7.0, 7.0)),
+            0.6,
+            25.0,
+        );
+    }
+
+    #[test]
+    fn sugimoto_decagonal_deterministic() {
+        // scale 0.5 keeps the grown patch small enough for a fast check.
+        let t = sugimoto_decagonal::SugimotoDecagonalTiling::new();
+        let mut p = ParamSet::default_for(t.params());
+        p.set(
+            crate::lattice::SCALE_ID,
+            tess_core::params::ParamValue::Float(0.5),
+        );
+        check_deterministic(
+            &t,
+            "sugimoto-decagonal",
             &p,
             BBox::new(v2(-5.0, -5.0), v2(5.0, 5.0)),
         );
