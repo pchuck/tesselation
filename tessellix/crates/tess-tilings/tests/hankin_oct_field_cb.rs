@@ -514,7 +514,7 @@ fn cards_registered_with_exact_names() {
             "ah-oct-25",
             "Extended-ray Hankin θ-field on the orthogonal octagon grid (parametric θ, default 25°)",
         ),
-        ("ah-oct-50-70", "Extended-ray Hankin θ-field on the octagon checkerboard (50/70)"),
+        ("ah-oct-50-70", "Extended-ray Hankin θ-field on the octagon checkerboard (parametric θa/θb, defaults 50°/70°)"),
     ] {
         let t = registry.get(id).unwrap_or_else(|| panic!("{id} not registered"));
         assert_eq!(t.name(), name, "{id}: registry name drifted");
