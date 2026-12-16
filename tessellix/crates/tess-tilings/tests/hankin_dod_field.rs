@@ -1,7 +1,15 @@
-//! AH-DOD kit test — the honesty gate for the five registered
-//! `ah-dod-*` cards (the first extended-ray Hankin θ-fields on the two
-//! uniform regular-dodecagon substrates, module `hankin_dod_field`,
-//! engine entry [`hankin::build_cells_ray_lines`]):
+//! AH-DOD kit test — the honesty gate for the five dodecagon θe
+//! registers (the first extended-ray Hankin θ-fields on the two uniform
+//! regular-dodecagon substrates, module `hankin_dod_field`, engine entry
+//! [`hankin::build_cells_ray_lines`]). Since the 2026-12-15 wave-2
+//! consolidation the registers are delivered by TWO parametric carriers
+//! (`ah-dod-16/72` absorbed into `ah-dod-45`, `ah-dod-b-16` absorbed
+//! into `ah-dod-b-45`; θ editable per carrier) — the engine gates below
+//! are unchanged (they call the engine constructors directly), and the
+//! registry-keyed gates reproduce each absorbed register through its
+//! carrier at its θe (the M306 routed-comparator precedent; the
+//! carriers' bit-identity at every absorbed register is pinned by the
+//! `ah_param` identity tests):
 //!
 //! * `ah-dod-16`, `ah-dod-45`, `ah-dod-72` — substrate (A), truncated
 //!   hexagonal 3.12.12, lattice ⟨(3/2+√3, 1+√3/2), (0, 2+√3)⟩;
@@ -78,7 +86,8 @@ use tess_tilings::families::islamic::hankin_dod_field::{
 use tess_tilings::lattice::{Cell, ROTATION_ID, SCALE_ID};
 
 // ---------------------------------------------------------------------------
-// The five cards.
+// The five θe registers (since wave-2 all delivered through the two
+// carriers; the engine constructors stay per-register).
 // ---------------------------------------------------------------------------
 
 const CARDS: [(&str, f64, char); 5] = [
@@ -89,28 +98,18 @@ const CARDS: [(&str, f64, char); 5] = [
     ("ah-dod-b-45", THETA_45, 'B'),
 ];
 
-const NAMES: [(&str, &str); 5] = [
-    (
-        "ah-dod-16",
-        "Extended-ray Hankin θ-field on the truncated-hexagonal dodecagon grid (16)",
-    ),
-    (
-        "ah-dod-45",
-        "Extended-ray Hankin θ-field on the truncated-hexagonal dodecagon grid (45)",
-    ),
-    (
-        "ah-dod-72",
-        "Extended-ray Hankin θ-field on the truncated-hexagonal dodecagon grid (72)",
-    ),
-    (
-        "ah-dod-b-16",
-        "Extended-ray Hankin θ-field on the great-rhombitrihexagonal dodecagon grid (16)",
-    ),
-    (
-        "ah-dod-b-45",
-        "Extended-ray Hankin θ-field on the great-rhombitrihexagonal dodecagon grid (45)",
-    ),
-];
+/// Wave-2 (2026-12-15): maps a former register to the (carrier id, θ at
+/// the register) that reproduces it through the parametric carrier.
+fn carrier_route(id: &str) -> (&'static str, f64) {
+    match id {
+        "ah-dod-16" => ("ah-dod-45", THETA_16),
+        "ah-dod-45" => ("ah-dod-45", THETA_45),
+        "ah-dod-72" => ("ah-dod-45", THETA_72),
+        "ah-dod-b-16" => ("ah-dod-b-45", THETA_16),
+        "ah-dod-b-45" => ("ah-dod-b-45", THETA_45),
+        other => panic!("not an AH-DOD register: {other}"),
+    }
+}
 
 fn cells_of(substrate: char, theta: f64) -> (Vec<Cell>, tess_tilings::hankin::HankinReport) {
     match substrate {
@@ -173,10 +172,14 @@ fn tiles_of(t: &dyn Tiling) -> Vec<Tile> {
     res.tiles
 }
 
+/// Tiles of the registry card carrying register `id`. Since wave-2 the
+/// registers are delivered through the two carriers; each register is
+/// reproduced through its carrier at its θe (the M306 routed-comparator
+/// precedent — `routed_tiles_in` below).
 fn registry_tiles(id: &str) -> Vec<Tile> {
     let registry = tess_tilings::registry();
-    let tiling = registry.get(id).expect("card registered");
-    tiles_of(tiling)
+    let (carrier, theta) = carrier_route(id);
+    routed_tiles_in(&registry, carrier, THETA_ID, theta)
 }
 
 /// The pane's render through the EXACT CLI plain-export route.
@@ -618,8 +621,10 @@ fn all_five_cards_refuse_delta60_fill() {
     par_map(&CARDS, |&(id, _, _)| {
         let tiles = {
             let registry = tess_tilings::registry();
-            let tiling = registry.get(id).unwrap();
-            let params = ParamSet::default_for(tiling.params());
+            let (carrier, theta) = carrier_route(id);
+            let tiling = registry.get(carrier).unwrap();
+            let mut params = ParamSet::default_for(tiling.params());
+            params.set(THETA_ID, ParamValue::Float(theta));
             tiling
                 .generate(&params, &Query { region })
                 .tiles
@@ -692,13 +697,32 @@ fn determinism_byte_and_fnv_pins() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn cards_registered_with_exact_names() {
+fn carriers_registered_and_absorbed_ids_gone() {
+    // Wave-2 (2026-12-15): the five AH-DOD registers are delivered by
+    // the TWO parametric carriers; the absorbed ids must be absent from
+    // the registry.
     let registry = tess_tilings::registry();
-    for (id, name) in NAMES {
-        let t = registry
-            .get(id)
-            .unwrap_or_else(|| panic!("{id} not registered"));
-        assert_eq!(t.name(), name, "{id}: registry name drifted");
+    let a = registry
+        .get("ah-dod-45")
+        .unwrap_or_else(|| panic!("ah-dod-45 not registered"));
+    assert_eq!(
+        a.name(),
+        "Extended-ray Hankin θ-field on the truncated-hexagonal dodecagon grid (parametric θ, default 45°)",
+        "carrier (A) name drifted"
+    );
+    let b = registry
+        .get("ah-dod-b-45")
+        .unwrap_or_else(|| panic!("ah-dod-b-45 not registered"));
+    assert_eq!(
+        b.name(),
+        "Extended-ray Hankin θ-field on the great-rhombitrihexagonal dodecagon grid (parametric θ, default 45°)",
+        "carrier (B) name drifted"
+    );
+    for id in ["ah-dod-16", "ah-dod-72", "ah-dod-b-16"] {
+        assert!(
+            registry.get(id).is_none(),
+            "{id} must be absorbed into the wave-2 carriers"
+        );
     }
 }
 
@@ -810,10 +834,7 @@ fn distinctness_matrix() {
     }
     let mut jobs: Vec<Job> = Vec::new();
     for id in [
-        "ah-dod-16",
         "ah-dod-45",
-        "ah-dod-72",
-        "ah-dod-b-16",
         "ah-dod-b-45",
         // The landed ah-oct extended-ray set (the registers that
         // SURVIVED the M306 consolidation; the five removed uniform
@@ -829,6 +850,15 @@ fn distinctness_matrix() {
         "hankin-4-6-12",
     ] {
         jobs.push(Job::Landed(id));
+    }
+    // The three wave-2-absorbed registers (2026-12-15), restored through
+    // their carriers: at the former register's theta the carrier
+    // reproduces that register's rendering byte-identically (pinned by
+    // the ah_param identity tests), so the full mutual matrix below is
+    // reproduced here and every recorded value must match exactly.
+    for id in ["ah-dod-16", "ah-dod-72", "ah-dod-b-16"] {
+        let (carrier, theta) = carrier_route(id);
+        jobs.push(Job::Routed(id, carrier, THETA_ID, theta));
     }
     // The five M306-removed uniform comparators, restored through the
     // retained merged carrier: at the former register's theta the carrier

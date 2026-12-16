@@ -1,4 +1,9 @@
-//! AH-5 — "Extreme columns": `ah-col-20-80` (Hankin theta-field).
+//! AH-5 — "Extreme columns": the `ah-col-20-80` register (Hankin
+//! theta-field). Since the 2026-12-15 wave-2 consolidation the register
+//! is delivered through the `ah-col-35-60` carrier at θK = (20°, 80°);
+//! every registry-keyed gate below routes through the carrier (the
+//! banked pins reproduce byte-identically — the carrier's bit-identity
+//! at the absorbed register is pinned by the `ah_param` identity tests).
 //!
 //! The presentation is RAY-ONLY (substrate suppression, user directive
 //! 2026-12-02): the card emits the merged faces of the global ray
@@ -45,14 +50,21 @@ use tess_core::tiling::{Query, Tiling};
 use tess_core::view::ColorMode;
 use tess_core::TilingCategory;
 use tess_core::svg::render_svg_with_options;
+use tess_tilings::families::islamic::ah_param::{THETA_K_A_ID, THETA_K_B_ID};
 use tess_tilings::families::islamic::hankin_hex_field_ah5 as card;
 use tess_tilings::lattice::{
     similarity_map, LatticeTiling, SeedPattern, SIMILARITY_PARAMS, ROTATION_ID, SCALE_ID,
 };
 use tess_tilings::hankin::{build_cells, HankinReport};
 
-/// The registered card id (the pane's target).
-const ID: &str = "ah-col-20-80";
+/// The absorbed register's label (the pane's former target: "ah-col-20-80").
+/// Since the 2026-12-15 wave-2 consolidation this register is delivered
+/// through the `ah-col-35-60` carrier at θK = (20°, 80°) — the carrier's
+/// bit-identity at the absorbed register is pinned by the `ah_param`
+/// identity tests, so every banked render pin below reproduces exactly.
+const CARRIER: &str = "ah-col-35-60";
+const ABSORBED_THETA_K_A: f64 = 20.0;
+const ABSORBED_THETA_K_B: f64 = 80.0;
 
 /// The banked 480×480 CLI export pins (two CLI runs agree byte-for-byte;
 /// re-banked 2026-12-03 for the ray-only presentation — substrate
@@ -89,10 +101,12 @@ fn params_default() -> ParamSet {
     PARAMS
         .get_or_init(|| {
             let registry = tess_tilings::registry();
-            let tiling = registry.get(ID).expect("ah-col-20-80 registered");
+            let tiling = registry.get(CARRIER).expect("ah-col-35-60 carrier registered");
             let mut params = ParamSet::default_for(tiling.params());
             params.set(SCALE_ID, ParamValue::Float(1.0));
             params.set(ROTATION_ID, ParamValue::Angle(0.0));
+            params.set(THETA_K_A_ID, ParamValue::Float(ABSORBED_THETA_K_A));
+            params.set(THETA_K_B_ID, ParamValue::Float(ABSORBED_THETA_K_B));
             params
         })
         .clone()
@@ -252,7 +266,7 @@ fn c_sliver_census() {
 /// shipped default render).
 fn cli_render() -> String {
     let registry = tess_tilings::registry();
-    let tiling = registry.get(ID).expect("ah-col-20-80 registered");
+    let tiling = registry.get(CARRIER).expect("ah-col-35-60 carrier registered");
     let params = params_default();
     let region = region_480();
     let result = tiling.generate(&params, &Query { region });

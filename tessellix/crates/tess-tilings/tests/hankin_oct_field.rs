@@ -127,7 +127,7 @@
 
 
 use tess_core::geometry::{BBox, Vec2};
-use tess_core::params::{ParamKind, ParamSet, ParamValue};
+use tess_core::params::{ParamId, ParamKind, ParamSet, ParamValue};
 use tess_core::previews::fnv1a64;
 use tess_core::strapwork::{Decoration, plan_decoration, walls};
 use tess_core::tiling::{Query, Tile};
@@ -137,7 +137,9 @@ use tess_tilings::families::islamic::hankin_oct_field::{
     L, THETA_25, THETA_30, THETA_35, THETA_40, THETA_45, THETA_50, THETA_55, THETA_60, THETA_65,
     THETA_75, THETA_85, cells_for_angle, uniform_baseline,
 };
-use tess_tilings::families::islamic::ah_param::{self, REFUSAL_MESSAGE, THETA_ID};
+use tess_tilings::families::islamic::ah_param::{
+    self, REFUSAL_MESSAGE, THETA_ID, THETA_K_A_ID, THETA_K_B_ID, THETA_K_C_ID,
+};
 use tess_tilings::lattice::{ROTATION_ID, SCALE_ID};
 
 // ---------------------------------------------------------------------------
@@ -216,11 +218,52 @@ fn tiles_of(t: &dyn Tiling) -> Vec<Tile> {
     res.tiles
 }
 
+/// Wave-2 (2026-12-15): former column/tricolor comparator registers
+/// absorbed into the parametric carriers — (former id) → (carrier id,
+/// θK overrides at the register). The carrier reproduces each register
+/// bit-identically at its pair/triple (pinned by the `ah_param` identity
+/// tests), so the distinctness floors below reproduce exactly.
+fn wave2_route(id: &str) -> Option<(&'static str, Vec<(&'static ParamId, f64)>)> {
+    match id {
+        "ah-col-20-80" => Some((
+            "ah-col-35-60",
+            vec![(&THETA_K_A_ID, 20.0), (&THETA_K_B_ID, 80.0)],
+        )),
+        "ah-col-30-60" => Some((
+            "ah-col-45-60",
+            vec![(&THETA_K_A_ID, 30.0), (&THETA_K_B_ID, 60.0)],
+        )),
+        "ah-3col-30-45-60" => Some((
+            "ah-3col-45-60-67p5",
+            vec![
+                (&THETA_K_A_ID, 30.0),
+                (&THETA_K_B_ID, 45.0),
+                (&THETA_K_C_ID, 60.0),
+            ],
+        )),
+        _ => None,
+    }
+}
+
 /// PERF helper: the route over ONE shared registry build (registry
 /// construction eagerly builds every eager card's geometry — the dominant
 /// per-call cost). The fresh-build route is kept inline at the call sites
-/// whose gate semantics require independent full runs.
+/// whose gate semantics require independent full runs. Wave-2-absorbed
+/// comparator registers route through their carriers at their θK
+/// overrides.
 fn registry_tiles_in(registry: &tess_core::Registry, id: &str) -> Vec<Tile> {
+    if let Some((carrier, overrides)) = wave2_route(id) {
+        let tiling = registry.get(carrier).expect("wave-2 carrier registered");
+        let mut params = ParamSet::default_for(tiling.params());
+        params.set(SCALE_ID, ParamValue::Float(1.0));
+        params.set(ROTATION_ID, ParamValue::Angle(0.0));
+        for (pid, val) in overrides {
+            params.set(*pid, ParamValue::Float(val));
+        }
+        let res = tiling.generate(&params, &Query { region: region_480() });
+        assert!(res.message.is_none(), "refused: {:?}", res.message);
+        return res.tiles;
+    }
     let tiling = registry.get(id).expect("card registered");
     tiles_of(tiling)
 }

@@ -1126,15 +1126,15 @@
     /// (120x90): probe → shrink-retry window → raster → texture
     /// handle. Generation must not panic, and exactly one texture
     /// handle must be cached per registry id. The count assert is
-    /// pinned to 307, so a registry change fails loudly right here.
+    /// pinned to 294, so a registry change fails loudly right here.
     #[test]
     fn card_generation_sweep_covers_full_registry() {
         let registry = tess_tilings::registry();
         let ids: Vec<&'static str> = registry.iter().map(|t| t.id()).collect();
         assert_eq!(
             ids.len(),
-            307,
-            "sweep must enumerate the full registry — {} ids, expected 307",
+            294,
+            "sweep must enumerate the full registry — {} ids, expected 294",
             ids.len()
         );
 
@@ -2383,30 +2383,33 @@
         assert!(!gui.medallion_weave && gui.interstitial_weave.is_none());
         assert!(gui.decoration.is_none() && !gui.construction_lines);
         assert!(!gui.tile_marks && !gui.prototile_insets && !gui.strapwork_bands);
-        // Walk → the first flag-free AH entry (exp-ah-col-20-80): the
-        // θ-field is baked into the card's per-class seeds, so the
-        // entry carries NO flags — the penrose-derived state (motif,
-        // vertex-orbits, wall-map angle) drops back to the base
-        // tiling only.
+        // Walk → the next AH entry (exp-ah-col-20-80): since the
+        // 2026-12-15 wave-2 consolidation this entry rides the
+        // parametric carrier with --param theta_k_a/b overrides, but
+        // params live in the app's parameter state, NOT the canvas
+        // toggles — the penrose-derived state (motif, vertex-orbits,
+        // wall-map angle) drops back to the base tiling only.
         pane_out(&mut gui, &ectx, screen, vec![key_ev(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
         assert_eq!(gui.exp_render, Some(id_pos("exp-ah-col-20-80")));
         assert!(
             gui.motif.is_none(),
-            "the flag-free entry drops the motif arm's state"
+            "the entry drops the motif arm's state"
         );
-        assert!(!gui.vertex_orbits, "the flag-free entry drops vertex-orbits");
-        assert_eq!(gui.strapwork, None, "the flag-free entry drops the wall-map angle");
+        assert!(!gui.vertex_orbits, "the entry drops vertex-orbits");
+        assert_eq!(gui.strapwork, None, "the entry drops the wall-map angle");
         assert_eq!(gui.strapwork_delta_deg, STRAPWORK_BANDS_GUI_DELTA_DEG);
         assert_eq!(gui.strapwork_palette, tess_core::svg::Palette::Classic);
         assert!(!gui.highlight_reflected && !gui.large_tile_outline);
         assert!(!gui.medallion_weave && gui.interstitial_weave.is_none());
         assert!(gui.decoration.is_none() && !gui.construction_lines);
         assert!(!gui.tile_marks && !gui.prototile_insets && !gui.strapwork_bands);
-        // Walk the rest of the flag-free roster (seventeen more
+        // Walk the rest of the roster (seventeen more
         // steps, through to the LAST entry,
         // exp-zellij-star8-saft-patch): the
         // canvas stays on the base tiling the whole way — no entry
-        // re-applies a derived state.
+        // re-applies a derived canvas state (the three wave-2
+        // redirected entries carry --param overrides only, which live
+        // in the app's parameter state, never the canvas toggles).
         for _ in 0..17 {
             pane_out(
                 &mut gui,
@@ -3466,13 +3469,15 @@
     #[test]
     fn islamic_section_keys_partition_the_registry() {
         // The tess-core derivation must partition the live islamic-family
-        // cards exactly — the full 82-card family across the five
-        // sections (classic 11 / girih 9 / hankin 53 / najm 5 / andritz
-        // 4), and the 68 primary-Islamic cards on the Islamic tab across
-        // the four on-tab sections (classic 6 / girih 6 / hankin 51 /
+        // cards exactly — the full 69-card family across the five
+        // sections (classic 11 / girih 9 / hankin 40 / najm 5 / andritz
+        // 4), and the 55 primary-Islamic cards on the Islamic tab across
+        // the four on-tab sections (classic 6 / girih 6 / hankin 38 /
         // najm 5). Live-registry counterpart of the tess-core fixture
         // tests; the label the F3 block prints can never drift from the
-        // section the browse grid sorts under.
+        // section the browse grid sorts under. The 2026-12-15 wave-2
+        // consolidation removed 13 θ-field cards (all §3 Hankin) into
+        // eight parametric carriers + two conversions.
         let app = tess_core::App::new(tess_tilings::registry(), 60.0);
         let ids: Vec<&'static str> = app.registry().iter().map(|t| t.id()).collect();
         let islamic: Vec<&'static str> = ids
@@ -3480,7 +3485,7 @@
             .copied()
             .filter(|id| tess_tilings::classification(id).families.contains(&"Islamic"))
             .collect();
-        assert_eq!(islamic.len(), 82, "expected 82 islamic-family tilings");
+        assert_eq!(islamic.len(), 69, "expected 69 islamic-family tilings");
 
         // Full-family partition over the live browse model: every
         // Islamic-family card, wherever its primary tab is (the 14
@@ -3495,7 +3500,7 @@
             .flat_map(|t| t.cards.iter())
             .filter(|c| c.class.families.contains(&"Islamic"))
             .collect();
-        assert_eq!(islamic_cards.len(), 82, "the browse model carries all 82 islamic cards");
+        assert_eq!(islamic_cards.len(), 69, "the browse model carries all 69 islamic cards");
         let mut browse_ids: Vec<&'static str> = islamic_cards.iter().map(|c| c.id).collect();
         let mut sorted_live = islamic.clone();
         sorted_live.sort_unstable();
@@ -3510,10 +3515,10 @@
         }
         assert_eq!(counts.get("§1 — Classic compositions"), Some(&11), "§1 must hold 11 ids");
         assert_eq!(counts.get("§2 — Girih tiles"), Some(&9), "§2 must hold 9 ids");
-        assert_eq!(counts.get("§3 — Hankin constructions"), Some(&53), "§3 must hold 53 ids");
+        assert_eq!(counts.get("§3 — Hankin constructions"), Some(&40), "§3 must hold 40 ids");
         assert_eq!(counts.get("§4 — Najm templates"), Some(&5), "§4 must hold 5 ids");
         assert_eq!(counts.get("Andritz σ-frame walks"), Some(&4), "Andritz must hold 4 ids");
-        assert_eq!(counts.values().sum::<usize>(), 82, "full family partitions to 82");
+        assert_eq!(counts.values().sum::<usize>(), 69, "full family partitions to 69");
 
         // On-tab partition over the Islamic tab alone: the 14 off-tab
         // family members (incl. rosette-transform-penrose, the two
@@ -3527,17 +3532,17 @@
             .iter()
             .find(|t| t.category == tess_core::TilingCategory::Islamic)
             .expect("Islamic tab exists");
-        assert_eq!(isl.cards.len(), 68, "the Islamic tab holds the 68 primary-Islamic cards");
+        assert_eq!(isl.cards.len(), 55, "the Islamic tab holds the 55 primary-Islamic cards");
         let mut on_counts: std::collections::BTreeMap<&'static str, usize> = std::collections::BTreeMap::new();
         for c in &isl.cards {
             *on_counts.entry(tess_core::section_key(tess_core::TilingCategory::Islamic, c)).or_insert(0) += 1;
         }
         assert_eq!(on_counts.get("§1 — Classic compositions"), Some(&6), "on-tab §1");
         assert_eq!(on_counts.get("§2 — Girih tiles"), Some(&6), "on-tab §2");
-        assert_eq!(on_counts.get("§3 — Hankin constructions"), Some(&51), "on-tab §3");
+        assert_eq!(on_counts.get("§3 — Hankin constructions"), Some(&38), "on-tab §3");
         assert_eq!(on_counts.get("§4 — Najm templates"), Some(&5), "on-tab §4");
         assert_eq!(on_counts.len(), 4, "on-tab has exactly four sections (Andritz is off-tab only)");
-        assert_eq!(on_counts.values().sum::<usize>(), 68, "on-tab partitions to 68");
+        assert_eq!(on_counts.values().sum::<usize>(), 55, "on-tab partitions to 55");
     }
 
     // ---- E13: citations move to the detail view -------------------------

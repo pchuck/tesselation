@@ -125,6 +125,13 @@ const LATTICE: [Vec2; 2] = [
     Vec2::new(0.0, SQ3),
 ];
 
+/// The supercell lattice basis, exposed for the parametric consolidation
+/// (2026-12-15 directive): the merged column card's lattice IS this
+/// basis — additive accessor, the constant stays private.
+pub fn lattice() -> [Vec2; 2] {
+    LATTICE
+}
+
 /// Build the supercell cells from two Kaplan contact angles (degrees),
 /// one per class, in the **ray-only presentation** (SUBSTRATE-SUPPRESSION,
 /// user directive 2026-12-02): the paired rays of both classes at all

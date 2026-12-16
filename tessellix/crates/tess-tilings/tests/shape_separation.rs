@@ -20,13 +20,17 @@
 //!   girih strap geometry; the AHO-COL octagon-column pair, 11
 //!   merged orbit classes; CARD-11's spaced tricolor register, 12; the
 //!   four DOD-RESCUE multi-class dodecagon fields, 11-16; and the
-//!   dec-rescue girih-decagon supercell trio, 13/11/10) share tones by
-//!   construction;
-//! * the 77 tilings that collapsed under the old key are enumerated with
-//!   their old vertex-count class count and their new geometric class
-//!   count, which the sweep must reproduce exactly (the AH-DEC
-//!   girih-decagon θ-field cards join the census: ah-dec-20/45/85
-//!   collapse 3 → 4, ah-dec-72 does not).
+//!   dec-rescue girih-decagon supercell ah-dec-20-72, 13) share tones
+//!   by construction;
+//! * the 66 tilings that collapsed under the old key are enumerated
+//!   with their old vertex-count class count and their new geometric
+//!   class count, which the sweep must reproduce exactly. The
+//!   2026-12-15 wave-2 consolidation removed 11 absorbed-register
+//!   entries from the census (ah-col-20-80, ah-3col-30-45-60,
+//!   ah-dec-20/45/85, ah-dod-16/72, ah-dec-45-72, ah-dec-85-20,
+//!   ah-dec-k80/k85); the surviving parametric cards' default windows
+//!   measure exactly as their landed registers did (byte-identical
+//!   geometry at the default register).
 //!
 //! The heavy sweep reuses the GUI/TUI preview-window derivation
 //! (two-pass probe + shrink retry) so it pins the colors the user
@@ -194,7 +198,13 @@ fn shape_class_is_invariant_under_similarity_of_real_tiles() {
 /// 4 → 10 — the supercell's merged orbit shapes dwarf the checkerboard
 /// reading of the same field) and the three Kaplan-register uniforms
 /// (`ah-dec-k75/k80/k85`, each 3 → 4).
-const COLLAPSED: [(&str, usize, usize); 77] = [
+/// The 2026-12-15 wave-2 consolidation removed the eleven absorbed
+/// entries from this census (ah-dec-45-72, ah-dec-85-20, ah-dec-k80,
+/// ah-dec-k85, ah-3col-30-45-60, ah-col-20-80, ah-dec-20, ah-dec-45,
+/// ah-dec-85, ah-dod-16, ah-dod-72): 77 → 66. The surviving parametric
+/// cards' default registers are byte-identical to their landed
+/// registers, so their rows measure unchanged.
+const COLLAPSED: [(&str, usize, usize); 66] = [
         // The VCVC filler patch: the preview window (aperiodic span over
         // the mean side) shows the patch's core — the 16-gon star8, the
         // two distinct hexagon orbits and the kite/dart 4-gons share the
@@ -202,12 +212,7 @@ const COLLAPSED: [(&str, usize, usize); 77] = [
         // 5 geometric classes.
         ("zellij-vcvc-filler-patch", 3, 5),
         ("ah-dec-20-72", 6, 13),
-        ("ah-dec-45-72", 6, 11),
-        ("ah-dec-85-20", 4, 10),
         ("ah-dec-k75", 3, 4),
-        ("ah-dec-k80", 3, 4),
-        ("ah-dec-k85", 3, 4),
-        ("ah-3col-30-45-60", 3, 4),
         // DOD-RESCUE (interior-gated multi-class dodecagon fields, measured
         // 2026-12-05 in this file's preview pipeline): the shallow (A)
         // uniform's 6- and 24-gon faces share the old key's 6-gon slot, and
@@ -232,20 +237,15 @@ const COLLAPSED: [(&str, usize, usize); 77] = [
         ("ah-oct-sp-tri-50-70-50p0001", 3, 12),
         ("ah-3col-45-60-67p5", 2, 4),
         ("ah-check-45-60", 2, 3),
-        ("ah-col-20-80", 2, 4),
         ("ah-col-35-60", 2, 4),
         ("ah-col-45-60", 2, 4),
         // AH-DEC follow-up (girih-decagon θ-field, extended rays): each
         // window's two distinct hexagon orbits (four {76,140,148} + two
         // {40,176,212} at θ = 20, etc.) share the old key's vertex count
         // 6 — measured 3 old classes over 4 geometric classes; ah-dec-72
-        // measured clean and is absent.
-        ("ah-dec-20", 3, 4),
-        ("ah-dec-45", 3, 4),
-        ("ah-dec-85", 3, 4),
-        ("ah-dod-16", 2, 3),
+        // measured clean and is absent. (The 2026-12-15 wave-2
+        // consolidation removed ah-dec-20/45/85, ah-dod-16/72.)
         ("ah-dod-45", 2, 3),
-        ("ah-dod-72", 2, 3),
         ("alcove-cut-grid", 1, 3),
         ("ammann-beenker", 2, 3),
         ("andritz-bowtie-hexagon", 1, 2),
@@ -323,7 +323,9 @@ const COLLAPSED: [(&str, usize, usize); 77] = [
 /// dec-rescue girih-decagon supercell trio reaches 7/5/4 slots from
 /// 13/11/10 signatures (measured 2026-12-09 on the rebased tree). Both
 /// pins are exact, so drift in either direction still fails the sweep.
-const OVER_CAPACITY: [(&str, usize, usize); 10] = [
+/// The 2026-12-15 wave-2 consolidation removed the two absorbed
+/// supercell rows (ah-dec-45-72, ah-dec-85-20): 10 → 8.
+const OVER_CAPACITY: [(&str, usize, usize); 8] = [
     ("girih-star-cross", 536, 8),
     // AHO-COL octagon column-pair register (11 merged orbit classes
     // over capacity, measured folding 5 slots).
@@ -343,9 +345,9 @@ const OVER_CAPACITY: [(&str, usize, usize); 10] = [
     // DEC-RESCUE (interior-gated girih-decagon supercell checkerboards):
     // the two-class supercell windows multiply the orbit-face inventory
     // past the palette. Counts measured in the rebased preview pipeline.
+    // (The 2026-12-15 wave-2 consolidation removed the absorbed
+    // siblings ah-dec-45-72 and ah-dec-85-20.)
     ("ah-dec-20-72", 13, 7),
-    ("ah-dec-45-72", 11, 5),
-    ("ah-dec-85-20", 10, 4),
 ];
 
 /// Tilings that share a `Shape` tone between DISTINCT shape classes —
@@ -418,15 +420,16 @@ const OVER_CAPACITY: [(&str, usize, usize); 10] = [
 /// here made visible because the two co-occur in one window for the
 /// first time; b and c measured clean (b: 3 classes over 3 tones; c's
 /// 4*π/3 star folds off the triangle's slot). SHAPE_SLOT_WEIGHTS stays
-/// byte-for-byte untouched (M273/M377 precedent). Closed list: any other card
+/// byte-for-byte untouched (M273/M377 precedent). The 2026-12-15
+/// wave-2 consolidation removed the seven absorbed rows
+/// (ah-3col-30-45-60, ah-dod-16, ah-dec-20, ah-dec-85, ah-dec-45-72,
+/// ah-dec-85-20, ah-dec-k80): 20 → 13. Closed list: any other card
 /// with a shared tone fails the sweep, and a drift of the shared count here
 /// fails too.
-const PALETTE_COLLISIONS: [(&str, usize); 20] = [
-    ("ah-3col-30-45-60", 1),
+const PALETTE_COLLISIONS: [(&str, usize); 13] = [
     ("ah-col-35-60", 1),
     ("ah-col-45-60", 1),
     ("ah-check-45-60", 1),
-    ("ah-dod-16", 1),
     ("ah-hsq-60-60", 1),
     ("ah-oct-50-70", 2),
     // CARD-11 spaced follow-up (extended rays over the SPACED octagon
@@ -435,20 +438,19 @@ const PALETTE_COLLISIONS: [(&str, usize); 20] = [
     // within the 8-slot palette, not forced).
     ("ah-oct-sp-cb-50-70", 2),
     // The AH-DEC girih-decagon θ-field cards (10.6.10 substrate,
-    // extended rays) — measured shared tones on this tip.
-    ("ah-dec-20", 1),
+    // extended rays) — measured shared tones on this tip. (The 2026-12-15
+    // wave-2 consolidation removed ah-dec-20/85; ah-dec-45 measured
+    // clean.)
     ("ah-dec-72", 2),
-    ("ah-dec-85", 1),
-    // The DEC-RESCUE supercell cb trio (forced folding: all three
-    // exceed the 8-slot palette; pinned shared counts measured on the
-    // rebased preview pipeline).
+    // The DEC-RESCUE supercell cb survivors (forced folding: exceeds
+    // the 8-slot palette; pinned shared counts measured on the rebased
+    // preview pipeline). (Wave-2 removed the absorbed siblings
+    // ah-dec-45-72 and ah-dec-85-20.)
     ("ah-dec-20-72", 6),
-    ("ah-dec-45-72", 6),
-    ("ah-dec-85-20", 6),
-    // Kaplan-register uniforms: k75/k80 share one tone (4 merged orbit
-    // classes over 3 tones); k85 measured clean (4/4, absent here).
+    // Kaplan-register uniforms: k75 shares one tone (4 merged orbit
+    // classes over 3 tones). (Wave-2 removed the absorbed siblings
+    // ah-dec-k80/k85.)
     ("ah-dec-k75", 1),
-    ("ah-dec-k80", 1),
     // Uniform-star wave 3 (G&S Table 12.3.1 / McNeill 22-form catalogue,
     // forms a+d, Experimental category): the {12/5} dodecagram's
     // 49-value signature folds onto the equilateral triangle's slot

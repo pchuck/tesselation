@@ -1,6 +1,24 @@
-# Extended-ray Hankin θ-field on the octagon checkerboard (50/70)
+# Extended-ray Hankin θ-field on the octagon checkerboard (parametric θa/θb, defaults 50°/70°)
 
 `ah-oct-50-70` · family [Islamic](../families/islamic.md) (`islamic`) · wallpaper group `p4m` · square lattice
+
+> **Wave-2 consolidation (2026-12-15).** This card was CONVERTED to a
+> parametric carrier (id unchanged; engine entry `hankin_oct_field_cb::cells`):
+> parameters `theta_a`/`theta_b` (the two per-class engine field angles,
+> declared 0°–90° at 5° steps, defaults 50°/70°). No register was absorbed;
+> the default pair renders byte-identically to the pre-conversion card
+> (pinned by the `ah_param` identity test). The closing corridor is MEASURED
+> (2026-12-15 sweep battery, the full 19×19 5° grid, engine-certified
+> complete + partitioned): **18 of 361 pairs close** — the far-corner region
+> {(25,80), (25,85), (25,90), (30,80), (30,85), (30,90), (35,90)} and its
+> class-swap mirror {(80,25), (80,30), (85,25), (85,30), (90,25), (90,30),
+> (90,35)}, plus the registered pair's 5°-neighbourhood {(50,70), (55,70),
+> (70,50), (70,55)}. The set is symmetric under θa ↔ θb as the
+> construction's class-swap translation symmetry requires (a consistency
+> check on the measurement). Every other pair answers with the card's honest
+> refusal — zero tiles, lattice kept, never a panic (the engine's own
+> closure gates are caught at the card layer). The declared bounds stay wide
+> per the COL_PARAMS precedent: the corridor is a measurement, not a clamp.
 
 The orthogonal octagon grid (the truncated-square tiling 4.8.8) **two-colored by `(m + n) mod 2`** — a genuine two-coloring of its edge-adjacency graph, which is the square lattice itself and therefore bipartite. Class-0 octagons fire Hankin rays at engine field angle θ = 50°, class-1 octagons at θ = 70° (δ = 0); the rays are extended across the substrate exactly as in the uniform `ah-oct-*` series (each ray runs until it meets a ray from an adjacent octagon). Because the two classes meet at every axis edge, the two fields interlace and no continuous strap passes through a shared midpoint: eight directed arms cross there. The emitted cells are the faces of the global arrangement merged one per orbit of the parity lattice.
 

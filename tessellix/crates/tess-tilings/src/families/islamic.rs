@@ -178,41 +178,28 @@ fn built_hankin_square_two_point() -> Built { Built::Lattice(hankin_square_two_p
 fn built_hankin_4_8_8_rosette_transform() -> Built { Built::Lattice(hankin_4_8_8_rosette_transform::hankin_4_8_8_rosette_transform()) }
 fn built_hankin_4_8_8_motifs() -> Built { Built::Lattice(hankin_4_8_8_motifs::hankin_4_8_8_motifs()) }
 fn built_hankin_hex_motifs() -> Built { Built::Lattice(hankin_hex_motifs::hankin_hex_motifs()) }
-fn built_hankin_hex_field_ah5() -> Built { Built::Lattice(hankin_hex_field_ah5::hankin_hex_field_ah5()) }
-fn built_ah_col_35_60() -> Built { Built::Lattice(hankin_hex_field_ah6::ah_col_35_60()) }
-fn built_ah_3col_30_45_60() -> Built { Built::Lattice(hankin_hex_field::ah_3col_30_45_60()) }
-fn built_ah_3col_45_60_67p5() -> Built { Built::Lattice(hankin_hex_field::ah_3col_45_60_67p5()) }
-fn built_ah_col_45_60() -> Built { Built::Lattice(hankin_hex_field::ah_col_45_60()) }
-fn built_ah_col_30_60() -> Built { Built::Lattice(hankin_hex_field::ah_col_30_60()) }
+fn built_ah_col_35_60() -> Built { Built::AhParam(ah_param::ah_col_35_60()) }
+fn built_ah_3col_45_60_67p5() -> Built { Built::AhParam(ah_param::ah_3col_45_60_67p5()) }
+fn built_ah_col_45_60() -> Built { Built::AhParam(ah_param::ah_col_45_60()) }
 fn built_ah_check_45_60() -> Built { Built::AhParam(ah_param::ah_check_45_60()) }
 fn built_ah_hsq_60_60() -> Built { Built::AhParam(ah_param::ah_hsq_60_60()) }
-fn built_ah_oct_50_70() -> Built { Built::Lattice(hankin_oct_field_cb::ah_oct_50_70()) }
+fn built_ah_oct_50_70() -> Built { Built::AhParam(ah_param::ah_oct_50_70()) }
 fn built_ah_oct_k70() -> Built { Built::AhParam(ah_param::ah_oct_k70()) }
 fn built_ah_oct_25() -> Built { Built::AhParam(ah_param::ah_oct_25()) }
 fn built_ah_oct_col_50_70() -> Built { Built::AhParam(ah_param::ah_oct_col_50_70()) }
 fn built_ah_oct_sp_cb_50_70() -> Built { Built::Lattice(hankin_oct_field_sp::ah_oct_sp_cb_50_70()) }
 fn built_ah_oct_sp_tri_50_70_50p0001() -> Built { Built::Lattice(hankin_oct_field_sp::ah_oct_sp_tri_50_70_50p0001()) }
-fn built_ah_dod_5() -> Built { Built::Lattice(hankin_dod_rescue::ah_dod_5()) }
+fn built_ah_dod_5() -> Built { Built::AhParam(ah_param::ah_dod_5()) }
 fn built_ah_dod_b_5() -> Built { Built::Lattice(hankin_dod_rescue::ah_dod_b_5()) }
 fn built_ah_dod_25_45() -> Built { Built::Lattice(hankin_dod_rescue::ah_dod_25_45()) }
 fn built_ah_dod_b_25_45() -> Built { Built::Lattice(hankin_dod_rescue::ah_dod_b_25_45()) }
 fn built_ah_dod_tri_25_45_65() -> Built { Built::Lattice(hankin_dod_rescue::ah_dod_tri_25_45_65()) }
 fn built_ah_dod_b_tri_20_30_45() -> Built { Built::Lattice(hankin_dod_rescue::ah_dod_b_tri_20_30_45()) }
-fn built_ah_dod_16() -> Built { Built::Lattice(hankin_dod_field::ah_dod_16()) }
-fn built_ah_dod_45() -> Built { Built::Lattice(hankin_dod_field::ah_dod_45()) }
-fn built_ah_dod_72() -> Built { Built::Lattice(hankin_dod_field::ah_dod_72()) }
-fn built_ah_dod_b_16() -> Built { Built::Lattice(hankin_dod_field::ah_dod_b_16()) }
-fn built_ah_dod_b_45() -> Built { Built::Lattice(hankin_dod_field::ah_dod_b_45()) }
-fn built_ah_dec_20() -> Built { Built::Lattice(hankin_dec_field::ah_dec_20()) }
-fn built_ah_dec_45() -> Built { Built::Lattice(hankin_dec_field::ah_dec_45()) }
-fn built_ah_dec_72() -> Built { Built::Lattice(hankin_dec_field::ah_dec_72()) }
-fn built_ah_dec_85() -> Built { Built::Lattice(hankin_dec_field::ah_dec_85()) }
-fn built_ah_dec_20_72() -> Built { Built::Lattice(hankin_dec_field::ah_dec_20_72()) }
-fn built_ah_dec_45_72() -> Built { Built::Lattice(hankin_dec_field::ah_dec_45_72()) }
-fn built_ah_dec_85_20() -> Built { Built::Lattice(hankin_dec_field::ah_dec_85_20()) }
-fn built_ah_dec_k75() -> Built { Built::Lattice(hankin_dec_field::ah_dec_k75()) }
-fn built_ah_dec_k80() -> Built { Built::Lattice(hankin_dec_field::ah_dec_k80()) }
-fn built_ah_dec_k85() -> Built { Built::Lattice(hankin_dec_field::ah_dec_k85()) }
+fn built_ah_dod_45() -> Built { Built::AhParam(ah_param::ah_dod_45()) }
+fn built_ah_dod_b_45() -> Built { Built::AhParam(ah_param::ah_dod_b_45()) }
+fn built_ah_dec_72() -> Built { Built::AhParam(ah_param::ah_dec_72()) }
+fn built_ah_dec_20_72() -> Built { Built::AhParam(ah_param::ah_dec_20_72()) }
+fn built_ah_dec_k75() -> Built { Built::AhParam(ah_param::ah_dec_k75()) }
 fn built_najm_63_2e_0_3e_ac() -> Built { Built::Lattice(najm::najm_63_2e_0_3e_ac()) }
 fn built_najm_44_3e_0_0_a() -> Built { Built::Lattice(najm::najm_44_3e_0_0_a()) }
 fn built_najm_44_2e_0_3e_ac() -> Built { Built::Lattice(najm::najm_44_2e_0_3e_ac()) }
@@ -303,15 +290,21 @@ pub(crate) const TILINGS: &[(&str, &str, fn() -> Built)] = &[
     ("hankin-4-8-8-rosette-transform", "hankin-4-8-8-rosette-transform", built_hankin_4_8_8_rosette_transform),
     ("hankin-4-8-8-motifs", "hankin-4-8-8-motifs", built_hankin_4_8_8_motifs),
     ("hankin-hex-motifs", "hankin-hex-motifs", built_hankin_hex_motifs),
-    ("ah-col-20-80", "ah-col-20-80", built_hankin_hex_field_ah5),
+    // The mid-column pair (ah-col-20-80, the former ah5 card) merged
+    // into ah-col-35-60 (2026-12-15 directive): both cards shared the
+    // one ah6 ray-only construction, differing only in baked angles;
+    // the removed ah-col-20-80 geometry is reachable at the parametric
+    // card's θK 20°/80°.
     ("ah-col-35-60", "ah-col-35-60", built_ah_col_35_60),
     // The θ-field cards are §3 (Hankin greedy inference) constructions:
     // they register at the END of the §3 run (before the §4 najm block)
     // so the Islamic tab keeps its contiguous section runs.
-    ("ah-3col-30-45-60", "ah-3col-30-45-60", built_ah_3col_30_45_60),
+    // ah-3col-30-45-60 merged into ah-3col-45-60-67p5 and ah-col-30-60
+    // into ah-col-45-60 (2026-12-15 directive): the removed registers'
+    // geometries are reachable at the parametric cards' grid angles
+    // (30/45/60 and 30/60).
     ("ah-3col-45-60-67p5", "ah-3col-45-60-67p5", built_ah_3col_45_60_67p5),
     ("ah-col-45-60", "ah-col-45-60", built_ah_col_45_60),
-    ("ah-col-30-60", "ah-col-30-60", built_ah_col_30_60),
     ("ah-check-45-60", "ah-check-45-60", built_ah_check_45_60),
     ("ah-hsq-60-60", "ah-hsq-60-60", built_ah_hsq_60_60),
     ("ah-oct-50-70", "ah-oct-50-70", built_ah_oct_50_70),
@@ -347,36 +340,33 @@ pub(crate) const TILINGS: &[(&str, &str, fn() -> Built)] = &[
     ("ah-dod-tri-25-45-65", "ah-dod-tri-25-45-65", built_ah_dod_tri_25_45_65),
     ("ah-dod-b-tri-20-30-45", "ah-dod-b-tri-20-30-45", built_ah_dod_b_tri_20_30_45),
     // The extended-ray dodecagon θ-field cards (hankin_dod_field:
-    // ah-dod-16/45/72 on 3.12.12, ah-dod-b-16/b-45 on 4.6.12,
-    // DOD-ONLY midpoint policy through build_cells_ray_lines)
-    // continue the §3 run after the interior-gated rescue block,
-    // before the §4 najm block.
-    ("ah-dod-16", "ah-dod-16", built_ah_dod_16),
+    // ah-dod-45 on 3.12.12, ah-dod-b-45 on 4.6.12, DOD-ONLY midpoint
+    // policy through build_cells_ray_lines) continue the §3 run after
+    // the interior-gated rescue block, before the §4 najm block.
+    // ah-dod-16/72 merged into ah-dod-45 and ah-dod-b-16 into ah-dod-b-45
+    // (2026-12-15 directive): the removed registers' geometries are
+    // reachable at the parametric cards' θ = 16°/72° (and 16°).
     ("ah-dod-45", "ah-dod-45", built_ah_dod_45),
-    ("ah-dod-72", "ah-dod-72", built_ah_dod_72),
-    ("ah-dod-b-16", "ah-dod-b-16", built_ah_dod_b_16),
     ("ah-dod-b-45", "ah-dod-b-45", built_ah_dod_b_45),
     // The AH-DEC girih-decagon θ-field cards (module hankin_dec_field)
     // continue the §3 run after the extended-ray dodecagon block,
     // before the §4 najm block (the original build anchored after
     // ah-oct-50-70; the consolidated §3 tail has grown since).
-    ("ah-dec-20", "ah-dec-20", built_ah_dec_20),
-    ("ah-dec-45", "ah-dec-45", built_ah_dec_45),
+    // ah-dec-20/45/85 merged into ah-dec-72 (2026-12-15 directive): the
+    // removed registers' geometries are reachable at the parametric
+    // card's θ = 20°/45°/85°.
     ("ah-dec-72", "ah-dec-72", built_ah_dec_72),
-    ("ah-dec-85", "ah-dec-85", built_ah_dec_85),
-    // The AH-DEC RESCUE cards (interior-gate shallow Kaplan uniforms
-    // ah-dec-k75/k80/k85 + the cb supercell checkerboards
-    // ah-dec-20-72/45-72/85-20) are the §3 run's tail — placed at the
-    // END of §3 after the node-2 dec block, before the §4 najm block.
-    // The original build anchored after ah-oct-k80, which the M306
-    // consolidation (2026-12-06 directive) REMOVED into the parametric
-    // ah-oct-k70 card; the consolidated §3 tail has grown since.
+    // The AH-DEC RESCUE cards (interior-gate shallow Kaplan uniform
+    // ah-dec-k75 + the cb supercell checkerboard ah-dec-20-72) are the
+    // §3 run's tail — placed at the END of §3 after the node-2 dec
+    // block, before the §4 najm block. The original build anchored after
+    // ah-oct-k80, which the M306 consolidation (2026-12-06 directive)
+    // REMOVED into the parametric ah-oct-k70 card; ah-dec-45-72/85-20
+    // merged into ah-dec-20-72 and ah-dec-k80/k85 into ah-dec-k75
+    // (2026-12-15 directive) — the removed registers' geometries are
+    // reachable at the parametric cards' grid angles.
     ("ah-dec-20-72", "ah-dec-20-72", built_ah_dec_20_72),
-    ("ah-dec-45-72", "ah-dec-45-72", built_ah_dec_45_72),
-    ("ah-dec-85-20", "ah-dec-85-20", built_ah_dec_85_20),
     ("ah-dec-k75", "ah-dec-k75", built_ah_dec_k75),
-    ("ah-dec-k80", "ah-dec-k80", built_ah_dec_k80),
-    ("ah-dec-k85", "ah-dec-k85", built_ah_dec_k85),
     ("najm-63-2e-0-3e-ac", "najm-63-2e-0-3e-ac", built_najm_63_2e_0_3e_ac),
     ("najm-44-3e-0-0-a", "najm-44-3e-0-0-a", built_najm_44_3e_0_0_a),
     ("najm-44-2e-0-3e-ac", "najm-44-2e-0-3e-ac", built_najm_44_2e_0_3e_ac),
@@ -657,10 +647,16 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
         // θ-field cards (avenue B): the greedy engine at a per-class
         // contact angle over a coloring of the 6³ substrate — the
         // method is still greedy inference, one angle per hexagon class.
-        "ah-3col-30-45-60" => hankin_greedy("6.6.6", "θK 30°/45°/60° per class (θ-field)", &["{6/2}"]),
-        "ah-3col-45-60-67p5" => hankin_greedy("6.6.6", "θK 45°/60°/67.5° per class (θ-field)", &["{6/2}"]),
-        "ah-col-45-60" => hankin_greedy("6.6.6", "θK 45°/60° per class (θ-field)", &["{6/2}"]),
-        "ah-col-30-60" => hankin_greedy("6.6.6", "θK 30°/60° per class (θ-field)", &["{6/2}"]),
+        "ah-3col-45-60-67p5" => hankin_greedy(
+            "6.6.6",
+            "θK triple editable 0..90 (7.5° grid), defaults 45°/60°/67.5°, δ = 0",
+            &["{6/2}"],
+        ),
+        "ah-col-45-60" => hankin_greedy(
+            "6.6.6",
+            "θK pair editable 0..90 (5° grid), defaults 45°/60°, δ = 0",
+            &["{6/2}"],
+        ),
         "hankin-4-8-8-motifs" => TilingClass {
             families: &["Islamic"],
             method: Some("Kaplan §3.5 motif library"),
@@ -675,18 +671,11 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             contact_angle: Some("θE 30° s 2; extended 60° s 1"),
             ..TilingClass::EMPTY
         },
-        "ah-col-20-80" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin theta-field columns (stitch)"),
-            base_tiling: Some("6.6.6"),
-            contact_angle: Some("θK 20° / 80° (θE 70° / 10°)"),
-            ..TilingClass::EMPTY
-        },
         "ah-col-35-60" => TilingClass {
             families: &["Islamic"],
             method: Some("Hankin θ-field (two-angle column alternation)"),
             base_tiling: Some("6.6.6"),
-            contact_angle: Some("θK 35°/60°, δ = 0"),
+            contact_angle: Some("θK pair editable 0..90 (5° grid), defaults 35°/60°, δ = 0"),
             ..TilingClass::EMPTY
         },
         "ah-check-45-60" => TilingClass {
@@ -707,7 +696,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             families: &["Islamic"],
             method: Some("Hankin θ-field (octagon checkerboard, extended rays)"),
             base_tiling: Some("4.8.8"),
-            contact_angle: Some("θ 50°/70° by class, δ = 0 (extended rays)"),
+            contact_angle: Some("θa/θb editable 0..90 (5° grid), defaults 50°/70° by class, δ = 0 (extended rays)"),
             ..TilingClass::EMPTY
         },
         "ah-oct-k70" => TilingClass {
@@ -749,7 +738,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             families: &["Islamic"],
             method: Some("Hankin θ-field (dodecagon substrate, interior-gated extended rays)"),
             base_tiling: Some("3.12.12"),
-            contact_angle: Some("θe 5°, δ = 0 (extended rays, interior gate; θK = 85°)"),
+            contact_angle: Some("θ editable 0.5..90 (0.5° grid, measured interior-gate corridor; sole refusal at 60.0), default 5°, δ = 0 (extended rays, interior gate; θK = 85°)"),
             ..TilingClass::EMPTY
         },
         "ah-dod-b-5" => TilingClass {
@@ -787,109 +776,39 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             contact_angle: Some("θe 20°/30°/45° by tricolor class, δ = 0 (extended rays, interior gate; θK = 70°/60°/45°)"),
             ..TilingClass::EMPTY
         },
-        "ah-dod-16" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (truncated-hexagonal 3.12.12 dodecagon substrate, extended rays)"),
-            base_tiling: Some("3.12.12"),
-            contact_angle: Some("θ 16°, δ = 0 (extended rays; θK = 74°)"),
-            ..TilingClass::EMPTY
-        },
         "ah-dod-45" => TilingClass {
             families: &["Islamic"],
             method: Some("Hankin θ-field (truncated-hexagonal 3.12.12 dodecagon substrate, extended rays)"),
             base_tiling: Some("3.12.12"),
-            contact_angle: Some("θ 45°, δ = 0 (extended rays; θK = 45°)"),
-            ..TilingClass::EMPTY
-        },
-        "ah-dod-72" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (truncated-hexagonal 3.12.12 dodecagon substrate, extended rays)"),
-            base_tiling: Some("3.12.12"),
-            contact_angle: Some("θ 72°, δ = 0 (extended rays; θK = 18°)"),
-            ..TilingClass::EMPTY
-        },
-        "ah-dod-b-16" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (great-rhombitrihexagonal 4.6.12 dodecagon substrate, extended rays)"),
-            base_tiling: Some("4.6.12"),
-            contact_angle: Some("θ 16°, δ = 0 (extended rays; θK = 74°)"),
+            contact_angle: Some("θ editable 16..85 (1° grid, sole refusal at 60.0), default 45°, δ = 0 (extended rays; θK = 45°)"),
             ..TilingClass::EMPTY
         },
         "ah-dod-b-45" => TilingClass {
             families: &["Islamic"],
             method: Some("Hankin θ-field (great-rhombitrihexagonal 4.6.12 dodecagon substrate, extended rays)"),
             base_tiling: Some("4.6.12"),
-            contact_angle: Some("θ 45°, δ = 0 (extended rays; θK = 45°)"),
-            ..TilingClass::EMPTY
-        },
-        "ah-dec-20" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (girih decagon 10.6.10 substrate, extended rays)"),
-            base_tiling: Some("10.6.10"),
-            contact_angle: Some("θ 20°, δ = 0 (extended rays)"),
-            ..TilingClass::EMPTY
-        },
-        "ah-dec-45" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (girih decagon 10.6.10 substrate, extended rays)"),
-            base_tiling: Some("10.6.10"),
-            contact_angle: Some("θ 45°, δ = 0 (extended rays)"),
+            contact_angle: Some("θ editable 16..50 (1° grid), default 45°, δ = 0 (extended rays; θK = 45°)"),
             ..TilingClass::EMPTY
         },
         "ah-dec-72" => TilingClass {
             families: &["Islamic"],
             method: Some("Hankin θ-field (girih decagon 10.6.10 substrate, extended rays)"),
             base_tiling: Some("10.6.10"),
-            contact_angle: Some("θ 72°, δ = 0 (extended rays)"),
-            ..TilingClass::EMPTY
-        },
-        "ah-dec-85" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (girih decagon 10.6.10 substrate, extended rays)"),
-            base_tiling: Some("10.6.10"),
-            contact_angle: Some("θ 85°, δ = 0 (extended rays)"),
+            contact_angle: Some("θ editable 20..85 (1° grid, sole refusal at 36.0), default 72°, δ = 0 (extended rays)"),
             ..TilingClass::EMPTY
         },
         "ah-dec-20-72" => TilingClass {
             families: &["Islamic"],
             method: Some("Hankin θ-field (girih decagon checkerboard, extended rays)"),
             base_tiling: Some("10.6.10"),
-            contact_angle: Some("θe 20°/72° by class (θK 70°/18°), δ = 0 (extended rays)"),
-            ..TilingClass::EMPTY
-        },
-        "ah-dec-45-72" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (girih decagon checkerboard, extended rays)"),
-            base_tiling: Some("10.6.10"),
-            contact_angle: Some("θe 45°/72° by class (θK 45°/18°), δ = 0 (extended rays)"),
-            ..TilingClass::EMPTY
-        },
-        "ah-dec-85-20" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (girih decagon checkerboard, extended rays)"),
-            base_tiling: Some("10.6.10"),
-            contact_angle: Some("θe 85°/20° by class (θK 5°/70°), δ = 0 (extended rays)"),
+            contact_angle: Some("θe pair editable 20..85 (1° grid, asymmetric closing corridor), defaults 20°/72° by class (θK 70°/18°), δ = 0 (extended rays)"),
             ..TilingClass::EMPTY
         },
         "ah-dec-k75" => TilingClass {
             families: &["Islamic"],
             method: Some("Hankin θ-field (girih decagon grid, extended rays)"),
             base_tiling: Some("10.6.10"),
-            contact_angle: Some("θK 75° = θe 15°, δ = 0 (extended rays, Kaplan register)"),
-            ..TilingClass::EMPTY
-        },
-        "ah-dec-k80" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (girih decagon grid, extended rays)"),
-            base_tiling: Some("10.6.10"),
-            contact_angle: Some("θK 80° = θe 10°, δ = 0 (extended rays, Kaplan register)"),
-            ..TilingClass::EMPTY
-        },
-        "ah-dec-k85" => TilingClass {
-            families: &["Islamic"],
-            method: Some("Hankin θ-field (girih decagon grid, extended rays)"),
-            base_tiling: Some("10.6.10"),
-            contact_angle: Some("θK 85° = θe 5°, δ = 0 (extended rays, Kaplan register)"),
+            contact_angle: Some("θK editable 75..85 (2.5° grid), default θK 75° = θe 15°, δ = 0 (extended rays, Kaplan register)"),
             ..TilingClass::EMPTY
         },
         "khatam-girih" => TilingClass {
@@ -1004,17 +923,18 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
 }
 
 /// The family's lattice-culling membership and order: the ids of the
-/// [`TILINGS`] rows that carry a `LatticeTiling` table (63 — the roster
+/// [`TILINGS`] rows that carry a `LatticeTiling` table (40 — the roster
 /// is feature-invariant: the gated rosette row is outside it), in the
 /// order the pre-X1 `lattice_tilings()` listed them.
 ///
 /// Why a hand-pinned order list rather than the pentagons/arrangements
 /// `LATTICE_EXCLUDED` or the uniform/pavers filter-over-`TILINGS`
 /// shape: this family's lattice subset is neither a simple exclusion
-/// nor in register order — the 17 non-table members carry no lattice
+/// nor in register order — the non-table members carry no lattice
 /// table: the 12 direct unit-struct cards — among them the
-/// feature-gated T-9 Penrose rosette — and the five [`ah_param`]
-/// θ-field cards, whose generate delegates to a temporary
+/// feature-gated T-9 Penrose rosette — and the fifteen [`ah_param`]
+/// θ-field cards (the five wave-1 cards plus the ten wave-2
+/// consolidations), whose generate delegates to a temporary
 /// `LatticeTiling` (coverage proven in the field kits); two labels
 /// differ from their ids (`girih`, `girih-sc`); and the historical
 /// order is section-grouped (girih block, pic block, khatam/dodecagon,
@@ -1056,41 +976,18 @@ pub(crate) const LATTICE_ORDER: &[&str] = &[
     "hankin-3-3-4-3-4",
     "hankin-4-8-8-motifs",
     "hankin-hex-motifs",
-    "ah-col-20-80",
-    "ah-col-35-60",
     "najm-63-motifs",
     "najm-63-2e-0-3e-ac",
     "najm-44-3e-0-0-a",
     "najm-44-2e-0-3e-ac",
     "najm-63-3v-0-3e-ac",
-    "ah-3col-30-45-60",
-    "ah-3col-45-60-67p5",
-    "ah-col-45-60",
-    "ah-col-30-60",
-    "ah-oct-50-70",
     "ah-oct-sp-cb-50-70",
     "ah-oct-sp-tri-50-70-50p0001",
-    "ah-dod-5",
     "ah-dod-b-5",
     "ah-dod-25-45",
     "ah-dod-b-25-45",
     "ah-dod-tri-25-45-65",
     "ah-dod-b-tri-20-30-45",
-    "ah-dod-16",
-    "ah-dod-45",
-    "ah-dod-72",
-    "ah-dod-b-16",
-    "ah-dod-b-45",
-    "ah-dec-20",
-    "ah-dec-45",
-    "ah-dec-72",
-    "ah-dec-85",
-    "ah-dec-20-72",
-    "ah-dec-45-72",
-    "ah-dec-85-20",
-    "ah-dec-k75",
-    "ah-dec-k80",
-    "ah-dec-k85",
     "rosette-transform-trihexagonal",
 ];
 
@@ -1143,13 +1040,13 @@ mod census {
         // T-9: rosette-transform-penrose and rosette-transform-ammann-
         // beenker register only with quasiperiodic on (cross-family
         // substrate coupling), so the census count tracks the feature
-        // pair; under default features (quasiperiodic on) this is 82
+        // pair; under default features (quasiperiodic on) this is 69
         // (the ungated rosette-transform-trihexagonal and
         // zellij-vcvc-filler-patch cards count in both configurations).
         #[cfg(feature = "quasiperiodic")]
-        const EXPECTED_LEN: usize = 82;
+        const EXPECTED_LEN: usize = 69;
         #[cfg(not(feature = "quasiperiodic"))]
-        const EXPECTED_LEN: usize = 80;
+        const EXPECTED_LEN: usize = 67;
         assert_eq!(
             r.len(),
             EXPECTED_LEN,

@@ -100,6 +100,20 @@ const TRICOLOR_LATTICE: [Vec2; 2] = [
 /// ⟨2a1 − a2, a2⟩ = ⟨(3,0),(0,√3)⟩, det = 3√3 (2 hexagons).
 const COLUMN_LATTICE: [Vec2; 2] = [Vec2::new(3.0, 0.0), Vec2::new(0.0, 1.7320508075688772)];
 
+/// The tricoloring supercell lattice, exposed for the parametric
+/// consolidation (2026-12-15 directive): additive accessor, the constant
+/// stays private.
+pub fn tricolor_lattice() -> [Vec2; 2] {
+    TRICOLOR_LATTICE
+}
+
+/// The column-coloring supercell lattice, exposed for the parametric
+/// consolidation (2026-12-15 directive): additive accessor, the constant
+/// stays private.
+pub fn column_lattice() -> [Vec2; 2] {
+    COLUMN_LATTICE
+}
+
 /// Build the supercell cells for one field in the **ray-only
 /// presentation** (SUBSTRATE-SUPPRESSION, user directive 2026-12-02):
 /// k copies of TILE_0 at their coset representatives with the per-class

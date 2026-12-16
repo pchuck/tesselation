@@ -1,7 +1,14 @@
-//! AH-DEC kit test — the honesty gate for the registered `ah-dec-20`,
-//! `ah-dec-45`, `ah-dec-72` (FLAGSHIP) and `ah-dec-85` cards (extended-ray
-//! Hankin θ-field on the girih-decagon 10.6.10 substrate, module
-//! `hankin_dec_field`, engine entry [`hankin::build_cells_ray_lines`]).
+//! AH-DEC kit test — the honesty gate for the girih-decagon θe
+//! registers 20 / 45 / 72 (FLAGSHIP) / 85. Since the 2026-12-15
+//! wave-2 consolidation the four registers are delivered by the ONE
+//! parametric carrier `ah-dec-72` (`ah-dec-20/45/85` absorbed; θ
+//! editable 20..85 in 1° steps) — the engine gates below are unchanged
+//! (they call the engine constructors directly), and the
+//! registry-keyed gates reproduce each absorbed register through the
+//! carrier at its θe (the M306 routed-comparator precedent; the
+//! carrier's bit-identity at every absorbed register is pinned by the
+//! `ah_param` identity tests). Module `hankin_dec_field`, engine entry
+//! [`hankin::build_cells_ray_lines`].
 //!
 //! The construction: the registered `girih-decagon` prototile grid
 //! (regular side-1 decagons with forced bowtie infill, wallpaper group
@@ -70,7 +77,8 @@ use tess_tilings::families::islamic::hankin_dec_field::{
 use tess_tilings::lattice::{ROTATION_ID, SCALE_ID};
 
 // ---------------------------------------------------------------------------
-// The four cards.
+// The four θe registers (since wave-2 all delivered through the
+// `ah-dec-72` carrier; the engine constructors stay per-register).
 // ---------------------------------------------------------------------------
 
 const CARDS: [(&str, f64); 4] = [
@@ -80,24 +88,9 @@ const CARDS: [(&str, f64); 4] = [
     ("ah-dec-85", THETA_85),
 ];
 
-const NAMES: [(&str, &str); 4] = [
-    (
-        "ah-dec-20",
-        "Extended-ray Hankin θ-field on the girih decagon grid (20)",
-    ),
-    (
-        "ah-dec-45",
-        "Extended-ray Hankin θ-field on the girih decagon grid (45)",
-    ),
-    (
-        "ah-dec-72",
-        "Extended-ray Hankin θ-field on the girih decagon grid (72)",
-    ),
-    (
-        "ah-dec-85",
-        "Extended-ray Hankin θ-field on the girih decagon grid (85)",
-    ),
-];
+/// The carrier name registered for the consolidated card (wave-2).
+const CARRIER_NAME: &str =
+    "Extended-ray Hankin θ-field on the girih decagon grid (parametric θ, default 72°)";
 
 // ---------------------------------------------------------------------------
 // Shared helpers (mirror the AH-O kit).
@@ -117,10 +110,30 @@ fn tiles_of(t: &dyn Tiling) -> Vec<Tile> {
     res.tiles
 }
 
+/// Tiles of the registry card carrying register `id`. Since wave-2 the
+/// only registered card is the `ah-dec-72` carrier; the absorbed
+/// registers 20/45/85 are reproduced through the carrier at their θe
+/// (the M306 routed-comparator precedent — `routed_tiles` below; the
+/// carrier's cell-level bit-identity at each absorbed register is
+/// pinned by the `ah_param` identity tests, so the rendered output is
+/// the former card's output).
 fn registry_tiles(id: &str) -> Vec<Tile> {
-    let registry = tess_tilings::registry();
-    let tiling = registry.get(id).expect("card registered");
-    tiles_of(tiling)
+    let theta = match id {
+        "ah-dec-20" => THETA_20,
+        "ah-dec-45" => THETA_45,
+        "ah-dec-72" => THETA_72,
+        "ah-dec-85" => THETA_85,
+        // Non-dec comparators (e.g. ah-oct-50-70, registered as-is
+        // since wave-2) resolve straight from the registry — the
+        // base's generic path; the converted card's defaults ARE its
+        // register (byte-identity pinned by the ahcons2 battery).
+        _ => {
+            let registry = tess_tilings::registry();
+            let tiling = registry.get(id).expect("card registered");
+            return tiles_of(tiling);
+        }
+    };
+    routed_tiles("ah-dec-72", THETA_ID, theta)
 }
 
 /// The pane's render through the EXACT CLI plain-export route.
@@ -499,12 +512,15 @@ fn flagship_theta72_closes_a_regular_decagon() {
 fn all_four_cards_refuse_delta60_fill() {
     // Measured 2026-12-05 in this worktree (±5 census region): 1425 /
     // 1265 / 1040 / 1478 odd-degree vertices at θe = 20 / 45 / 72 / 85.
+    // Wave-2: each register is generated through the `ah-dec-72`
+    // carrier at its θe (geometry byte-identical to the former card).
     let region = BBox::new(Vec2::new(-5.0, -5.0), Vec2::new(5.0, 5.0));
-    for (id, _) in CARDS {
+    for (id, theta) in CARDS {
         let tiles = {
             let registry = tess_tilings::registry();
-            let tiling = registry.get(id).unwrap();
-            let params = ParamSet::default_for(tiling.params());
+            let tiling = registry.get("ah-dec-72").unwrap();
+            let mut params = ParamSet::default_for(tiling.params());
+            params.set(THETA_ID, ParamValue::Float(theta));
             tiling
                 .generate(&params, &Query { region })
                 .tiles
@@ -568,13 +584,20 @@ fn determinism_byte_and_fnv_pins() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn cards_registered_with_exact_names() {
+fn carrier_registered_and_absorbed_ids_gone() {
+    // Wave-2 (2026-12-15): the four AH-DEC registers are delivered by
+    // the ONE parametric carrier `ah-dec-72`; the absorbed ids must be
+    // absent from the registry.
     let registry = tess_tilings::registry();
-    for (id, name) in NAMES {
-        let t = registry
-            .get(id)
-            .unwrap_or_else(|| panic!("{id} not registered"));
-        assert_eq!(t.name(), name, "{id}: registry name drifted");
+    let t = registry
+        .get("ah-dec-72")
+        .unwrap_or_else(|| panic!("ah-dec-72 not registered"));
+    assert_eq!(t.name(), CARRIER_NAME, "carrier name drifted");
+    for id in ["ah-dec-20", "ah-dec-45", "ah-dec-85"] {
+        assert!(
+            registry.get(id).is_none(),
+            "{id} must be absorbed into the ah-dec-72 carrier"
+        );
     }
 }
 

@@ -54,10 +54,12 @@
 //!   neighbours. Measured values recorded beside every floor. Tightest
 //!   mutual pair: ah-dod-25-45 vs ah-dod-tri-25-45-65 (0.7234 — class-0
 //!   of both is θe 25° on the same substrate). NOTE: cross-batch
-//!   distinctness vs the sibling cards ah-dod-16/45/72/b-16/b-45 is NOT
-//!   computable on this tip (those cards are not registered here); the
-//!   cross-batch matrix is a landing-rebase item recorded in the job
-//!   report.
+//!   distinctness vs the sibling registers ah-dod-16/45/72/b-16/b-45 is
+//!   out of this kit's scope; since the 2026-12-15 wave-2 consolidation
+//!   those registers are delivered through the two θe carriers
+//!   (`ah-dod-45`, `ah-dod-b-45`) at their former θ values, and the
+//!   cross-batch matrix is a follow-up item (routable via the carriers'
+//!   θ overrides).
 //! - **(i) Coloring witnesses (exact integer arithmetic).** The parity
 //!   supercell is EXACTLY the kernel of (m+n) mod 2 and the tricolor
 //!   supercell EXACTLY the kernel of (m+2n) mod 3, the templates carry
@@ -906,9 +908,13 @@ fn all_six_cards_refuse_delta60_fill_with_measured_counts() {
 // ---------------------------------------------------------------------------
 
 const NAMES: [(&str, &str); 6] = [
+    // Wave-2 (2026-12-15): ah-dod-5 was CONVERTED to a parametric
+    // carrier (id unchanged, θ editable over the measured interior-gate
+    // closing range, default 5°) — the registry name carries the
+    // parametric suffix; the other five ids/names are untouched.
     (
         "ah-dod-5",
-        "Interior-gated Hankin θ-field on the truncated-hexagonal dodecagon grid (5)",
+        "Interior-gated Hankin θ-field on the truncated-hexagonal dodecagon grid (parametric θ, default 5°)",
     ),
     (
         "ah-dod-b-5",
@@ -992,8 +998,9 @@ fn cards_registered_with_exact_names() {
 // ---------------------------------------------------------------------------
 // (h) Distinctness — 480×480 raster, paint::PALETTE RGB, per-pixel
 // channel difference > 10 counts. Measured values recorded beside every
-// floor. Cross-batch vs ah-dod-16/45/72/b-16/b-45: landing-rebase item
-// (those cards are not registered on this tip).
+// floor. Cross-batch vs the sibling registers ah-dod-16/45/72/b-16/b-45:
+// follow-up item (since wave-2 those registers ride the two θe carriers
+// `ah-dod-45` / `ah-dod-b-45` at their former θ values).
 // ---------------------------------------------------------------------------
 
 /// (a, b, floor, MEASURED 2026-12-05) — floor = measured truncated to

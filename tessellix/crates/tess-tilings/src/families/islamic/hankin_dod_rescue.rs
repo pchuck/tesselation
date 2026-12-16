@@ -318,6 +318,23 @@ fn uniform(
     )
 }
 
+/// The interior-gated uniform construction at an editable engine field
+/// angle, exposed for the parametric consolidation (2026-12-15
+/// directive): the SAME build as the `uniform()` shape below — a single
+/// dodecagon class on the given primitive substrate lattice, rays
+/// through [`hankin::build_cells_ray_lines_interior`] pinned at patch
+/// k = [`K_CLOSE`] — with the angle parameterized instead of the fixed
+/// [`THETA_U5`]. The caller owns the closure gate (the parametric card's
+/// builder refuses honestly on an incomplete report or empty cell set);
+/// additive entry — every fixed-register constructor is unchanged.
+pub fn cells_uniform_interior(
+    lattice: [Vec2; 2],
+    theta_e_deg: f64,
+) -> (Vec<Cell>, HankinReport) {
+    let refs: Vec<&[Vec2]> = vec![&TILE_DOD[..]];
+    hankin::build_cells_ray_lines_interior(&refs, &[theta_e_deg], 0.0, lattice, K_CLOSE)
+}
+
 /// The card `ah-dod-5`: side-1 dodecagons on the truncated-hexagonal
 /// (3.12.12) lattice at the SHALLOW uniform engine field angle θe = 5°
 /// (Kaplan θK = 85°, δ = 0, DOD-ONLY midpoint policy — the substrate's

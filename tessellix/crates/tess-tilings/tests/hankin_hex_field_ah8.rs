@@ -66,14 +66,15 @@
 #![cfg(feature = "islamic")]
 
 use tess_core::geometry::{BBox, Vec2};
-use tess_core::params::{ParamKind, ParamSet, ParamValue};
+use tess_core::params::{ParamId, ParamKind, ParamSet, ParamValue};
 use tess_core::previews::fnv1a64;
 use tess_core::tiling::{Query, Tile};
 use tess_core::view::ColorMode;
 use tess_core::Tiling;
 use tess_tilings::lattice::{ROTATION_ID, SCALE_ID};
 use tess_tilings::families::islamic::ah_param::{
-    self, REFUSAL_MESSAGE, THETA_K_HEX_ID, THETA_K_ISLAND_ID, THETA_K_RING_ID, THETA_K_SQ_ID,
+    self, REFUSAL_MESSAGE, THETA_K_A_ID, THETA_K_B_ID, THETA_K_C_ID, THETA_K_HEX_ID,
+    THETA_K_ISLAND_ID, THETA_K_RING_ID, THETA_K_SQ_ID,
 };
 use tess_tilings::families::islamic::hankin_hex_field_ah8::{
     cells_for_angles, uniform_baseline, SQ3, THETA_K_HEX, THETA_K_SQ,
@@ -173,13 +174,41 @@ const CHECK_PAIRS: [(&str, [f64; 2]); 3] = [
     ("ah-check-20-80", [20.0, 80.0]),
 ];
 
+/// Wave-2 (2026-12-15): former column/tricolor comparator registers
+/// absorbed into the parametric carriers — (former id) → (carrier id,
+/// θK overrides at the register). The carrier reproduces each register
+/// bit-identically at its pair/triple (pinned by the `ah_param` identity
+/// tests), so the distinctness floors below reproduce exactly.
+fn wave2_route(id: &str) -> Option<(&'static str, Vec<(&'static ParamId, f64)>)> {
+    match id {
+        "ah-col-20-80" => Some((
+            "ah-col-35-60",
+            vec![(&THETA_K_A_ID, 20.0), (&THETA_K_B_ID, 80.0)],
+        )),
+        "ah-col-30-60" => Some((
+            "ah-col-45-60",
+            vec![(&THETA_K_A_ID, 30.0), (&THETA_K_B_ID, 60.0)],
+        )),
+        "ah-3col-30-45-60" => Some((
+            "ah-3col-45-60-67p5",
+            vec![
+                (&THETA_K_A_ID, 30.0),
+                (&THETA_K_B_ID, 45.0),
+                (&THETA_K_C_ID, 60.0),
+            ],
+        )),
+        _ => None,
+    }
+}
+
 /// The route for one id over ONE shared registry build (PERF helper: this
 /// used to rebuild the whole registry per call — the eager card construction
 /// dominated the suite). A former orthogonal-hexagon register goes through
 /// the merged parametric card at its (hexagon θK, square θK) pair, a former
 /// checkerboard comparator through the merged checkerboard card at its pair
-/// (both digest-identical to the removed registers — gate (d)); any other id
-/// goes through the registry at its own defaults.
+/// (both digest-identical to the removed registers — gate (d)); a
+/// wave-2-absorbed column/tricolor comparator through its carrier at its
+/// θK overrides; any other id goes through the registry at its own defaults.
 fn tiles_480_in(registry: &tess_core::Registry, id: &str) -> Vec<Tile> {
     let r = region_480();
     let (tiling, params) = {
@@ -198,6 +227,13 @@ fn tiles_480_in(registry: &tess_core::Registry, id: &str) -> Vec<Tile> {
             let mut p = base_params(t);
             p.set(THETA_K_ISLAND_ID, ParamValue::Float(*island));
             p.set(THETA_K_RING_ID, ParamValue::Float(*ring));
+            (t, p)
+        } else if let Some((carrier, overrides)) = wave2_route(id) {
+            let t = registry.get(carrier).expect("wave-2 carrier registered");
+            let mut p = base_params(t);
+            for (pid, val) in overrides {
+                p.set(*pid, ParamValue::Float(val));
+            }
             (t, p)
         } else {
             let t = registry.get(id).expect("card registered");

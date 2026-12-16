@@ -19,10 +19,11 @@
 //! outranks a borrowed Hankin motif method), the first-appearance section
 //! order, and the contiguous on-tab runs.
 //!
-//! The pinned counts below track the live registry (82 family / 68 tab)
-//! and are cross-guarded by the tess-tilings census
-//! `scope_gate_covers_exactly_the_82_islamic_ids`. When an islamic landing
-//! changes the family, update both here and that census.
+//! The pinned counts below track the live registry (69 family / 55 tab
+//! after the 2026-12-15 wave-2 consolidation) and are cross-guarded by
+//! the tess-tilings census `scope_gate_covers_exactly_the_69_islamic_ids`.
+//! When an islamic landing changes the family, update both here and that
+//! census.
 
 use tess_core::browse::islamic_section_key;
 use tess_core::category::TilingCategory;
@@ -152,13 +153,14 @@ fn islamic_browse_schema_follows_live_classification() {
     );
 
     // ---- pinned counts (live registry; replaces the frozen 54/48/33) -----
-    // Family total: 82 Islamic-family cards.
-    assert_eq!(cards.len(), 82, "the islamic family is 82 cards");
-    // Full-family section partition §1/§2/§3/§4/Andritz.
-    assert_eq!(full, [11, 9, 53, 5, 4], "full-family section partition");
+    // Family total: 69 Islamic-family cards (82 − the 13 wave-2 absorbs).
+    assert_eq!(cards.len(), 69, "the islamic family is 69 cards");
+    // Full-family section partition §1/§2/§3/§4/Andritz (the 13 absorbed
+    // θ-field cards were all §3 Hankin).
+    assert_eq!(full, [11, 9, 40, 5, 4], "full-family section partition");
     // On-tab (Islamic tab) total + partition. Andritz has no on-tab member.
-    assert_eq!(isl.cards.len(), 68, "the Islamic tab is 68 cards");
-    assert_eq!(on_tab, [6, 6, 51, 5, 0], "on-tab section partition");
+    assert_eq!(isl.cards.len(), 55, "the Islamic tab is 55 cards");
+    assert_eq!(on_tab, [6, 6, 38, 5, 0], "on-tab section partition");
     // On-tab sections appear in first-appearance order (Andritz is off-tab).
     assert_eq!(
         on_tab_seen,
@@ -176,7 +178,7 @@ fn islamic_browse_schema_follows_live_classification() {
         vec![
             ("§1 — Classic compositions", 6),
             ("§2 — Girih tiles", 6),
-            ("§3 — Hankin constructions", 51),
+            ("§3 — Hankin constructions", 38),
             ("§4 — Najm templates", 5),
         ],
         "exactly four contiguous runs in first-appearance order"

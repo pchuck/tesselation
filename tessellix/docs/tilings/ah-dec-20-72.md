@@ -1,6 +1,21 @@
-# Extended-ray Hankin θ-field on the girih decagon checkerboard (20/72)
+# Extended-ray Hankin θ-field on the girih decagon checkerboard (parametric θa/θb, defaults 20°/72°)
 
 `ah-dec-20-72` · family [Islamic](../families/islamic.md) (`islamic`) · wallpaper group `pmm` · rectangular lattice
+
+> **Wave-2 consolidation (2026-12-15).** This card is the parametric
+> carrier of the consolidated girih-decagon checkerboard (engine entry
+> `hankin_dec_field::cells_cb`, interior gate k = 3): parameters
+> `theta_a`/`theta_b` (the two class engine field angles, declared 20°–85°
+> at 1° steps over both, defaults 20°/72°). Measured 2026-12-15 (sweep
+> battery, 5° grid + the register pairs, 199 pairs): 111 close — a
+> strongly ASYMMETRIC corridor (θa ≤ 35 closes for θb ≥ 60; θa = 85
+> closes for every θb ≤ 80; near-diagonal pairs such as (20, 20),
+> (45, 45), (70, 70) refuse); all three registered pairs close; refusals
+> answer with the honest message. It ABSORBS the former
+> `ah-dec-45-72` and `ah-dec-85-20` registers: the carrier reproduces each
+> bit-identically at its (θa, θb) pair (pinned by the `ah_param` identity
+> tests), and the default register renders byte-identically to the
+> pre-consolidation card.
 
 The girih decagon grid (10.6.10 substrate: regular side-1 decagons with forced bowtie infill, centered rectangular lattice ⟨(0, −2(S72+S36)), (1/2+3C36, S72+2S36)⟩, |det| = 2a³ − 5a/2 with a = 2cos 18° = 9.008536623235967) two-colored on its 2× rectangular supercell ⟨2a₁, a₂⟩ (|det| = 2(2a³ − 5a/2) = 18.017073246471934, bit-exact doubling): one class-0 decagon at 0 and one class-1 decagon translated by +a₁ per cell — the documented 2-coloring of the decagon's measured edge adjacency; the bowtie infill stays silent. Class 0 fires every decagon edge midpoint's Hankin rays **extended across the substrate** (no tile clipping) at engine field angle θ = 20° (θK 70°), class 1 at θ = 72° (θK 18°), δ = 0.
 
@@ -29,8 +44,8 @@ Pillar-3 creative composition (dec-rescue job, 2026-12-05): a two-angle checkerb
 ## See also
 
 - Family doc (catalog table + build arcs): [docs/families/islamic.md](../families/islamic.md)
-- Uniform sisters: [`ah-dec-k75`](ah-dec-k75.md) · [`ah-dec-k80`](ah-dec-k80.md) · [`ah-dec-k85`](ah-dec-k85.md)
-- cb siblings: [`ah-dec-45-72`](ah-dec-45-72.md) · [`ah-dec-85-20`](ah-dec-85-20.md)
+- Uniform sister: [`ah-dec-k75`](ah-dec-k75.md) (whose θK = 80°/85° absorbed the former `ah-dec-k80` / `ah-dec-k85` cards)
+- cb sister registers: this carrier's (θa, θb) = (45°, 72°) and (85°, 20°) (the former `ah-dec-45-72` / `ah-dec-85-20` cards, absorbed wave-2)
 - Substrate: [`girih-decagon`](girih-decagon.md)
 - Render it: `cargo run -p tess-tui -- export --tiling ah-dec-20-72 --mode pattern --out ah-dec-20-72.svg`
 

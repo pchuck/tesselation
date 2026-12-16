@@ -1,6 +1,16 @@
-# Extended-ray Hankin θ-field on the great-rhombitrihexagonal dodecagon grid (45)
+# Extended-ray Hankin θ-field on the great-rhombitrihexagonal dodecagon grid (parametric θ, default 45°)
 
 `ah-dod-b-45` · family [Islamic](../families/islamic.md) (`islamic`) · wallpaper group `p6m` · hexagonal lattice
+
+> **Wave-2 consolidation (2026-12-15).** This card is the parametric
+> carrier of the consolidated great-rhombitrihexagonal field (engine entry
+> `hankin_dod_field::cells_for_angle_b` — global greedy pairing via
+> `hankin::build_cells_ray_lines`): parameter `theta` (uniform engine field
+> angle θe, declared 16°–50° at 1° steps, default 45° — (B)'s measured
+> FINITE closing window). It ABSORBS the former `ah-dod-b-16` register: the
+> carrier reproduces it bit-identically at θe = 16° (pinned by the
+> `ah_param` identity test), and the default register renders byte-identically
+> to the pre-consolidation card.
 
 Great-rhombitrihexagonal dodecagon grid — side-1 regular dodecagons on the 4.6.12 dodecagon-centre lattice ⟨(3+√3, 0), ((3+√3)/2, (3+√3)√3/2)⟩ leaving unit gap squares and unit gap hexagons where dodecagon, square and hexagon meet (the great rhombitrihexagonal tiling 4.6.12) — with every dodecagon edge midpoint firing its Hankin rays **extended across the substrate**: each ray continues past the tile boundary (and past the gap squares and hexagons, which fire no rays of their own) until it meets a ray. The emitted cells are the faces of the global ray arrangement merged one per lattice orbit. Uniform engine field angle θ = 45° (δ = 0) — the landmark register of substrate (B): it emits THREE orbit faces of area exactly 1/2, half a unit gap square each (the diagonal bisection).
 
@@ -10,7 +20,7 @@ Great-rhombitrihexagonal dodecagon grid — side-1 regular dodecagons on the 4.6
 - **The extended ray law.** At every dodecagon edge midpoint the engine emits the two Hankin rays (interior directions at ±θ from the edge normal) plus their colinear **outward continuations**; pairing is the classic greedy cost law applied **globally** (no tile half-plane filter), each segment running until it meets a ray. Engine entry: `hankin::build_cells_ray_lines`.
 - **θ convention.** The card label carries the **engine** angle θe (measured from the edge normal); Kaplan's θK = 90° − θe = 45° here, δ = 0. The two ray lines through a shared midpoint meet at 2θ = 90° and 180° − 2θ = 90° — the orthogonal X register.
 - **The exact-½ landmark.** At θe = 45° the three gap-square sites emit orbit faces of area EXACTLY 1/2 — the diagonal bisection of a unit gap square (the same "exactly 1/2" landmark the `ah-oct-45` card carries as its gap face). The kit asserts all three within 1e-13 and at least one bit-exactly 0.5 (measured: two of the three bit-exactly 0.5, the third 3.6e-15 below — the register's closed form is 1/2).
-- **Closing window.** θe = 45° sits inside (B)'s FINITE closing window [16°, 50°]; θe > 50° refuses (orbits never close), and the FULL midpoint policy is structurally dead on (B) (the 6 square-hexagon edge midpoints per cell have no dodecagon owner — FULL fires a ray family that never closes the census).
+- **Closing window.** θe = 45° sits inside (B)'s FINITE closing window [16°, 50°] (measured 2026-12-15, sweep battery 1° ladder: the full declared window closes, 35/35 points); θe > 50° refuses (orbits never close), and the FULL midpoint policy is structurally dead on (B) (the 6 square-hexagon edge midpoints per cell have no dodecagon owner — FULL fires a ray family that never closes the census).
 - **Symmetry (p6m).** Hexagonal-lattice translations; the substrate's 12-fold local dihedral symmetry at the dodecagon centre with uniform θ; every substrate mirror/rotation maps edge midpoints to edge midpoints with the same θ, hence the global segment set to itself — the full p6m of the 4.6.12 substrate survives. Consistent with the registered `hankin-4-6-12` declaration (p6m, hexagonal lattice).
 
 ## Verification
@@ -30,6 +40,6 @@ Pillar-3 creative composition (dodecagon θ-field directive, 2026-12-05): the fi
 ## See also
 
 - Family doc (catalog table + build arcs): [docs/families/islamic.md](../families/islamic.md)
-- Sister card, other register: [`ah-dod-b-16`](ah-dod-b-16.md)
-- Other substrate, same law: [`ah-dod-16`](ah-dod-16.md) · [`ah-dod-45`](ah-dod-45.md) · [`ah-dod-72`](ah-dod-72.md)
+- Sister register: this carrier's θe = 16° (the former `ah-dod-b-16` card, absorbed wave-2)
+- Other substrate, same law: [`ah-dod-45`](ah-dod-45.md) (whose θe = 16°/72° absorbed the former `ah-dod-16` / `ah-dod-72` cards)
 - Substrate anchor: [`hankin-4-6-12`](hankin-4-6-12.md) (the θK = 60° motif-inference card on this very lattice)

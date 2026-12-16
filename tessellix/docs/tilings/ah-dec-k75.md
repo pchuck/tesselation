@@ -1,6 +1,15 @@
-# Extended-ray Hankin θ-field on the girih decagon grid, Kaplan register (θK 75)
+# Extended-ray Hankin θ-field on the girih decagon grid, Kaplan register (parametric θK, default 75°)
 
 `ah-dec-k75` · family [Islamic](../families/islamic.md) (`islamic`) · wallpaper group `cmm` · centered lattice
+
+> **Wave-2 consolidation (2026-12-15).** This card is the parametric
+> carrier of the consolidated girih-decagon Kaplan field (engine entry
+> `hankin_dec_field::cells_for_angle_shallow`, interior gate k = 3):
+> parameter `theta_k` (Kaplan contact angle, engine θe = 90° − θK, declared
+> 75°–85° at 2.5° steps, default 75°). It ABSORBS the former `ah-dec-k80`
+> and `ah-dec-k85` registers: the carrier reproduces each bit-identically at
+> its θK (pinned by the `ah_param` identity tests), and the default register
+> renders byte-identically to the pre-consolidation card.
 
 Girih decagon grid — the registered `girih-decagon` prototile substrate (regular side-1 decagons with forced bowtie infill, 10.6.10 vertex figure, centered rectangular lattice ⟨(0, −2(S72+S36)), (1/2+3C36, S72+2S36)⟩, |det| = 2a³ − 5a/2 with a = 2cos 18° = 9.008536623235967) — with every decagon edge midpoint firing its Hankin rays **extended across the substrate** (the bowtie cells fire no rays) at the **Kaplan contact angle θK = 75°** = engine field angle **θe = 15°** (δ = 0). This is the shallow complement of the family's θe-labeling: the Kaplan reading θK = 75° is the engine angle θe = 15°; the `k` prefix on the id is what keeps the two conventions from ever being conflated.
 
@@ -27,8 +36,8 @@ Pillar-3 creative composition (dec-rescue job, 2026-12-05): the Kaplan-register 
 ## See also
 
 - Family doc (catalog table + build arcs): [docs/families/islamic.md](../families/islamic.md)
-- Kaplan-register sisters: [`ah-dec-k80`](ah-dec-k80.md) · [`ah-dec-k85`](ah-dec-k85.md)
-- cb siblings: [`ah-dec-20-72`](ah-dec-20-72.md) · [`ah-dec-45-72`](ah-dec-45-72.md) · [`ah-dec-85-20`](ah-dec-85-20.md)
+- Kaplan-register sisters: this carrier's θK = 80° and θK = 85° (the former `ah-dec-k80` / `ah-dec-k85` cards, absorbed wave-2)
+- cb sister: [`ah-dec-20-72`](ah-dec-20-72.md) (whose (θa, θb) registers absorbed the former `ah-dec-45-72` / `ah-dec-85-20` cards)
 - Substrate: [`girih-decagon`](girih-decagon.md)
 - Octagon-grid Kaplan precedent: [`ah-oct-k80`](ah-oct-k80.md)
 - Render it: `cargo run -p tess-tui -- export --tiling ah-dec-k75 --mode pattern --out ah-dec-k75.svg`

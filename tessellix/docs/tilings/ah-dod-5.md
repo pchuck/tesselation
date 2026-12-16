@@ -1,6 +1,20 @@
-# Interior-gated Hankin θ-field on the truncated-hexagonal dodecagon grid (5)
+# Interior-gated Hankin θ-field on the truncated-hexagonal dodecagon grid (parametric θ, default 5°)
 
 `ah-dod-5` · family [Islamic](../families/islamic.md) (`islamic`) · wallpaper group `p6m` · hexagonal lattice
+
+> **Wave-2 consolidation (2026-12-15).** This card was CONVERTED to a
+> parametric carrier (id unchanged; engine entry
+> `hankin_dod_rescue::cells_uniform_interior` at the interior-completeness
+> gate k = 3): parameter `theta` (uniform engine field angle θe, declared
+> over the MEASURED interior-gate closing corridor θe ∈ [0.5°, 90°] at
+> 0.5° steps, default 5° — the 2026-12-15 sweep battery's 0.5° ladder
+> measured 179 of 180 points closing; the single measured refusal is
+> θe = 60.0°, an exact-lattice-direction degeneracy flanked by closers at
+> 59.5°/60.5°). No register was absorbed; the default θ = 5° renders
+> byte-identically to the pre-conversion card (pinned by the `ah_param`
+> identity test). Any angle the interior gate refuses — θe = 60.0° on the
+> ladder, or any off-ladder refusal — answers with the honest message and
+> the lattice kept, never a panic.
 
 The 3.12.12 dodecagon grid — regular side-1 dodecagons edge-sharing around unit triangles, dodecagon-centre lattice ⟨(3/2+√3, 1+√3/2), (0, 2+√3)⟩, |det| = 6 + 7√3/2 = 12.062177826491070 — with **every dodecagon edge midpoint firing its Hankin rays extended across the substrate** (the unit triangle gaps fire nothing) at the shallow uniform engine field angle **θe = 5°** (Kaplan contact angle θK = 85°, δ = 0). The rays of neighbouring dodecagons cross in the triangle gaps, so the field is a strapwork of the whole grid, not a per-tile rosette: a 24-gon star closes at each dodecagon centre and the cell's other eight faces are hexagons — star plus hexagons sum to |det| = 12.062178, more than one dodecagon's own 11.196152, so they run across the dodecagon edges instead of staying inside a tile. The card exists because the whole-box completeness gate will not accept this field at any closing budget it is given (measured to k = 8), while the engine's interior-completeness entry closes it at the first permitted patch.
 

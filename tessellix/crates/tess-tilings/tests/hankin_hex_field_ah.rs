@@ -105,8 +105,34 @@ where
     partials.into_iter().flatten().collect()
 }
 
+/// Wave-2 (2026-12-15): former column/tricolor registers absorbed into
+/// the parametric carriers — (former id) → (carrier id, θK overrides at
+/// the register; θK = 90° − θe per class). The carrier reproduces each
+/// register bit-identically at its pair/triple (pinned by the `ah_param`
+/// identity tests), so the kit's SVG pins and symmetry expectations
+/// below reproduce exactly.
+fn wave2_route(card: &str) -> Option<(&'static str, Vec<(&'static tess_core::ParamId, f64)>)> {
+    use tess_tilings::families::islamic::ah_param::{THETA_K_A_ID, THETA_K_B_ID, THETA_K_C_ID};
+    match card {
+        "ah-3col-30-45-60" => Some((
+            "ah-3col-45-60-67p5",
+            vec![
+                (&THETA_K_A_ID, 30.0),
+                (&THETA_K_B_ID, 45.0),
+                (&THETA_K_C_ID, 60.0),
+            ],
+        )),
+        "ah-col-30-60" => Some((
+            "ah-col-45-60",
+            vec![(&THETA_K_A_ID, 30.0), (&THETA_K_B_ID, 60.0)],
+        )),
+        _ => None,
+    }
+}
+
 /// Generate the cards' tiles (registered card, or the uniform-field
-/// baseline built through the SAME field engine entry).
+/// baseline built through the SAME field engine entry). Wave-2-absorbed
+/// registers route through their carriers at their θK overrides.
 fn tiles_of(card: &str) -> Vec<tess_core::Tile> {
     let r = region();
     match card {
@@ -121,8 +147,15 @@ fn tiles_of(card: &str) -> Vec<tess_core::Tile> {
         }
         _ => {
             let reg = tess_tilings::registry();
-            let t = reg.get(card).expect("card registered");
-            let params = ParamSet::default_for(t.params());
+            let (id, overrides) = match wave2_route(card) {
+                Some(route) => route,
+                None => (card, vec![]),
+            };
+            let t = reg.get(id).expect("card registered");
+            let mut params = ParamSet::default_for(t.params());
+            for (pid, val) in overrides {
+                params.set(*pid, tess_core::ParamValue::Float(val));
+            }
             let res = t.generate(&params, &Query { region: r });
             assert!(res.message.is_none(), "{card}: refused {:?}", res.message);
             res.tiles
@@ -670,8 +703,15 @@ fn patch(card: &str) -> Vec<(u32, Polygon)> {
         t.generate(&params, &Query { region: r }).tiles
     } else {
         let reg = tess_tilings::registry();
-        let t = reg.get(card).expect("card registered");
-        let params = ParamSet::default_for(t.params());
+        let (id, overrides) = match wave2_route(card) {
+            Some(route) => route,
+            None => (card, vec![]),
+        };
+        let t = reg.get(id).expect("card registered");
+        let mut params = ParamSet::default_for(t.params());
+        for (pid, val) in overrides {
+            params.set(*pid, tess_core::ParamValue::Float(val));
+        }
         t.generate(&params, &Query { region: r }).tiles
     };
     tiles

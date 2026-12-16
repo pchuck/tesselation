@@ -154,11 +154,15 @@ pub const ENTRIES: &[ExpEntry] = &[
     // carriers: those ten postings below keep their ids/titles/notes
     // and carry `--param ID=VALUE` overrides on the merged carriers.
     // --- ah5: extreme columns θK 20°/80° (docs/experimental-reports/ah5-col-20-80.md).
+    // 2026-12-15 wave-2 consolidation: the fixed ah-col-20-80 card merged
+    // into the parametric ah-col-35-60 carrier; this posting keeps its
+    // id/title/note and rides the carrier with --param overrides (the
+    // M306 wave-1 precedent).
     ExpEntry {
         id: "exp-ah-col-20-80",
         title: "Hankin theta-field extreme columns (6³, 20/80)",
-        tiling: "ah-col-20-80",
-        flags: "",
+        tiling: "ah-col-35-60",
+        flags: "--param theta_k_a=20 --param theta_k_b=80",
         provenance: "ah5-col-20-80 — docs/experimental-reports/ah5-col-20-80.md",
         origin: "Creative derivation — a two-angle per-class Hankin \
                  θ-field (θK 20°/80°) prescribed on the 6³ hexagonal \
@@ -244,8 +248,8 @@ pub const ENTRIES: &[ExpEntry] = &[
     ExpEntry {
         id: "exp-ah-col-30-60",
         title: "Hankin theta-field contrast columns (6³, 30/60)",
-        tiling: "ah-col-30-60",
-        flags: "",
+        tiling: "ah-col-45-60",
+        flags: "--param theta_k_a=30 --param theta_k_b=60",
         provenance: "ah-field — docs/experimental-reports/ah-field.md",
         origin: "Creative derivation — a two-angle per-class Hankin \
                  θ-field (θK 30°/60°) prescribed on the 6³ hexagonal \
@@ -273,8 +277,8 @@ pub const ENTRIES: &[ExpEntry] = &[
     ExpEntry {
         id: "exp-ah-3col-30-45-60",
         title: "Hankin theta-field tricolor sweep (6³, 30/45/60)",
-        tiling: "ah-3col-30-45-60",
-        flags: "",
+        tiling: "ah-3col-45-60-67p5",
+        flags: "--param theta_k_a=30 --param theta_k_b=45 --param theta_k_c=60",
         provenance: "ah-field — docs/experimental-reports/ah-field.md",
         origin: "Creative derivation — a three-angle per-class Hankin \
                  θ-field (θK 30°/45°/60°) prescribed on the 6³ \
@@ -1390,9 +1394,11 @@ mod tests {
     /// honest creative-
     /// contribution line, ruling 3), and ids are unique. `flags` MAY
     /// be empty — a flag-free posting renders the card's own stored
-    /// configuration (the six AH θ-field entries: the θ-field is baked
-    /// into the cards' per-class seeds, so no export flag is needed,
-    /// and `--strapwork` must never be posted on them).
+    /// configuration (the θ-field is baked into the cards' per-class
+    /// seeds, so no export flag is needed, and `--strapwork` must
+    /// never be posted on them; since the 2026-12-15 wave-2
+    /// consolidation three redirected postings additionally carry
+    /// `--param` overrides on their merged parametric carriers).
     #[test]
     fn every_entry_has_provenance_status_and_note() {
         for e in entries() {
@@ -1482,9 +1488,10 @@ mod tests {
         );
     }
 
-    /// The pane parser understands EVERY posted entry's flags: all 7
-    /// live entries parse Ok — including the six flag-free AH
-    /// postings (empty flags parse to `PaneFlags::default()`). The
+    /// The pane parser understands EVERY posted entry's flags: all
+    /// live entries parse Ok — including the flag-free AH postings
+    /// (empty flags parse to `PaneFlags::default()`) and the three
+    /// wave-2 redirected postings (their `--param` tokens parse). The
     /// vocabulary parse covers the table; the tess-tui parity test
     /// additionally pins field agreement with the CLI's `parse_export`
     /// per entry.
@@ -1834,12 +1841,13 @@ mod tests {
         );
     }
 
-    /// The 2026-12-06 parametric-consolidation redirects: every
-    /// posted entry whose flags carry `--param` rides one of the FIVE
+    /// The 2026-12-06 parametric-consolidation redirects (wave 1) and
+    /// the 2026-12-15 wave-2 consolidation redirects: every posted
+    /// entry whose flags carry `--param` rides one of the EIGHT
     /// parametric carriers, its params parse, and the ids/titles/notes
     /// of the redirected postings are untouched (the ordered-id test
     /// pins the roster itself). The three non-AH-flag rows and the
-    /// five flag-free postings parse to EMPTY params.
+    /// remaining flag-free postings parse to EMPTY params.
     #[test]
     fn redirected_entries_ride_parametric_carriers() {
         const CARRIERS: &[&str] = &[
@@ -1848,6 +1856,10 @@ mod tests {
             "ah-oct-col-50-70",
             "ah-hsq-60-60",
             "ah-check-45-60",
+            // wave 2 (2026-12-15):
+            "ah-col-35-60",
+            "ah-col-45-60",
+            "ah-3col-45-60-67p5",
         ];
         let mut redirected = 0;
         for e in entries() {
@@ -1871,8 +1883,8 @@ mod tests {
             }
         }
         assert_eq!(
-            redirected, 10,
-            "the consolidation redirected exactly 10 postings"
+            redirected, 13,
+            "the consolidations redirected exactly 13 postings (10 wave-1 + 3 wave-2)"
         );
         // Spot-check the redirect table itself (the brief's rows).
         let find = |id: &str| {
@@ -1894,9 +1906,20 @@ mod tests {
         let e = find("exp-ah-oct-50-70");
         assert_eq!(e.tiling, "ah-oct-50-70");
         assert_eq!(e.flags, "");
+        // Wave-2 redirects (2026-12-15): the three absorbed-register
+        // postings ride their merged parametric carriers.
         let e = find("exp-ah-col-20-80");
-        assert_eq!(e.tiling, "ah-col-20-80");
-        assert_eq!(e.flags, "");
+        assert_eq!(e.tiling, "ah-col-35-60");
+        assert_eq!(e.flags, "--param theta_k_a=20 --param theta_k_b=80");
+        let e = find("exp-ah-col-30-60");
+        assert_eq!(e.tiling, "ah-col-45-60");
+        assert_eq!(e.flags, "--param theta_k_a=30 --param theta_k_b=60");
+        let e = find("exp-ah-3col-30-45-60");
+        assert_eq!(e.tiling, "ah-3col-45-60-67p5");
+        assert_eq!(
+            e.flags,
+            "--param theta_k_a=30 --param theta_k_b=45 --param theta_k_c=60"
+        );
         let e = find("exp-penrose-motif22e-orbits");
         assert_eq!(e.tiling, "penrose");
     }

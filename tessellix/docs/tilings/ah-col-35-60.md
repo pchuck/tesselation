@@ -1,6 +1,22 @@
-# Hankin theta-field mid columns (6³, 35/60)
+# Hankin theta-field mid columns (6³, parametric θK pair, defaults 35°/60°)
 
 `ah-col-35-60` · family [Islamic](../families/islamic.md) (`islamic`) · wallpaper group `pmm` · rectangular lattice
+
+> **Wave-2 consolidation (2026-12-15).** This card is the parametric
+> carrier of the consolidated θK column pair (engine entry
+> `hankin_hex_field_ah6::cells_for_angles`): parameters `theta_k_a`/
+> `theta_k_b` (Kaplan contact angles per class, declared 0°–90° at 5° steps,
+> defaults 35°/60°). It ABSORBS the former `ah-col-20-80` register (the
+> AH-5 "extreme columns" card) at θK = (20°, 80°): the carrier reproduces
+> that register bit-identically (pinned by the `ah_param` identity test),
+> and the default register renders byte-identically to the pre-consolidation
+> card. The AH-5 and AH-6 constructions are unified on the shared ah6
+> engine (group-1 congruence — bit-identical tiles, engine call, lattice
+> and cells at the shared (20°, 80°) pair — and the former P2-vs-pmm
+> declaration conflict resolved by symmetry measurement: the 2026-12-15
+> probe finds two perpendicular mirror families and 2-fold rotations, no
+> diagonal mirrors and no glides, identically at BOTH registers,
+> confirming the pmm declaration below).
 
 Column-alternating Hankin theta field on the regular hexagonal (6³) substrate — the mid-column combo: class 0 (even columns) at Kaplan contact angle θK = 35° (engine θe = 55°), class 1 (odd columns) at θK = 60° (engine θe = 30°), zero split (δ = 0, one-point construction). STITCH scaffold with a **ray-only** presentation (substrate-suppression directive 2026-12-02): each class runs the existing public Hankin greedy inference on its shifted hexagon copy (per-class Σ stitch-face areas = 3√3/2 exactly, 7 faces: 6 quads + one 12-gon core); the render drops the substrate — the paired rays of every instance are arranged jointly and the hexagon boundary curves discarded, so faces sharing a substrate edge merge. What is emitted per ⟨(3, √3), (0, √3)⟩ cell (|det| = 3√3) is exactly 6 ray-face orbits: the 12-gon cores 1.850132 (35° class) and 1.299038 (60° class), 2 hexagons 0.557670, 2 hexagons 0.465821, filling the cell exactly once (Σ areas = |det|, engine-asserted). Seeds are congruence clusters (4 shape colors, the classic Hankin presentation).
 

@@ -1,11 +1,19 @@
-//! AH-DEC kit test — the honesty gate for the six dec-rescue cards:
+//! AH-DEC kit test — the honesty gate for the six dec-rescue registers:
 //! the cb supercell checkerboards `ah-dec-20-72`, `ah-dec-45-72`,
 //! `ah-dec-85-20` and the interior-gate Kaplan-register uniforms
 //! `ah-dec-k75`, `ah-dec-k80`, `ah-dec-k85` (extended-ray Hankin θ-field
 //! on the girih-decagon 10.6.10 substrate / its 2× checkerboard
 //! supercell, module `hankin_dec_field`, engine entries
 //! [`hankin::build_cells_ray_lines_interior`] via `cells_for_angle_shallow`
-//! and `cells_cb`).
+//! and `cells_cb`). Since the 2026-12-15 wave-2 consolidation the six
+//! registers are delivered by TWO parametric carriers (`ah-dec-45-72` and
+//! `ah-dec-85-20` absorbed into `ah-dec-20-72`'s θa/θb pair; `ah-dec-k80`
+//! and `ah-dec-k85` absorbed into `ah-dec-k75`'s θK) — the engine gates
+//! below are unchanged (they call the engine constructors directly), and
+//! the registry-keyed gates reproduce each absorbed register through its
+//! carrier at its angles (the M306 routed-comparator precedent; the
+//! carriers' bit-identity at every absorbed register is pinned by the
+//! `ah_param` identity tests).
 //!
 //! The constructions: the registered `girih-decagon` prototile grid
 //! (regular side-1 decagons with forced bowtie infill, wallpaper group
@@ -45,7 +53,8 @@
 //!   (cb(20,72)/(45,72)/(85,20)).
 //! - **(e) Determinism.** Two renders byte-identical; SVG byte length
 //!   and FNV-1a-64 pinned per card (the pane's digest convention).
-//! - **(f) Registry names.** All six registered under their exact names.
+//! - **(f) Registry names.** The two wave-2 carriers registered under
+//!   their exact names; the four absorbed ids absent.
 //! - **(g) Distinctness.** 480×480 raster, paint::PALETTE RGB, per-pixel
 //!   channel difference > 10 counts: the 15 mutual pairs + each card vs
 //!   the registered `girih-decagon` substrate card. Measured values are
@@ -54,13 +63,14 @@
 //!   carries a 0.05 floor; every other pair clears 0.2.
 //!   NOTE: cross-batch distinctness vs the sibling ah-dec-20/45/72/85
 //!   registers IS computable at the rebased tip (node 2's four deep
-//!   cards are registered here now); `distinctness_matrix` re-runs the
-//!   6×4 crossing, prints every measured value, and records the floors
-//!   in the landing-rebase report. Measured 2026-12-09 at the row-284
-//!   tip: the tightest crossing is k75 vs ah-dec-20 at 0.1318 (floor
-//!   0.05, 2.6× margin); the next lowest is k80 vs ah-dec-20 at 0.2502;
-//!   every other crossing clears the 0.2 floor (cb pairs 0.8508–0.9782,
-//!   k-uniforms vs deep registers 0.3767–0.8392).
+//!   registers are delivered here through the `ah-dec-72` carrier);
+//!   `distinctness_matrix` re-runs the 6×4 crossing, prints every
+//!   measured value, and records the floors in the landing-rebase
+//!   report. Measured 2026-12-09 at the row-284 tip: the tightest
+//!   crossing is k75 vs ah-dec-20 at 0.1318 (floor 0.05, 2.6× margin);
+//!   the next lowest is k80 vs ah-dec-20 at 0.2502; every other
+//!   crossing clears the 0.2 floor (cb pairs 0.8508–0.9782, k-uniforms
+//!   vs deep registers 0.3767–0.8392).
 //! - **(h) Order-swap congruence.** cb(72,20) ≅ cb(20,72) and
 //!   cb(72,45) ≅ cb(45,72) at the geometry level (equal face counts,
 //!   equal corner histograms, sorted-area lists within 1e-12 — measured
@@ -74,22 +84,23 @@
 #![cfg(feature = "islamic")]
 
 use tess_core::geometry::{BBox, Vec2};
-use tess_core::params::{ParamSet, ParamValue};
+use tess_core::params::{ParamId, ParamSet, ParamValue};
 use tess_core::previews::fnv1a64;
 use tess_core::strapwork::{Decoration, plan_decoration, walls};
 use tess_core::tiling::{Query, Tile};
 use tess_core::view::ColorMode;
-use tess_core::Tiling;
+use tess_tilings::families::islamic::ah_param::{THETA_ID, THETA_K_ID, THETA_A_ID, THETA_B_ID};
 use tess_tilings::families::islamic::girih_decagon::girih_decagon;
 use tess_tilings::families::islamic::hankin_dec_field::{
     ah_dec_20_72, ah_dec_45_72, ah_dec_85_20, ah_dec_k75, ah_dec_k80, ah_dec_k85, cb_lattice,
-    cells_cb, cells_for_angle_shallow, THETA_CB_20_72, THETA_CB_45_72, THETA_CB_85_20, THETA_K75,
-    THETA_K80, THETA_K85,
+    cells_cb, cells_for_angle_shallow, THETA_20, THETA_45, THETA_72, THETA_85, THETA_CB_20_72,
+    THETA_CB_45_72, THETA_CB_85_20, THETA_K75, THETA_K80, THETA_K85,
 };
 use tess_tilings::lattice::{Cell, ROTATION_ID, SCALE_ID};
 
 // ---------------------------------------------------------------------------
-// The six cards (registration order: cb ascending, then k-uniforms by θK).
+// The six registers (registration order: cb ascending, then k-uniforms by
+// θK). Since wave-2 all delivered through the two carriers.
 // ---------------------------------------------------------------------------
 
 const CB_CARDS: [(&str, f64, f64); 3] = [
@@ -104,32 +115,46 @@ const K_UNIFS: [(&str, f64); 3] = [
     ("ah-dec-k85", THETA_K85),
 ];
 
-const NAMES: [(&str, &str); 6] = [
-    (
-        "ah-dec-20-72",
-        "Extended-ray Hankin θ-field on the girih decagon checkerboard (20/72)",
-    ),
-    (
-        "ah-dec-45-72",
-        "Extended-ray Hankin θ-field on the girih decagon checkerboard (45/72)",
-    ),
-    (
-        "ah-dec-85-20",
-        "Extended-ray Hankin θ-field on the girih decagon checkerboard (85/20)",
-    ),
-    (
-        "ah-dec-k75",
-        "Extended-ray Hankin θ-field on the girih decagon grid, Kaplan register (θK 75)",
-    ),
-    (
-        "ah-dec-k80",
-        "Extended-ray Hankin θ-field on the girih decagon grid, Kaplan register (θK 80)",
-    ),
-    (
-        "ah-dec-k85",
-        "Extended-ray Hankin θ-field on the girih decagon grid, Kaplan register (θK 85)",
-    ),
+/// The six register ids in registration order (determinism + distinctness
+/// sweeps).
+const REGISTERS: [&str; 6] = [
+    "ah-dec-20-72",
+    "ah-dec-45-72",
+    "ah-dec-85-20",
+    "ah-dec-k75",
+    "ah-dec-k80",
+    "ah-dec-k85",
 ];
+
+/// Wave-2 (2026-12-15): maps a former register to (carrier id, param
+/// overrides at the register) — the carrier reproduces the register
+/// bit-identically (pinned by the `ah_param` identity tests).
+fn rescue_route(id: &str) -> (&'static str, Vec<(&'static ParamId, f64)>) {
+    match id {
+        "ah-dec-20-72" => (
+            "ah-dec-20-72",
+            vec![(&THETA_A_ID, THETA_CB_20_72[0]), (&THETA_B_ID, THETA_CB_20_72[1])],
+        ),
+        "ah-dec-45-72" => (
+            "ah-dec-20-72",
+            vec![(&THETA_A_ID, THETA_CB_45_72[0]), (&THETA_B_ID, THETA_CB_45_72[1])],
+        ),
+        "ah-dec-85-20" => (
+            "ah-dec-20-72",
+            vec![(&THETA_A_ID, THETA_CB_85_20[0]), (&THETA_B_ID, THETA_CB_85_20[1])],
+        ),
+        // The engine's THETA_K* constants hold the ENGINE field angle
+        // θe = 90° − θK (the convention the original constructors feed
+        // cells_for_angle_shallow with); the carrier's spec is θK, so
+        // the route converts back (passing the engine constant straight
+        // through would clamp into the spec's lower bound and silently
+        // render the default register — measured 2026-12-15).
+        "ah-dec-k75" => ("ah-dec-k75", vec![(&THETA_K_ID, 90.0 - THETA_K75)]),
+        "ah-dec-k80" => ("ah-dec-k75", vec![(&THETA_K_ID, 90.0 - THETA_K80)]),
+        "ah-dec-k85" => ("ah-dec-k75", vec![(&THETA_K_ID, 90.0 - THETA_K85)]),
+        other => panic!("not a dec-rescue register: {other}"),
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Shared helpers (mirror the AH-OCT / AH-DEC sibling kits).
@@ -139,20 +164,34 @@ fn region_480() -> BBox {
     BBox::new(Vec2::new(-10.0, -10.0), Vec2::new(10.0, 10.0))
 }
 
-fn tiles_of(t: &dyn Tiling) -> Vec<Tile> {
-    let mut params = ParamSet::default_for(t.params());
-    params.set(SCALE_ID, ParamValue::Float(1.0));
-    params.set(ROTATION_ID, ParamValue::Angle(0.0));
-    let r = region_480();
-    let res = t.generate(&params, &Query { region: r });
-    assert!(res.message.is_none(), "refused: {:?}", res.message);
-    res.tiles
-}
-
+/// Tiles of the registry card carrying register `id`. Since wave-2 the
+/// registers are delivered through the two carriers; each register is
+/// reproduced through its carrier at its angles (`rescue_route` above).
+/// Comparators outside the register set (e.g. the `girih-decagon`
+/// substrate card) resolve straight from the registry — the base's
+/// generic path.
 fn registry_tiles(id: &str) -> Vec<Tile> {
     let registry = tess_tilings::registry();
-    let tiling = registry.get(id).expect("card registered");
-    tiles_of(tiling)
+    if !REGISTERS.contains(&id) {
+        let tiling = registry.get(id).expect("card registered");
+        let mut params = ParamSet::default_for(tiling.params());
+        params.set(SCALE_ID, ParamValue::Float(1.0));
+        params.set(ROTATION_ID, ParamValue::Angle(0.0));
+        let res = tiling.generate(&params, &Query { region: region_480() });
+        assert!(res.message.is_none(), "refused: {:?}", res.message);
+        return res.tiles;
+    }
+    let (carrier, overrides) = rescue_route(id);
+    let tiling = registry.get(carrier).expect("carrier registered");
+    let mut params = ParamSet::default_for(tiling.params());
+    params.set(SCALE_ID, ParamValue::Float(1.0));
+    params.set(ROTATION_ID, ParamValue::Angle(0.0));
+    for (pid, val) in overrides {
+        params.set(*pid, ParamValue::Float(val));
+    }
+    let res = tiling.generate(&params, &Query { region: region_480() });
+    assert!(res.message.is_none(), "refused: {:?}", res.message);
+    res.tiles
 }
 
 /// The pane's render through the EXACT CLI plain-export route.
@@ -556,12 +595,16 @@ fn all_six_cards_refuse_delta60_fill_with_measured_counts() {
     ];
     let region = BBox::new(Vec2::new(-5.0, -5.0), Vec2::new(5.0, 5.0));
     for (id, want) in expected {
+        // Wave-2: each register generated through its carrier at its
+        // angles (geometry byte-identical to the former card).
         let registry = tess_tilings::registry();
-        let tiling = registry.get(id).unwrap();
-        let res = tiling.generate(
-            &ParamSet::default_for(tiling.params()),
-            &Query { region },
-        );
+        let (carrier, overrides) = rescue_route(id);
+        let tiling = registry.get(carrier).unwrap();
+        let mut params = ParamSet::default_for(tiling.params());
+        for (pid, val) in overrides {
+            params.set(*pid, ParamValue::Float(val));
+        }
+        let res = tiling.generate(&params, &Query { region });
         assert!(res.message.is_none(), "{id}: generate refused: {:?}", res.message);
         let wv = walls(&res.tiles, 60.0);
         let err = match plan_decoration(&wv, 0.1, Decoration::Fill, &region.padding(-1e-9)) {
@@ -610,7 +653,7 @@ const EXPECTED_FNV: [u64; 6] = [
 
 #[test]
 fn determinism_byte_and_fnv_pins() {
-    for (i, (id, _)) in NAMES.iter().enumerate() {
+    for (i, id) in REGISTERS.iter().enumerate() {
         let svg_a = bare_render(id);
         let svg_b = bare_render(id);
         assert_eq!(svg_a, svg_b, "{id}: two renders diverge");
@@ -636,13 +679,32 @@ fn determinism_byte_and_fnv_pins() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn cards_registered_with_exact_names() {
+fn carriers_registered_and_absorbed_ids_gone() {
+    // Wave-2 (2026-12-15): the six dec-rescue registers are delivered by
+    // the TWO parametric carriers; the absorbed ids must be absent from
+    // the registry.
     let registry = tess_tilings::registry();
-    for (id, name) in NAMES {
-        let t = registry
-            .get(id)
-            .unwrap_or_else(|| panic!("{id} not registered"));
-        assert_eq!(t.name(), name, "{id}: registry name drifted");
+    let cb = registry
+        .get("ah-dec-20-72")
+        .unwrap_or_else(|| panic!("ah-dec-20-72 not registered"));
+    assert_eq!(
+        cb.name(),
+        "Extended-ray Hankin θ-field on the girih decagon checkerboard (parametric θa/θb, defaults 20°/72°)",
+        "cb carrier name drifted"
+    );
+    let k = registry
+        .get("ah-dec-k75")
+        .unwrap_or_else(|| panic!("ah-dec-k75 not registered"));
+    assert_eq!(
+        k.name(),
+        "Extended-ray Hankin θ-field on the girih decagon grid, Kaplan register (parametric θK, default 75°)",
+        "k carrier name drifted"
+    );
+    for id in ["ah-dec-45-72", "ah-dec-85-20", "ah-dec-k80", "ah-dec-k85"] {
+        assert!(
+            registry.get(id).is_none(),
+            "{id} must be absorbed into the wave-2 carriers"
+        );
     }
 }
 
@@ -751,12 +813,31 @@ fn distinctness_matrix() {
     }
 
     // Cross-batch crossing vs the four sibling deep registers
-    // ah-dec-20/45/72/85 (registered at the rebased tip). Measured
-    // 2026-12-09 at the row-284 tip: tightest k75 vs ah-dec-20 = 0.1318
-    // (floor 0.05, 2.6× margin); next lowest k80 vs ah-dec-20 = 0.2502;
-    // every other crossing clears 0.2. Values printed; the floors are
-    // recorded here and in the landing-rebase report.
-    let siblings = ["ah-dec-20", "ah-dec-45", "ah-dec-72", "ah-dec-85"];
+    // ah-dec-20/45/72/85 (since wave-2 delivered through the `ah-dec-72`
+    // carrier at their θe — geometry byte-identical to the former cards).
+    // Measured 2026-12-09 at the row-284 tip: tightest k75 vs ah-dec-20 =
+    // 0.1318 (floor 0.05, 2.6× margin); next lowest k80 vs ah-dec-20 =
+    // 0.2502; every other crossing clears 0.2. Values printed; the floors
+    // are recorded here and in the landing-rebase report.
+    let deep = |theta: f64| -> Vec<u32> {
+        let registry = tess_tilings::registry();
+        let tiling = registry
+            .get("ah-dec-72")
+            .expect("deep carrier registered");
+        let mut params = ParamSet::default_for(tiling.params());
+        params.set(SCALE_ID, ParamValue::Float(1.0));
+        params.set(ROTATION_ID, ParamValue::Angle(0.0));
+        params.set(THETA_ID, ParamValue::Float(theta));
+        let res = tiling.generate(&params, &Query { region: r });
+        assert!(res.message.is_none(), "deep carrier refused at θe={theta}");
+        raster_rgb(&res.tiles, &r)
+    };
+    let siblings: [(&str, f64); 4] = [
+        ("ah-dec-20", THETA_20),
+        ("ah-dec-45", THETA_45),
+        ("ah-dec-72", THETA_72),
+        ("ah-dec-85", THETA_85),
+    ];
     let rescues = [
         "ah-dec-20-72",
         "ah-dec-45-72",
@@ -766,8 +847,8 @@ fn distinctness_matrix() {
         "ah-dec-k85",
     ];
     for id in rescues {
-        for s in siblings {
-            let f = diff_fraction(&get(id), &get(s));
+        for (s, th) in siblings {
+            let f = diff_fraction(&get(id), &deep(th));
             eprintln!("cross-batch: {id} vs {s}: {f:.4}");
         }
     }

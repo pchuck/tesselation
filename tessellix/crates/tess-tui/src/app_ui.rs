@@ -2026,11 +2026,11 @@ mod tests {
         assert_eq!(tui.tabs.len(), 12, "one tab per TilingCategory::ALL entry");
         // Multi-tab membership (M76): a tiling appears in its primary
         // tab plus every secondary tab, so the tab sizes sum to the
-        // 402 memberships of the 307 registered tilings, not to 307.
+        // 389 memberships of the 294 registered tilings, not to 294.
         let total: usize = tui.tabs.iter().map(|t| t.cards.len()).sum();
-        assert_eq!(total, 402, "307 tilings carry 402 tab memberships");
+        assert_eq!(total, 389, "294 tilings carry 389 tab memberships");
         let counts: Vec<usize> = tui.tabs.iter().map(|t| t.cards.len()).collect();
-        assert_eq!(counts, vec![12, 20, 112, 17, 15, 81, 68, 8, 23, 6, 25, 15]);
+        assert_eq!(counts, vec![12, 20, 112, 17, 15, 81, 55, 8, 23, 6, 25, 15]);
     }
 
     /// Gate (a) of the M254 re-home, at the registry level: the card's
@@ -2238,7 +2238,7 @@ mod tests {
             ("Wallpaper", 17),
 ("Pentagon Types", 15),
 ("Isohedral", 81),
-("Islamic", 68),
+("Islamic", 55),
             ("Bonds & dissections", 8),
             ("Quasiperiodic", 23),
             ("Aperiodic", 6),
@@ -3964,19 +3964,21 @@ mod tests {
             !tui.tile_marks && !tui.prototile_insets,
             "marks/insets stay UNSET: the raster draws nothing for them (captioned instead)"
         );
-        // Walk → the first flag-free AH entry (exp-ah-col-20-80): no
-        // flags apply — the θ-field is baked into the card, the
-        // canvas stays on the base tiling.
+        // Walk → the next AH entry (exp-ah-col-20-80): since the
+        // 2026-12-15 wave-2 consolidation it carries --param overrides
+        // on its merged carrier, but params are app-parameter state,
+        // never canvas toggles — the canvas stays on the base tiling.
         key(&mut tui, KeyCode::Right);
         assert_eq!(tui.exp_render, Some(id_pos("exp-ah-col-20-80")));
         assert!(
             !tui.highlight_reflected && !tui.large_tile_outline,
-            "the flag-free entry applies no aperiodic state"
+            "the redirected entry applies no aperiodic state"
         );
         assert!(!tui.tile_marks && !tui.prototile_insets);
-        // Walk the rest of the flag-free roster to the LAST entry
+        // Walk the rest of the roster to the LAST entry
         // (exp-zellij-star8-saft-patch): the canvas state never
-        // changes.
+        // changes (the three wave-2 redirected entries carry --param
+        // overrides only — never canvas toggles).
         for _ in 0..17 {
             key(&mut tui, KeyCode::Right);
         }
@@ -4044,7 +4046,7 @@ mod tests {
         // A flag-free AH entry captions "base tiling only" with NO
         // export-only remainder: the θ-field is the card's own
         // stored configuration, so nothing stays export-only.
-        tui.exp_cursor = id_pos("exp-ah-col-20-80");
+        tui.exp_cursor = id_pos("exp-ah-col-35-60");
         term.draw(|f| render(f, &mut tui)).unwrap();
         let text = buffer_text(&term);
         assert!(
@@ -4054,6 +4056,21 @@ mod tests {
         assert!(
             !text.contains("export-only here:"),
             "a flag-free entry has no export-only remainder: {text}"
+        );
+        // The wave-2 repointed entry (exp-ah-col-20-80 → carrier
+        // ah-col-35-60 at --param theta_k_a=20 theta_k_b=80): the
+        // overrides are canvas-live on both surfaces, so the caption
+        // names them as applied — never export-only.
+        tui.exp_cursor = id_pos("exp-ah-col-20-80");
+        term.draw(|f| render(f, &mut tui)).unwrap();
+        let text = buffer_text(&term);
+        assert!(
+            text.contains("canvas: + param theta_k_a=20, param theta_k_b=80"),
+            "the repointed entry captions its applied --param overrides: {text}"
+        );
+        assert!(
+            !text.contains("export-only here:"),
+            "the --param overrides are canvas-live, nothing export-only: {text}"
         );
         // Fused-weave caption coverage: the last entry that carried
         // the fused-weave pair (exp-girih-qp-interleave) left the
