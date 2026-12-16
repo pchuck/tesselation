@@ -1383,9 +1383,11 @@ impl GuiApp {
                                     "Islamic strapwork mode: paint the wall map's face classes with the \
                                      restrained islamic 3-tone palette (star / petal / background) — the \
                                      canvas twin of --strapwork-bands (same DecorationPlan model as the \
-                                     SVG); non-islamic and never-clean cards surface an honest canvas \
-                                     error instead of painting. Shown only for islamic-family cards \
-                                     (never-clean cards keep the honest centered refusal at δ).",
+                                     SVG). Eulerian maps paint exactly as before; non-Eulerian wall maps \
+                                     (generic contact angles) paint through the generalised fill, with an \
+                                     honest on-canvas note. Non-islamic cards and unfillable wall maps \
+                                     (non-manifold) surface an honest canvas error instead of painting. \
+                                     Shown only for islamic-family cards.",
                                 );
                             self.toggle_rects
                                 .push(("strapwork bands".to_string(), resp.rect));
@@ -2807,11 +2809,19 @@ impl GuiApp {
     /// canonical [`STRAPWORK_BANDS_GUI_DELTA_DEG`] (pre-fix behavior,
     /// kept for back-compat) and a pane-opened entry carries its own
     /// `--strapwork` value (the pane render fix) — and planned through
-    /// the shared `plan_decoration` Fill pass — one decoration model,
-    /// two renderers, so the canvas and the SVG never drift on *which*
-    /// faces exist. Every refusal is honest: a non-islamic card, or a
-    /// never-clean card (odd-degree vertices at the requested angle),
-    /// fails with a user-facing string — never a silent 2-tone paint.
+    /// the GENERALISED fill entry [`tess_core::strapwork::plan_decoration_general`]
+    /// (strapgen D2): identical to the strict `plan_decoration` Fill on
+    /// Eulerian maps (byte-identical delegation), and on non-Eulerian
+    /// maps (generic contact angles: odd-degree vertices, end-caps) it
+    /// renders with the honest `DecorationPlan::general_fill` flag set —
+    /// one decoration model, two renderers, so the canvas and the SVG
+    /// never drift on *which* faces exist. Every refusal is honest: a
+    /// non-islamic card, or a wall map the generalised fill still
+    /// refuses (the non-manifold class), fails with a user-facing string
+    /// — never a silent 2-tone paint. The flag is the pre-flight
+    /// verdict: it rides the cached plan (computed once per
+    /// regeneration, keyed by the toggle), and the canvas annotates a
+    /// generalised render in place — no per-frame recompute.
     pub(super) fn compute_strapwork_plan(
         result: &tess_core::TilingResult,
         tiling_id: &str,
@@ -2846,7 +2856,7 @@ impl GuiApp {
         // feeds (main.rs 1506-1517): drops vertices that sit exactly on
         // the region edge — a zero-face plan can otherwise render a
         // blank page where the CLI draws faces.
-        tess_core::strapwork::plan_decoration(
+        tess_core::strapwork::plan_decoration_general(
             &walls,
             0.1,
             tess_core::strapwork::Decoration::Fill,
@@ -2984,8 +2994,8 @@ impl GuiApp {
             // into a card whose capability is false — never hidden stale
             // state). A paint-time toggle flip alone is NOT a trigger:
             // it does not change `id`/`params`, so the direct-state
-            // refusal paths (non-islamic bands, never-clean cards) keep
-            // their honest responses unchanged.
+            // refusal paths (non-islamic bands, non-manifold map
+            // refusals) keep their honest responses unchanged.
             let selection_or_params_changed = self.render_cache.as_ref().map_or(true, |c| {
                 c.key.id != key.id || c.key.params != key.params
             });
@@ -3675,10 +3685,12 @@ impl GuiApp {
         // *which* faces exist nor on their colors. The faces are the
         // dominant fused layer: they are painted last, on top of the
         // base tiling (the mode "replaces the tiling render" exactly as
-        // the CLI dispatch does). A non-islamic card or a never-clean
-        // card surfaces an honest centered error in the
+        // the CLI dispatch does). A non-islamic card or an unfillable
+        // wall map surfaces an honest centered error in the
         // `result.message` style instead of painting — never a silent
-        // 2-tone. Off adds no shape at all (byte-identical canvas).
+        // 2-tone. A generalised (non-Eulerian) fill paints with an
+        // honest on-canvas annotation (the `general_fill` verdict).
+        // Off adds no shape at all (byte-identical canvas).
         if !self.dual_overlay {
           if let Some(outcome) = &cache.strapwork {
             match outcome {
@@ -3726,6 +3738,25 @@ impl GuiApp {
                             mesh.add_triangle(t[0], t[1], t[2]);
                         }
                         painter.add(egui::Shape::Mesh(mesh));
+                    }
+                    // Honest generalised-fill annotation (strapgen D2/D3):
+                    // when the wall map was NOT Eulerian the cached plan
+                    // carries the pre-flight verdict (`general_fill`), and
+                    // the canvas says so in place — the strict
+                    // `--decoration fill` gate would have refused this map,
+                    // and the band boundaries merged to resolve the odd
+                    // face cycles are a semantic cost the eye should see.
+                    // Reads the per-regeneration cached flag: no recompute.
+                    if plan.general_fill {
+                        painter.text(
+                            rect.left_top() + egui::vec2(8.0, 8.0),
+                            egui::Align2::LEFT_TOP,
+                            "generalised fill — non-Eulerian wall map: odd face \
+                             cycles resolved by merging band boundaries where \
+                             2-colouring is blocked",
+                            egui::FontId::proportional(11.0),
+                            egui::Color32::from_rgb(150, 150, 150),
+                        );
                     }
                 }
             }

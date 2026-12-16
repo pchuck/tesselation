@@ -542,18 +542,23 @@ struct ExportArgs {
     /// two-group body would silently drop the style). Byte-identical
     /// to the base render when absent (off-state contract).
     strap_lines: bool,
-    /// `--strapwork-bands`: the islamic-scoped strapwork mode (M245). A
-    /// self-contained decoration render that paints the wall map's faces
-    /// with the restrained islamic 3-tone palette (star / petal /
-    /// background) rather than the two-tone scheme. It is scoped to the 36
-    /// islamic-family substrate ids, requires `--strapwork DEG` (the contact
-    /// angle that drives the wall map), and is mutually exclusive with
-    /// `--decoration` (the two are different renders of the same wall map;
-    /// this one fixes the fill style and the 3-tone face paint). It is a
-    /// byte no-op when absent (off-state byte-identity is the acceptance
-    /// contract). The 33 never-clean cards fail honestly with the same
-    /// `DecorationError` classes `--decoration fill` surfaces (no SVG,
-    /// exit 1) — there is no silent fallback to the 2-tone render.
+    /// `--strapwork-bands`: the islamic-scoped strapwork mode (M245,
+    /// generalised in strapgen D2/D3). A self-contained decoration render
+    /// that paints the wall map's faces with the restrained islamic 3-tone
+    /// palette (star / petal / background) rather than the two-tone scheme.
+    /// It is scoped to the 36 islamic-family substrate ids, requires
+    /// `--strapwork DEG` (the contact angle that drives the wall map), and
+    /// is mutually exclusive with `--decoration` (the two are different
+    /// renders of the same wall map; this one fixes the fill style and the
+    /// 3-tone face paint). It is a byte no-op when absent (off-state byte
+    /// identity is the acceptance contract). Eulerian maps paint
+    /// byte-identically to `--decoration fill` (strict delegation);
+    /// non-Eulerian maps (generic contact angles: odd-degree vertices or
+    /// end-caps — the never-clean class) paint through the generalised
+    /// fill entry with an honest stderr note beside the SVG; the only
+    /// class still failing honestly is the non-manifold wall map (same
+    /// `DecorationError` channel as `--decoration`: no SVG, exit 1) —
+    /// there is no silent fallback to the 2-tone render.
     strapwork_bands: bool,
     /// `--palette MODE`: the role→color taxonomy of the
     /// `--strapwork-bands` render. Each mode re-combines the existing
@@ -1761,30 +1766,41 @@ fn export(args: &[String]) -> Result<(), String> {
     // of rim artefacts) outside it, so only genuine openings fail. The
     // hairline inset drops vertices that sit exactly on the region edge.
     let (svg, dual_n) = if a.strapwork_bands {
-        // The islamic-scoped strapwork mode (M245): the fill style over the
-        // wall map, faces painted with the 3-tone islamic palette as read
-        // by `--palette` (classic — the shipped rule — invert, mono-ochre;
+        // The islamic-scoped strapwork mode (M245, generalised in
+        // strapgen D2/D3): the GENERALISED fill entry over the wall map
+        // — byte-identical to `plan_decoration(Fill)` on Eulerian maps
+        // (strict delegation), and on non-Eulerian maps (generic contact
+        // angles: odd-degree vertices, end-caps) it renders with the
+        // honest `general_fill` flag set and a stderr note beside it
+        // (the strict `--decoration fill` gate would refuse this map).
+        // Faces are painted with the 3-tone islamic palette as read by
+        // `--palette` (classic — the shipped rule — invert, mono-ochre;
         // see `tess_core::svg::Palette`). The palette mode reaches no
         // other render: every non-classic mode is refused without this
         // carrier above. `band_w`
         // is fixed (band fills are empty under Fill, so --band-w would have
         // no effect; --band-w itself is already refused without --decoration,
         // which is mutually exclusive with --strapwork-bands). The honest
-        // DecorationError for a never-clean card surfaces exactly like
-        // `--decoration fill`: no SVG, exit 1 — never a silent 2-tone
-        // fallback. (Mutual exclusivity with --decoration is validated
-        // above, so `med` is None here unless --construction-lines is
-        // set — under it the construction map rides the same
-        // plan_decoration(Fill) path and the medallion gate context is
-        // simply unused by the Fill style, whose gates run on the map
-        // alone.)
-        let plan = tess_core::strapwork::plan_decoration(
+        // DecorationError for an unfillable map (the non-manifold class)
+        // surfaces exactly like `--decoration fill`: no SVG, exit 1 —
+        // never a silent 2-tone fallback. (Mutual exclusivity with
+        // --decoration is validated above, so `med` is None here unless
+        // --construction-lines is set — under it the construction map
+        // rides the same generalised fill path and the medallion gate
+        // context is simply unused by the Fill style, whose gates run on
+        // the map alone.)
+        let plan = tess_core::strapwork::plan_decoration_general(
             &walls,
             a.band_w,
             tess_core::strapwork::Decoration::Fill,
             &region.padding(-1e-9),
         )
         .map_err(|e| e.to_string())?;
+        if plan.general_fill {
+            eprintln!(
+                "note: 'strapwork-bands' rendered a generalised fill — the wall map is non-Eulerian at this angle (odd-degree vertices or end-caps); odd face cycles were resolved by merging band boundaries where 2-colouring is blocked (the strict --decoration fill gate refuses this map)"
+            );
+        }
         (
             tess_core::svg::render_svg_decorated(&region, &plan, a.palette.face_paint()),
             0,
@@ -6054,7 +6070,7 @@ mod tests {
     }
 
     #[test]
-    fn strapwork_bands_on_state_three_tone_and_honest_never_clean_failure() {
+    fn strapwork_bands_on_state_three_tone_and_honest_general_fill() {
         // On an ever-clean islamic card the 3-tone face paint is visible:
         // face0 → star (DECOR_FACE_A lapis rgb(42,82,132)), face1 → petal
         // (DECOR_BAND ochre rgb(198,138,61)). The two-tone bone
@@ -6097,11 +6113,16 @@ mod tests {
         assert!(petal > 0, "no petal (face1/ochre) faces rendered");
         assert_eq!(bone, 0, "the two-tone bone face fill must not appear under ThreeTone");
 
-        // The never-clean card (girih-shesh-band is never-clean at every δ,
-        // F2 TABLE §2) must surface the honest DecorationError — no SVG,
-        // the export fails — never a silent 2-tone fallback.
-        let path =
-            std::env::temp_dir().join(format!("tess_tui_bands_never_{}.svg", std::process::id()));
+        // The non-Eulerian card (girih-shesh-band is never-clean at every
+        // δ, F2 TABLE §2): the strict `--decoration fill` gate REFUSES
+        // this map, but the generalised `--strapwork-bands` entry
+        // (strapgen D2/D3) RENDERS it — a valid SVG with the 3-tone face
+        // paint (same counting as above: only lapis / ochre face fills,
+        // never the two-tone bone), never a silent fallback. The honest
+        // stderr note rides the render path (not asserted here — eprintln
+        // is the human channel; the SVG is the machine channel).
+        let path = std::env::temp_dir()
+            .join(format!("tess_tui_bands_general_{}.svg", std::process::id()));
         let mut argv: Vec<String> = [
             "--tiling", "girih-shesh-band", "--scale", "2.0",
             "--strapwork", "60", "--strapwork-bands",
@@ -6114,11 +6135,40 @@ mod tests {
         argv.push(path.to_string_lossy().to_string());
         let r = super::export(&argv);
         assert!(
-            r.is_err(),
-            "the never-clean card must fail honestly, not emit a 2-tone fallback: {r:?}"
+            r.is_ok(),
+            "the generalised fill renders the non-Eulerian card: {r:?}"
         );
+        let svg = std::fs::read_to_string(&path).expect("the generalised SVG is written");
+        let (mut star2, mut petal2, mut bone2) = (0usize, 0usize, 0usize);
+        for chunk in svg.split("<path ") {
+            let Some(chunk) = chunk.strip_prefix(r#"data-deco="face"#) else {
+                continue;
+            };
+            let cls: u32 = chunk
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect::<String>()
+                .parse()
+                .unwrap();
+            let fill = chunk
+                .split(r#"fill="rgb("#)
+                .nth(1)
+                .expect("face path carries a fill")
+                .split(')')
+                .next()
+                .unwrap();
+            match (cls, fill) {
+                (0, "42,82,132") => star2 += 1,
+                (1, "198,138,61") => petal2 += 1,
+                (_, f) if f == "226,213,186" => bone2 += 1,
+                (c, f) => panic!("unexpected face paint: class {c} → fill {f}"),
+            }
+        }
+        assert!(star2 > 0, "the generalised render places star (face0) faces");
+        assert!(petal2 > 0, "the generalised render places petal (face1) faces");
+        assert_eq!(bone2, 0, "the two-tone bone face fill must not appear");
         let _ = std::fs::remove_file(&path);
-        assert!(!path.exists(), "no SVG must be written on the never-clean path");
+        assert!(!path.exists(), "cleanup");
     }
 
     // ── --palette (role→color taxonomy of the strapwork-bands render) ──

@@ -51,6 +51,29 @@ region's hairline inset — `region.padding(-1e-9)` — so only genuine openings
 fail), and failures are honest errors naming the actual regime
 rather than rendering a broken pattern.
 
+The fill gate above is the STRICT one. `--strapwork-bands` (the islamic
+3-tone mode — [USAGE.md](USAGE.md)) uses the generalised fill entry
+(`plan_decoration_general`, strapgen D2) instead: on Eulerian maps it is
+byte-identical to the strict gate (the same code runs), and on
+non-Eulerian maps (generic contact angles — odd-degree vertices or 2-valent
+end-caps, the never-clean class) it paints with an honest stderr note:
+
+- degree-1 exits are **bridges** — the same face on both sides, no dual
+  edge, no colouring constraint (the strict gate refuses them
+  conservatively; degree 1 is odd);
+- odd-degree vertices force a real conflict — their face fan is an odd dual
+  cycle, and the BFS 2-colouring **merges the two regions** exactly where
+  alternation blocks (the merged pair's band boundary vanishes — the
+  documented semantic cost, announced by the stderr note);
+- the unpainted background face takes no part in the colouring, so odd
+  cycles through the background are resolved for free (their resolution can
+  never be visible);
+- non-manifold wall maps still fail honestly (exit 1, no SVG).
+
+Outline / interlace / outline-interlace keep the strict gates (an open
+strand has no honest total over/under order), and `--decoration fill` itself
+stays strict — only the bands mode generalises.
+
 Worked example (verified):
 
 ```sh

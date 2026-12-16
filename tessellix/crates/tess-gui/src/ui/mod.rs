@@ -343,10 +343,14 @@ pub struct GuiApp {
     /// islamic-family cards
     /// via `tess_tilings::families::classify_into`; on any other card the
     /// toggle refuses honestly through the canvas `result.message`
-    /// channel instead of painting. `plan_decoration`'s own gates
-    /// (odd-degree vertices → `DecorationError`) surface the same honest
-    /// canvas error on the 33 never-clean cards — never a silent
-    /// 2-tone render. Off adds no shape at all (byte-identical canvas).
+    /// channel instead of painting. Eulerian maps paint through
+    /// `plan_decoration_general` byte-identically to the strict fill gate;
+    /// non-Eulerian maps (generic contact angles — odd-degree vertices or
+    /// end-caps, the never-clean class) paint through the generalised fill
+    /// with an honest on-canvas annotation (strapgen D2/D3); only the
+    /// non-manifold wall-map class still refuses through the canvas error
+    /// channel — never a silent 2-tone render. Off adds no shape at all
+    /// (byte-identical canvas).
     strapwork_bands: bool,
     /// The strapwork wall-map contact angle the canvas bands twin
     /// builds at. The toggle-only path (registry renders, no entry

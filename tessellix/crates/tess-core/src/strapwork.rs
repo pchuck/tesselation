@@ -758,6 +758,17 @@ pub struct DecorationPlan {
     /// Interlace: over-strand side-line segments redrawn over the patch,
     /// ((a1, b1), (a2, b2)).
     pub over_lines: Vec<[(Vec2, Vec2); 2]>,
+    /// True when this plan's faces come from the GENERALIZED fill
+    /// ([`plan_decoration_general`]) on a non-Eulerian wall map: the
+    /// region-merge colouring documented there. False on every strict /
+    /// Eulerian plan — the renderers ignore the flag (it changes no
+    /// geometry), it is the honest-UX channel: the strapwork-bands
+    /// surfaces read it to annotate that the render happened on a
+    /// non-Eulerian wall map, where odd face cycles were resolved by
+    /// region merges (the merged pairs' band boundaries vanished).
+    /// Every byte the SVG/canvas paint carries is identical with and
+    /// without the flag set.
+    pub general_fill: bool,
 }
 
 // --------------------------------------------------------------- wall map --
@@ -1396,6 +1407,344 @@ fn faces_and_colors(
         }
     }
     let out = faces
+        .iter()
+        .zip(&col)
+        .filter(|((_, a), c)| **c != u8::MAX && *a > 1e-12)
+        .map(|((cyc, _), &c)| (cyc.iter().map(|&v| m.pts[v]).collect(), c))
+        .collect();
+    Ok(out)
+}
+
+// ------------------------------------------------- generalised fill (D2) --
+
+/// The generalised decoration entry (strapgen D2): the bands-style Fill
+/// that renders on NON-Eulerian wall maps too, identical to
+/// [`plan_decoration`] everywhere the strict pipeline already applies.
+///
+/// # The derived formulation (conflict-driven region merge)
+///
+/// The strict Fill gate is the Eulerian precondition of Kaplan §3.7.1:
+/// a connected plane graph's faces are properly 2-colourable exactly
+/// when its dual is bipartite, and an odd-degree vertex makes its face
+/// fan an odd dual cycle. The wall map's oddities come in two kinds,
+/// and they are NOT equally constraining:
+///
+/// * **Degree-1 exits are bridges.** An edge with the same face on both
+///   sides is a bridge; bridges carry no dual edge and impose NO
+///   colouring constraint — an open strand end is a zero-width spike in
+///   its face's boundary, invisible to the fill. The strict gate refuses
+///   them conservatively (degree 1 is odd); the generalised fill accepts
+///   them.
+/// * **Odd degree ≥ 3 (bad vertices)** force a real conflict: the face
+///   fan around the vertex is an odd dual cycle (some consecutive pair
+///   must share a colour). The resolution is a canonical REGION MERGE,
+///   applied exactly where it is forced: the BFS 2-colouring scans dual
+///   edges in dart order, and the moment an edge joins two regions
+///   forced to the same colour — an odd dual cycle crossing it, whose
+///   local signature is such a vertex fan — the two regions are unioned
+///   and keep that colour. The merged pair's band boundary vanishes;
+///   that vanishing is the documented semantic cost of the merge. No
+///   vertex-local geometry pre-decides the merges: every odd fan
+///   surfaces as a conflict exactly where it blocks alternation, and
+///   merges happen there and nowhere else — no boundary is lost where
+///   alternation is still possible. Degree-2 end-caps (corners) are
+///   even: the face traversal closes through them normally, no merge.
+///
+/// # The painted set (why generalisation is possible at all)
+///
+/// The strict output filter keeps only faces of POSITIVE signed area —
+/// the unbounded/background face (and any degenerate zero-area cycle)
+/// is never painted, in either path. The generalised fill therefore
+/// COLOURS EXACTLY WHAT IT PAINTS: the dual graph and the BFS run over
+/// the painted faces only, and the background carries no colour and no
+/// edge. An odd dual cycle running through the background is invisible
+/// — its resolution can never be seen — so ignoring the background
+/// resolves it for free; this is the key that unlocks the domino map
+/// (odd cycle square–square–background, no visible merge needed). Only
+/// odd cycles among PAINTED faces (e.g. K4's three bounded triangles,
+/// whose dual is itself a triangle) force a visible merge, and there
+/// the conflict-driven rule applies it where alternation blocks.
+///
+/// The result is a proper 2-colouring of the PAINTED region graph BY
+/// CONSTRUCTION (each merge removes one odd-cycle obstruction; face
+/// colours are assigned once and never change; every painted dual edge
+/// is scanned), so no fallback pass is needed. Deterministic:
+/// face-index seed order, BTreeMap dart order, first-touch root
+/// colours — every render is a pure function of the wall set, no RNG,
+/// no hidden state.
+///
+/// # Byte-identity contract
+///
+/// When the map satisfies the strict preconditions (no odd-degree core
+/// vertex, no core end-cap), this function delegates to the strict
+/// pipeline verbatim — every Eulerian render is byte-identical to
+/// [`plan_decoration`] BY CONSTRUCTION (the same code runs), including
+/// the strict path's silent empty plan on an empty wall map. The
+/// deviations are exactly: (a) the odd-degree and end-cap refusal
+/// classes become renders; (b) the plan carries
+/// [`DecorationPlan::general_fill`] = true, which no renderer reads.
+///
+/// # The other styles
+///
+/// Outline is ungated in the strict pipeline already (open strands get
+/// butt-capped side lines — [`walk_strands`] stops at exits and
+/// unpaired darts, and [`offset_pts`] feet them). Interlace /
+/// OutlineInterlace keep their strict gates: the over/under breaks need
+/// every crossing paired into exactly two strands and a consistent
+/// parity system, and open-end maps are the clearly-impossible class
+/// for a total over/under order. Those styles delegate to
+/// [`plan_decoration`] unchanged, refusals and messages included.
+pub fn plan_decoration_general(
+    walls: &[Wall],
+    band_w: f64,
+    style: Decoration,
+    region: &BBox,
+) -> Result<DecorationPlan, DecorationError> {
+    if style != Decoration::Fill {
+        // Outline / Interlace / OutlineInterlace: the strict pipeline
+        // (Outline is already ungated; the interlace gates are the
+        // honest refusals — see the function docs).
+        return plan_decoration(walls, band_w, style, region);
+    }
+    if !band_w.is_finite() || band_w <= 0.0 {
+        return Err(DecorationError {
+            style: style.name(),
+            reason: format!("band width must be a positive finite number, got {band_w}"),
+            medallion: None,
+        });
+    }
+    let line_w = LINE_FRAC * band_w;
+    let m = build_map(walls);
+    if m.pts.is_empty() {
+        // Mirrors the strict path exactly (it returns the empty plan):
+        // the byte-identity contract covers every map the strict gate
+        // accepts, and an empty map satisfies the strict preconditions.
+        return Ok(DecorationPlan {
+            band_w,
+            line_w,
+            ..Default::default()
+        });
+    }
+    let core = m.core(region);
+    // The Eulerian subcase: strict preconditions hold → delegate
+    // verbatim (the byte-identity contract: same code, same bytes).
+    let odd = (0..m.pts.len()).any(|v| core[v] && m.deg(v) % 2 == 1);
+    let corner = (0..m.pts.len()).any(|v| core[v] && m.kind[v] == VKind::Corner);
+    if !odd && !corner {
+        let mut plan = DecorationPlan {
+            band_w,
+            line_w,
+            ..Default::default()
+        };
+        plan.faces = faces_and_colors(&m, &core, style)?;
+        return Ok(plan);
+    }
+    // The generalised fill: conflict-driven region merge + root BFS
+    // 2-colouring over the painted faces, flagged for the honest UX.
+    let faces = faces_and_colors_general(&m, &core, style)?;
+    Ok(DecorationPlan {
+        band_w,
+        line_w,
+        faces,
+        general_fill: true,
+        ..Default::default()
+    })
+}
+
+/// Union-find over faces for the region merge: path-halving find,
+/// union by size. Deterministic — no randomness anywhere in the module.
+struct FaceUf {
+    parent: Vec<usize>,
+    size: Vec<usize>,
+}
+
+impl FaceUf {
+    fn new(n: usize) -> Self {
+        Self {
+            parent: (0..n).collect(),
+            size: vec![1; n],
+        }
+    }
+
+    fn find(&mut self, x: usize) -> usize {
+        let mut x = x;
+        while self.parent[x] != x {
+            self.parent[x] = self.parent[self.parent[x]];
+            x = self.parent[x];
+        }
+        x
+    }
+
+    fn union(&mut self, a: usize, b: usize) {
+        let (ra, rb) = (self.find(a), self.find(b));
+        if ra == rb {
+            return;
+        }
+        if self.size[ra] < self.size[rb] {
+            self.parent[ra] = rb;
+            self.size[rb] += self.size[ra];
+        } else {
+            self.parent[rb] = ra;
+            self.size[ra] += self.size[rb];
+        }
+    }
+}
+
+/// The generalised fill's colouring (see [`plan_decoration_general`]):
+/// face traversal → dual adjacency (the SAME construction as the strict
+/// path) → conflict-driven region-merge BFS 2-colouring (the odd dual
+/// cycles the strict path refuses are merged where they block
+/// alternation; the result is a proper 2-colouring of the region graph
+/// by construction). Returns the painted faces with the strict path's
+/// interior/area filters (a map with no interior faces yields an empty
+/// face list, exactly as the strict path does), or the honest
+/// non-manifold refusal (the only refusal class the strict path keeps
+/// that the generalised path must also keep).
+fn faces_and_colors_general(
+    m: &WallMap,
+    core: &[bool],
+    style: Decoration,
+) -> Result<Vec<(Vec<Vec2>, u8)>, DecorationError> {
+    let (faces, conflict) = face_traversal(m);
+    if conflict {
+        return Err(deco_err(
+            style,
+            "the wall map is non-manifold (a dart is claimed by two faces)".into(),
+        ));
+    }
+    let interior: Vec<bool> = faces
+        .iter()
+        .map(|(cyc, _)| cyc.iter().all(|&v| core[v]))
+        .collect();
+    // The PAINTED set: interior faces with positive signed area —
+    // exactly the faces the output filter (`*a > 1e-12`, the strict
+    // path's own criterion) keeps. The unbounded/background face (and
+    // any degenerate zero-area cycle) is NEVER painted: it gets no
+    // colour and joins no dual edge. An odd dual cycle running through
+    // the unpainted background is therefore invisible and is resolved
+    // by IGNORING the background — that invisibility is what makes the
+    // generalisation possible at all (the strict gate refuses those
+    // cycles conservatively, unable to see that their resolution would
+    // never be visible). Only odd cycles among PAINTED faces force a
+    // visible merge, applied by the conflict-driven pass below.
+    let painted: Vec<bool> = faces
+        .iter()
+        .zip(&interior)
+        .map(|((_, a), &i)| i && *a > 1e-12)
+        .collect();
+    // Dual adjacency across darts whose BOTH endpoints are core and
+    // whose BOTH faces are painted — the strict path's dart
+    // construction (kept verbatim so the two paths can never drift on
+    // WHICH faces exist), narrowed to the painted set.
+    let mut first: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+    for (fi, (cyc, _)) in faces.iter().enumerate() {
+        let k = cyc.len();
+        for i in 0..k {
+            first.insert((cyc[i], cyc[(i + 1) % k]), fi);
+        }
+    }
+    let mut adjf: Vec<Vec<usize>> = vec![Vec::new(); faces.len()];
+    for (d, fi) in &first {
+        if !painted[*fi] {
+            continue;
+        }
+        if !(core[d.0] && core[d.1]) {
+            continue;
+        }
+        if let Some(&fj) = first.get(&(d.1, d.0)) {
+            if fj != *fi && painted[fj] {
+                adjf[*fi].push(fj);
+                adjf[fj].push(*fi);
+            }
+        }
+    }
+    // Conflict-driven region merge + BFS 2-colouring (single pass).
+    //
+    // The strict path REFUSES the odd dual cycle ("not 2-colourable");
+    // the generalised path RESOLVES it: colours live on union-find
+    // roots, and the moment BFS scans a dual edge whose two region
+    // colours are equal — an odd dual cycle crossing that edge (the
+    // local signature is an odd-degree vertex's face fan) — the two
+    // regions are unioned and keep that colour. The merged pair's
+    // band boundary vanishes; that vanishing is the documented
+    // semantic cost. No vertex-local geometry decides the merges:
+    // every odd fan surfaces as a conflict exactly where it blocks
+    // alternation, and merges happen there and nowhere else. Degree-1
+    // exits are bridges (same face both sides → no dual edge, never
+    // scanned, never merged); degree-2 end-caps close faces normally.
+    //
+    // Termination: each merge unions two distinct roots (the root
+    // count strictly decreases); face colours are assigned once and
+    // never change. Completeness: every PAINTED face is coloured (the
+    // painted dual graph is exactly the graph this pass traverses; the
+    // unpainted background carries no colour and no edge) and every
+    // painted dual edge is scanned when its endpoint pops, so
+    // same-coloured dual-adjacent painted faces at the end are exactly
+    // the merged pairs — the colouring is a proper 2-colouring of the
+    // painted region graph BY CONSTRUCTION, no fallback needed.
+    // Determinism: face-index seed order, BTreeMap dart order,
+    // first-touch root colours.
+    let mut uf = FaceUf::new(faces.len());
+    let mut col = vec![u8::MAX; faces.len()];
+    let mut root_col: BTreeMap<usize, u8> = BTreeMap::new();
+    for s in 0..faces.len() {
+        if !painted[s] || col[s] != u8::MAX {
+            continue;
+        }
+        let rs = uf.find(s);
+        root_col.insert(rs, 0);
+        col[s] = 0;
+        let mut q = std::collections::VecDeque::from([s]);
+        while let Some(u) = q.pop_front() {
+            let cu = col[u];
+            for &w in &adjf[u] {
+                let ru = uf.find(u);
+                let rw = uf.find(w);
+                if rw == ru {
+                    // Internal to the region: same colour; keep the
+                    // traversal going so the region's far faces are
+                    // reached even when the region has no other
+                    // border.
+                    if col[w] == u8::MAX {
+                        col[w] = cu;
+                        q.push_back(w);
+                    }
+                    continue;
+                }
+                match root_col.get(&rw).copied() {
+                    None => {
+                        root_col.insert(rw, cu ^ 1);
+                        col[w] = cu ^ 1;
+                        q.push_back(w);
+                    }
+                    Some(cw) if cw != cu => {
+                        // Region rw already carries the opposite
+                        // colour (its first face was coloured earlier
+                        // in the traversal); w joins it.
+                        if col[w] == u8::MAX {
+                            col[w] = cw;
+                            q.push_back(w);
+                        }
+                    }
+                    Some(_) => {
+                        // cw == cu: the odd dual cycle crosses THIS
+                        // edge — merge the two regions. Both already
+                        // carry colour cu, so the merged region keeps
+                        // it; the stale root entries of ru/rw are
+                        // never consulted again (lookups go through
+                        // find()).
+                        uf.union(ru, rw);
+                        let nr = uf.find(u);
+                        root_col.insert(nr, cu);
+                        if col[w] == u8::MAX {
+                            col[w] = cu;
+                            q.push_back(w);
+                        }
+                    }
+                }
+            }
+        }
+    }    let out = faces
         .iter()
         .zip(&col)
         .filter(|((_, a), c)| **c != u8::MAX && *a > 1e-12)
@@ -2402,6 +2751,221 @@ mod tests {
         assert!(!plan.side_lines.is_empty());
     }
 
+    // ------------------------------------------------- generalised fill (D2) --
+
+    /// A hand-built wall segment (test-module convenience).
+    fn wall(a: (f64, f64), b: (f64, f64)) -> Wall {
+        Wall { a: pt(a.0, a.1), b: pt(b.0, b.1) }
+    }
+
+    /// Two unit squares sharing the edge x = 1 (a 2×1 domino outline +
+    /// the shared edge). The shared-edge endpoints (1,0) and (1,1) have
+    /// degree 3 — the canonical non-Eulerian pair; every other vertex
+    /// is degree 2 with no end-cap, so odd-degree is the ONLY strict
+    /// refusal this map takes.
+    fn domino_walls() -> Vec<Wall> {
+        vec![
+            wall((0.0, 0.0), (1.0, 0.0)),
+            wall((1.0, 0.0), (2.0, 0.0)),
+            wall((2.0, 0.0), (2.0, 1.0)),
+            wall((2.0, 1.0), (1.0, 1.0)),
+            wall((1.0, 1.0), (0.0, 1.0)),
+            wall((0.0, 1.0), (0.0, 0.0)),
+            wall((1.0, 0.0), (1.0, 1.0)), // the shared edge
+        ]
+    }
+
+    /// The planar K4 embedding (tetrahedron): outer triangle
+    /// (0,0),(1,0),(0.5,√3/2) with the centroid joined to all three
+    /// corners. Four vertices of degree 3 (all odd); four faces — three
+    /// bounded triangles whose dual is itself a triangle (an odd cycle
+    /// AMONG BOUNDED faces, so the forced merge is visible in the
+    /// output) plus the outer face.
+    fn k4_walls() -> Vec<Wall> {
+        let h = 3.0f64.sqrt() / 2.0; // √3/2, the triangle height
+        let c = (0.5, h / 3.0); // centroid
+        vec![
+            wall((0.0, 0.0), (1.0, 0.0)),
+            wall((1.0, 0.0), (0.5, h)),
+            wall((0.5, h), (0.0, 0.0)),
+            wall(c, (0.0, 0.0)),
+            wall(c, (1.0, 0.0)),
+            wall(c, (0.5, h)),
+        ]
+    }
+
+    /// Two polygons share an edge iff they share ≥ 2 distinct vertices
+    /// (the test polygons are convex with no vertex-only touching).
+    fn shares_edge(a: &[Vec2], b: &[Vec2]) -> bool {
+        let mut n = 0;
+        for &pa in a {
+            for &pb in b {
+                if (pa - pb).length() < 1e-9 {
+                    n += 1;
+                    break;
+                }
+            }
+        }
+        n >= 2
+    }
+
+    /// The byte-identity contract: on an Eulerian map (square host at
+    /// δ = 90 — the strict gate accepts it) the general entry delegates
+    /// to the strict pipeline verbatim: the WHOLE plan is structurally
+    /// equal and the general flag stays false.
+    #[test]
+    fn general_fill_eulerian_delegates_to_strict_verbatim() {
+        let ws = walls(&square_grid(4), 90.0);
+        let strict = plan_decoration(&ws, 0.12, Fill, &sq_core4(4)).expect("strict fill");
+        let general =
+            plan_decoration_general(&ws, 0.12, Fill, &sq_core4(4)).expect("general fill");
+        assert_eq!(strict, general, "Eulerian maps must delegate byte-identically");
+        assert!(!general.general_fill);
+        assert!(!strict.faces.is_empty(), "the battery host must actually fill");
+    }
+
+    /// The generalised fill renders the square host at a generic angle
+    /// where the strict gate refuses (δ = 30: ray end-caps), and it is
+    /// deterministic and two-toned.
+    #[test]
+    fn general_fill_renders_generic_angle_square_host() {
+        let ws = walls(&square_grid(4), 30.0);
+        let e = plan_decoration(&ws, 0.12, Fill, &sq_core4(4)).expect_err("strict still refuses");
+        assert!(e.to_string().contains("'fill'"), "{e}");
+        let a =
+            plan_decoration_general(&ws, 0.12, Fill, &sq_core4(4)).expect("general fill at generic δ");
+        let b =
+            plan_decoration_general(&ws, 0.12, Fill, &sq_core4(4)).expect("general fill again");
+        assert_eq!(a, b, "the generalised fill is a pure function of the wall set");
+        assert!(a.general_fill, "a non-Eulerian render carries the honest flag");
+        assert!(!a.faces.is_empty());
+        assert!(a.faces.iter().all(|(_, c)| *c <= 1), "two tones only");
+    }
+
+    /// The domino map: strict refuses (2 odd-degree vertices), the
+    /// generalised fill renders both bounded faces in DIFFERENT tones.
+    /// The odd dual cycle (square–square–background) runs through the
+    /// UNPAINTED background face, so ignoring the background resolves
+    /// it and NO visible merge is needed — the visible colouring stays
+    /// proper (this is the paint-set rule at work). Deterministic.
+    #[test]
+    fn general_fill_domino_odd_vertices_resolve_properly() {
+        let ws = domino_walls();
+        let region = BBox::new(pt(-0.5, -0.5), pt(2.5, 1.5));
+        let e = plan_decoration(&ws, 0.1, Fill, &region)
+            .expect_err("strict refuses the odd-degree domino");
+        assert!(e.to_string().contains("odd-degree"), "{e}");
+        let plan = plan_decoration_general(&ws, 0.1, Fill, &region)
+            .expect("general fill on the domino");
+        assert!(plan.general_fill);
+        // The area filter keeps bounded faces only: the two squares.
+        assert_eq!(plan.faces.len(), 2, "the two squares (outer face is rim-excluded)");
+        let mut tones: std::collections::BTreeSet<u8> = Default::default();
+        for (_, c) in &plan.faces {
+            tones.insert(*c);
+        }
+        assert_eq!(tones.len(), 2, "the visible colouring stays proper (2 tones)");
+        let again = plan_decoration_general(&ws, 0.1, Fill, &region).expect("again");
+        assert_eq!(plan, again);
+    }
+
+    /// K4: the odd dual cycle lives among the three BOUNDED faces, so
+    /// the forced merge is visible — exactly two of the three bounded
+    /// faces share a tone and are edge-adjacent (their band boundary
+    /// vanishes; the documented semantic cost), the third differs.
+    /// Order-robust: the bounded-face dual is symmetric, so the property
+    /// holds for whichever bounded face seeds the BFS.
+    #[test]
+    fn general_fill_k4_visible_bounded_merge() {
+        let ws = k4_walls();
+        let region = BBox::new(pt(-0.5, -0.5), pt(1.5, 2.0));
+        let e = plan_decoration(&ws, 0.1, Fill, &region)
+            .expect_err("strict refuses the odd-degree K4");
+        assert!(e.to_string().contains("odd-degree"), "{e}");
+        let plan = plan_decoration_general(&ws, 0.1, Fill, &region)
+            .expect("general fill on K4");
+        assert!(plan.general_fill);
+        assert_eq!(plan.faces.len(), 3, "the three bounded triangles");
+        let mut by_tone: std::collections::BTreeMap<u8, Vec<&Vec<Vec2>>> = Default::default();
+        for (poly, c) in &plan.faces {
+            by_tone.entry(*c).or_default().push(poly);
+        }
+        assert_eq!(by_tone.len(), 2, "both tones present");
+        let pair = by_tone.values().find(|v| v.len() == 2).expect("one tone covers two faces");
+        assert!(
+            shares_edge(&pair[0], &pair[1]),
+            "the merged pair must be the edge-adjacent bounded faces"
+        );
+        let again = plan_decoration_general(&ws, 0.1, Fill, &region).expect("again");
+        assert_eq!(plan, again);
+    }
+
+    /// Degree-1 exits are bridges: a disjoint floating segment adds two
+    /// degree-1 vertices (strict refuses them as odd-degree) but they
+    /// carry no dual edge and impose NO colouring constraint — the
+    /// generalised fill renders the triangle's bounded face exactly as
+    /// the bare triangle does.
+    #[test]
+    fn general_fill_degree_one_exits_are_bridges() {
+        let tri = vec![
+            wall((0.0, 0.0), (1.0, 0.0)),
+            wall((1.0, 0.0), (0.5, 1.0)),
+            wall((0.5, 1.0), (0.0, 0.0)),
+        ];
+        let region = BBox::new(pt(-0.5, -0.5), pt(3.5, 4.5));
+        let bare = plan_decoration_general(&tri, 0.1, Fill, &region)
+            .expect("bare triangle (end-caps) renders");
+        let mut ws = tri.clone();
+        ws.push(wall((1.0, 2.0), (3.0, 4.0))); // disjoint: two degree-1 exits
+        let e = plan_decoration(&ws, 0.1, Fill, &region)
+            .expect_err("strict refuses once the exits are odd too");
+        assert!(e.to_string().contains("odd-degree"), "{e}");
+        let plan = plan_decoration_general(&ws, 0.1, Fill, &region)
+            .expect("general fill tolerates the bridge exits");
+        assert!(plan.general_fill);
+        assert_eq!(
+            plan.faces, bare.faces,
+            "bridges are invisible to the fill (no dual edge, no face, no colour change)"
+        );
+        assert_eq!(plan.faces.len(), 1, "the triangle's bounded face");
+    }
+
+    /// Degree-2 end-caps (corners) are even: the face traversal closes
+    /// through them, so a bare triangle (three end-caps, no odd vertex)
+    /// renders under the generalised fill where the strict gate refuses
+    /// with the end-cap message.
+    #[test]
+    fn general_fill_corner_endcaps_close_faces() {
+        let ws = vec![
+            wall((0.0, 0.0), (1.0, 0.0)),
+            wall((1.0, 0.0), (0.5, 1.0)),
+            wall((0.5, 1.0), (0.0, 0.0)),
+        ];
+        let region = BBox::new(pt(-0.5, -0.5), pt(1.5, 1.5));
+        let e = plan_decoration(&ws, 0.1, Fill, &region).expect_err("strict refuses the end-caps");
+        assert!(e.to_string().contains("ray ends on a host edge"), "{e}");
+        let plan = plan_decoration_general(&ws, 0.1, Fill, &region)
+            .expect("general fill closes the faces through the end-caps");
+        assert!(plan.general_fill);
+        assert_eq!(plan.faces.len(), 1, "the triangle's bounded face");
+        assert!(plan.faces[0].1 <= 1);
+    }
+
+    /// The other styles delegate to the strict pipeline unchanged — the
+    /// general entry only generalises Fill.
+    #[test]
+    fn general_fill_other_styles_delegate_strict() {
+        let ws = walls(&square_grid(3), 30.0);
+        for style in [Outline, Interlace, OutlineInterlace] {
+            let strict = plan_decoration(&ws, 0.12, style, &sq_core4(3));
+            let general = plan_decoration_general(&ws, 0.12, style, &sq_core4(3));
+            match (strict, general) {
+                (Ok(a), Ok(b)) => assert_eq!(a, b, "{style:?} delegation"),
+                (Err(x), Err(y)) => assert_eq!(x.to_string(), y.to_string(), "{style:?} refusal"),
+                _ => panic!("{style:?}: strict/general outcome mismatch"),
+            }
+        }
+    }
     #[test]
     fn decoration_parse_roundtrip() {
         for s in ["fill", "outline", "interlace", "outline-interlace"] {

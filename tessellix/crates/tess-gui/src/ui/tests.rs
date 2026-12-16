@@ -2178,13 +2178,16 @@
     }
 
     /// `strapwork_bands` — the canvas twin of the TUI's `--strapwork-bands`
-    /// mode (M245): off → byte-identical shape list; on an ever-clean
-    /// islamic card → one concave-safe mesh per wall-map face, vertex-
-    /// coloured in the 3-tone palette (star lapis / petal ochre /
-    /// background) and purely appended after the base canvas; on the
-    /// never-clean card (girih-shesh-band, never-clean at every δ — F2
-    /// TABLE §2) or a non-islamic card → one honest centered error text,
-    /// zero face shapes.
+    /// mode (M245, generalised in strapgen D2/D3): off → byte-identical
+    /// shape list; on an Eulerian islamic card → one concave-safe mesh
+    /// per wall-map face, vertex-coloured in the 3-tone palette (star
+    /// lapis / petal ochre / background) and purely appended after the
+    /// base canvas (byte-identical to the strict path — Eulerian
+    /// delegation); on the never-clean card (girih-shesh-band, never-clean
+    /// at every δ — F2 TABLE §2) → the generalised fill renders the face
+    /// meshes PLUS the honest on-canvas annotation (the cached
+    /// `general_fill` verdict); a non-islamic card → one honest centered
+    /// error text, zero face shapes.
     #[test]
     fn canvas_strapwork_bands_shape_list() {
         fn walk(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
@@ -2302,27 +2305,62 @@
         let off2 = pass(&mut gui);
         assert_eq!(off2, off, "toggling off restores the byte-identical canvas");
 
-        // Never-clean card: girih-shesh-band is never-clean at every δ
-        // (F2 TABLE §2) — an honest centered error, zero face shapes.
+        // Non-Eulerian card: girih-shesh-band is never-clean at every δ
+        // (F2 TABLE §2) — the strict gate refused it with odd-degree;
+        // the generalised fill (strapgen D2/D3) RENDERS it: one mesh per
+        // drawable face (3-tone palette) + the honest on-canvas
+        // annotation (the cached `general_fill` verdict), purely
+        // appended after the base canvas.
         gui.app.select_id("girih-shesh-band");
         gui.app.reset_view();
         let sc_off = pass(&mut gui);
         gui.strapwork_bands = true;
         let sc_on = pass(&mut gui);
+        let sc_plan = gui
+            .render_cache
+            .as_ref()
+            .unwrap()
+            .strapwork
+            .as_ref()
+            .expect("the shesh-band on-state cache carries the plan")
+            .as_ref()
+            .expect("the generalised fill renders the never-clean card");
+        assert!(
+            sc_plan.general_fill,
+            "the non-Eulerian render carries the verdict"
+        );
+        let sc_want: usize = sc_plan
+            .faces
+            .iter()
+            .filter(|(ring, _)| {
+                ring.len() >= 3
+                    && ring
+                        .iter()
+                        .all(|p| p.x.is_finite() && p.y.is_finite())
+            })
+            .count();
+        assert!(sc_want > 0, "the shesh-band view must place faces");
         assert_eq!(
             sc_on.len(),
-            sc_off.len() + 1,
-            "the honest error adds exactly one text shape"
+            sc_off.len() + sc_want + 1,
+            "face meshes + the honest annotation, purely appended"
         );
         assert_eq!(
             &sc_on[..sc_off.len()],
             &sc_off[..],
-            "the base canvas is untouched on the never-clean path"
+            "the base canvas is untouched on the generalised path"
         );
-        let err = text_of(sc_on.last().unwrap()).expect("the appended shape is the error text");
+        for s in &sc_on[sc_off.len()..sc_off.len() + sc_want] {
+            let egui::Shape::Mesh(mesh) = s else {
+                panic!("the bands layer adds face meshes, got {s:?}")
+            };
+            assert!(!mesh.indices.is_empty(), "each face mesh carries triangles");
+        }
+        let note = text_of(sc_on.last().unwrap())
+            .expect("the last appended shape is the generalisation note");
         assert!(
-            err.contains("odd-degree"),
-            "the never-clean error names the gate: {err:?}"
+            note.contains("generalised fill"),
+            "the annotation is honest: {note:?}"
         );
 
         // Non-islamic card: the scope refusal is named, and nothing is
