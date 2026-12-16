@@ -51,28 +51,51 @@ region's hairline inset — `region.padding(-1e-9)` — so only genuine openings
 fail), and failures are honest errors naming the actual regime
 rather than rendering a broken pattern.
 
-The fill gate above is the STRICT one. `--strapwork-bands` (the islamic
-3-tone mode — [USAGE.md](USAGE.md)) uses the generalised fill entry
-(`plan_decoration_general`, strapgen D2) instead: on Eulerian maps it is
-byte-identical to the strict gate (the same code runs), and on
-non-Eulerian maps (generic contact angles — odd-degree vertices or 2-valent
-end-caps, the never-clean class) it paints with an honest stderr note:
+The fill gate above is the STRICT one, and so are outline / interlace /
+outline-interlace. `--strapwork-bands` (the islamic-scoped band render —
+[USAGE.md](USAGE.md)) is a different pipeline entirely: the BANDS entry
+(`plan_decoration_bands`, bands v2) draws the wall map's **strands as
+thick ribbons**, not a face mosaic — the base tiling stays visible
+between the bands (the SVG export's paper shows through; the GUI canvas
+keeps its base layer underneath). Two honest regimes, decided by the
+same crossing-parity analysis the strict interlace style uses:
 
-- degree-1 exits are **bridges** — the same face on both sides, no dual
-  edge, no colouring constraint (the strict gate refuses them
-  conservatively; degree 1 is odd);
-- odd-degree vertices force a real conflict — their face fan is an odd dual
-  cycle, and the BFS 2-colouring **merges the two regions** exactly where
-  alternation blocks (the merged pair's band boundary vanishes — the
-  documented semantic cost, announced by the stderr note);
-- the unpainted background face takes no part in the colouring, so odd
-  cycles through the background are resolved for free (their resolution can
-  never be visible);
-- non-manifold wall maps still fail honestly (exit 1, no SVG).
+- **full interlace** — the strict gates (`check_interlace`: 2/4-valent
+  core, every crossing crossed by exactly two strands) AND the parity
+  system (`parity_seeds`: consistent over/under alternation) both close:
+  the bands carry over/under breaks at every crossing (the same
+  `break_at` geometry as `--decoration interlace`), annotated
+  `interlace bands — N breaks`;
+- **flat bands** — either analysis refuses (open wall ends, odd-degree
+  or unpaired vertices, multi-strand crossings, self-crossing in phase,
+  parity contradiction): the bands render as flat ribbons (side lines +
+  band fills, NO breaks — an open or unpaired map has no honest total
+  over/under order), every open strand end carries a square butt cap
+  (the band ring closes across the offset feet), annotated
+  `flat bands (crossing parity unavailable) — caps at strand ends`
+  with the capped-open-ends count.
 
-Outline / interlace / outline-interlace keep the strict gates (an open
-strand has no honest total over/under order), and `--decoration fill` itself
-stays strict — only the bands mode generalises.
+Odd-junction treatment is the deterministic derivation: a vertex the
+map classes as unpaired simply does not continue strands — `walk_strands`
+stops there, the end is butt-capped, and the vertex contributes no
+break. Nothing is invented at a junction the weave cannot pair. The
+verdict rides every surface from ONE function (`bands_annotation`): the
+SVG comment, the GUI canvas note, the TUI stderr note.
+
+Band width: `--band-w` when given; absent, the **w85-derived default**
+(`bands_default_band_w`): the Wichmann W85 panel's strap proportion —
+strap 9 on lattice constant L = 283.92 (`docs/tilings/girih-w85.md`),
+i.e. 9/283.92 ≈ 0.0317 of the host's mean tile edge — so a band reads
+against its host the way a W85 strap reads against its grid.
+
+The strand-class palette (`--palette`, `svg::band_paint_rgb`) recolours
+the band fills and over-strand patches by crossing component: strands
+united by a genuine crossing share a class (deterministic union-find,
+ranked by first appearance); the common single-weave map is ONE class —
+classic paints it ochre, the W85 strap reading. The strict `--decoration`
+styles keep their fixed per-style paints (their plans carry no bands
+verdict and render byte-identically — the bands pipeline never touches
+them).
 
 Worked example (verified):
 

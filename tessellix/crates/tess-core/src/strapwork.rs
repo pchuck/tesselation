@@ -736,6 +736,34 @@ fn deco_err_w(
     e
 }
 
+/// The bands verdict of a [`DecorationPlan`] built by
+/// [`plan_decoration_bands`] (strapwork bands v2): full interlace where
+/// the crossing-parity analysis closes, flat capped ribbons where it
+/// refuses. Strict `--decoration` plans carry `bands: None` — the
+/// verdict is the bands path's own channel (SVG annotation comment, GUI
+/// canvas note, TUI stderr note).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BandsMode {
+    /// Full interlace: bands with over/under breaks at every crossing.
+    Interlace,
+    /// Flat bands: side lines + band fills, no breaks (the crossing
+    /// parity is unavailable — open ends, odd junctions, unpaired darts
+    /// or a parity contradiction); every open strand end carries a
+    /// square butt cap.
+    #[default]
+    Flat,
+}
+
+impl BandsMode {
+    /// The verdict's canonical name (annotation channel).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Interlace => "interlace",
+            Self::Flat => "flat",
+        }
+    }
+}
+
 /// Everything a renderer needs to paint one decoration style: geometry in
 /// world coordinates, in painting order per layer.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -769,6 +797,32 @@ pub struct DecorationPlan {
     /// Every byte the SVG/canvas paint carries is identical with and
     /// without the flag set.
     pub general_fill: bool,
+    /// The bands verdict of a [`plan_decoration_bands`] plan (strapwork
+    /// bands v2): `None` on every strict `--decoration` plan (byte
+    /// identity — the strict pipeline never sets it), `Some(Interlace)`
+    /// when the wall map closed into a full over/under weave, and
+    /// `Some(Flat)` when the crossing-parity analysis refused and the
+    /// bands fell back to flat ribbons with capped open ends. The
+    /// annotation channel: [`bands_annotation`] renders it into the SVG
+    /// comment, the GUI canvas note and the TUI stderr note.
+    pub bands: Option<BandsMode>,
+    /// Per-band-fill strand class (parallel to [`band_fills`]; empty on
+    /// every strict plan): the interlocking strap system the band
+    /// belongs to — strands united by a genuine crossing share a class,
+    /// classes rank by first appearance (see [`strand_classes`]). The
+    /// shared palette law [`crate::svg::band_paint_rgb`] reads it; the
+    /// strict renders keep their fixed [`crate::svg::DECOR_BAND`] ochre
+    /// (they never carry classes).
+    pub band_classes: Vec<u8>,
+    /// Per-patch strand class (parallel to [`break_patch`]; empty on
+    /// every strict plan): the OVER strand's class, so the repaint
+    /// patch matches the over band under any palette mode.
+    pub patch_classes: Vec<u8>,
+    /// Open strand ends carrying square butt caps (the band ring closes
+    /// across the offset feet — [`offset_pts`], the M393 "documented
+    /// square cap" vocabulary): the honest count behind the
+    /// bands annotation's capped-ends clause. 0 on every strict plan.
+    pub bands_caps: usize,
 }
 
 // --------------------------------------------------------------- wall map --
@@ -1997,6 +2051,256 @@ pub fn plan_decoration_medallion(
     Ok(plan)
 }
 
+// ---------------------------------------------------- strapwork bands v2 --
+
+/// The w85 strap proportion (strapwork bands v2, D3): the Wichmann W85
+/// panel's drawn strap is 9 grid units on a lattice of constant
+/// L = 283.92 (`docs/tilings/girih-w85.md`: "exact Q(√3) strap grid
+/// L = 283.92, strap 9") — strap/pitch = 9/283.92 ≈ 0.0317. The ratio
+/// is confirmed against the panel's own bake: the strap quad of the W85
+/// cell measures 2.70 × 28.48 world units in the 0.3-scale zoom whose
+/// viewport spans one lattice constant (285.7 ≈ 283.92), i.e. the strap
+/// is 3.15% of the pattern pitch. [`bands_default_band_w`] applies the
+/// ratio to the wall map's own pitch — the host tiling's mean tile edge,
+/// the scale the strapwork rays live at — so a band reads against its
+/// host the way a W85 strap reads against its grid, at any host scale
+/// or contact angle.
+pub const BAND_STRAP_RATIO_W85: f64 = 9.0 / 283.92;
+
+/// The bands default band width (D3): [`BAND_STRAP_RATIO_W85`] × the
+/// mean host tile edge (the wall network's local pitch — every tile
+/// edge fires a midpoint ray pair, so the mean edge IS the network's
+/// repeat scale). Pure function of the tiles, deterministic; an empty
+/// host falls back to the historical 0.1 (no walls ⇒ no bands ⇒ the
+/// value is inert there anyway).
+pub fn bands_default_band_w(tiles: &[Tile]) -> f64 {
+    let (mut sum, mut n) = (0.0f64, 0usize);
+    for t in tiles {
+        let q = &t.poly.pts;
+        for i in 0..q.len() {
+            sum += (q[(i + 1) % q.len()] - q[i]).length();
+            n += 1;
+        }
+    }
+    if n == 0 {
+        return 0.1;
+    }
+    BAND_STRAP_RATIO_W85 * (sum / n as f64)
+}
+
+/// The honest annotation of a bands plan (D4): the user-facing verdict
+/// string every surface carries — the SVG comment, the GUI canvas note,
+/// the TUI stderr note — so the three can never drift. `None` for a
+/// strict plan (no bands verdict).
+///
+/// * [`BandsMode::Interlace`]: "interlace bands — N breaks" (the
+///   crossing parity closed; N = the break count).
+/// * [`BandsMode::Flat`]: "flat bands (crossing parity unavailable) —
+///   caps at strand ends" (the strict gates or the parity system
+///   refused; the bands render as flat ribbons).
+///
+/// Whenever the map left open strand ends, the capped-ends count rides
+/// along ("· M capped open ends") — the square butt caps are the M393
+/// "documented square cap" vocabulary: the band ring closes across the
+/// offset feet ([`offset_pts`]).
+pub fn bands_annotation(plan: &DecorationPlan) -> Option<String> {
+    let base = match plan.bands? {
+        BandsMode::Interlace => {
+            format!("interlace bands — {} breaks", plan.break_quads.len())
+        }
+        BandsMode::Flat => {
+            "flat bands (crossing parity unavailable) — caps at strand ends"
+                .to_string()
+        }
+    };
+    if plan.bands_caps > 0 {
+        Some(format!("{base} · {} capped open ends", plan.bands_caps))
+    } else {
+        Some(base)
+    }
+}
+
+/// Strand classes for the bands palette (D3): the interlocking strap
+/// systems of the wall map. Two strands sharing a genuine crossing (a
+/// vertex crossed by exactly two distinct strand passes — the same rule
+/// the break generation uses) interlock, so they share a class; a
+/// strand's class is the rank of its component's canonical (lowest
+/// strand index) member among all canonicals, ascending. Deterministic:
+/// union-find over the walk's own visit census, no geometry, no RNG.
+///
+/// A single-weave map — the common case, every strand interlocking with
+/// the rest through the crossing network — yields ONE class: the whole
+/// weave paints the palette's first arm, the W85 strap reading.
+/// Multi-system maps (a fused medallion layer that never crosses the
+/// ground weave, disjoint strap families) separate into ranked classes
+/// the palette law ([`crate::svg::band_paint_rgb`]) colours distinctly.
+fn strand_classes(m: &WallMap, strands: &[Strand], at: &[Vec<(usize, usize)>]) -> Vec<u8> {
+    let mut uf = FaceUf::new(strands.len());
+    for v in 0..m.pts.len() {
+        if m.deg(v) < 4 || at[v].len() != 2 {
+            continue;
+        }
+        let (s1, _) = at[v][0];
+        let (s2, _) = at[v][1];
+        if s1 != s2 {
+            uf.union(s1, s2);
+        }
+    }
+    // Canonical = the component's lowest strand index; every component
+    // has a distinct canonical, so the sort below is total.
+    let mut canon: BTreeMap<usize, usize> = BTreeMap::new(); // root -> min index
+    for s in 0..strands.len() {
+        let r = uf.find(s);
+        match canon.get(&r) {
+            Some(&m0) if m0 <= s => {}
+            _ => {
+                canon.insert(r, s);
+            }
+        }
+    }
+    let mut order: Vec<(usize, usize)> = canon.iter().map(|(&r, &s)| (s, r)).collect();
+    order.sort_unstable(); // by canonical strand index (first appearance)
+    let mut rank: BTreeMap<usize, u8> = BTreeMap::new();
+    for (_, r) in &order {
+        rank.insert(*r, rank.len().min(u8::MAX as usize) as u8);
+    }
+    (0..strands.len()).map(|s| rank[&uf.find(s)]).collect()
+}
+
+/// The strapwork-bands plan (strapwork bands v2, D1/D2): thick ribbons
+/// along the wall-map strands — NOT the face mosaic of the Fill style.
+/// The plan paints no faces, so the base tiling stays visible between
+/// the bands (the GUI canvas keeps its base layer; the SVG export's
+/// paper shows through), and the side lines + band fills + interlace
+/// breaks are the same fused-wall-map plumbing the strict styles use.
+///
+/// # The two regimes (honest, derived — never a silent fallback)
+///
+/// * **Full interlace** ([`BandsMode::Interlace`]): the strict crossing
+///   gates ([`check_interlace`]) AND the parity system ([`parity_seeds`])
+///   both close — the Kaplan regime (2/4-valent core, every crossing
+///   crossed by exactly two strands, consistent alternation). The bands
+///   carry over/under breaks at every crossing, the same `break_at`
+///   geometry the strict `--decoration interlace` arm computes.
+/// * **Flat bands** ([`BandsMode::Flat`]): either analysis refuses —
+///   core open ends (degree-1 exits, 2-valent end-caps), odd-degree or
+///   unpaired vertices, multi-strand crossings, self-crossing in phase,
+///   or a parity contradiction. The bands still render: side lines +
+///   band fills per strand (the Outline plumbing) with NO breaks (an
+///   open or unpaired map has no honest total over/under order), and
+///   every open strand end carries a square butt cap. The verdict is
+///   annotated honestly ([`bands_annotation`]).
+///
+/// # Odd-junction treatment (D2)
+///
+/// A vertex the strict map classes as [`VKind::Bad`] (odd degree ≥ 3,
+/// unpaired darts) simply does not continue strands through it:
+/// [`walk_strands`] stops there, the strand end is butt-capped, and the
+/// vertex contributes no break. That is the deterministic derivation —
+/// nothing is invented at a junction the weave cannot pair, and the
+/// annotation's capped-ends count says how many ends the map left open.
+///
+/// # Byte identity
+///
+/// The strict [`plan_decoration`] / [`plan_decoration_general`] paths
+/// are untouched: every strict plan carries `bands: None`, empty class
+/// lists and `bands_caps: 0`, so the renderers' strict outputs are
+/// byte-identical by construction.
+pub fn plan_decoration_bands(
+    walls: &[Wall],
+    band_w: f64,
+    region: &BBox,
+) -> Result<DecorationPlan, DecorationError> {
+    if !band_w.is_finite() || band_w <= 0.0 {
+        return Err(DecorationError {
+            style: "strapwork-bands",
+            reason: format!("band width must be a positive finite number, got {band_w}"),
+            medallion: None,
+        });
+    }
+    let line_w = LINE_FRAC * band_w;
+    let mut plan = DecorationPlan {
+        band_w,
+        line_w,
+        ..Default::default()
+    };
+    let m = build_map(walls);
+    if m.pts.is_empty() {
+        // The strict paths' empty-map contract: no strands, no verdict.
+        return Ok(plan);
+    }
+    let core = m.core(region);
+    let (strands, at) = walk_strands(&m);
+    // The interlace verdict: the strict gates AND the parity system must
+    // BOTH close. Either refusal drops the plan to flat bands (the
+    // errors are the strict pipeline's honest messages; the bands path
+    // does not surface them — it renders the fallback and annotates).
+    let seeds = match check_interlace(&m, &core, &at, Decoration::Interlace, None) {
+        Ok(()) => parity_seeds(&m, &strands, &at, Decoration::Interlace).ok(),
+        Err(_) => None,
+    };
+    let d = band_w / 2.0;
+    let lh = line_w / 2.0;
+    let classes = strand_classes(&m, &strands, &at);
+    for (si, s) in strands.iter().enumerate() {
+        let (l, r) = offset_pts(&m, s, d);
+        plan.side_lines.push((l.clone(), s.closed));
+        plan.side_lines.push((r.clone(), s.closed));
+        if s.closed {
+            let (outer, hole) = if poly_area(&l) >= poly_area(&r) {
+                (l, Some(r))
+            } else {
+                (r, Some(l))
+            };
+            plan.band_fills.push((outer, hole));
+        } else {
+            // Open strand: the ring closes across the two butt feet —
+            // the square cap of the flat-bands vocabulary.
+            let mut ring = l;
+            ring.extend(r.into_iter().rev());
+            plan.band_fills.push((ring, None));
+        }
+        plan.band_classes.push(classes[si]);
+    }
+    if let Some(seeds) = seeds {
+        for v in 0..m.pts.len() {
+            if at[v].len() != 2 || m.deg(v) < 4 {
+                continue;
+            }
+            let (s1, p1) = at[v][0];
+            let (s2, _p2) = at[v][1];
+            if s1 == s2 {
+                continue; // self-crossing: gated out above
+            }
+            let over1 = seeds[s1] ^ (p1 & 1 == 1);
+            let (u, o, over_idx) = if over1 {
+                (&strands[s2], &strands[s1], s2)
+            } else {
+                (&strands[s1], &strands[s2], s1)
+            };
+            let vu = u.visits.iter().find(|vi| vi.vtx == v).unwrap();
+            let vo = o.visits.iter().find(|vi| vi.vtx == v).unwrap();
+            if let Some((quad, patch, lines)) = break_at(&m, v, vu, vo, d, lh) {
+                plan.break_quads.push(quad);
+                plan.break_patch.push(patch);
+                plan.over_lines.push(lines);
+                plan.patch_classes.push(classes[over_idx]);
+            }
+        }
+        plan.bands = Some(BandsMode::Interlace);
+    } else {
+        plan.bands = Some(BandsMode::Flat);
+    }
+    // Open strand ends: every non-closed strand with ≥ 2 vertices has
+    // two butt-capped ends (the band ring closes across the feet).
+    plan.bands_caps = strands
+        .iter()
+        .filter(|s| !s.closed && s.pts.len() >= 2)
+        .count()
+        * 2;
+    Ok(plan)
+}
+
 /// Preconditions for interlace (§3.7.3): the core map must be 2/4-valent
 /// with straight pairing (Kaplan's regime), every core crossing crossed by
 /// exactly two strand passes, and the alternation system must be
@@ -2966,6 +3270,233 @@ mod tests {
             }
         }
     }
+    // ─────────────────────────────────────────────────── bands v2 (D1–D4) ──
+
+    /// The square@45 weave under the bands entry: FULL INTERLACE — the
+    /// crossing gates AND the parity system both close (the same pair
+    /// the strict Interlace arm runs), so the bands carry breaks at the
+    /// crossings; faces stay EMPTY (the base tiling stays visible
+    /// between the bands); two side lines per strand; the single weave
+    /// is ONE class (the uniform ochre W85 strap reading); the verdict
+    /// counts the breaks; the plan is deterministic.
+    #[test]
+    fn bands_square45_full_interlace() {
+        let ws = walls(&square_grid(4), 45.0);
+        let plan = plan_decoration_bands(&ws, 0.12, &sq_core4(4)).expect("bands on square@45");
+        assert_eq!(plan.bands, Some(BandsMode::Interlace));
+        assert!(plan.faces.is_empty(), "bands paint no faces — the base shows between them");
+        assert!(!plan.band_fills.is_empty(), "the strands carry band fills");
+        assert_eq!(
+            plan.side_lines.len(),
+            2 * plan.band_fills.len(),
+            "two side lines per strand"
+        );
+        assert_eq!(plan.band_classes.len(), plan.band_fills.len(), "one class per band");
+        assert!(
+            plan.band_classes.iter().all(|&c| c == 0),
+            "the single weave is one crossing component: classes {:?}",
+            plan.band_classes
+        );
+        assert!(!plan.break_quads.is_empty(), "the closed parity carries over/under breaks");
+        assert_eq!(plan.break_patch.len(), plan.break_quads.len());
+        assert_eq!(plan.over_lines.len(), plan.break_quads.len());
+        assert_eq!(
+            plan.patch_classes.len(),
+            plan.break_patch.len(),
+            "one class per over patch"
+        );
+        // Closed strands carry (outer, hole) rings of EQUAL length — the
+        // pairing the GUI canvas's quad-strip triangulation relies on.
+        for (outer, hole) in &plan.band_fills {
+            if let Some(ho) = hole {
+                assert_eq!(
+                    outer.len(),
+                    ho.len(),
+                    "the offset feet stay index-paired for the quad strip"
+                );
+            }
+        }
+        // The verdict: "interlace bands — N breaks" with N the break
+        // count, cross-checked against the plan.
+        let note = bands_annotation(&plan).expect("the interlace verdict");
+        let n: usize = note
+            .strip_prefix("interlace bands — ")
+            .and_then(|r| r.split(" breaks").next())
+            .and_then(|n| n.parse().ok())
+            .unwrap_or_else(|| panic!("bad verdict {note:?}"));
+        assert_eq!(n, plan.break_quads.len(), "the verdict counts the breaks");
+        // Determinism: the same walls and region reproduce the plan.
+        let again = plan_decoration_bands(&ws, 0.12, &sq_core4(4)).expect("determinism");
+        assert_eq!(plan, again, "the bands plan is deterministic");
+    }
+
+    /// The generic-δ square host (δ = 30°: rays end at non-midpoint
+    /// boundary points — the exit1/d2c regime the strict gates refuse):
+    /// the bands entry does NOT refuse — FLAT capped bands: no breaks
+    /// (an unpaired map has no honest total over/under order), the flat
+    /// verdict, and every open strand end counted. Open strands close
+    /// their band ring across the two butt feet (the square-cap
+    /// vocabulary): hole = None, and the caps count is two per open
+    /// strand.
+    #[test]
+    fn bands_generic_delta_flat_capped() {
+        let ws = walls(&square_grid(3), 30.0);
+        let plan =
+            plan_decoration_bands(&ws, 0.12, &sq_core4(3)).expect("bands render the generic δ");
+        assert_eq!(plan.bands, Some(BandsMode::Flat));
+        assert!(plan.faces.is_empty(), "bands paint no faces");
+        assert!(
+            plan.break_quads.is_empty()
+                && plan.break_patch.is_empty()
+                && plan.over_lines.is_empty(),
+            "flat bands carry no breaks"
+        );
+        assert!(!plan.band_fills.is_empty(), "the strands still carry band fills");
+        assert!(!plan.side_lines.is_empty(), "and side lines");
+        assert!(plan.bands_caps > 0, "the map's open ends are counted");
+        let open_rings = plan.band_fills.iter().filter(|(_, h)| h.is_none()).count();
+        assert_eq!(
+            plan.bands_caps,
+            open_rings * 2,
+            "two butt-capped ends per open strand"
+        );
+        let note = bands_annotation(&plan).expect("the flat verdict");
+        assert!(
+            note.starts_with("flat bands (crossing parity unavailable) — caps at strand ends"),
+            "the flat verdict is honest: {note:?}"
+        );
+        assert!(
+            note.ends_with(&format!(" · {} capped open ends", plan.bands_caps)),
+            "the capped-ends count rides the verdict: {note:?}"
+        );
+    }
+
+    /// An invalid band width is the same honest refusal the strict paths
+    /// emit — style-named ("strapwork-bands"), reason-named, no SVG.
+    #[test]
+    fn bands_reject_invalid_width_honestly() {
+        let ws = walls(&square_grid(2), 45.0);
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let e = plan_decoration_bands(&ws, bad, &sq_core4(2))
+                .expect_err("a non-positive or non-finite width must refuse");
+            assert_eq!(e.style, "strapwork-bands", "the refusal names the style: {e}");
+            assert!(
+                e.reason.contains("positive finite"),
+                "the refusal names the requirement: {e}"
+            );
+        }
+    }
+
+    /// The empty-map contract, shared with the strict paths: no walls ⇒
+    /// an empty plan with NO verdict (nothing to annotate).
+    #[test]
+    fn bands_empty_map_carries_no_verdict() {
+        let region = BBox::new(pt(-1.0, -1.0), pt(1.0, 1.0));
+        let plan = plan_decoration_bands(&[], 0.1, &region).expect("an empty map is not an error");
+        assert_eq!(plan.bands, None, "no verdict without a map");
+        assert!(bands_annotation(&plan).is_none());
+        assert!(plan.band_fills.is_empty() && plan.side_lines.is_empty());
+        assert_eq!(plan.bands_caps, 0);
+    }
+
+    /// The byte-identity contract at the plan level (D2): every STRICT
+    /// plan carries NO bands verdict — `bands: None`, empty class lists,
+    /// zero caps — so the renderers' strict behaviour is gated off by
+    /// construction and the strict outputs stay byte-identical.
+    #[test]
+    fn strict_plans_carry_no_bands_verdict() {
+        // The generic map (outline-only regime) and the clean map (every
+        // style renders) — neither strict plan may carry a verdict.
+        let generic = walls(&square_grid(3), 30.0);
+        let clean = walls(&square_grid(4), 45.0);
+        let mut rendered = 0;
+        for (ws, region, label) in [
+            (&generic, sq_core4(3), "generic"),
+            (&clean, sq_core4(4), "clean"),
+        ] {
+            for style in [Fill, Outline, Interlace, OutlineInterlace] {
+                if let Ok(plan) = plan_decoration(ws, 0.12, style, &region) {
+                    rendered += 1;
+                    assert_eq!(plan.bands, None, "{style:?} on {label}: no verdict");
+                    assert!(plan.band_classes.is_empty(), "{style:?} on {label}");
+                    assert!(plan.patch_classes.is_empty(), "{style:?} on {label}");
+                    assert_eq!(plan.bands_caps, 0, "{style:?} on {label}");
+                    assert!(bands_annotation(&plan).is_none(), "{style:?} on {label}");
+                }
+            }
+        }
+        assert!(rendered >= 5, "the loop must actually render strict plans: {rendered}");
+        // The generalised fill (M393) likewise carries no bands verdict —
+        // it is the retired face-mosaic vocabulary, not the bands path.
+        let plan = plan_decoration_general(&generic, 0.12, Fill, &sq_core4(3))
+            .expect("the general fill renders the generic map");
+        assert_eq!(plan.bands, None, "the general fill is not a bands plan");
+        assert!(bands_annotation(&plan).is_none());
+    }
+
+    /// The verdict strings, pinned exactly (the single shared source —
+    /// the SVG comment, the GUI canvas note and the TUI stderr note all
+    /// read `bands_annotation`, so they can never drift).
+    #[test]
+    fn bands_annotation_strings_and_mode_names() {
+        assert_eq!(BandsMode::Interlace.name(), "interlace");
+        assert_eq!(BandsMode::Flat.name(), "flat");
+        let mut plan = DecorationPlan::default();
+        assert!(bands_annotation(&plan).is_none(), "no verdict without a mode");
+        plan.bands = Some(BandsMode::Interlace);
+        assert_eq!(bands_annotation(&plan).as_deref(), Some("interlace bands — 0 breaks"));
+        plan.break_quads = vec![vec![]; 3];
+        assert_eq!(bands_annotation(&plan).as_deref(), Some("interlace bands — 3 breaks"));
+        plan.bands_caps = 2;
+        assert_eq!(
+            bands_annotation(&plan).as_deref(),
+            Some("interlace bands — 3 breaks · 2 capped open ends")
+        );
+        plan.bands = Some(BandsMode::Flat);
+        plan.break_quads = vec![];
+        assert_eq!(
+            bands_annotation(&plan).as_deref(),
+            Some("flat bands (crossing parity unavailable) — caps at strand ends · 2 capped open ends")
+        );
+        plan.bands_caps = 0;
+        assert_eq!(
+            bands_annotation(&plan).as_deref(),
+            Some("flat bands (crossing parity unavailable) — caps at strand ends")
+        );
+    }
+
+    /// The D3 default: the Wichmann W85 strap proportion (9/283.92 —
+    /// the W85 cell's strap width over its lattice constant) applied to
+    /// the host's mean tile edge; the empty host falls back to the
+    /// historical 0.1.
+    #[test]
+    fn bands_default_width_is_the_w85_proportion() {
+        assert!((BAND_STRAP_RATIO_W85 - 9.0 / 283.92).abs() < 1e-15);
+        // Unit-square hosts: every edge is 1.0, so the mean edge is 1.0
+        // and the default is the ratio itself.
+        let w = bands_default_band_w(&square_grid(2));
+        assert!((w - BAND_STRAP_RATIO_W85).abs() < 1e-12, "{w}");
+        // A 2×-scaled host doubles the mean edge — the proportion holds
+        // at any host scale.
+        let big: Vec<Tile> = square_grid(2)
+            .iter()
+            .map(|t| Tile {
+                family: t.family,
+                reflected: t.reflected,
+                proto: t.proto,
+                poly: Polygon::from_slice(
+                    &t.poly.pts.iter().map(|p| *p * 2.0).collect::<Vec<_>>(),
+                ),
+                seed: t.seed,
+                level: t.level,
+            })
+            .collect();
+        let w2 = bands_default_band_w(&big);
+        assert!((w2 - 2.0 * BAND_STRAP_RATIO_W85).abs() < 1e-12, "{w2}");
+        // The empty host: the documented inert fallback.
+        assert!((bands_default_band_w(&[]) - 0.1).abs() < 1e-15);
+    }
+
     #[test]
     fn decoration_parse_roundtrip() {
         for s in ["fill", "outline", "interlace", "outline-interlace"] {

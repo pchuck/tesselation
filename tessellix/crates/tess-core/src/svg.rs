@@ -1180,6 +1180,54 @@ pub fn face_paint_rgb(paint: FacePaint, cls: u8, background: (u8, u8, u8)) -> (u
     }
 }
 
+/// The bands' strand-class colour law (strapwork bands v2, D3):
+/// `(paint, strand class) → (r, g, b)` for the band fills and the
+/// over-strand break patches of a [`crate::strapwork::plan_decoration_bands`]
+/// plan. SHARED by [`render_svg_decorated`] and the GUI canvas bands twin
+/// (tess-gui) so the two never drift on a band colour — the same contract
+/// [`face_paint_rgb`] carries for the face layer.
+///
+/// The strand class is the crossing-component rank from
+/// `strapwork::strand_classes`: 0 = the first (canonically lowest)
+/// interlocking strap system. The common single-weave map yields
+/// ONE class, so the whole weave paints class 0 — the W85 strap reading
+/// (ochre). Multi-system maps rank their components and the palette
+/// re-combines only the existing named tones:
+///
+/// * **classic**: class 0 ochre, class 1 lapis, higher classes bone.
+/// * **invert**: the arm-pair swap — class 0 lapis, class 1 ochre, higher
+///   bone. (On a single-component map the swap is a no-op: there is only
+///   one arm — honest and documented, the same spirit as the untestable
+///   face-background mode the exp-palette audit refused.)
+/// * **mono-ochre**: every class ochre — the flat-strap reading.
+/// * **TwoTone**: the bands carrier never selects it (the `--palette`
+///   modes all route through the three-tone scheme); the law stays total
+///   by falling back to the classic band arms.
+///
+/// The strict `--decoration` plans carry no classes and never consult
+/// this law — their bands stay the fixed [`DECOR_BAND`] ochre, byte for
+/// byte.
+pub fn band_paint_rgb(paint: FacePaint, cls: u8, background: (u8, u8, u8)) -> (u8, u8, u8) {
+    let (wr, wg, wb) = rgb(DECOR_BAND);
+    let (a_r, a_g, a_b) = rgb(DECOR_FACE_A);
+    let (b_r, b_g, b_b) = rgb(DECOR_FACE_B);
+    match paint {
+        FacePaint::ThreeToneInvert if cls == 0 => (a_r, a_g, a_b), // arm 0 ← lapis
+        FacePaint::ThreeToneInvert if cls == 1 => (wr, wg, wb),    // arm 1 ← ochre
+        FacePaint::ThreeToneMonoOchre => (wr, wg, wb),             // flat strap: all ochre
+        _ if cls == 0 => (wr, wg, wb),                             // classic arm 0: ochre
+        _ if cls == 1 => (a_r, a_g, a_b),                          // classic arm 1: lapis
+        _ => {
+            // Defensive higher-class arm: bone (a named decorative tone),
+            // never the paper — an unexpected class must still read as a
+            // strap. (`background` is accepted for signature parity with
+            // face_paint_rgb; the bands law has no paper arm.)
+            let _ = background;
+            (b_r, b_g, b_b)
+        }
+    }
+}
+
 /// Render a [`DecorationPlan`] (see [`crate::strapwork::plan_decoration`])
 /// on a plain paper background.
 ///
@@ -1201,6 +1249,12 @@ pub fn render_svg_decorated(bbox: &BBox, plan: &DecorationPlan, paint: FacePaint
     s.push_str(&format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w:.4} {h:.4}">"#
     ));
+    // The bands verdict rides as an SVG comment (D4, honest annotation —
+    // the same string the GUI canvas note and the TUI stderr note carry).
+    // Strict plans carry no verdict: no comment, byte-identical output.
+    if let Some(note) = crate::strapwork::bands_annotation(plan) {
+        s.push_str(&format!("<!-- {note} -->"));
+    }
     s.push_str(&format!(
         r#"<g transform="translate({:.4} {:.4}) scale(1 -1)">"#,
         -bbox.min.x, bbox.max.y
@@ -1221,8 +1275,10 @@ pub fn render_svg_decorated(bbox: &BBox, plan: &DecorationPlan, paint: FacePaint
         }
     }
     // Band fills: outer ring plus optional hole (closed strand), even-odd
-    // so the ring around a cycle shows the paper inside.
-    for (outer, hole) in &plan.band_fills {
+    // so the ring around a cycle shows the paper inside. Bands plans
+    // (strapwork bands v2) colour each ribbon by its strand class
+    // ([band_paint_rgb]); strict plans keep the fixed DECOR_BAND ochre.
+    for (bi, (outer, hole)) in plan.band_fills.iter().enumerate() {
         let Some(mut d) = deco_d(outer, true) else {
             continue;
         };
@@ -1231,8 +1287,14 @@ pub fn render_svg_decorated(bbox: &BBox, plan: &DecorationPlan, paint: FacePaint
                 d.push_str(&hd); // second M starts the hole subpath (evenodd)
             }
         }
+        let (r, g, b) = if plan.bands.is_some() {
+            let cls = plan.band_classes.get(bi).copied().unwrap_or(0);
+            band_paint_rgb(paint, cls, (pr, pg, pb))
+        } else {
+            (wr, wg, wb)
+        };
         s.push_str(&format!(
-            r#"<path data-deco="band" d="{}" fill="rgb({wr},{wg},{wb})" fill-rule="evenodd"/>"#,
+            r#"<path data-deco="band" d="{}" fill="rgb({r},{g},{b})" fill-rule="evenodd"/>"#,
             d
         ));
     }
@@ -1253,11 +1315,19 @@ pub fn render_svg_decorated(bbox: &BBox, plan: &DecorationPlan, paint: FacePaint
             ));
         }
     }
-    // …then the over strand repainted across the break…
-    for patch in &plan.break_patch {
+    // …then the over strand repainted across the break… Bands plans
+    // repaint with the OVER strand's class (parallel to break_patch);
+    // strict plans keep the fixed ochre.
+    for (pi, patch) in plan.break_patch.iter().enumerate() {
         if let Some(d) = deco_d(patch, true) {
+            let (r, g, b) = if plan.bands.is_some() {
+                let cls = plan.patch_classes.get(pi).copied().unwrap_or(0);
+                band_paint_rgb(paint, cls, (pr, pg, pb))
+            } else {
+                (wr, wg, wb)
+            };
             s.push_str(&format!(
-                r#"<path data-deco="patch" d="{}" fill="rgb({wr},{wg},{wb})"/>"#,
+                r#"<path data-deco="patch" d="{}" fill="rgb({r},{g},{b})"/>"#,
                 d
             ));
         }
@@ -1284,7 +1354,9 @@ pub fn render_svg_decorated(bbox: &BBox, plan: &DecorationPlan, paint: FacePaint
 mod tests {
     use super::*;
     use crate::geometry::Polygon;
-    use crate::strapwork::{plan_decoration, walls, Decoration};
+    use crate::strapwork::{
+        bands_annotation, plan_decoration, plan_decoration_bands, walls, BandsMode, Decoration,
+    };
 
     fn pt(x: f64, y: f64) -> Vec2 {
         Vec2::new(x, y)
@@ -3388,6 +3460,124 @@ mod tests {
         assert_eq!(face_paint_rgb(Palette::Classic.face_paint(), 0, paper), lapis);
         assert_eq!(face_paint_rgb(Palette::Invert.face_paint(), 0, paper), ochre);
         assert_eq!(face_paint_rgb(Palette::MonoOchre.face_paint(), 1, paper), ochre);
+    }
+
+    /// The BANDS colour law (D3 — the GUI canvas twin consumes the fn,
+    /// not the SVG bytes): every arm of `band_paint_rgb` pinned. The
+    /// common single-weave map is ONE class — the classic first arm, the
+    /// uniform ochre W85 strap; invert swaps the two class arms (the one
+    /// live arm then reads lapis); mono-ochre collapses every class to
+    /// ochre; the defensive higher-class arm is bone — a named decorative
+    /// tone, never paper (the bands law has no paper arm: the background
+    /// parameter is signature parity only).
+    #[test]
+    fn band_paint_rgb_law_arms() {
+        let paper = (10u8, 20, 30); // ignored: the bands law has no paper arm
+        let lapis = rgb(DECOR_FACE_A);
+        let bone = rgb(DECOR_FACE_B);
+        let ochre = rgb(DECOR_BAND);
+        // Classic arms (TwoTone and ThreeTone share the classic band arms).
+        assert_eq!(band_paint_rgb(FacePaint::TwoTone, 0, paper), ochre);
+        assert_eq!(band_paint_rgb(FacePaint::ThreeTone, 0, paper), ochre);
+        assert_eq!(band_paint_rgb(FacePaint::ThreeTone, 1, paper), lapis);
+        assert_eq!(band_paint_rgb(FacePaint::ThreeTone, 2, paper), bone);
+        // invert swaps the two class arms; the defensive arm stays bone.
+        assert_eq!(band_paint_rgb(FacePaint::ThreeToneInvert, 0, paper), lapis);
+        assert_eq!(band_paint_rgb(FacePaint::ThreeToneInvert, 1, paper), ochre);
+        assert_eq!(band_paint_rgb(FacePaint::ThreeToneInvert, 2, paper), bone);
+        // mono-ochre collapses every class to ochre.
+        for cls in 0..=3u8 {
+            assert_eq!(band_paint_rgb(FacePaint::ThreeToneMonoOchre, cls, paper), ochre);
+        }
+        // Palette → FacePaint → law: the --palette parameterization rides
+        // the same mapping the export uses.
+        assert_eq!(band_paint_rgb(Palette::Classic.face_paint(), 0, paper), ochre);
+        assert_eq!(band_paint_rgb(Palette::Invert.face_paint(), 0, paper), lapis);
+        assert_eq!(band_paint_rgb(Palette::MonoOchre.face_paint(), 1, paper), ochre);
+    }
+
+    /// The bands verdict rides the SVG only when the plan IS a bands
+    /// plan (D2/D4 at the render level): a bands plan carries the
+    /// `<!-- … -->` verdict comment right after the `<svg>` tag and its
+    /// band/patch fills are class-coloured; a STRICT plan carries no
+    /// comment at all and its band/patch fills stay the fixed DECOR_BAND
+    /// ochre under every palette mode — the renderer gates on
+    /// `plan.bands`, so the strict bytes are palette-invariant by
+    /// construction (the byte-identity contract).
+    #[test]
+    fn decorated_bands_verdict_comment_and_strict_gate() {
+        let ws = walls(&square_grid(4), 45.0);
+        let region = BBox::new(pt(1.0, 1.0), pt(3.0, 3.0)); // margin-1 core
+        let bbox = BBox::new(pt(-0.5, -0.5), pt(4.5, 4.5));
+
+        // Bands plan: the verdict comment + class fills.
+        let plan = plan_decoration_bands(&ws, 0.12, &region).expect("bands on square@45");
+        assert_eq!(plan.bands, Some(BandsMode::Interlace));
+        let svg = render_svg_decorated(&bbox, &plan, FacePaint::ThreeTone);
+        let note = bands_annotation(&plan).expect("the bands plan carries a verdict");
+        assert!(
+            svg.contains(&format!("<!-- {note} -->")),
+            "the verdict comment rides the SVG: {svg:.120}"
+        );
+        let comment_at = svg.find("<!--").expect("verdict comment");
+        let g_at = svg.find("<g ").expect("render group");
+        assert!(comment_at < g_at, "the verdict comment rides before the render group");
+        // The single weave is one class: every band/patch fill is the
+        // classic first arm, ochre.
+        let (wr, wg, wb) = rgb(DECOR_BAND);
+        let ochre_fill = format!(r#"fill="rgb({wr},{wg},{wb})""#);
+        let n_fills = svg
+            .split("<path ")
+            .filter(|c| {
+                c.starts_with(r#"data-deco="band"#) || c.starts_with(r#"data-deco="patch"#)
+            })
+            .count();
+        assert_eq!(
+            n_fills,
+            plan.band_fills.len() + plan.break_patch.len(),
+            "one path per band fill and per over patch"
+        );
+        for chunk in svg
+            .split("<path ")
+            .filter(|c| {
+                c.starts_with(r#"data-deco="band"#) || c.starts_with(r#"data-deco="patch"#)
+            })
+        {
+            assert!(
+                chunk.contains(&ochre_fill),
+                "a bands fill carries its class colour: {chunk:.120}"
+            );
+        }
+
+        // Strict plan: no verdict comment; band/patch fills keep the
+        // fixed ochre under EVERY palette mode (the gate).
+        let strict = plan_decoration(&ws, 0.12, Decoration::Interlace, &region)
+            .expect("strict interlace on square@45");
+        assert_eq!(strict.bands, None);
+        assert!(!strict.band_fills.is_empty() && !strict.break_patch.is_empty());
+        for paint in [
+            FacePaint::TwoTone,
+            FacePaint::ThreeTone,
+            FacePaint::ThreeToneInvert,
+            FacePaint::ThreeToneMonoOchre,
+        ] {
+            let svg = render_svg_decorated(&bbox, &strict, paint);
+            assert!(
+                !svg.contains("<!--"),
+                "a strict plan carries no verdict comment under {paint:?}"
+            );
+            for chunk in svg
+                .split("<path ")
+                .filter(|c| {
+                    c.starts_with(r#"data-deco="band"#) || c.starts_with(r#"data-deco="patch"#)
+                })
+            {
+                assert!(
+                    chunk.contains(&ochre_fill),
+                    "a strict band/patch fill keeps the fixed ochre under {paint:?}"
+                );
+            }
+        }
     }
 
     // ── Strap-line render style (user ruling 2026-12-04) ────────────────

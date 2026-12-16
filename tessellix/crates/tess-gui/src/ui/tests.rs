@@ -2178,16 +2178,16 @@
     }
 
     /// `strapwork_bands` — the canvas twin of the TUI's `--strapwork-bands`
-    /// mode (M245, generalised in strapgen D2/D3): off → byte-identical
-    /// shape list; on an Eulerian islamic card → one concave-safe mesh
-    /// per wall-map face, vertex-coloured in the 3-tone palette (star
-    /// lapis / petal ochre / background) and purely appended after the
-    /// base canvas (byte-identical to the strict path — Eulerian
-    /// delegation); on the never-clean card (girih-shesh-band, never-clean
-    /// at every δ — F2 TABLE §2) → the generalised fill renders the face
-    /// meshes PLUS the honest on-canvas annotation (the cached
-    /// `general_fill` verdict); a non-islamic card → one honest centered
-    /// error text, zero face shapes.
+    /// mode (bands v2): off → byte-identical shape list; on an Eulerian
+    /// islamic card (girih-star-cross, canonical 60°) → full interlace:
+    /// band-fill meshes (strand-class ochre under classic — the common
+    /// single weave is one class), border side lines, paper break quads,
+    /// class-coloured over patches, over side lines, and the honest
+    /// verdict annotation ("interlace bands — N breaks"), purely appended
+    /// after the base canvas; on the never-clean card (girih-shesh-band,
+    /// never-clean at every δ — F2 TABLE §2) → flat capped bands (no
+    /// breaks) + the honest annotation ("flat bands …"); a non-islamic
+    /// card → one honest centered error text, zero band shapes.
     #[test]
     fn canvas_strapwork_bands_shape_list() {
         fn walk(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
@@ -2202,6 +2202,39 @@
                 _ => None,
             }
         }
+        // The plan's drawable geometry, straight from the plan (the
+        // cross-renderer count authority): one shape per band fill
+        // (strip or simple ring), side line, break quad, patch and
+        // over-line segment that passes the same finiteness guards the
+        // canvas arm applies.
+        let drawable = |plan: &tess_core::strapwork::DecorationPlan| -> (usize, usize, usize, usize, usize) {
+            let finite = |ring: &[tess_core::Vec2], min: usize| {
+                ring.len() >= min && ring.iter().all(|p| p.x.is_finite() && p.y.is_finite())
+            };
+            let bands = plan
+                .band_fills
+                .iter()
+                .filter(|(o, h)| match h {
+                    Some(ho) => finite(o, 3) && finite(ho, 3) && ho.len() == o.len(),
+                    None => finite(o, 3),
+                })
+                .count();
+            let sides = plan.side_lines.iter().filter(|(r, _)| finite(r, 2)).count();
+            let quads = plan.break_quads.iter().filter(|q| finite(q, 3)).count();
+            let patches = plan.break_patch.iter().filter(|p| finite(p, 3)).count();
+            let over: usize = plan
+                .over_lines
+                .iter()
+                .map(|segs| {
+                    segs.iter()
+                        .filter(|(a, b)| {
+                            a.x.is_finite() && a.y.is_finite() && b.x.is_finite() && b.y.is_finite()
+                        })
+                        .count()
+                })
+                .sum();
+            (bands, sides, quads, patches, over)
+        };
         let pass = |gui: &mut super::GuiApp| -> Vec<egui::Shape> {
             let ctx = egui::Context::default();
             let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
@@ -2248,56 +2281,74 @@
             .expect("the on-state cache entry carries the plan")
             .as_ref()
             .expect("girih-star-cross at the canonical 60° is ever-clean");
-        let want: usize = plan
-            .faces
-            .iter()
-            .filter(|(ring, _)| {
-                ring.len() >= 3
-                    && ring
-                        .iter()
-                        .all(|p| p.x.is_finite() && p.y.is_finite())
-            })
-            .count();
-        assert!(want > 0, "the girih-star-cross view must place faces");
+        assert_eq!(
+            plan.bands,
+            Some(tess_core::strapwork::BandsMode::Interlace),
+            "the ever-clean card closes the crossing parity: full interlace"
+        );
+        assert!(
+            plan.faces.is_empty(),
+            "bands paint no faces — the base tiling stays visible between them"
+        );
+        assert!(
+            !plan.break_quads.is_empty(),
+            "the full interlace carries over/under breaks"
+        );
+        let (want_bands, want_sides, want_quads, want_patches, want_over) = drawable(plan);
+        assert!(want_bands > 0, "the girih-star-cross view must place bands");
 
         assert_eq!(
             on.len(),
-            off.len() + want,
-            "one mesh per face, purely appended after the base canvas"
+            off.len() + want_bands + want_sides + want_quads + want_patches + want_over + 1,
+            "every bands layer (fills, side lines, breaks, patches, over \
+             lines) plus the verdict annotation, purely appended"
         );
         assert_eq!(
             &on[..off.len()],
             &off[..],
-            "nothing before the faces changes"
+            "nothing before the bands changes"
         );
 
-        // The 3-tone palette: every appended face mesh is vertex-coloured
-        // in star (lapis) / petal (ochre) / background only — and the
-        // view contains both star and petal faces (never the two-tone
-        // bone, never a fabricated tone).
-        let (sr, sg, sb) = super::paint::rgb(tess_core::svg::DECOR_FACE_STAR);
-        let (pr, pg, pb) = super::paint::rgb(tess_core::svg::DECOR_FACE_PETAL);
-        let (gr, gg, gb) = super::paint::rgb(tess_core::svg::DECOR_FACE_BG);
-        let star = egui::Color32::from_rgb(sr, sg, sb);
-        let petal = egui::Color32::from_rgb(pr, pg, pb);
-        let ground = egui::Color32::from_rgb(gr, gg, gb);
-        let (mut n_star, mut n_petal) = (0usize, 0usize);
+        // The colour law: band fills and over patches are vertex-coloured
+        // in the classic band arms only (single weave = class 0 = the
+        // DECOR_BAND ochre), break quads in the paper tone, side/over
+        // lines are stroke shapes. No face colours, no fabricated tones.
+        let (wr, wg, wb) = super::paint::rgb(tess_core::svg::DECOR_BAND);
+        let ochre = egui::Color32::from_rgb(wr, wg, wb);
+        let (pr, pg, pb) = super::paint::rgb(super::paint::BACKGROUND);
+        let paper = egui::Color32::from_rgb(pr, pg, pb);
+        let mut n_mesh = 0usize;
+        let mut n_lines = 0usize;
+        let mut n_text = 0usize;
         for s in &on[off.len()..] {
-            let egui::Shape::Mesh(mesh) = s else {
-                panic!("the bands layer adds only meshes, got {s:?}");
-            };
-            assert!(!mesh.indices.is_empty(), "each face mesh carries triangles");
-            for v in &mesh.vertices {
-                match v.color {
-                    c if c == star => n_star += 1,
-                    c if c == petal => n_petal += 1,
-                    c if c == ground => {}
-                    other => panic!("face vertex carries a non-3-tone colour {other:?}"),
+            match s {
+                egui::Shape::Mesh(mesh) => {
+                    assert!(!mesh.indices.is_empty(), "each bands mesh carries triangles");
+                    n_mesh += 1;
+                    for v in &mesh.vertices {
+                        assert!(
+                            v.color == ochre || v.color == paper,
+                            "bands vertex carries a non-band colour {:?}",
+                            v.color
+                        );
+                    }
                 }
+                egui::Shape::Text(_) => n_text += 1,
+                _ => n_lines += 1,
             }
         }
-        assert!(n_star > 0, "the view must contain star (class 0) faces");
-        assert!(n_petal > 0, "the view must contain petal (class 1) faces");
+        assert_eq!(
+            n_mesh,
+            want_bands + want_quads + want_patches,
+            "band fills + break quads + patches"
+        );
+        assert_eq!(n_lines, want_sides + want_over, "side + over lines");
+        assert_eq!(n_text, 1, "exactly the verdict annotation");
+        let note = text_of(on.last().unwrap()).expect("the last appended shape is the annotation");
+        assert!(
+            note.contains("interlace bands") && note.contains("breaks"),
+            "the annotation is honest: {note:?}"
+        );
 
         // Off again: the canvas is byte-identical to the first off state
         // (the pure-append law, in both directions).
@@ -2306,11 +2357,10 @@
         assert_eq!(off2, off, "toggling off restores the byte-identical canvas");
 
         // Non-Eulerian card: girih-shesh-band is never-clean at every δ
-        // (F2 TABLE §2) — the strict gate refused it with odd-degree;
-        // the generalised fill (strapgen D2/D3) RENDERS it: one mesh per
-        // drawable face (3-tone palette) + the honest on-canvas
-        // annotation (the cached `general_fill` verdict), purely
-        // appended after the base canvas.
+        // (F2 TABLE §2) — the strict interlace gate refused it with
+        // odd-degree; the bands path RENDERS it as flat capped bands:
+        // band fills + side lines (no breaks — an unpaired map has no
+        // honest total over/under order) + the honest annotation.
         gui.app.select_id("girih-shesh-band");
         gui.app.reset_view();
         let sc_off = pass(&mut gui);
@@ -2324,47 +2374,41 @@
             .as_ref()
             .expect("the shesh-band on-state cache carries the plan")
             .as_ref()
-            .expect("the generalised fill renders the never-clean card");
-        assert!(
-            sc_plan.general_fill,
-            "the non-Eulerian render carries the verdict"
+            .expect("the bands path renders the never-clean card");
+        assert_eq!(
+            sc_plan.bands,
+            Some(tess_core::strapwork::BandsMode::Flat),
+            "the never-clean map falls back to flat bands"
         );
-        let sc_want: usize = sc_plan
-            .faces
-            .iter()
-            .filter(|(ring, _)| {
-                ring.len() >= 3
-                    && ring
-                        .iter()
-                        .all(|p| p.x.is_finite() && p.y.is_finite())
-            })
-            .count();
-        assert!(sc_want > 0, "the shesh-band view must place faces");
+        assert!(
+            sc_plan.break_quads.is_empty() && sc_plan.break_patch.is_empty(),
+            "flat bands carry no breaks"
+        );
+        assert!(
+            sc_plan.bands_caps > 0,
+            "the map's open strand ends are butt-capped"
+        );
+        let (sc_bands, sc_sides, sc_quads, sc_patches, sc_over) = drawable(sc_plan);
+        assert!(sc_bands > 0, "the shesh-band view must place bands");
         assert_eq!(
             sc_on.len(),
-            sc_off.len() + sc_want + 1,
-            "face meshes + the honest annotation, purely appended"
+            sc_off.len() + sc_bands + sc_sides + sc_quads + sc_patches + sc_over + 1,
+            "flat bands + the honest annotation, purely appended"
         );
         assert_eq!(
             &sc_on[..sc_off.len()],
             &sc_off[..],
-            "the base canvas is untouched on the generalised path"
+            "the base canvas is untouched on the flat path"
         );
-        for s in &sc_on[sc_off.len()..sc_off.len() + sc_want] {
-            let egui::Shape::Mesh(mesh) = s else {
-                panic!("the bands layer adds face meshes, got {s:?}")
-            };
-            assert!(!mesh.indices.is_empty(), "each face mesh carries triangles");
-        }
-        let note = text_of(sc_on.last().unwrap())
-            .expect("the last appended shape is the generalisation note");
+        let sc_note = text_of(sc_on.last().unwrap())
+            .expect("the last appended shape is the verdict annotation");
         assert!(
-            note.contains("generalised fill"),
-            "the annotation is honest: {note:?}"
+            sc_note.contains("flat bands") && sc_note.contains("caps at strand ends"),
+            "the annotation is honest: {sc_note:?}"
         );
 
         // Non-islamic card: the scope refusal is named, and nothing is
-        // painted (no silent 2-tone).
+        // painted (no silent fallback).
         gui.strapwork_bands = false;
         gui.app.select_id("square");
         gui.app.reset_view();
@@ -2655,8 +2699,9 @@
     /// The bands twin's δ/palette parameterization (the pane render
     /// fix, class (b)): the pane-carried angle RE-PLANS the wall map
     /// (δ is geometry — it enters the RenderKey), and the palette
-    /// re-roles the face colours at paint time (no re-plan — same
-    /// cached DecorationPlan, swapped vertex colours).
+    /// re-roles the BAND colours at paint time (no re-plan — same
+    /// cached DecorationPlan, swapped vertex colours under the
+    /// `band_paint_rgb` strand-class law).
     #[test]
     fn bands_twin_replans_at_pane_delta_and_repaints_at_pane_palette() {
         fn walk(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
@@ -2679,12 +2724,15 @@
             }
             shapes
         };
-        let (sr, sg, sb) = super::paint::rgb(tess_core::svg::DECOR_FACE_STAR);
+        let (lr, lg, lb) = super::paint::rgb(tess_core::svg::DECOR_FACE_A);
         let (or_, og, ob) = super::paint::rgb(tess_core::svg::DECOR_BAND);
-        let star = egui::Color32::from_rgb(sr, sg, sb);
+        let lapis = egui::Color32::from_rgb(lr, lg, lb);
         let ochre = egui::Color32::from_rgb(or_, og, ob);
 
-        // girih-star-cross is ever-clean at every δ (F2 TABLE).
+        // girih-star-cross at the canonical 60° in the tight window:
+        // the bands path PLANS it (never refuses — the regime is
+        // interlace vs flat, derived from the gates, not a clean/unclean
+        // verdict).
         let mut gui = super::GuiApp::new();
         gui.app.select_id("girih-star-cross");
         gui.app.reset_view();
@@ -2696,8 +2744,8 @@
         let off = pass(&mut gui);
         let misses_off = gui.render_cache_misses;
 
-        // Bands on at the canonical δ: the appended tail is the face
-        // mesh layer (pure-append law, proven by the shape-list test).
+        // Bands on at the canonical δ: the appended tail is the BANDS
+        // layer (pure-append law, proven by the shape-list test).
         gui.strapwork_bands = true;
         let on60 = pass(&mut gui);
         assert_eq!(gui.render_cache_misses, misses_off + 1, "δ60 re-plans");
@@ -2707,10 +2755,31 @@
             .unwrap()
             .strapwork
             .as_ref()
-            .expect("ever-clean at the canonical angle")
+            .expect("the bands path plans the canonical angle")
             .as_ref()
             .expect("plan ok")
             .clone();
+        // The strand-class structure of this map, pinned at the PLAN
+        // level: the tight-window weave is ONE crossing component —
+        // every band fill and every over patch is class 0 (the common
+        // single-weave case; the SVG twin's classic capture shows the
+        // uniform ochre W85 strap, no lapis/bone fills).
+        assert!(
+            plan_60
+                .band_classes
+                .iter()
+                .all(|&c| c == 0),
+            "the weave's band classes: {:?}",
+            plan_60.band_classes
+        );
+        assert!(
+            plan_60
+                .patch_classes
+                .iter()
+                .all(|&c| c == 0),
+            "the weave's patch classes: {:?}",
+            plan_60.patch_classes
+        );
         let count_color = |shapes: &[egui::Shape], color: egui::Color32| -> usize {
             shapes[off.len()..]
                 .iter()
@@ -2722,14 +2791,19 @@
                 .filter(|c| *c == color)
                 .count()
         };
-        let n_star_classic = count_color(&on60, star);
         let n_ochre_classic = count_color(&on60, ochre);
-        assert!(n_star_classic > 0, "classic: class-0 faces paint lapis");
-        assert!(n_ochre_classic > 0, "classic: class-1 faces paint ochre");
+        let n_lapis_classic = count_color(&on60, lapis);
+        assert!(n_ochre_classic > 0, "classic: the class-0 arm paints the ochre W85 strap");
+        assert_eq!(
+            n_lapis_classic, 0,
+            "classic: no class-1/≥2 strands exist on this single-weave map, so no lapis/bone vertex"
+        );
 
         // Palette-only change (the pane-open state for --palette
         // invert): paint-time role swap at the SAME cached plan — no
-        // re-plan, the arm pair swaps voices.
+        // re-plan; the law swaps the two class arms, so on this
+        // single-class map the ONE live arm repaints lapis (the
+        // documented visible swap — invert is NOT a no-op on it).
         gui.strapwork_palette = tess_core::svg::Palette::Invert;
         let painted = pass(&mut gui);
         assert_eq!(
@@ -2737,15 +2811,15 @@
             misses_off + 1,
             "palette is a paint-time role swap: the cache holds"
         );
-        let n_star_invert = count_color(&painted, star);
+        let n_lapis_invert = count_color(&painted, lapis);
         let n_ochre_invert = count_color(&painted, ochre);
         assert_eq!(
-            n_star_invert, n_ochre_classic,
-            "invert: the petal arm re-roles to lapis (the arm swap, not a delete)"
+            n_lapis_invert, n_ochre_classic,
+            "invert: the live class-0 arm re-roles to lapis at the unchanged vertex count"
         );
         assert_eq!(
-            n_ochre_invert, n_star_classic,
-            "invert: the star arm re-roles to ochre"
+            n_ochre_invert, n_lapis_classic,
+            "invert: the (empty) class-1 arm stays empty — the swap moves vertices, it never invents them"
         );
 
         // δ = 75 (the pane-open state for a --strapwork 75 entry): the
@@ -2765,7 +2839,7 @@
             .unwrap()
             .strapwork
             .as_ref()
-            .expect("ever-clean at 75 too")
+            .expect("the bands path plans 75 too (it never refuses a map)")
             .as_ref()
             .expect("plan ok")
             .clone();

@@ -331,25 +331,22 @@ pub struct GuiApp {
     /// `None` in the toggle-only path (no pane flags). The wall-map
     /// dispatch reads this to decide whether a wall map is built at all.
     strapwork: Option<f64>,
-    /// Render-canvas toggle: the islamic-scoped strapwork mode's face
-    /// paint (M245's `--strapwork-bands` in the canvas vocabulary) — the
-    /// wall map's face classes as closed polygons under the pane-set
-    /// palette ([`Self::strapwork_palette`]; classic = the restrained
-    /// islamic 3-tone: class 0 = star lapis, class 1 = petal ochre,
-    /// else = background). The wall map is built at the pane-set
-    /// contact angle [`Self::strapwork_delta_deg`] (toggle-only path:
-    /// the canonical [`STRAPWORK_BANDS_GUI_DELTA_DEG`]; a pane-opened
-    /// entry: the entry's own `--strapwork` value). Scoped to
-    /// islamic-family cards
+    /// Render-canvas toggle: the islamic-scoped strapwork mode's band
+    /// render (bands v2's `--strapwork-bands` in the canvas vocabulary) —
+    /// thick ribbons along the wall map's strands (full interlace where
+    /// the crossing parity closes, flat capped bands where it refuses —
+    /// the honest verdict annotated on-canvas via
+    /// [`tess_core::strapwork::bands_annotation`]), coloured by strand
+    /// class under the pane-set palette ([`Self::strapwork_palette`];
+    /// classic — the common single-weave map is one class, the uniform
+    /// ochre W85 strap). The base tiling stays visible between the bands.
+    /// The wall map is built at the pane-set contact angle
+    /// [`Self::strapwork_delta_deg`] (toggle-only path: the canonical
+    /// [`STRAPWORK_BANDS_GUI_DELTA_DEG`]; a pane-opened entry: the
+    /// entry's own `--strapwork` value). Scoped to islamic-family cards
     /// via `tess_tilings::families::classify_into`; on any other card the
     /// toggle refuses honestly through the canvas `result.message`
-    /// channel instead of painting. Eulerian maps paint through
-    /// `plan_decoration_general` byte-identically to the strict fill gate;
-    /// non-Eulerian maps (generic contact angles — odd-degree vertices or
-    /// end-caps, the never-clean class) paint through the generalised fill
-    /// with an honest on-canvas annotation (strapgen D2/D3); only the
-    /// non-manifold wall-map class still refuses through the canvas error
-    /// channel — never a silent 2-tone render. Off adds no shape at all
+    /// channel instead of painting. Off adds no shape at all
     /// (byte-identical canvas).
     strapwork_bands: bool,
     /// The strapwork wall-map contact angle the canvas bands twin
@@ -360,8 +357,10 @@ pub struct GuiApp {
     /// render fix: the entry's angle reaches the canvas bands twin).
     /// Pane-set only — the canvas has no δ input of its own.
     strapwork_delta_deg: f64,
-    /// The bands face-paint taxonomy: `classic` is the shipped M245
-    /// rule (the toggle-only path, kept for back-compat); a pane-opened
+    /// The bands strand-class paint taxonomy: `classic` is the shipped
+    /// rule (class 0 ochre, class 1 lapis, higher classes bone — the
+    /// common single-weave map is one class, the uniform ochre W85
+    /// strap; the toggle-only path, kept for back-compat); a pane-opened
     /// entry carries its own `--palette` mode here (the pane render
     /// fix: `--palette invert` is no longer silently lost). Pane-set
     /// only — the canvas has no palette input of its own.

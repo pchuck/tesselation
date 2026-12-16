@@ -1380,14 +1380,14 @@ impl GuiApp {
                             let resp = ui
                                 .checkbox(&mut self.strapwork_bands, "strapwork bands")
                                 .on_hover_text(
-                                    "Islamic strapwork mode: paint the wall map's face classes with the \
-                                     restrained islamic 3-tone palette (star / petal / background) — the \
-                                     canvas twin of --strapwork-bands (same DecorationPlan model as the \
-                                     SVG). Eulerian maps paint exactly as before; non-Eulerian wall maps \
-                                     (generic contact angles) paint through the generalised fill, with an \
-                                     honest on-canvas note. Non-islamic cards and unfillable wall maps \
-                                     (non-manifold) surface an honest canvas error instead of painting. \
-                                     Shown only for islamic-family cards.",
+                                    "Islamic strapwork mode: draw the wall map's strands as thick \
+                                     ribbons — full interlace (over/under breaks at every crossing) \
+                                     where the crossing parity closes, flat capped bands where it \
+                                     refuses, the verdict annotated on-canvas — the canvas twin of \
+                                     --strapwork-bands (same DecorationPlan model as the SVG). The \
+                                     base tiling stays visible between the bands. Non-islamic cards \
+                                     surface an honest canvas error instead of painting. Shown only \
+                                     for islamic-family cards.",
                                 );
                             self.toggle_rects
                                 .push(("strapwork bands".to_string(), resp.rect));
@@ -2809,19 +2809,21 @@ impl GuiApp {
     /// canonical [`STRAPWORK_BANDS_GUI_DELTA_DEG`] (pre-fix behavior,
     /// kept for back-compat) and a pane-opened entry carries its own
     /// `--strapwork` value (the pane render fix) — and planned through
-    /// the GENERALISED fill entry [`tess_core::strapwork::plan_decoration_general`]
-    /// (strapgen D2): identical to the strict `plan_decoration` Fill on
-    /// Eulerian maps (byte-identical delegation), and on non-Eulerian
-    /// maps (generic contact angles: odd-degree vertices, end-caps) it
-    /// renders with the honest `DecorationPlan::general_fill` flag set —
-    /// one decoration model, two renderers, so the canvas and the SVG
-    /// never drift on *which* faces exist. Every refusal is honest: a
-    /// non-islamic card, or a wall map the generalised fill still
-    /// refuses (the non-manifold class), fails with a user-facing string
-    /// — never a silent 2-tone paint. The flag is the pre-flight
-    /// verdict: it rides the cached plan (computed once per
-    /// regeneration, keyed by the toggle), and the canvas annotates a
-    /// generalised render in place — no per-frame recompute.
+    /// the BANDS entry [`tess_core::strapwork::plan_decoration_bands`]
+    /// (bands v2): thick ribbons along the wall-map strands, full
+    /// interlace where the crossing parity closes, flat capped bands
+    /// (honestly annotated via [`tess_core::strapwork::bands_annotation`])
+    /// where it refuses — NOT the face mosaic of the Fill style. The
+    /// band width is the w85-derived default
+    /// [`tess_core::strapwork::bands_default_band_w`] (the Wichmann W85
+    /// strap proportion, 9/283.92 of the host's mean tile edge). The base
+    /// tiling stays visible between the bands — the canvas keeps its base
+    /// layer underneath and paints the bands on top. Every refusal is
+    /// honest: a non-islamic card, or an invalid band width, fails with
+    /// a user-facing string — never a silent fallback. The plan is the
+    /// pre-flight verdict: it rides the cached plan (computed once per
+    /// regeneration, keyed by the toggle), and the canvas annotates the
+    /// verdict in place — no per-frame recompute.
     pub(super) fn compute_strapwork_plan(
         result: &tess_core::TilingResult,
         tiling_id: &str,
@@ -2841,25 +2843,24 @@ impl GuiApp {
                     .to_string(),
             );
         }
-        // The wall map the bands fills are built from: the fused set
+        // The wall map the bands ride: the fused set
         // (construction/interstitial/motif/medallion, or the plain δ
         // map) whenever an experimental wall arm is active — the same
         // walls the CLI's `--strapwork-bands` consumes — and the plain
-        // δ-walls otherwise (the toggle-only path, byte-identical to
-        // pre-fix). A wall-map refusal propagates as the bands error.
+        // δ-walls otherwise (the toggle-only path). A wall-map refusal
+        // propagates as the bands error.
         let walls: Vec<tess_core::strapwork::Wall> = match fused {
             Some(Ok(w)) => w.walls.clone(),
             Some(Err(msg)) => return Err(msg.clone()),
             None => tess_core::strapwork::walls(&result.tiles, delta_deg),
         };
         // The same hairline inset the CLI's --strapwork-bands arm
-        // feeds (main.rs 1506-1517): drops vertices that sit exactly on
-        // the region edge — a zero-face plan can otherwise render a
-        // blank page where the CLI draws faces.
-        tess_core::strapwork::plan_decoration_general(
+        // feeds (main.rs): drops vertices that sit exactly on the region
+        // edge — a zero-band plan can otherwise render a blank page
+        // where the CLI draws bands.
+        tess_core::strapwork::plan_decoration_bands(
             &walls,
-            0.1,
-            tess_core::strapwork::Decoration::Fill,
+            tess_core::strapwork::bands_default_band_w(&result.tiles),
             &region.padding(-1e-9),
         )
         .map_err(|e| e.to_string())
@@ -3673,24 +3674,29 @@ impl GuiApp {
                 }
             }
         }
-        // M245 strapwork bands (the `strapwork_bands` toggle): the canvas
-        // twin of the TUI's `--strapwork-bands` mode. The wall map's face
-        // classes are painted through the SHARED colour law
-        // `svg::face_paint_rgb` under the pane-set palette
-        // (`strapwork_palette`: classic = the shipped M245 rule — class
-        // 0 = star lapis, class 1 = petal ochre, else = background;
-        // a pane-opened entry carries its own `--palette` mode) — the
-        // same `DecorationPlan` and the same class→rgb mapping the SVG
-        // export consumes, so the canvas and the SVG never drift on
-        // *which* faces exist nor on their colors. The faces are the
-        // dominant fused layer: they are painted last, on top of the
-        // base tiling (the mode "replaces the tiling render" exactly as
-        // the CLI dispatch does). A non-islamic card or an unfillable
-        // wall map surfaces an honest centered error in the
-        // `result.message` style instead of painting — never a silent
-        // 2-tone. A generalised (non-Eulerian) fill paints with an
-        // honest on-canvas annotation (the `general_fill` verdict).
-        // Off adds no shape at all (byte-identical canvas).
+        // M245 strapwork bands (the `strapwork_bands` toggle), bands v2:
+        // the canvas twin of the TUI's `--strapwork-bands` mode — THICK
+        // RIBBONS along the wall map's strands, not the face mosaic of
+        // the Fill style. Layers, bottom-up OVER the base tiling (which
+        // stays visible between the bands): band fills coloured by
+        // strand class through the SHARED law `svg::band_paint_rgb`
+        // under the pane-set palette (`strapwork_palette`: classic — the
+        // common single-weave map is one class, the uniform ochre W85
+        // strap; invert swaps the two arms; mono-ochre flattens); side
+        // lines in the border tone; interlace break quads cut to paper,
+        // the over strand repainted across the break with its side lines
+        // redrawn. Closed strands' band rings are triangulated as quad
+        // strips between the paired offset feet, so the ring's hole is
+        // a TRUE hole — the base tiling shows through it (the canvas
+        // equivalent of the SVG export's even-odd rule; a paper repaint
+        // would hide the base there). The honest verdict annotation
+        // (`bands_annotation`: "interlace bands — N breaks" / "flat
+        // bands (crossing parity unavailable) — caps at strand ends",
+        // with the capped-open-ends count when the map left ends) rides
+        // top-left. A non-islamic card or an invalid band width surfaces
+        // an honest centered error in the `result.message` style instead
+        // of painting — never a silent fallback. Off adds no shape at
+        // all (byte-identical canvas).
         if !self.dual_overlay {
           if let Some(outcome) = &cache.strapwork {
             match outcome {
@@ -3704,32 +3710,127 @@ impl GuiApp {
                     );
                 }
                 Ok(plan) => {
-                    for (ring, cls) in &plan.faces {
-                        // Same law as the SVG's face pass (`deco_d`):
-                        // fewer than 3 vertices, or any non-finite
-                        // coordinate, drops the whole face (never a
-                        // partial polygon).
-                        if ring.len() < 3
+                    let (pr, pg, pb) = paint::rgb(paint::BACKGROUND);
+                    let (br2, bg2, bb2) = paint::rgb(paint::BORDER);
+                    let line_w_px = plan.line_w * zoom as f64;
+                    let band_paint = self.strapwork_palette.face_paint();
+                    // Band fills: class-coloured ribbons. Closed strands
+                    // carry (outer, hole) rings whose vertices are PAIRED
+                    // (offset_pts pairs the feet; bevel joins push 2/2):
+                    // the annulus is triangulated as a quad strip between
+                    // the paired rings, so the hole is a true hole — the
+                    // base tiling shows through it. Open strands carry the
+                    // single ring (offset feet joined): ear-clipped like
+                    // every other simple polygon on the canvas.
+                    for (bi, (outer, hole)) in plan.band_fills.iter().enumerate() {
+                        let finite = |ring: &[tess_core::Vec2]| {
+                            ring.len() >= 3
+                                && !ring.iter().any(|p| !p.x.is_finite() || !p.y.is_finite())
+                        };
+                        let cls = plan.band_classes.get(bi).copied().unwrap_or(0);
+                        let (r, g, b) =
+                            tess_core::svg::band_paint_rgb(band_paint, cls, (pr, pg, pb));
+                        let color = egui::Color32::from_rgb(r, g, b);
+                        match hole {
+                            Some(ho) if finite(outer) && finite(ho) && ho.len() == outer.len() => {
+                                // Quad strip: vertices = outer‖hole, one
+                                // quad (o_k, o_k1, h_k1, h_k) per station
+                                // pair (rings close by index wrap).
+                                let n = outer.len();
+                                let mut verts: Vec<egui::Pos2> =
+                                    outer.iter().map(|p| to_screen(*p)).collect();
+                                verts.extend(ho.iter().map(|p| to_screen(*p)));
+                                let mut mesh =
+                                    egui::Mesh::with_texture(egui::TextureId::default());
+                                for p in &verts {
+                                    mesh.colored_vertex(*p, color);
+                                }
+                                for k in 0..n {
+                                    let i1 = (k + 1) % n;
+                                    let (j, j1) = (n + k, n + i1);
+                                    mesh.add_triangle(k as u32, i1 as u32, j1 as u32);
+                                    mesh.add_triangle(k as u32, j1 as u32, j as u32);
+                                }
+                                painter.add(egui::Shape::Mesh(mesh));
+                            }
+                            _ if finite(outer) => {
+                                let screen: Vec<egui::Pos2> =
+                                    outer.iter().map(|p| to_screen(*p)).collect();
+                                let tris =
+                                    tess_core::Polygon::new(outer.clone()).triangulate();
+                                let mut mesh =
+                                    egui::Mesh::with_texture(egui::TextureId::default());
+                                for p in &screen {
+                                    mesh.colored_vertex(*p, color);
+                                }
+                                for t in tris {
+                                    mesh.add_triangle(t[0], t[1], t[2]);
+                                }
+                                painter.add(egui::Shape::Mesh(mesh));
+                            }
+                            _ => {}
+                        }
+                    }
+                    // Side lines of every band (round caps/joins are
+                    // egui's default path stroke), border tone.
+                    let side_stroke =
+                        egui::Stroke::new(line_w_px as f32, egui::Color32::from_rgb(br2, bg2, bb2));
+                    for (ring, closed) in &plan.side_lines {
+                        if ring.len() < 2
                             || ring
                                 .iter()
                                 .any(|p| !p.x.is_finite() || !p.y.is_finite())
                         {
                             continue;
                         }
-                        let bg = paint::rgb(tess_core::svg::DECOR_FACE_BG);
-                        let (r, g, b) = tess_core::svg::face_paint_rgb(
-                            self.strapwork_palette.face_paint(),
-                            *cls,
-                            bg,
-                        );
-                        let color = egui::Color32::from_rgb(r, g, b);
                         let screen: Vec<egui::Pos2> =
                             ring.iter().map(|p| to_screen(*p)).collect();
-                        // Concave-safe fill: the same ear-clipped
-                        // triangulation the tile mesh uses (egui's
-                        // convex_polygon would overfill concave faces,
-                        // e.g. the star-cross notches).
-                        let tris = tess_core::Polygon::new(ring.clone()).triangulate();
+                        if *closed {
+                            painter.add(egui::Shape::closed_line(screen, side_stroke));
+                        } else {
+                            painter.add(egui::Shape::line(screen, side_stroke));
+                        }
+                    }
+                    // Interlace: paper-coloured breaks cut into the
+                    // under strand (the SVG twin's paper gap)…
+                    let paper_color = egui::Color32::from_rgb(pr, pg, pb);
+                    for quad in &plan.break_quads {
+                        if quad.len() < 3
+                            || quad
+                                .iter()
+                                .any(|p| !p.x.is_finite() || !p.y.is_finite())
+                        {
+                            continue;
+                        }
+                        let screen: Vec<egui::Pos2> =
+                            quad.iter().map(|p| to_screen(*p)).collect();
+                        let tris = tess_core::Polygon::new(quad.clone()).triangulate();
+                        let mut mesh = egui::Mesh::with_texture(egui::TextureId::default());
+                        for p in &screen {
+                            mesh.colored_vertex(*p, paper_color);
+                        }
+                        for t in tris {
+                            mesh.add_triangle(t[0], t[1], t[2]);
+                        }
+                        painter.add(egui::Shape::Mesh(mesh));
+                    }
+                    // …then the over strand repainted across the break
+                    // with ITS class colour (parallel to break_patch)…
+                    for (pi, patch) in plan.break_patch.iter().enumerate() {
+                        if patch.len() < 3
+                            || patch
+                                .iter()
+                                .any(|p| !p.x.is_finite() || !p.y.is_finite())
+                        {
+                            continue;
+                        }
+                        let cls = plan.patch_classes.get(pi).copied().unwrap_or(0);
+                        let (r, g, b) =
+                            tess_core::svg::band_paint_rgb(band_paint, cls, (pr, pg, pb));
+                        let color = egui::Color32::from_rgb(r, g, b);
+                        let screen: Vec<egui::Pos2> =
+                            patch.iter().map(|p| to_screen(*p)).collect();
+                        let tris = tess_core::Polygon::new(patch.clone()).triangulate();
                         let mut mesh = egui::Mesh::with_texture(egui::TextureId::default());
                         for p in &screen {
                             mesh.colored_vertex(*p, color);
@@ -3739,21 +3840,28 @@ impl GuiApp {
                         }
                         painter.add(egui::Shape::Mesh(mesh));
                     }
-                    // Honest generalised-fill annotation (strapgen D2/D3):
-                    // when the wall map was NOT Eulerian the cached plan
-                    // carries the pre-flight verdict (`general_fill`), and
-                    // the canvas says so in place — the strict
-                    // `--decoration fill` gate would have refused this map,
-                    // and the band boundaries merged to resolve the odd
-                    // face cycles are a semantic cost the eye should see.
-                    // Reads the per-regeneration cached flag: no recompute.
-                    if plan.general_fill {
+                    // …and its side lines redrawn, so the over band
+                    // reads continuous.
+                    for segs in &plan.over_lines {
+                        for (a, b) in segs {
+                            if !a.x.is_finite() || !a.y.is_finite() || !b.x.is_finite() || !b.y.is_finite()
+                            {
+                                continue;
+                            }
+                            painter.add(egui::Shape::line(
+                                vec![to_screen(*a), to_screen(*b)],
+                                side_stroke,
+                            ));
+                        }
+                    }
+                    // The honest verdict annotation (D4): the same string
+                    // the SVG comment and the TUI stderr note carry.
+                    // Reads the cached plan: no recompute.
+                    if let Some(note) = tess_core::strapwork::bands_annotation(plan) {
                         painter.text(
                             rect.left_top() + egui::vec2(8.0, 8.0),
                             egui::Align2::LEFT_TOP,
-                            "generalised fill — non-Eulerian wall map: odd face \
-                             cycles resolved by merging band boundaries where \
-                             2-colouring is blocked",
+                            note,
                             egui::FontId::proportional(11.0),
                             egui::Color32::from_rgb(150, 150, 150),
                         );
