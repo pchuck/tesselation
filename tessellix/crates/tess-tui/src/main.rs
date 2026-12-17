@@ -554,7 +554,7 @@ struct ExportArgs {
     /// to the base render when absent (off-state contract).
     strap_lines: bool,
     /// `--strapwork-bands`: the islamic-scoped strapwork mode (M245;
-    /// bands v4). A self-contained decoration render that draws the
+    /// bands v5). A self-contained decoration render that draws the
     /// displayed tiling's OWN BASE POLYGON EDGES (the edge graph —
     /// `edge_walls`, shared edges deduplicated; the round-4 visual
     /// ruling: the straps follow the base polygons, NOT a derived
@@ -1790,7 +1790,7 @@ fn export(args: &[String]) -> Result<(), String> {
     // of rim artefacts) outside it, so only genuine openings fail. The
     // hairline inset drops vertices that sit exactly on the region edge.
     let (svg, dual_n) = if a.strapwork_bands {
-        // The strapwork-bands carrier (bands v4): THICK RIBBONS along the
+        // The strapwork-bands carrier (bands v5): THICK RIBBONS along the
         // BASE POLYGON EDGES of the displayed tiling — not the face mosaic
         // of the Fill style, and NOT a derived contact wall map (the
         // round-4 visual ruling: the straps follow the base polygons).
@@ -1827,12 +1827,13 @@ fn export(args: &[String]) -> Result<(), String> {
         let plan =
             tess_core::strapwork::plan_decoration_bands(&edge_walls, band_w, &region.padding(-1e-9))
                 .map_err(|e| e.to_string())?;
-        // The honest verdict (D4, v4): the source-tagged edge-bands note
-        // — "edge bands (base polygon edges) — interlace, N strands · N
-        // breaks" / "… flat (interlace gate or parity refused), N strands
-        // · caps at dangling ends", with the capped-open-ends count when
-        // the map left ends. The SVG comment channel keeps the regime-only
-        // `bands_annotation` (the renderer's shared string).
+        // The honest verdict (D4, v5): the source-tagged edge-bands note
+        // — "edge bands (base polygon edges) — interlace | flat (no
+        // woven crossings), S strands · W woven crossings · F flush joins
+        // · C caps", plus the " · N polar-fallback crossings" rider when a
+        // contradictory crossing component fell back. The SVG comment
+        // channel keeps the regime-only `bands_annotation` (the renderer's
+        // shared string — the same layering facts).
         if let Some(note) = tess_core::strapwork::edge_bands_annotation(&plan) {
             eprintln!("note: {note}");
         }
@@ -6114,7 +6115,7 @@ mod tests {
         }
     }
 
-    // ── bands v4 on-state renders (the band pipeline, not the face mosaic) ──
+    // ── bands v5 on-state renders (the band pipeline, not the face mosaic) ──
 
     /// Count `data-deco="<tag>"` marker occurrences in an SVG (the
     /// cross-renderer count authority: every layer element carries its
@@ -6124,12 +6125,13 @@ mod tests {
     }
 
     /// The honest verdict comment channel: the SVG export carries the
-    /// REGIME-ONLY `bands_annotation` ("interlace bands — N breaks" /
-    /// "flat bands (crossing parity unavailable) — caps at dangling ends"
-    /// · M capped open ends), or `None` for a strict plan (no verdict
-    /// rides a strict render). The v4 SOURCE-TAGGED note
-    /// (`edge_bands_annotation` — "edge bands (base polygon edges) — …")
-    /// is the stderr/canvas channel; both read the same plan counts.
+    /// REGIME-ONLY `bands_annotation` — the v5 layering facts ("interlace
+    /// bands — S strands · W woven crossings · F flush joins · C caps" /
+    /// "flat bands — …", plus the " · N polar-fallback crossings" rider),
+    /// or `None` for a strict plan (no verdict rides a strict render).
+    /// The v4 SOURCE-TAGGED note (`edge_bands_annotation` — "edge bands
+    /// (base polygon edges) — …") is the stderr/canvas channel; both read
+    /// the same plan counts.
     fn svg_annotation(svg: &str) -> Option<String> {
         let (_, rest) = svg.split_once("<!--")?;
         let (note, _) = rest.split_once("-->")?;
@@ -6137,7 +6139,7 @@ mod tests {
     }
 
     /// The band/patch fill tones of a decoration render, in path order —
-    /// the palette-arm census surface (bands v4).
+    /// the palette-arm census surface (bands v5).
     fn fills(svg: &str) -> Vec<String> {
         svg.split("<path ")
             .filter(|c| {
@@ -6167,73 +6169,68 @@ mod tests {
 
     #[test]
     fn strapwork_bands_on_state_band_renders_and_honest_verdicts() {
-        // bands v4: the on-state is a BAND render — thick ribbons along
+        // bands v5: the on-state is a BAND render — thick ribbons along
         // the BASE POLYGON EDGES of the displayed tiling (the edge graph,
         // δ-free) — never a face mosaic. In every regime: zero
         // `data-deco="face"` paths (the base tiling stays visible
         // between the bands; the SVG export's paper shows through), and
         // the honest verdict rides as the SVG comment (regime-only
-        // channel; the stderr note carries the source-tagged v4 string).
+        // channel; the stderr note carries the source-tagged edge string
+        // — the same layering facts). The v5 verdict counts the LAYERING
+        // FACTS: strands · woven crossings · flush joins · caps.
 
-        // (1) girih-w85 at the battery's default view: the EDGE graph's
-        // verdict, whatever regime the base tiling's own edges take —
-        // interlace (one paper break quad and one over-strand patch per
-        // counted crossing, the over side lines redrawn) or flat capped
-        // bands — renders as bands, exit 0, with the verdict counting
-        // honestly. Open strand ends carry their butt caps (interlace
-        // and caps coexist honestly).
+        // (1) girih-w85 at the battery's default view: the W85 card is
+        // ONE host tile in the default view, so its edge graph is the
+        // tile's own boundary ring — one closed strand, zero crossings
+        // (every vertex a rim corner turn), zero open ends. The v5 WEAVE
+        // CENSUS finds no crossing → FLAT, and the closed ring carries no
+        // ends to trim or cap. (The pre-v4 render banded the δ wall map
+        // INSIDE the tile — 96 crossings; the v4 ruling bands the BASE
+        // EDGES instead.)
         let svg = export_svg(
-            "w85_bands_interlace",
+            "w85_bands_flat_ring",
             &["--tiling", "girih-w85", "--strapwork", "60", "--strapwork-bands"],
             &[],
         );
         assert_eq!(deco_count(&svg, "face"), 0, "bands paint no faces");
-        let note = svg_annotation(&svg).expect("the interlace verdict rides as the SVG comment");
-        assert!(
-            note.starts_with("interlace bands — ") && note.contains(" breaks"),
-            "the verdict counts the crossings: {note:?}"
+        let note = svg_annotation(&svg).expect("the flat verdict rides as the SVG comment");
+        assert_eq!(
+            note,
+            "flat bands — 1 strands · 0 woven crossings · 0 flush joins · 0 caps",
+            "the single-tile W85 edge ring: one closed strand, no ends: {note:?}"
         );
-        let n: usize = note
-            .strip_prefix("interlace bands — ")
-            .and_then(|rest| rest.split(" breaks").next())
-            .and_then(|n| n.parse().ok())
-            .unwrap_or_else(|| panic!("the interlace verdict counts breaks: {note:?}"));
-        // v4 measured: the W85 card is ONE host tile in the default view,
-        // so its edge graph is the tile's own boundary ring — one closed
-        // strand, zero crossings (every vertex a rim corner turn), zero
-        // caps. (The pre-v4 render banded the δ wall map INSIDE the tile —
-        // 96 crossings; the v4 ruling bands the BASE EDGES instead.)
-        assert_eq!(n, 0, "the single-tile W85 edge ring does not cross itself");
         assert_eq!(deco_count(&svg, "break"), 0, "no crossings → no break quads");
         assert_eq!(deco_count(&svg, "patch"), 0, "no crossings → no over patches");
         assert_eq!(deco_count(&svg, "over"), 0, "no crossings → no over repaints");
-        assert!(!note.contains("capped open ends"), "a closed ring has no open ends: {note:?}");
         assert_eq!(deco_count(&svg, "band"), 1, "one closed band ring");
         assert_eq!(deco_count(&svg, "side"), 2, "the ring's two offset side lines");
 
-        // (2) girih-star-cross, default view, NO --strapwork (v4: the
-        // bands are δ-free): the composite card's edge graph has interior
-        // T-junctions / degree-2 bends the interlace gate honestly refuses
-        // → the FLAT arm: 69 capped strands (132 open ends), band fills a
-        // NAMED tone (the classic arms — ochre / lapis / bone), never the
-        // paper charcoal (the bands law has no paper arm).
+        // (2) girih-star-cross, default view, NO --strapwork (the bands
+        // are δ-free): the composite card's edge graph carries 22 genuine
+        // X pass-throughs — the v5 WEAVE CENSUS weaves → INTERLACE (one
+        // paper break quad + one over-strand patch + two over-line
+        // segments per crossing), with the surviving stubs' T-ends
+        // trimmed flush under host bands and the stubs wholly under a
+        // host deleted: 32 surviving strands (29 open → 57 flush joins +
+        // 1 cap, 3 closed rings). The band/patch fills carry a NAMED
+        // tone (the classic arms — ochre / lapis / bone), never the paper
+        // charcoal (the bands law has no paper arm).
         let svg = export_svg(
-            "sc_bands_flat",
+            "sc_bands_interlace",
             &["--tiling", "girih-star-cross", "--strapwork-bands"],
             &[],
         );
         assert_eq!(deco_count(&svg, "face"), 0, "bands paint no faces");
-        let note = svg_annotation(&svg).expect("the flat verdict rides as the SVG comment");
-        assert!(
-            note.starts_with("flat bands (crossing parity unavailable) — caps at dangling ends"),
-            "the composite card takes the flat arm on its edge graph: {note:?}"
+        let note = svg_annotation(&svg).expect("the verdict rides as the SVG comment");
+        assert_eq!(
+            note,
+            "interlace bands — 32 strands · 22 woven crossings · 57 flush joins · 1 caps",
+            "the composite card's edge graph weaves: {note:?}"
         );
-        assert!(
-            note.contains("capped open ends"),
-            "the dangling ends are counted: {note:?}"
-        );
-        assert_eq!(deco_count(&svg, "band"), 69, "69 edge strands, one band fill each");
-        assert_eq!(deco_count(&svg, "break"), 0, "flat bands carry no breaks");
+        assert_eq!(deco_count(&svg, "band"), 32, "one band fill per surviving strand");
+        assert_eq!(deco_count(&svg, "break"), 22, "one paper break quad per crossing");
+        assert_eq!(deco_count(&svg, "patch"), 22, "one over-strand patch per crossing");
+        assert_eq!(deco_count(&svg, "over"), 44, "two over-line segments per crossing");
         for chunk in svg
             .split("<path ")
             .filter(|c| c.starts_with(r#"data-deco="band"#) || c.starts_with(r#"data-deco="patch"#))
@@ -6253,11 +6250,12 @@ mod tests {
 
         // (3) girih-shesh-band, default view: the band card's tiles meet
         // at points with their edges continuing straight — the edge graph
-        // pairs through the contact vertices (no interior corners for the
-        // gate to refuse) → INTERLACE, but with zero counted crossings
-        // (the strands are stubs between dangling ends): 324 open strands,
-        // 648 butt caps, exit 0 — the honest verdict, never a silent
-        // fallback.
+        // pairs through the contact vertices, but the contacts are
+        // TANGENTIAL (no transversal X pass-through): the v5 weave census
+        // finds zero woven crossings → FLAT. The 324 stub strands' 648
+        // ends: 643 trimmed flush under the host bands (T-ends), 5 true
+        // dangling ends keep their butt caps — exit 0, the honest verdict,
+        // never a silent fallback.
         let path = std::env::temp_dir()
             .join(format!("tess_tui_bands_shesh_{}.svg", std::process::id()));
         let mut argv: Vec<String> = [
@@ -6273,12 +6271,14 @@ mod tests {
         let svg = std::fs::read_to_string(&path).expect("the bands SVG is written");
         assert_eq!(deco_count(&svg, "face"), 0, "the render paints no faces");
         let note = svg_annotation(&svg).expect("the verdict rides as the SVG comment");
-        assert!(
-            note.starts_with("interlace bands — 0 breaks · 648 capped open ends"),
-            "the band card's edge graph: 324 stub strands, all capped: {note:?}"
+        assert_eq!(
+            note,
+            "flat bands — 324 strands · 0 woven crossings · 643 flush joins · 5 caps",
+            "the band card's edge graph: 324 stub strands, 643 flush + 5 capped ends: {note:?}"
         );
         assert_eq!(deco_count(&svg, "band"), 324, "one band fill per stub strand");
-        assert_eq!(deco_count(&svg, "break"), 0, "zero counted crossings");
+        assert_eq!(deco_count(&svg, "side"), 648, "the stubs' two offset side lines each");
+        assert_eq!(deco_count(&svg, "break"), 0, "zero woven crossings");
         let _ = std::fs::remove_file(&path);
         assert!(!path.exists(), "cleanup");
 
@@ -6399,7 +6399,7 @@ mod tests {
 
     #[test]
     fn palette_mode_pins_and_two_tone_containment() {
-        // Mode pins on the W85 band capture (bands v4, default view —
+        // Mode pins on the W85 band capture (bands v5, default view —
         // δ-free: the edge bands are byte-identical with or without
         // --strapwork): the single-tile W85 card is ONE host tile, so its
         // edge graph is the boundary ring — ONE strand, one class, the
@@ -6409,11 +6409,11 @@ mod tests {
         // live arm lapis (the exact arm swap).
         let base = ["--tiling", "girih-w85", "--strapwork-bands"];
         let classic = export_svg("palette_bands_absent", &base, &[]);
-        assert_eq!(classic.len(), 2252, "classic byte length (2250 chars + the comment's em-dash is 3 UTF-8 bytes)");
+        assert_eq!(classic.len(), 2320, "classic byte length (the v5 regime comment + layering facts)");
         assert_eq!(
             fnv1a64(classic.as_bytes()),
-            15048321114559969913,
-            "classic band-capture pin (bands v4 edge bands, re-derived at this tip)"
+            4638582940379469150,
+            "classic band-capture pin (bands v5 edge bands, re-derived at this tip)"
         );
         let classic_x = export_svg("palette_bands_classic", &base, &["--palette", "classic"]);
         assert_eq!(classic_x, classic, "--palette classic == flag absent, byte-for-byte");
@@ -6425,7 +6425,7 @@ mod tests {
             "mono-ochre == classic on a single-class map (the documented collapse)"
         );
 
-        // The multi-class arm census on the shesh band card (bands v4):
+        // The multi-class arm census on the shesh band card (bands v5):
         // 324 stub strands over 324 classes — classic paints class 0 ochre
         // and class 1 lapis (one each) with the rest bone; invert swaps
         // the two arms EXACTLY PER FILL (the position-wise swap law);

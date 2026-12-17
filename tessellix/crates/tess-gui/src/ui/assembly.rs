@@ -2802,7 +2802,7 @@ impl GuiApp {
     }
 
     /// The islamic strapwork-bands plan for the canvas (the
-    /// `strapwork_bands` toggle, strapwork-bands v4): scoped to
+    /// `strapwork_bands` toggle, strapwork-bands v5): scoped to
     /// islamic-family cards through the same `tess_tilings::families::
     /// classify_into` the CLI's `--strapwork-bands` uses; the strand
     /// source is the displayed tiling's OWN base polygon edges
@@ -2810,11 +2810,12 @@ impl GuiApp {
     /// cached rendered tiles, shared edges deduped; the user's round-4
     /// ruling: the straps follow the base polygons, NOT a derived
     /// contact wall map), and planned through the BANDS entry
-    /// [`tess_core::strapwork::plan_decoration_bands`] (bands v3): thick
-    /// ribbons along the edge strands, full interlace where the crossing
-    /// parity closes, flat capped bands (honestly annotated via
-    /// [`tess_core::strapwork::edge_bands_annotation`]) where it refuses
-    /// — NOT the face mosaic of the Fill style. The v4 ruling drops the
+    /// [`tess_core::strapwork::plan_decoration_bands`] (bands v5): thick
+    /// ribbons along the edge strands, the regime from the WEAVE CENSUS —
+    /// full interlace where the map weaves (over/under breaks at the X
+    /// pass-throughs), flat bands where it does not (honestly annotated
+    /// via [`tess_core::strapwork::edge_bands_annotation`]) — NOT the
+    /// face mosaic of the Fill style. The v4 ruling drops the
     /// fused-wall-map / δ coupling for bands entirely: the contact angle
     /// does not drive this plan (δ still drives the wall-map arms — the
     /// construction render, the fused weaves, the decoration render —
@@ -3660,7 +3661,7 @@ impl GuiApp {
                 }
             }
         }
-        // M245 strapwork bands (the `strapwork_bands` toggle), bands v4:
+        // M245 strapwork bands (the `strapwork_bands` toggle), bands v5:
         // the canvas twin of the TUI's `--strapwork-bands` mode — THICK
         // RIBBONS along the BASE POLYGON EDGES of the displayed tiling
         // (the v4 ruling: the straps follow the base polygons, not a
@@ -3679,9 +3680,10 @@ impl GuiApp {
         // of the SVG export's even-odd rule; a paper repaint would hide
         // the base there). The honest verdict annotation
         // (`edge_bands_annotation`: "edge bands (base polygon edges) —
-        // interlace, N strands · N breaks" / "… flat (interlace gate or
-        // parity refused), N strands · caps at dangling ends", with the
-        // capped-open-ends count when the map left ends) rides top-left.
+        // interlace | flat (no woven crossings), N strands · N woven
+        // crossings · N flush joins · N caps", plus the polar-fallback
+        // rider when a contradictory crossing component fell back) rides
+        // top-left.
         // A non-islamic card or an invalid band width surfaces an honest
         // centered error in the `result.message` style instead of
         // painting — never a silent fallback. Off adds no shape at all
@@ -3843,7 +3845,7 @@ impl GuiApp {
                             ));
                         }
                     }
-                    // The honest verdict annotation (D4, v4): the
+                    // The honest verdict annotation (D4, v5): the
                     // source-tagged edge-bands note — the same string
                     // the TUI stderr note carries (the SVG comment keeps
                     // the regime-only `bands_annotation` channel). Reads

@@ -1,5 +1,6 @@
-//! Strapwork-bands v4 — the EDGE-BIJECTION probe over the FULL built-in
-//! registry (D4 of the bandv4 brief).
+//! Strapwork-bands v4/v5 — the EDGE-BIJECTION probe over the FULL built-in
+//! registry (D4 of the bandv4 brief; v5 adds the D1 orphan-stroke-tip
+//! acceptance over every card).
 //!
 //! The v4 ruling: the strapwork bands ride the displayed tiling's OWN
 //! base polygon edges ([`tess_core::strapwork::edge_walls`]), not the
@@ -27,9 +28,112 @@
 use std::collections::BTreeMap;
 
 use tess_core::params::ParamSet;
-use tess_core::strapwork::{bands_spine_segments, edge_walls, Wall};
+use tess_core::strapwork::{
+    bands_spine_segments, edge_walls, DecorationPlan, Wall,
+};
 use tess_core::{BBox, ParamValue, Query, Tiling, Vec2};
 use tess_tilings::lattice::{ROTATION_ID, SCALE_ID};
+
+// ── strapwork-bands v5 — the orphan-stroke-tip metric (D1 acceptance) ──
+
+/// The strictness margin of the metric: a side-stroke endpoint counts as
+/// INSIDE a foreign band only when it is farther than this from the
+/// band's border (world units). The flush-under trims of the v5 vertex
+/// treatment end their side strokes exactly ON the host border, so their
+/// endpoints sit at ~1e-15 from it — this margin keeps float noise from
+/// reading as protrusion, while any real protrusion (a butt-cap foot a
+/// full offset depth into the host) is orders of magnitude above it.
+const TIP_EPS: f64 = 1e-9;
+
+/// Even-odd point-in-polygon over one ring (ray cast, +x direction).
+fn pip_ring(p: Vec2, ring: &[Vec2]) -> bool {
+    let mut inside = false;
+    let n = ring.len();
+    if n < 3 {
+        return false;
+    }
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[(i + 1) % n]);
+        // a.y <= p.y < b.y (or the mirror) — one crossing of the +x ray.
+        if (a.y <= p.y && b.y > p.y) || (b.y <= p.y && a.y > p.y) {
+            // x of the edge at p.y, via the two-point form.
+            let x_at = a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y);
+            if x_at > p.x {
+                inside = !inside;
+            }
+        }
+    }
+    inside
+}
+
+/// Distance from `p` to the segment `a→b`.
+fn dist_pt_seg(p: Vec2, a: Vec2, b: Vec2) -> f64 {
+    let ab = b - a;
+    let l2 = ab.dot(ab);
+    if l2 <= 0.0 {
+        return (p - a).length();
+    }
+    let t = ((p - a).dot(ab) / l2).clamp(0.0, 1.0);
+    (p - (a + ab * t)).length()
+}
+
+/// Is `p` strictly inside the band fill `(outer, hole)` (even-odd, the
+/// renderer's fill rule) AND at least [`TIP_EPS`] from its border?
+fn tip_strictly_inside(p: Vec2, outer: &[Vec2], hole: Option<&Vec<Vec2>>) -> bool {
+    let mut inside = pip_ring(p, outer);
+    if let Some(h) = hole {
+        inside ^= pip_ring(p, h);
+    }
+    if !inside {
+        return false;
+    }
+    let n = outer.len();
+    let mut dmin = f64::INFINITY;
+    for i in 0..n {
+        dmin = dmin.min(dist_pt_seg(p, outer[i], outer[(i + 1) % n]));
+    }
+    if let Some(h) = hole {
+        let m = h.len();
+        for i in 0..m {
+            dmin = dmin.min(dist_pt_seg(p, h[i], h[(i + 1) % m]));
+        }
+    }
+    dmin > TIP_EPS
+}
+
+/// The orphan-stroke-tip metric (bandv5 D1): the endpoints of the side
+/// strokes of OPEN band strands that lie strictly inside a FOREIGN band's
+/// fill polygon (a band of a different strand). A side-stroke endpoint
+/// inside a foreign fill is a protruding stray line end — the user's
+/// round-5 defect class: an ending strap's butt cap + side strokes sitting
+/// on a host band instead of terminating flush under it.
+///
+/// `plan.side_lines` carries two rings per strand (left, then right of
+/// travel — [`tess_core::strapwork::plan_decoration_bands`] pushes them in
+/// strand order), so ring `r` belongs to strand `r / 2`; closed rings have
+/// no endpoints. Returns `(strand, tip)` pairs, in ring order.
+pub fn orphan_stroke_tips(plan: &DecorationPlan) -> Vec<(usize, Vec2)> {
+    let mut out = Vec::new();
+    for (ri, (ring, closed)) in plan.side_lines.iter().enumerate() {
+        if *closed || ring.len() < 2 {
+            continue;
+        }
+        let si = ri / 2;
+        for tip in [ring[0], *ring.last().unwrap()] {
+            for (bi, (outer, hole)) in plan.band_fills.iter().enumerate() {
+                if bi == si {
+                    continue; // own band — not foreign
+                }
+                if tip_strictly_inside(tip, outer, hole.as_ref()) {
+                    out.push((si, tip));
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
 
 /// The endpoint-canonical multiset key on the 1e-6 grid (the engine's
 /// `key_seg` order — endpoint keys sorted `ka <= kb`).
@@ -158,3 +262,122 @@ fn edge_bijection_holds_over_every_registry_card() {
     );
     assert_eq!(checked, REGISTRY_SIZE, "all cards checked");
 }
+
+// ── strapwork-bands v5 — D1 acceptance + per-card diagnostics ──
+
+/// The v5 plan for one card at the probe's default region (the same
+/// path the CLI/GUI toggles ride: `edge_walls` →
+/// `plan_decoration_bands` at the width law's default width).
+fn bands_plan(t: &dyn Tiling) -> Option<DecorationPlan> {
+    let params = default_params(t);
+    let region = default_region(&params);
+    let res = t.generate(&params, &Query { region });
+    if res.message.is_some() {
+        return None;
+    }
+    let walls = edge_walls(&res.tiles);
+    let band_w = tess_core::strapwork::bands_default_band_w(&walls);
+    tess_core::strapwork::plan_decoration_bands(&walls, band_w, &region.padding(-1e-9)).ok()
+}
+
+/// The v5 diagnostic (D4 pre-fix measurement + layering census): the
+/// eight brief cards — the four defect cards, the three good cards, and
+/// the ideal reference — printed with the bands plan layering census
+/// (regime, strands, woven crossings, flush joins, caps, polar-fallback
+/// crossings) and the orphan-stroke-tip count. Prints; asserts nothing
+/// (the assertions live in the tests below).
+#[test]
+fn bandv5_diagnostic_eight_cards() {
+    let reg = tess_tilings::registry();
+    let cards = [
+        // defect cards (round-5 verdict)
+        "dodecagon-hexagram-honeycomb",
+        "girih-shesh-band",
+        "girih-bowtie",
+        "hankin-4-8-8-rosette",
+        // good cards
+        "pic-4-8-8",
+        "pic-3-6-3-6",
+        "pic-3-12-12",
+        // the ideal reference
+        "girih-w85",
+    ];
+    for id in cards {
+        let t = reg.iter().find(|t| t.id() == id).unwrap_or_else(|| {
+            panic!("card {id} not in the registry");
+        });
+        println!("=== {id} ===");
+        if let Some(plan) = bands_plan(t) {
+            let tips = orphan_stroke_tips(&plan);
+            println!(
+                "plan: regime={:?} fills={} sides={} quads={} caps={} flush={} fallback={}",
+                plan.bands,
+                plan.band_fills.len(),
+                plan.side_lines.len(),
+                plan.break_quads.len(),
+                plan.bands_caps,
+                plan.bands_flush,
+                plan.bands_fallback
+            );
+            println!(
+                "orphan stroke tips: {} (caps={})",
+                tips.len(),
+                plan.bands_caps
+            );
+            for (si, tip) in tips.iter().take(8) {
+                println!("  tip strand {si} at ({:.4}, {:.4})", tip.x, tip.y);
+            }
+        } else {
+            println!("bands plan: REFUSED");
+        }
+    }
+}
+
+/// The v5 D1 acceptance: ZERO orphan stroke tips across the whole
+/// registry — no band side-stroke endpoint of any card lies strictly
+/// inside a foreign band's fill polygon (the protrusion metric; pre-fix
+/// it is > 0 on the cited defect cards).
+#[test]
+fn orphan_stroke_tips_zero_over_every_registry_card() {
+    let reg = tess_tilings::registry();
+    assert_eq!(
+        reg.len(),
+        REGISTRY_SIZE,
+        "registry size pin (re-pin with an explicit registry landing)"
+    );
+    let mut offenders: Vec<String> = Vec::new();
+    let mut checked = 0usize;
+    for t in reg.iter() {
+        let params = default_params(t);
+        let region = default_region(&params);
+        let res = t.generate(&params, &Query { region });
+        if res.message.is_some() {
+            continue; // refusal accounted by the bijection probe
+        }
+        let walls = edge_walls(&res.tiles);
+        let band_w = tess_core::strapwork::bands_default_band_w(&walls);
+        let plan = tess_core::strapwork::plan_decoration_bands(
+            &walls,
+            band_w,
+            &region.padding(-1e-9),
+        )
+        .expect("the bands plan is honest on every card");
+        let tips = orphan_stroke_tips(&plan);
+        checked += 1;
+        if !tips.is_empty() {
+            let first = tips
+                .iter()
+                .take(3)
+                .map(|(si, p)| format!("strand {si} at ({:.4}, {:.4})", p.x, p.y))
+                .collect::<Vec<_>>();
+            offenders.push(format!("{}: {} tips [{}]", t.id(), tips.len(), first.join("; ")));
+        }
+    }
+    assert_eq!(checked, REGISTRY_SIZE, "all cards checked");
+    assert!(
+        offenders.is_empty(),
+        "zero orphan stroke tips across the registry; offenders: {}",
+        offenders.join(" | ")
+    );
+}
+

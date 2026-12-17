@@ -332,11 +332,12 @@ pub struct GuiApp {
     /// dispatch reads this to decide whether a wall map is built at all.
     strapwork: Option<f64>,
     /// Render-canvas toggle: the islamic-scoped strapwork mode's band
-    /// render (bands v4's `--strapwork-bands` in the canvas vocabulary) —
+    /// render (bands v5's `--strapwork-bands` in the canvas vocabulary) —
     /// thick ribbons along the BASE POLYGON EDGES of the displayed tiling
     /// (the user's round-4 ruling: the straps follow the base polygons,
-    /// not a derived contact wall map — full interlace where the crossing
-    /// parity closes, flat capped bands where it refuses; the honest
+    /// not a derived contact wall map — the v5 weave census decides the
+    /// regime: full interlace where the map weaves, flat bands where it
+    /// does not; the honest
     /// source-tagged verdict annotated on-canvas via
     /// [`tess_core::strapwork::edge_bands_annotation`]), coloured by
     /// strand class under the pane-set palette ([`Self::strapwork_palette`];
@@ -440,7 +441,7 @@ struct RenderKey {
     w: u32,
     h: u32,
     strapwork_bands: bool,
-    /// The pane-carried wall-map contact angle (bands v4: the bands plan
+    /// The pane-carried wall-map contact angle (bands v5: the bands plan
     /// is δ-free — it rides the base polygon edges — so this slot keeps
     /// the back-compat key geometry of the wall-map arms; a δ change
     /// still re-keys the cache, harmless and order-stable).

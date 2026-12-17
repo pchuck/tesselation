@@ -286,6 +286,7 @@ pub fn bands_spine_segments(walls: &[Wall]) -> Vec<(Vec2, Vec2)> {
     out
 }
 
+
 /// Split a **bare** segment layer with no generic base at all — the
 /// C2 construction entry (islamic expansion, phase 2): the layer is
 /// self-split at its mutual crossings and T-junctions exactly as
@@ -871,12 +872,16 @@ fn deco_err_w(
 /// canvas note, TUI stderr note).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum BandsMode {
-    /// Full interlace: bands with over/under breaks at every crossing.
+    /// Full interlace: the map carries at least one woven crossing —
+    /// over/under breaks at every X pass-through (the alternation
+    /// parity where its component closes, the polar-angle fallback
+    /// where a component contradicts).
     Interlace,
-    /// Flat bands: side lines + band fills, no breaks (the crossing
-    /// parity is unavailable — open ends, odd junctions, unpaired darts
-    /// or a parity contradiction); every open strand end carries a
-    /// square butt cap.
+    /// Flat bands: no woven crossings — every crossing tangential or
+    /// the map crossing-free. The bands render as flat ribbons (side
+    /// lines + band fills, no breaks) with the v5 vertex treatment:
+    /// T-ends trimmed flush under their host bands, dangling ends
+    /// square butt-capped.
     #[default]
     Flat,
 }
@@ -925,13 +930,16 @@ pub struct DecorationPlan {
     /// without the flag set.
     pub general_fill: bool,
     /// The bands verdict of a [`plan_decoration_bands`] plan (strapwork
-    /// bands v2): `None` on every strict `--decoration` plan (byte
-    /// identity — the strict pipeline never sets it), `Some(Interlace)`
-    /// when the wall map closed into a full over/under weave, and
-    /// `Some(Flat)` when the crossing-parity analysis refused and the
-    /// bands fell back to flat ribbons with capped open ends. The
-    /// annotation channel: [`bands_annotation`] renders it into the SVG
-    /// comment, the GUI canvas note and the TUI stderr note.
+    /// bands v2, regime law v5): `None` on every strict `--decoration`
+    /// plan (byte identity — the strict pipeline never sets it),
+    /// `Some(Interlace)` when the map carries at least one woven
+    /// crossing (over/under breaks at the X pass-throughs), `Some(Flat)`
+    /// when it carries none (every crossing tangential or the map
+    /// crossing-free) — the bands then render as flat ribbons with the
+    /// v5 vertex treatment (T-ends trimmed flush, dangling ends
+    /// butt-capped). The annotation channel: [`bands_annotation`]
+    /// renders it into the SVG comment, the GUI canvas note and the TUI
+    /// stderr note.
     pub bands: Option<BandsMode>,
     /// Per-band-fill strand class (parallel to [`band_fills`]; empty on
     /// every strict plan): the interlocking strap system the band
@@ -947,9 +955,32 @@ pub struct DecorationPlan {
     pub patch_classes: Vec<u8>,
     /// Open strand ends carrying square butt caps (the band ring closes
     /// across the offset feet — [`offset_pts`], the M393 "documented
-    /// square cap" vocabulary): the honest count behind the
-    /// bands annotation's capped-ends clause. 0 on every strict plan.
+    /// square cap" vocabulary): the ends NO host band covers — the v5
+    /// vertex treatment trims the rest flush under their hosts
+    /// ([`bands_flush`]), and drops the strands a host fill swallows
+    /// whole. 0 on every strict plan.
     pub bands_caps: usize,
+    /// Open strand ends trimmed FLUSH under a host band (v5 D1): the
+    /// T-end treatment — the stub's side polylines are truncated at the
+    /// first union-exit crossing walking inward from the foot (the first
+    /// host-border crossing whose point is strictly inside no foreign
+    /// fill — overlapping hosts can put one host's border inside a
+    /// neighbour, so the walk continues past those) and the band ring
+    /// rebuilt across the cut, the host band stays unbroken and nothing
+    /// protrudes (the D1 orphan-stroke-tip acceptance: zero side-stroke
+    /// endpoints strictly inside a foreign fill). The trim runs to a
+    /// fixpoint against the rebuilt geometry (a pass's cuts are re-verified
+    /// against the previous pass's final fills), so the acceptance holds
+    /// on the FINAL plan, not just the first pass. Excluded from
+    /// [`bands_caps`] — a flush-joined end carries no cap. 0 on every
+    /// strict plan.
+    pub bands_flush: usize,
+    /// Crossings whose over/under came from the polar-angle fallback —
+    /// a parity-contradictory crossing component where the alternation
+    /// system cannot close (v5 D1: the greater polar angle over, ties to
+    /// the lower strand index, noted in the verdict rider). 0 when every
+    /// crossing component's parity closes; 0 on every strict plan.
+    pub bands_fallback: usize,
 }
 
 // --------------------------------------------------------------- wall map --
@@ -2398,7 +2429,7 @@ pub fn mean_strap_spine(walls: &[Wall]) -> Option<f64> {
             if stops.is_empty() {
                 // A joint-less cycle: the whole ring is one run (the
                 // closing edge pts[np-1] → pts[0] included).
-                sum += path(0, np - 1) + seg(np - 1, 0);
+                sum += path(0, np - 1) + seg(s.pts[np - 1], s.pts[0]);
                 n += 1;
             } else {
                 // Cyclic runs between consecutive stops; the last wraps
@@ -2411,7 +2442,8 @@ pub fn mean_strap_spine(walls: &[Wall]) -> Option<f64> {
                     } else {
                         // The wrap run (a == b: the single-stop cycle —
                         // the whole ring from the stop back onto itself).
-                        sum += path(a, np - 1) + seg(np - 1, 0) + path(0, b);
+                        sum +=
+                            path(a, np - 1) + seg(s.pts[np - 1], s.pts[0]) + path(0, b);
                     }
                 }
                 n += stops.len();
@@ -2435,94 +2467,105 @@ pub fn mean_strap_spine(walls: &[Wall]) -> Option<f64> {
     }
 }
 
-/// The honest annotation of a bands plan (D4): the user-facing verdict
-/// string every surface carries — the SVG comment, the GUI canvas note,
-/// the TUI stderr note — so the three can never drift. `None` for a
-/// strict plan (no bands verdict).
+/// The honest annotation of a bands plan (D4, layering facts v5): the
+/// user-facing verdict string every surface carries — the SVG comment,
+/// the GUI canvas note, the TUI stderr note — so the three can never
+/// drift. `None` for a strict plan (no bands verdict).
 ///
-/// * [`BandsMode::Interlace`]: "interlace bands — N breaks" (the
-///   crossing parity closed; N = the break count).
-/// * [`BandsMode::Flat`]: "flat bands (crossing parity unavailable) —
-///   caps at dangling ends" (the bands gates or the parity system
-///   refused; the bands render as flat ribbons). Since bands v3 the caps
-///   sit at TRUE dangling ends only — view-rim exits and the single
-///   leftover dart of an odd junction — not at every wall-map edge:
-///   strands flow through the paired odd junctions.
+/// Every regime carries the same layering facts ([`bands_layering_facts`]):
 ///
-/// Whenever the map left open strand ends, the capped-ends count rides
-/// along ("· M capped open ends") — the square butt caps are the M393
-/// "documented square cap" vocabulary: the band ring closes across the
-/// offset feet ([`offset_pts`]).
+/// * [`BandsMode::Interlace`]: "interlace bands — N strands · N woven
+///   crossings · N flush joins · N caps" (the map weaves: over/under
+///   breaks at the X pass-throughs).
+/// * [`BandsMode::Flat`]: "flat bands — N strands · 0 woven crossings ·
+///   N flush joins · N caps" (no crossing weaves — every crossing
+///   tangential or the map crossing-free; the T-ends still trim flush,
+///   the dangling ends still cap).
+///
+/// A parity-contradictory crossing component rides a rider — "· N
+/// polar-fallback crossings" — the v5 D1 note that those crossings took
+/// the deterministic polar-angle over/under instead of the alternation
+/// parity.
 ///
 /// This is the REGIME-only verdict (the SVG export's comment channel).
-/// The strapwork-bands v4 toggle surfaces (CLI stderr note, GUI canvas
+/// The strapwork-bands v5 toggle surfaces (CLI stderr note, GUI canvas
 /// note) carry the source-tagged [`edge_bands_annotation`] instead — the
 /// bands ride the base polygon edges ([`edge_walls`]), not a derived
 /// wall map — reading the same plan counts.
 pub fn bands_annotation(plan: &DecorationPlan) -> Option<String> {
-    let base = match plan.bands? {
-        BandsMode::Interlace => {
-            format!("interlace bands — {} breaks", plan.break_quads.len())
-        }
-        BandsMode::Flat => {
-            "flat bands (crossing parity unavailable) — caps at dangling ends".to_string()
-        }
-    };
-    if plan.bands_caps > 0 {
-        Some(format!("{base} · {} capped open ends", plan.bands_caps))
-    } else {
-        Some(base)
+    let mode = plan.bands?;
+    let mut s = format!(
+        "{} bands — {}",
+        mode.name(),
+        bands_layering_facts(plan)
+    );
+    if plan.bands_fallback > 0 {
+        s.push_str(&format!(" · {} polar-fallback crossings", plan.bands_fallback));
     }
+    Some(s)
 }
 
-/// The honest verdict of the EDGE bands render (strapwork-bands v4, D3):
-/// the surface note the two toggle surfaces carry — the CLI stderr note
-/// and the GUI canvas note — when the bands ride the displayed tiling's
-/// BASE POLYGON EDGES ([`edge_walls`]) rather than a derived contact wall
-/// map. Same regime counts as [`bands_annotation`] (the break count, the
-/// capped-open-ends count) — tagged with the edge source and the strand
-/// count, so the render states WHAT it bands:
+/// The layering facts every verdict channel carries (v5 D3): the strand
+/// count, the woven-crossing count (the break quads), the flush-join
+/// count (open ends trimmed flush under host bands) and the cap count —
+/// "N strands · N woven crossings · N flush joins · N caps". The two
+/// annotation channels share it verbatim, so they can never disagree on
+/// the plan's layering.
+fn bands_layering_facts(plan: &DecorationPlan) -> String {
+    format!(
+        "{} strands · {} woven crossings · {} flush joins · {} caps",
+        plan.band_fills.len(),
+        plan.break_quads.len(),
+        plan.bands_flush,
+        plan.bands_caps
+    )
+}
+
+/// The honest verdict of the EDGE bands render (strapwork-bands v4, D3;
+/// layering facts v5): the surface note the two toggle surfaces carry —
+/// the CLI stderr note and the GUI canvas note — when the bands ride the
+/// displayed tiling's BASE POLYGON EDGES ([`edge_walls`]) rather than a
+/// derived contact wall map. Same layering facts as [`bands_annotation`]
+/// ([`bands_layering_facts`]: strands · woven crossings · flush joins ·
+/// caps) — tagged with the edge source and the regime, so the render
+/// states WHAT it bands and HOW the layers fall:
 ///
 /// * [`BandsMode::Interlace`]: "edge bands (base polygon edges) —
-///   interlace, N strands · N breaks"
-/// * [`BandsMode::Flat`]: "edge bands (base polygon edges) — flat
-///   (interlace gate or parity refused), N strands · caps at dangling
-///   ends" — the bands still render, honestly capped; the parenthetical
-///   names the two honest refusals (the bands interlace gate or the
-///   parity system), never a silent fallback.
+///   interlace, N strands · N woven crossings · N flush joins · N caps"
+/// * [`BandsMode::Flat`]: "edge bands (base polygon edges) — flat (no
+///   woven crossings), N strands · 0 woven crossings · N flush joins ·
+///   N caps" — no crossing weaves (every crossing tangential or the map
+///   crossing-free); the T-ends still trim flush, the dangling ends
+///   still cap.
 ///
-/// Whenever the map left open strand ends, the capped-ends count rides
-/// along ("· M capped open ends"), exactly as [`bands_annotation`].
-/// `None` for a plan without a bands verdict (a strict decoration plan
-/// or the empty map).
+/// A parity-contradictory crossing component rides a rider — "· N
+/// polar-fallback crossings" — exactly as [`bands_annotation`]. `None`
+/// for a plan without a bands verdict (a strict decoration plan or the
+/// empty map).
 ///
 /// # The two verdict channels (v4 split, documented)
 ///
 /// [`bands_annotation`] remains the REGIME-only verdict — the SVG export's
 /// `<!-- … -->` comment channel (the renderer's shared string) and the
 /// library surfaces keep it; this function is the SOURCE-TAGGED surface
-/// note. Both read the same plan counts, so they can never disagree on
-/// the regime — only the surface note additionally names the edge source
-/// (the v4 ruling: the straps follow the base polygons, the user's
-/// criterion) and the strand count.
+/// note. Both read the same plan counts (the shared layering facts), so
+/// they can never disagree on the plan's layering — only the surface
+/// note additionally names the edge source (the v4 ruling: the straps
+/// follow the base polygons, the user's criterion).
 pub fn edge_bands_annotation(plan: &DecorationPlan) -> Option<String> {
     let mode = plan.bands?;
-    let strands = plan.band_fills.len();
-    let base = match mode {
-        BandsMode::Interlace => format!(
-            "edge bands (base polygon edges) — interlace, {strands} strands · {} breaks",
-            plan.break_quads.len()
-        ),
-        BandsMode::Flat => format!(
-            "edge bands (base polygon edges) — flat (interlace gate or parity refused), \
-             {strands} strands · caps at dangling ends"
-        ),
+    let tag = match mode {
+        BandsMode::Interlace => "interlace".to_string(),
+        BandsMode::Flat => "flat (no woven crossings)".to_string(),
     };
-    if plan.bands_caps > 0 {
-        Some(format!("{base} · {} capped open ends", plan.bands_caps))
-    } else {
-        Some(base)
+    let mut s = format!(
+        "edge bands (base polygon edges) — {tag}, {}",
+        bands_layering_facts(plan)
+    );
+    if plan.bands_fallback > 0 {
+        s.push_str(&format!(" · {} polar-fallback crossings", plan.bands_fallback));
     }
+    Some(s)
 }
 
 /// Strand classes for the bands palette (D3): the interlocking strap
@@ -2572,36 +2615,65 @@ fn strand_classes(m: &WallMap, strands: &[Strand], at: &[Vec<(usize, usize)>]) -
     (0..strands.len()).map(|s| rank[&uf.find(s)]).collect()
 }
 
-/// The strapwork-bands plan (strapwork bands v2, D1/D2): thick ribbons
-/// along the wall-map strands — NOT the face mosaic of the Fill style.
-/// The plan paints no faces, so the base tiling stays visible between
-/// the bands (the GUI canvas keeps its base layer; the SVG export's
-/// paper shows through), and the side lines + band fills + interlace
-/// breaks are the same fused-wall-map plumbing the strict styles use.
+/// The strapwork-bands plan (strapwork bands v2, vertex treatment v5):
+/// thick ribbons along the wall-map strands — NOT the face mosaic of
+/// the Fill style. The plan paints no faces, so the base tiling stays
+/// visible between the bands (the GUI canvas keeps its base layer; the
+/// SVG export's paper shows through), and the side lines + band fills +
+/// interlace breaks are the same fused-wall-map plumbing the strict
+/// styles use.
 ///
-/// # The two regimes (honest, derived — never a silent fallback)
+/// # The two regimes (v5 law — the weave census, never a gate refusal)
 ///
-/// * **Full interlace** ([`BandsMode::Interlace`]): the bands crossing
-///   gates ([`check_interlace_bands`] — the strict gates minus the
-///   odd-degree refusal: core open ends and Bad vertices refuse, every
-///   crossing carries exactly two strands) AND the parity system
-///   ([`parity_seeds`]) both close. The bands carry over/under breaks at
-///   every crossing, the same `break_at` geometry the strict
-///   `--decoration interlace` arm computes. (M394 census note: the 21
-///   interlace cards have ZERO odd-degree vertices in their core maps —
-///   their bands map is identical to the strict one — so W2 only ever
-///   widens the regime: flat cards with odd junctions can flip flat →
-///   interlace, interlace cards never flip.)
-/// * **Flat bands** ([`BandsMode::Flat`]): either analysis refuses —
-///   core open ends (degree-1 exits, 2-valent end-caps), Bad vertices,
-///   multi-strand crossings, self-crossing in phase, or a parity
-///   contradiction. The bands still render: side lines + band fills per
-///   strand (the Outline plumbing) with NO breaks (an open map has no
-///   honest total over/under order). The square butt caps sit at TRUE
-///   dangling ends only (bands v3, W2): view-rim exits and the single
-///   leftover dart of each odd junction — strands flow through the
-///   paired odd junctions instead of being isolated into butt-capped
-///   segments. The verdict is annotated honestly ([`bands_annotation`]).
+/// * **Full interlace** ([`BandsMode::Interlace`]): the map WEAVES — at
+///   least one X pass-through generated an over/under break. Every
+///   2-strand crossing (a [`VKind::Joint`] vertex crossed by exactly two
+///   distinct passes) carries a break where the geometry allows
+///   ([`break_at`]: transversal, well-conditioned). The over/under comes
+///   from the alternation parity ([`parity_seeds`] law: x[s1] ^ x[s2] =
+///   ((p1 ^ p2) & 1) == 0, over at position i is x[s] ^ (i & 1)) solved
+///   per crossing COMPONENT — a contradictory component takes the
+///   deterministic polar-angle fallback instead of refusing the whole
+///   weave (the greater polar angle over, exact ties to the lower strand
+///   index — the odd-pairing tie-break's normalisation;
+///   [`DecorationPlan::bands_fallback`] counts the generated breaks, the
+///   verdict rides the rider).
+/// * **Flat bands** ([`BandsMode::Flat`]): the map carries NO woven
+///   crossings — every crossing tangential or the map crossing-free
+///   (the common edge-graph case: T-junctions and odd junctions are the
+///   vertex treatment's territory, not crossings). The bands still
+///   render: side lines + band fills per strand (the Outline plumbing)
+///   with NO breaks.
+///
+/// # The vertex treatment (v5 D1 — zero orphan stroke tips)
+///
+/// The junctions that are NOT crossings get the three-way treatment:
+///
+/// * **X pass-throughs** (2-strand crossings): interlace breaks — above.
+/// * **T-ends** (open strand ends strictly inside a foreign band fill):
+///   the stub's side polylines are TRIMMED FLUSH under the host — each
+///   side truncated at the first UNION-EXIT crossing walking inward from
+///   the foot (the first host-border crossing whose point is outside the
+///   whole host union — overlapping hosts can put a single host's border
+///   inside a neighbour, so the walk continues past those), the band ring
+///   rebuilt across the cut; the host band stays unbroken and nothing
+///   protrudes. The trim runs to a FIXPOINT against the rebuilt geometry:
+///   a cut clean against one pass's host union can land inside a REBUILT
+///   foreign fill, so passes repeat until no open endpoint lies strictly
+///   inside a foreign fill (bounded; a stall deletes the offending
+///   strand). A side whose polyline never exits the host union (the
+///   strand is swallowed whole by it), or a cut pair that crosses over
+///   (the start cut past the far cut), DELETES the strand — the renderers
+///   skip deleted geometry. [`DecorationPlan::bands_flush`] counts the
+///   flush-joined ends.
+/// * **Corners / dangling ends**: corners stay mitred (the offset law
+///   joins them — a turn is a join, never a break); ends no host covers
+///   keep the square butt cap ([`DecorationPlan::bands_caps`]) — the
+///   M393 "documented square cap" vocabulary.
+///
+/// An end whose two feet straddle the treatment asymmetrically (one foot
+/// trimmed flush, one dangling) counts as a FLUSH join — the host governs
+/// the end; the surviving foot never lies strictly inside a foreign fill.
 ///
 /// # Odd-junction treatment (bands v3, W2)
 ///
@@ -2616,20 +2688,25 @@ fn strand_classes(m: &WallMap, strands: &[Strand], at: &[Vec<(usize, usize)>]) -
 /// one cap, and the caps collapse from O(wall-map edges) to O(true
 /// dangling ends). OddPair vertices are not Joints: they record no
 /// visits, carry no parity constraint and no break — breaks stay at the
-/// 4-valent crossings where the parity closes. The annotation's
-/// capped-ends count says how many ends the map left open.
+/// 4-valent crossings. The leftover darts' ends are exactly the v5
+/// vertex treatment's territory: a leftover end under a host band trims
+/// flush, a leftover end no host covers caps.
 ///
 /// # Byte identity
 ///
 /// The strict [`plan_decoration`] / [`plan_decoration_general`] paths
 /// are untouched (they keep [`build_map`] — [`OddMode::Strict`], odd
 /// degree ≥ 3 → [`VKind::Bad`] as before): every strict plan carries
-/// `bands: None`, empty class lists and `bands_caps: 0`, so the
+/// `bands: None`, empty class lists and zero bands counts, so the
 /// renderers' strict outputs are byte-identical by construction.
+///
+/// `region` is no longer consulted (v5: the regime is derived from the
+/// weave census, not gated on the view core — the parameter stays for
+/// API stability).
 pub fn plan_decoration_bands(
     walls: &[Wall],
     band_w: f64,
-    region: &BBox,
+    _region: &BBox,
 ) -> Result<DecorationPlan, DecorationError> {
     if !band_w.is_finite() || band_w <= 0.0 {
         return Err(DecorationError {
@@ -2649,77 +2726,648 @@ pub fn plan_decoration_bands(
         // The strict paths' empty-map contract: no strands, no verdict.
         return Ok(plan);
     }
-    let core = m.core(region);
     let (strands, at) = walk_strands(&m);
-    // The interlace verdict: the BANDS gates (check_interlace_bands —
-    // the strict gates minus the odd-degree refusal; the odd junctions
-    // are paired, W2) AND the parity system must BOTH close. Either
-    // refusal drops the plan to flat bands (the bands path does not
-    // surface the gate errors — it renders the fallback and annotates).
-    let seeds = match check_interlace_bands(&m, &core, &at) {
-        Ok(()) => parity_seeds(&m, &strands, &at, Decoration::Interlace).ok(),
-        Err(_) => None,
-    };
     let d = band_w / 2.0;
     let lh = line_w / 2.0;
     let classes = strand_classes(&m, &strands, &at);
-    for (si, s) in strands.iter().enumerate() {
+
+    // Phase 1 — the ribbon plumbing: two side lines + one band fill per
+    // strand (the strict paths' offset law, unchanged).
+    let mut sides: Vec<(Vec<Vec2>, bool)> = Vec::with_capacity(2 * strands.len());
+    let mut fills: Vec<(Vec<Vec2>, Option<Vec<Vec2>>)> = Vec::with_capacity(strands.len());
+    for s in &strands {
         let (l, r) = offset_pts(&m, s, d);
-        plan.side_lines.push((l.clone(), s.closed));
-        plan.side_lines.push((r.clone(), s.closed));
+        sides.push((l.clone(), s.closed));
+        sides.push((r.clone(), s.closed));
         if s.closed {
             let (outer, hole) = if poly_area(&l) >= poly_area(&r) {
                 (l, Some(r))
             } else {
                 (r, Some(l))
             };
-            plan.band_fills.push((outer, hole));
+            fills.push((outer, hole));
         } else {
-            // Open strand: the ring closes across the two butt feet —
-            // the square cap of the flat-bands vocabulary.
+            // Open strand: the ring closes across the two feet — the
+            // square-cap vocabulary; phase 3 may cut the ends flush
+            // under a host band.
             let mut ring = l;
             ring.extend(r.into_iter().rev());
-            plan.band_fills.push((ring, None));
+            fills.push((ring, None));
         }
-        plan.band_classes.push(classes[si]);
     }
-    if let Some(seeds) = seeds {
-        for v in 0..m.pts.len() {
-            if at[v].len() != 2 || m.deg(v) < 4 {
+
+    // Phase 2 — the crossings: per-component alternation parity with the
+    // polar-angle fallback; a break at every 2-strand X pass-through the
+    // geometry allows.
+    //
+    // The crossing census: vertices crossed by exactly two DISTINCT
+    // strand passes. Only [`VKind::Joint`] vertices (degree ≥ 4, straight
+    // pairing) record visits — OddPair/Bad/Exit/Corner junctions carry no
+    // crossing and no break: they are the vertex treatment's territory
+    // (phase 3). Self-crossings (s1 == s2) carry no break either — the
+    // two passes are one band; the alternation is degenerate there and
+    // the break geometry would see parallel directions anyway.
+    let mut crossings: Vec<(usize, usize, usize, usize, usize)> = Vec::new();
+    for v in 0..m.pts.len() {
+        if at[v].len() != 2 || m.deg(v) < 4 {
+            continue;
+        }
+        let (s1, p1) = at[v][0];
+        let (s2, p2) = at[v][1];
+        if s1 == s2 {
+            continue;
+        }
+        crossings.push((v, s1, p1, s2, p2));
+    }
+    // The constraint graph over strands: at a crossing exactly one pass
+    // is over ⇒ x[s1] ^ x[s2] = w with w = ((p1 ^ p2) & 1) == 0 (the
+    // [`parity_seeds`] alternation law — the strict path's, solved per
+    // COMPONENT here instead of globally: a contradictory component takes
+    // the deterministic polar-angle fallback for all its crossings
+    // instead of refusing the whole weave).
+    let (seed, fallback) = solve_component_parity(&crossings, strands.len());
+    // The breaks: at every 2-strand crossing the geometry allows, the
+    // over/under from the component's parity seed — or the polar-angle
+    // fallback where the component contradicts (the greater polar angle
+    // over, exact ties to the lower strand index; the same normalisation
+    // as the odd-pairing tie-break).
+    for &(v, s1, p1, s2, _p2) in &crossings {
+        let vi1 = strands[s1].visits.iter().find(|vi| vi.vtx == v).unwrap();
+        let vi2 = strands[s2].visits.iter().find(|vi| vi.vtx == v).unwrap();
+        let over1 = if fallback[s1] {
+            let (f1, f2) = (fa(vi1.dir.y, vi1.dir.x), fa(vi2.dir.y, vi2.dir.x));
+            f1 > f2 || (f1 == f2 && s1 < s2)
+        } else {
+            seed[s1] ^ (p1 & 1 == 1)
+        };
+        let (vu, vo, over_idx) = if over1 {
+            (vi2, vi1, s2)
+        } else {
+            (vi1, vi2, s1)
+        };
+        if let Some((quad, patch, lines)) = break_at(&m, v, vu, vo, d, lh) {
+            plan.break_quads.push(quad);
+            plan.break_patch.push(patch);
+            plan.over_lines.push(lines);
+            plan.patch_classes.push(classes[over_idx]);
+            if fallback[s1] {
+                plan.bands_fallback += 1;
+            }
+        }
+    }
+    // The regime: the map weaves iff at least one break generated.
+    plan.bands = Some(if plan.break_quads.is_empty() {
+        BandsMode::Flat
+    } else {
+        BandsMode::Interlace
+    });
+
+    // Phase 3 — the vertex treatment: T-end trims (v5 D1). Every open
+    // strand end: candidates = the foreign band fills that STRICTLY
+    // contain the foot (even-odd PIP with holes + the border margin —
+    // the acceptance metric's own test, so the trim and the metric agree
+    // by construction). No candidates → a true dangling end: the square
+    // butt cap stays. Candidates → a T-end: each side polyline is
+    // truncated at the first UNION-EXIT crossing walking inward from the
+    // foot — the first host-border crossing whose point is strictly
+    // inside NO foreign fill (overlapping hosts: a single host's border
+    // can land inside a neighbour, so the walk continues past those) —
+    // and the band ring rebuilt across the cut: the host band stays
+    // unbroken, nothing protrudes (zero orphan stroke tips).
+    // A side whose polyline never exits the host union (the strand is
+    // swallowed whole), or a cut pair that crosses over (start cut past
+    // far cut), DELETES the strand — the renderers skip deleted geometry.
+    // The trim runs to a FIXPOINT: each pass rebuilds the fills it
+    // trims, so a cut that is clean against one pass's host union can
+    // land strictly inside a REBUILT foreign fill (the cascade the
+    // registry-wide orphan census caught on 30 cards). Re-run the pass
+    // against the previous pass's FINAL geometry until no open side-ring
+    // endpoint lies strictly inside a foreign fill — the acceptance
+    // metric's own test. Bounded rounds; a strand whose side never exits
+    // the host union (or that still violates after the final round) is
+    // DELETED — the renderers skip deleted geometry, so the zero-tip
+    // invariant holds unconditionally.
+    let mut cur_sides = sides;
+    let mut cur_fills = fills;
+    let (n_side_cap, n_fill_cap) = (cur_sides.len(), cur_fills.len());
+    let mut alive = vec![true; strands.len()];
+    let mut ever_trimmed = vec![[false; 2]; strands.len()];
+    for round in 0..BAND_TRIM_MAX_ROUNDS {
+        let (next_sides, next_fills, deleted_now) = {
+            let fill_boxes: Vec<(Vec2, Vec2)> = cur_fills.iter().map(fill_bbox).collect();
+            // The crossing stream for the union-exit trim: EVERY ring
+            // (outer + holes) of the current ALIVE substrate — a cut may
+            // only fire where the side is outside the whole host union,
+            // so crossings with non-candidate hosts are part of the walk
+            // too; a dead strand's rings are no boundary at all (the
+            // final plan does not carry them).
+            let mut stream_rings: Vec<&[Vec2]> = Vec::new();
+            let mut stream_boxes: Vec<(Vec2, Vec2)> = Vec::new();
+            for (bi, fill) in cur_fills.iter().enumerate() {
+                if !alive[bi] {
+                    continue;
+                }
+                let (lo, hi) = ring_bbox(&fill.0);
+                stream_rings.push(&fill.0);
+                stream_boxes.push((lo, hi));
+                if let Some(h) = &fill.1 {
+                    let (lo, hi) = ring_bbox(h);
+                    stream_rings.push(h);
+                    stream_boxes.push((lo, hi));
+                }
+            }
+            trim_pass_once(
+                &cur_sides,
+                &cur_fills,
+                &fill_boxes,
+                &stream_rings,
+                &stream_boxes,
+                &alive,
+                &mut ever_trimmed,
+            )
+        }; // the substrate borrows end here
+        for si in 0..strands.len() {
+            if deleted_now[si] {
+                alive[si] = false;
+            }
+        }
+        cur_sides = next_sides;
+        cur_fills = next_fills;
+        let violations = orphan_ends(&cur_sides, &cur_fills, &alive);
+        if violations.is_empty() {
+            break; // converged: no open endpoint inside a foreign fill
+        }
+        if round + 1 == BAND_TRIM_MAX_ROUNDS {
+            // Safety net: delete the still-violating strands so the
+            // zero-tip invariant holds even if the fixpoint stalls.
+            for (si, _) in violations {
+                alive[si] = false;
+            }
+        }
+    }
+    let mut out_sides: Vec<(Vec<Vec2>, bool)> = Vec::with_capacity(n_side_cap);
+    let mut out_fills: Vec<(Vec<Vec2>, Option<Vec<Vec2>>)> = Vec::with_capacity(n_fill_cap);
+    let mut out_classes: Vec<u8> = Vec::with_capacity(n_fill_cap);
+    for (si, s) in strands.iter().enumerate() {
+        if !alive[si] {
+            continue; // deleted: the renderers skip deleted geometry
+        }
+        out_sides.push(cur_sides[2 * si].clone());
+        out_sides.push(cur_sides[2 * si + 1].clone());
+        out_fills.push(cur_fills[si].clone());
+        out_classes.push(classes[si]);
+        if !s.closed {
+            // The verdict's treatment counts: an end trimmed in ANY
+            // round is a flush join; an untrimmed end keeps its butt cap.
+            for &t in &ever_trimmed[si] {
+                if t {
+                    plan.bands_flush += 1;
+                } else {
+                    plan.bands_caps += 1;
+                }
+            }
+        }
+    }
+    plan.side_lines = out_sides;
+    plan.band_fills = out_fills;
+    plan.band_classes = out_classes;
+    Ok(plan)
+}
+
+/// One TRIM PASS of the phase-3 fixpoint: every alive open strand's feet
+/// are tested against the current substrate (the acceptance metric's own
+/// test — strictly inside a foreign ALIVE fill), and each covered foot is
+/// cut at the first union-exit crossing of the current rings, the side
+/// polyline and the fill ring rebuilt across the cut. Returns the
+/// next-round sides + fills and the per-strand deletion flags (swallowed
+/// whole / degenerate side / crossed cuts). `ever_trimmed` accumulates
+/// the per-end trim flags across rounds — the verdict's flush-join count.
+/// Slots of dead/closed strands carry through (index-aligned with
+/// `strands`; the final compaction drops the dead ones).
+fn trim_pass_once(
+    sides: &[(Vec<Vec2>, bool)],
+    fills: &[(Vec<Vec2>, Option<Vec<Vec2>>)],
+    fill_boxes: &[(Vec2, Vec2)],
+    stream_rings: &[&[Vec2]],
+    stream_boxes: &[(Vec2, Vec2)],
+    alive: &[bool],
+    ever_trimmed: &mut Vec<[bool; 2]>,
+) -> (
+    Vec<(Vec<Vec2>, bool)>,
+    Vec<(Vec<Vec2>, Option<Vec<Vec2>>)>,
+    Vec<bool>,
+) {
+    let n = alive.len();
+    let mut out_sides: Vec<(Vec<Vec2>, bool)> = Vec::with_capacity(2 * n);
+    let mut out_fills: Vec<(Vec<Vec2>, Option<Vec<Vec2>>)> = Vec::with_capacity(n);
+    let mut deleted_now = vec![false; n];
+    for si in 0..n {
+        if !alive[si] || sides[2 * si].1 {
+            // Dead (carried through) or closed (no feet — never trimmed,
+            // never capped): the slot passes through untouched.
+            out_sides.push(sides[2 * si].clone());
+            out_sides.push(sides[2 * si + 1].clone());
+            out_fills.push(fills[si].clone());
+            continue;
+        }
+        let l = &sides[2 * si].0;
+        let r = &sides[2 * si + 1].0;
+        let mut deleted = false;
+        let mut l_new: Vec<Vec2> = Vec::new();
+        let mut r_new: Vec<Vec2> = Vec::new();
+        for (side, out) in [(l, &mut l_new), (r, &mut r_new)] {
+            let k = side.len();
+            if k < 2 {
+                deleted = true; // defensive: degenerate side
+                break;
+            }
+            let mut cuts: [Option<(usize, Vec2)>; 2] = [None, None];
+            let feet = [(0usize, side[0], true), (1, *side.last().unwrap(), false)];
+            for (ei, foot, start_end) in feet {
+                // Does ANY alive foreign fill strictly contain the foot?
+                // (bbox prefilter, then the exact test — the acceptance
+                // metric's own test, so trim and metric agree.) No →
+                // the end truly dangles: the butt cap stays. Yes → T-end:
+                // trim at the first union-exit crossing below.
+                let mut any = false;
+                for (bi, fill) in fills.iter().enumerate() {
+                    if bi == si || !alive[bi] {
+                        continue;
+                    }
+                    let (lo, hi) = fill_boxes[bi];
+                    if foot.x < lo.x || foot.x > hi.x || foot.y < lo.y || foot.y > hi.y {
+                        continue;
+                    }
+                    if strictly_inside_fill(foot, &fill.0, fill.1.as_ref()) {
+                        any = true;
+                        break;
+                    }
+                }
+                if !any {
+                    continue; // a true dangling end: the butt cap stays
+                }
+                ever_trimmed[si][ei] = true;
+                match first_border_crossing(
+                    side,
+                    start_end,
+                    stream_rings,
+                    stream_boxes,
+                    fills,
+                    fill_boxes,
+                    alive,
+                    si,
+                ) {
+                    Some(c) => cuts[ei] = Some(c),
+                    None => {
+                        deleted = true; // the side never exits the host union
+                        break;
+                    }
+                }
+            }
+            if deleted {
+                break;
+            }
+            let (cut0, cut1) = (cuts[0], cuts[1]);
+            match (cut0, cut1) {
+                (Some((a, ts)), Some((b, te))) => {
+                    if a > b {
+                        deleted = true; // the cuts cross over: delete
+                        break;
+                    }
+                    out.push(ts);
+                    out.extend_from_slice(&side[a + 1..=b]);
+                    out.push(te);
+                }
+                (Some((a, ts)), None) => {
+                    out.push(ts);
+                    out.extend_from_slice(&side[a + 1..]);
+                }
+                (None, Some((b, te))) => {
+                    out.extend_from_slice(&side[..=b]);
+                    out.push(te);
+                }
+                (None, None) => out.extend_from_slice(side),
+            }
+        }
+        if deleted {
+            deleted_now[si] = true;
+            // Carry the stale slot through; the compaction drops it.
+            out_sides.push(sides[2 * si].clone());
+            out_sides.push(sides[2 * si + 1].clone());
+            out_fills.push(fills[si].clone());
+            continue;
+        }
+        let ring = {
+            let mut ring = l_new.clone();
+            ring.extend(r_new.iter().rev().copied());
+            (ring, None)
+        };
+        out_sides.push((l_new, false));
+        out_sides.push((r_new, false));
+        out_fills.push(ring);
+    }
+    (out_sides, out_fills, deleted_now)
+}
+
+/// The acceptance metric, verbatim: the open side-ring endpoints that lie
+/// strictly inside a foreign ALIVE fill — BOTH endpoints of every open
+/// ring (`sides` ring `2*si + ei` belongs to strand `si`; closed rings
+/// have no endpoints, rings shorter than 2 carry none to check). One
+/// `(strand, end)` pair per violating side — the fixpoint's convergence
+/// check (the pass re-cuts both feet of a flagged side).
+fn orphan_ends(
+    sides: &[(Vec<Vec2>, bool)],
+    fills: &[(Vec<Vec2>, Option<Vec<Vec2>>)],
+    alive: &[bool],
+) -> Vec<(usize, usize)> {
+    let fill_boxes: Vec<(Vec2, Vec2)> = fills.iter().map(fill_bbox).collect();
+    let mut out = Vec::new();
+    for si in 0..alive.len() {
+        if !alive[si] {
+            continue;
+        }
+        for ei in 0..2 {
+            let (ring, closed) = &sides[2 * si + ei];
+            if *closed || ring.len() < 2 {
                 continue;
             }
-            let (s1, p1) = at[v][0];
-            let (s2, _p2) = at[v][1];
-            if s1 == s2 {
-                continue; // self-crossing: gated out above
+            let mut violated = false;
+            for tip in [ring[0], *ring.last().unwrap()] {
+                for (bi, fill) in fills.iter().enumerate() {
+                    if bi == si || !alive[bi] {
+                        continue;
+                    }
+                    let (lo, hi) = fill_boxes[bi];
+                    if tip.x < lo.x || tip.x > hi.x || tip.y < lo.y || tip.y > hi.y {
+                        continue;
+                    }
+                    if strictly_inside_fill(tip, &fill.0, fill.1.as_ref()) {
+                        violated = true;
+                        break;
+                    }
+                }
+                if violated {
+                    break;
+                }
             }
-            let over1 = seeds[s1] ^ (p1 & 1 == 1);
-            let (u, o, over_idx) = if over1 {
-                (&strands[s2], &strands[s1], s2)
-            } else {
-                (&strands[s1], &strands[s2], s1)
-            };
-            let vu = u.visits.iter().find(|vi| vi.vtx == v).unwrap();
-            let vo = o.visits.iter().find(|vi| vi.vtx == v).unwrap();
-            if let Some((quad, patch, lines)) = break_at(&m, v, vu, vo, d, lh) {
-                plan.break_quads.push(quad);
-                plan.break_patch.push(patch);
-                plan.over_lines.push(lines);
-                plan.patch_classes.push(classes[over_idx]);
+            if violated {
+                out.push((si, ei));
             }
         }
-        plan.bands = Some(BandsMode::Interlace);
-    } else {
-        plan.bands = Some(BandsMode::Flat);
     }
-    // Open strand ends: every non-closed strand with ≥ 2 vertices has
-    // two butt-capped ends (the band ring closes across the feet).
-    plan.bands_caps = strands
-        .iter()
-        .filter(|s| !s.closed && s.pts.len() >= 2)
-        .count()
-        * 2;
-    Ok(plan)
+    out
+}
+
+// ───────────────────────── v5 vertex-treatment helpers ─────────────────────
+
+/// The v5 component parity solver. Given the crossing census
+/// `(v, s1, p1, s2, p2)` over `n_strands` strands, solve the alternation
+/// parity per CONNECTED COMPONENT of the strand constraint graph: at a
+/// crossing exactly one pass is over ⇒ `x[s1] ^ x[s2] = w` with
+/// `w = ((p1 ^ p2) & 1) == 0` (the [`parity_seeds`] law). A component
+/// whose constraints form an unsatisfiable system (an odd number of
+/// ≠-edges around a cycle) is CONTRADICTORY: every member strand comes
+/// back with [`fallback`] set — all its crossings take the deterministic
+/// polar-angle fallback (the caller's `fa` comparison) instead of a
+/// seed. Components are solved independently (a contradiction in one
+/// never taints another); strand 0's component seeds from `false` (the
+/// BFS root order is the strand-index order — deterministic).
+/// Returns `(seed, fallback)`, each indexed by strand.
+fn solve_component_parity(
+    crossings: &[(usize, usize, usize, usize, usize)],
+    n_strands: usize,
+) -> (Vec<bool>, Vec<bool>) {
+    let mut adj: Vec<Vec<(usize, bool)>> = vec![Vec::new(); n_strands];
+    for &(_, s1, p1, s2, p2) in crossings {
+        let w = ((p1 ^ p2) & 1) == 0;
+        adj[s1].push((s2, w));
+        adj[s2].push((s1, w));
+    }
+    let mut seed = vec![false; n_strands];
+    let mut seen = vec![false; n_strands];
+    let mut fallback = vec![false; n_strands];
+    for root in 0..n_strands {
+        if seen[root] {
+            continue;
+        }
+        seen[root] = true;
+        let mut stack = vec![root];
+        let mut members = Vec::new();
+        let mut clash = false;
+        while let Some(a) = stack.pop() {
+            members.push(a);
+            for &(b, w) in &adj[a] {
+                let want = seed[a] ^ w;
+                if !seen[b] {
+                    seen[b] = true;
+                    seed[b] = want;
+                    stack.push(b);
+                } else if seed[b] != want {
+                    clash = true;
+                }
+            }
+        }
+        if clash {
+            for &a in &members {
+                fallback[a] = true;
+            }
+        }
+    }
+    (seed, fallback)
+}
+
+/// The v5 D1 strictness margin: a foot counts as strictly inside a host
+/// fill only when it is farther than this from the fill's border (world
+/// units). The flush trims end side strokes exactly ON the host border,
+/// so their endpoints sit at ~1e-15 from it — the margin keeps float
+/// noise from reading as protrusion, while a real protrusion (a butt-cap
+/// foot a full offset depth into the host) is orders of magnitude above
+/// it. The acceptance metric (the registry orphan-stroke-tip probe) runs
+/// the same constant, so the trim's candidate test and the metric agree
+/// by construction.
+const TRIM_TIP_EPS: f64 = 1e-9;
+
+/// The phase-3 fixpoint bound: trim rounds against the rebuilt geometry.
+/// The first pass trims the feet against the phase-1 substrate; the
+/// repair rounds clean up the cascade the rebuilds expose (a cut clean
+/// against one pass's host union can land inside a REBUILT foreign
+/// fill). Empirically one or two rounds suffice; the bound is a stall
+/// guard — the safety net deletes any strand still violating after it,
+/// so the zero-tip invariant holds unconditionally.
+const BAND_TRIM_MAX_ROUNDS: usize = 8;
+
+/// Even-odd point-in-polygon over one ring (ray cast, +x direction) —
+/// the renderer's fill rule.
+fn pip_ring(p: Vec2, ring: &[Vec2]) -> bool {
+    let mut inside = false;
+    let n = ring.len();
+    if n < 3 {
+        return false;
+    }
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[(i + 1) % n]);
+        // a.y <= p.y < b.y (or the mirror) — one crossing of the +x ray.
+        if (a.y <= p.y && b.y > p.y) || (b.y <= p.y && a.y > p.y) {
+            let x_at = a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y);
+            if x_at > p.x {
+                inside = !inside;
+            }
+        }
+    }
+    inside
+}
+
+/// Distance from `p` to the segment `a→b`.
+fn dist_pt_seg(p: Vec2, a: Vec2, b: Vec2) -> f64 {
+    let ab = b - a;
+    let l2 = ab.dot(ab);
+    if l2 <= 0.0 {
+        return (p - a).length();
+    }
+    let t = ((p - a).dot(ab) / l2).clamp(0.0, 1.0);
+    (p - (a + ab * t)).length()
+}
+
+/// Is `p` strictly inside the band fill `(outer, hole)` (even-odd, the
+/// renderer's fill rule; holes XORed) AND at least [`TRIM_TIP_EPS`] from
+/// its border? The v5 D1 candidate test — the same test the acceptance
+/// metric runs on side-stroke endpoints.
+fn strictly_inside_fill(p: Vec2, outer: &[Vec2], hole: Option<&Vec<Vec2>>) -> bool {
+    let mut inside = pip_ring(p, outer);
+    if let Some(h) = hole {
+        inside ^= pip_ring(p, h);
+    }
+    if !inside {
+        return false;
+    }
+    let n = outer.len();
+    let mut dmin = f64::INFINITY;
+    for i in 0..n {
+        dmin = dmin.min(dist_pt_seg(p, outer[i], outer[(i + 1) % n]));
+    }
+    if let Some(h) = hole {
+        let m = h.len();
+        for i in 0..m {
+            dmin = dmin.min(dist_pt_seg(p, h[i], h[(i + 1) % m]));
+        }
+    }
+    dmin > TRIM_TIP_EPS
+}
+
+/// The fill's bounding box (the trim's cheap foot prefilter).
+fn fill_bbox(fill: &(Vec<Vec2>, Option<Vec<Vec2>>)) -> (Vec2, Vec2) {
+    let (mut lo_x, mut lo_y) = (f64::INFINITY, f64::INFINITY);
+    let (mut hi_x, mut hi_y) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for &p in fill.0.iter().chain(fill.1.iter().flatten()) {
+        lo_x = lo_x.min(p.x);
+        lo_y = lo_y.min(p.y);
+        hi_x = hi_x.max(p.x);
+        hi_y = hi_y.max(p.y);
+    }
+    (Vec2::new(lo_x, lo_y), Vec2::new(hi_x, hi_y))
+}
+
+/// One ring's bounding box (the union-exit trim's segment prefilter).
+fn ring_bbox(ring: &[Vec2]) -> (Vec2, Vec2) {
+    let (mut lo_x, mut lo_y) = (f64::INFINITY, f64::INFINITY);
+    let (mut hi_x, mut hi_y) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for &p in ring {
+        lo_x = lo_x.min(p.x);
+        lo_y = lo_y.min(p.y);
+        hi_x = hi_x.max(p.x);
+        hi_y = hi_y.max(p.y);
+    }
+    (Vec2::new(lo_x, lo_y), Vec2::new(hi_x, hi_y))
+}
+
+/// The first UNION-EXIT crossing of the polyline `pts` walking inward
+/// from its foot end: the first border crossing of any ring in
+/// `rings` whose point is NOT strictly inside any foreign ALIVE fill
+/// (`fills`/`boxes`, skipping the strand's own fill `skip` and every
+/// deleted strand's slot). Scanning
+/// runs away from the foot (start end: segment 0 = pts[0]→pts[1] first;
+/// far end: the last segment first); within a segment, crossings are
+/// visited in order from the foot. A crossing that lands strictly
+/// inside a DIFFERENT foreign fill is rejected (overlapping hosts: the
+/// first candidate border is not the union border) and the walk
+/// continues. Returns (segment index, point) — the crossing lies on
+/// `pts[i] → pts[i+1]` — or `None` when the polyline never reaches a
+/// point outside the host union (the side is swallowed whole).
+fn first_border_crossing(
+    pts: &[Vec2],
+    start_end: bool,
+    rings: &[&[Vec2]],
+    ring_boxes: &[(Vec2, Vec2)],
+    fills: &[(Vec<Vec2>, Option<Vec<Vec2>>)],
+    fill_boxes: &[(Vec2, Vec2)],
+    alive: &[bool],
+    skip: usize,
+) -> Option<(usize, Vec2)> {
+    let k = pts.len();
+    if k < 2 || rings.is_empty() {
+        return None;
+    }
+    let order: Vec<usize> = if start_end {
+        (0..k - 1).collect()
+    } else {
+        (0..k - 1).rev().collect()
+    };
+    for &i in &order {
+        let (p0, p1) = (pts[i], pts[i + 1]);
+        let d1 = p1 - p0;
+        let slo = Vec2::new(p0.x.min(p1.x), p0.y.min(p1.y));
+        let shi = Vec2::new(p0.x.max(p1.x), p0.y.max(p1.y));
+        // All crossings on this segment, in order from the foot.
+        let mut hits: Vec<(f64, Vec2)> = Vec::new();
+        for (ri, ring) in rings.iter().enumerate() {
+            let n = ring.len();
+            if n < 2 {
+                continue;
+            }
+            let (rlo, rhi) = ring_boxes[ri];
+            if shi.x < rlo.x || slo.x > rhi.x || shi.y < rlo.y || slo.y > rhi.y {
+                continue; // ring bbox misses the segment
+            }
+            for j in 0..n {
+                let (q0, q1) = (ring[j], ring[(j + 1) % n]);
+                let d2 = q1 - q0;
+                let den = d1.cross(d2);
+                if den.abs() < 1e-12 {
+                    continue; // parallel — no unique crossing
+                }
+                let r = q0 - p0;
+                let t = r.cross(d2) / den;
+                let u = r.cross(d1) / den;
+                if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u) {
+                    hits.push((t, p0 + d1 * t));
+                }
+            }
+        }
+        hits.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        for (_, pt) in hits {
+            // Union-exit test: reject the crossing when it stays
+            // strictly inside another foreign fill (the acceptance
+            // metric's own test, so trim and metric agree).
+            let mut clean = true;
+            for (bi, fill) in fills.iter().enumerate() {
+                if bi == skip || !alive[bi] {
+                    continue;
+                }
+                let (lo, hi) = fill_boxes[bi];
+                if pt.x < lo.x || pt.x > hi.x || pt.y < lo.y || pt.y > hi.y {
+                    continue;
+                }
+                if strictly_inside_fill(pt, &fill.0, fill.1.as_ref()) {
+                    clean = false;
+                    break;
+                }
+            }
+            if clean {
+                return Some((i, pt));
+            }
+        }
+    }
+    None
 }
 
 /// Preconditions for interlace (§3.7.3): the core map must be 2/4-valent
@@ -2793,47 +3441,6 @@ fn check_interlace(
             w.x,
             w.y
         )));
-    }
-    Ok(())
-}
-
-/// The BANDS interlace gate (bands v3, W2): [`check_interlace`] with the
-/// odd-degree refusal DROPPED — the bands map pairs the odd junctions
-/// ([`VKind::OddPair`], [`OddMode::Pair`]), so odd vertices are no longer
-/// a structural refusal; the strands flow through their paired darts.
-///
-/// What stays, and why:
-///
-/// * the core **Exit | Corner** refusal — true open ends (view-rim exits,
-///   ray end-caps) mean strands do not close into a weave at this angle;
-///   the bands path keeps this honestly (flat bands, capped at the
-///   dangling ends);
-/// * the core **Bad** refusal — a degree ≥ 4 vertex whose darts do not
-///   pair straight has no honest strand continuation;
-/// * the **not2** gate — every core crossing ([`VKind::Joint`]) must be
-///   crossed by exactly two strands. [`VKind::OddPair`] vertices are
-///   never Joints and record no visits, so their `at` lists are empty —
-///   they drop out of this gate naturally (an odd junction is a flat
-///   meeting point, not a crossing, and carries no break).
-///
-/// Consequence for the regime census: the M394 interlace cards (zero
-/// odd-degree vertices in their core maps) produce a bands map identical
-/// to the strict one and STAY interlace; only flat cards with odd
-/// vertices can flip flat → interlace (monotone — the gate only widens).
-/// The bands path discards the refusal payload (the verdict is the
-/// annotation, not the error), hence the unit error type.
-fn check_interlace_bands(m: &WallMap, core: &[bool], at: &[Vec<(usize, usize)>]) -> Result<(), ()> {
-    let n = m.pts.len();
-    if (0..n).any(|v| core[v] && matches!(m.kind[v], VKind::Exit | VKind::Corner)) {
-        return Err(());
-    }
-    if (0..n).any(|v| core[v] && m.kind[v] == VKind::Bad) {
-        return Err(());
-    }
-    if (0..n).any(|v| {
-        core[v] && m.kind[v] == VKind::Joint && m.deg(v) >= 4 && at[v].len() != 2
-    }) {
-        return Err(());
     }
     Ok(())
 }
@@ -3778,59 +4385,92 @@ mod tests {
                 );
             }
         }
-        // The verdict: "interlace bands — N breaks" with N the break
-        // count, cross-checked against the plan.
+        // The verdict: the layering facts ("interlace bands — N strands ·
+        // N woven crossings · N flush joins · N caps"), cross-checked
+        // against the plan.
         let note = bands_annotation(&plan).expect("the interlace verdict");
-        let n: usize = note
-            .strip_prefix("interlace bands — ")
-            .and_then(|r| r.split(" breaks").next())
-            .and_then(|n| n.parse().ok())
+        let woven: usize = note
+            .split(" woven crossings")
+            .next()
+            .and_then(|head| head.rsplit('·').next())
+            .and_then(|s| s.trim().parse().ok())
             .unwrap_or_else(|| panic!("bad verdict {note:?}"));
-        assert_eq!(n, plan.break_quads.len(), "the verdict counts the breaks");
+        assert_eq!(
+            woven,
+            plan.break_quads.len(),
+            "the verdict counts the woven crossings"
+        );
         // Determinism: the same walls and region reproduce the plan.
         let again = plan_decoration_bands(&ws, 0.12, &sq_core4(4)).expect("determinism");
         assert_eq!(plan, again, "the bands plan is deterministic");
     }
 
     /// The generic-δ square host (δ = 30°: rays end at non-midpoint
-    /// boundary points — the exit1/d2c regime the strict gates refuse):
-    /// the bands entry does NOT refuse — FLAT capped bands: no breaks
-    /// (an unpaired map has no honest total over/under order), the flat
-    /// verdict, and every open strand end counted. Open strands close
-    /// their band ring across the two butt feet (the square-cap
-    /// vocabulary): hole = None, and the caps count is two per open
-    /// strand.
+    /// boundary points — the exit1/d2c regime the STRICT gates refuse):
+    /// the bands entry does NOT refuse. Under the v5 weave census the
+    /// map's X pass-throughs carry breaks (the parity closes on this
+    /// map) — the regime is INTERLACE, and the vertex treatment trims
+    /// the T-end stubs flush under their hosts. Open strands close
+    /// their band ring across the surviving feet; caps + flush joins
+    /// account for every end of every SURVIVING open strand (two per
+    /// strand — deleted strands contribute nothing).
     #[test]
-    fn bands_generic_delta_flat_capped() {
+    fn bands_generic_delta_weaves() {
         let ws = walls(&square_grid(3), 30.0);
         let plan =
             plan_decoration_bands(&ws, 0.12, &sq_core4(3)).expect("bands render the generic δ");
-        assert_eq!(plan.bands, Some(BandsMode::Flat));
+        eprintln!("bandv5 δ=30 census: {:#?}", plan_summary(&plan));
+        assert_eq!(plan.bands, Some(BandsMode::Interlace));
         assert!(plan.faces.is_empty(), "bands paint no faces");
-        assert!(
-            plan.break_quads.is_empty()
-                && plan.break_patch.is_empty()
-                && plan.over_lines.is_empty(),
-            "flat bands carry no breaks"
-        );
+        assert!(!plan.break_quads.is_empty(), "the weave census found crossings");
         assert!(!plan.band_fills.is_empty(), "the strands still carry band fills");
-        assert!(!plan.side_lines.is_empty(), "and side lines");
-        assert!(plan.bands_caps > 0, "the map's open ends are counted");
+        assert_eq!(
+            plan.side_lines.len(),
+            2 * plan.band_fills.len(),
+            "two side lines per surviving strand"
+        );
+        assert_eq!(plan.band_classes.len(), plan.band_fills.len(), "one class per band");
+        assert_eq!(plan.break_patch.len(), plan.break_quads.len());
+        assert_eq!(plan.over_lines.len(), plan.break_quads.len());
+        assert!(plan.bands_caps + plan.bands_flush > 0, "the open ends are treated");
         let open_rings = plan.band_fills.iter().filter(|(_, h)| h.is_none()).count();
         assert_eq!(
-            plan.bands_caps,
+            plan.bands_caps + plan.bands_flush,
             open_rings * 2,
-            "two butt-capped ends per open strand"
+            "caps + flush joins account for every surviving open end"
         );
-        let note = bands_annotation(&plan).expect("the flat verdict");
+        let note = bands_annotation(&plan).expect("the verdict");
         assert!(
-            note.starts_with("flat bands (crossing parity unavailable) — caps at dangling ends"),
-            "the flat verdict is honest: {note:?}"
+            note.starts_with("interlace bands — "),
+            "the verdict names the regime: {note:?}"
         );
-        assert!(
-            note.ends_with(&format!(" · {} capped open ends", plan.bands_caps)),
-            "the capped-ends count rides the verdict: {note:?}"
-        );
+        let woven: usize = note
+            .split(" woven crossings")
+            .next()
+            .and_then(|head| head.rsplit('·').next())
+            .and_then(|s| s.trim().parse().ok())
+            .unwrap_or_else(|| panic!("bad verdict {note:?}"));
+        assert_eq!(woven, plan.break_quads.len(), "the verdict counts the woven crossings");
+        // Determinism: the same walls and region reproduce the plan.
+        let again = plan_decoration_bands(&ws, 0.12, &sq_core4(3)).expect("determinism");
+        assert_eq!(plan, again, "the bands plan is deterministic");
+    }
+
+    /// A test-side plan summary (the census numbers the bands tests
+    /// print for the report).
+    fn plan_summary(plan: &DecorationPlan) -> (&'static str, usize, usize, usize, usize, usize) {
+        (
+            match plan.bands {
+                Some(BandsMode::Interlace) => "Interlace",
+                Some(BandsMode::Flat) => "Flat",
+                None => "None",
+            },
+            plan.band_fills.len(),
+            plan.side_lines.len(),
+            plan.break_quads.len(),
+            plan.bands_flush,
+            plan.bands_caps,
+        )
     }
 
     /// An invalid band width is the same honest refusal the strict paths
@@ -3859,6 +4499,8 @@ mod tests {
         assert!(bands_annotation(&plan).is_none());
         assert!(plan.band_fills.is_empty() && plan.side_lines.is_empty());
         assert_eq!(plan.bands_caps, 0);
+        assert_eq!(plan.bands_flush, 0);
+        assert_eq!(plan.bands_fallback, 0);
     }
 
     /// The byte-identity contract at the plan level (D2): every STRICT
@@ -3898,7 +4540,10 @@ mod tests {
 
     /// The verdict strings, pinned exactly (the single shared source —
     /// the SVG comment, the GUI canvas note and the TUI stderr note all
-    /// read `bands_annotation`, so they can never drift).
+    /// read `bands_annotation`, so they can never drift). The v5 D3
+    /// format: the LAYERING FACTS (strands · woven crossings · flush
+    /// joins · caps), with the polar-fallback rider when a contradictory
+    /// crossing component fell back.
     #[test]
     fn bands_annotation_strings_and_mode_names() {
         assert_eq!(BandsMode::Interlace.name(), "interlace");
@@ -3906,28 +4551,45 @@ mod tests {
         let mut plan = DecorationPlan::default();
         assert!(bands_annotation(&plan).is_none(), "no verdict without a mode");
         plan.bands = Some(BandsMode::Interlace);
-        assert_eq!(bands_annotation(&plan).as_deref(), Some("interlace bands — 0 breaks"));
+        assert_eq!(
+            bands_annotation(&plan).as_deref(),
+            Some("interlace bands — 0 strands · 0 woven crossings · 0 flush joins · 0 caps")
+        );
         plan.break_quads = vec![vec![]; 3];
-        assert_eq!(bands_annotation(&plan).as_deref(), Some("interlace bands — 3 breaks"));
+        assert_eq!(
+            bands_annotation(&plan).as_deref(),
+            Some("interlace bands — 0 strands · 3 woven crossings · 0 flush joins · 0 caps")
+        );
         plan.bands_caps = 2;
         assert_eq!(
             bands_annotation(&plan).as_deref(),
-            Some("interlace bands — 3 breaks · 2 capped open ends")
+            Some("interlace bands — 0 strands · 3 woven crossings · 0 flush joins · 2 caps")
+        );
+        // The fallback rider rides the end when a contradictory component
+        // took the polar-angle fallback.
+        plan.bands_fallback = 1;
+        assert_eq!(
+            bands_annotation(&plan).as_deref(),
+            Some(
+                "interlace bands — 0 strands · 3 woven crossings · 0 flush joins · 2 caps · 1 polar-fallback crossings"
+            )
         );
         plan.bands = Some(BandsMode::Flat);
         plan.break_quads = vec![];
+        plan.bands_fallback = 0;
         assert_eq!(
             bands_annotation(&plan).as_deref(),
-            Some("flat bands (crossing parity unavailable) — caps at dangling ends · 2 capped open ends")
+            Some("flat bands — 0 strands · 0 woven crossings · 0 flush joins · 2 caps")
         );
         plan.bands_caps = 0;
+        plan.band_fills = vec![(Vec::new(), None)];
         assert_eq!(
             bands_annotation(&plan).as_deref(),
-            Some("flat bands (crossing parity unavailable) — caps at dangling ends")
+            Some("flat bands — 1 strands · 0 woven crossings · 0 flush joins · 0 caps")
         );
     }
 
-    // ─────────────────────────────────────── strapwork-bands v4 (edge walls) ──
+    // ───────────────────────────────────── strapwork-bands v4/v5 (edge walls) ──
 
     /// D1 — `edge_walls` is the base-polygon edge network: shared edges
     /// deduped endpoint-canonical on the 1e-6 grid, degenerate
@@ -4023,25 +4685,21 @@ mod tests {
         // grid-line strands × 3 unit runs (run-out + Joint-to-Joint +
         // run-out) = 12 unit runs, plus the closed joint-less boundary
         // ring = 1 run, over 13 runs. The ring run is 11 unit segments +
-        // the closing segment — and the closing segment is where the
-        // statistic deviates from the ideal 24/13: `mean_strap_spine`'s
-        // closed-strand closing edge `seg(np - 1, 0)` passes STRAND
-        // POSITIONS to a closure expecting MAP indices, so on this map it
-        // measures dist(map[0], map[11]) = dist((0,0), (2,3)) = √13
-        // instead of the rim edge (1,0)→(0,0) = 1. Pre-existing at
-        // d554fb1 (HEAD, bands v3) in BOTH closed-strand branches —
-        // verified untouched by this diff, entangled with the v3 width
-        // calibration (the W85 ratio pins are self-consistent either way),
-        // and out of bandv4 scope: reported to the orchestrator as a
-        // follow-up. The pin below records the MEASURED value
-        // (23 + √13)/13 = 2.0465808673433838, not the ideal 24/13, until
-        // that fix lands.
+        // the closing rim edge (1) = 12 — the total is the ideal
+        // 24/13. The closing edge is `seg(s.pts[np-1], s.pts[0])`: the
+        // v5 fix for the bandv4-flagged follow-up — the pre-v5 code
+        // passed STRAND POSITIONS to a closure expecting MAP indices
+        // (`seg(np - 1, 0)`), which on this map measured
+        // dist(map[0], map[11]) = √13 instead of the rim edge 1, and on
+        // any map whose closed strand walks more vertices than the map
+        // holds (a self-crossing cycle — e.g. tetrakis-square's default
+        // view) indexed OUT OF BOUNDS and panicked.
         let region = BBox::new(pt(-1.0, -1.0), pt(4.0, 4.0));
         let bw = bands_default_band_w(&ws);
         let spine = mean_strap_spine(&ws).expect("edge map has strands");
-        let measured_run_sum = 23.0 + 13.0f64.sqrt(); // 12 grid-line runs + 11 ring segs + √13
+        let run_sum = 24.0; // 12 grid-line runs + 12 ring segments (11 + the closing rim edge)
         assert!(
-            (spine - measured_run_sum / 13.0).abs() < 1e-12,
+            (spine - run_sum / 13.0).abs() < 1e-12,
             "mean edge spine: {spine}"
         );
         assert!(
@@ -4065,7 +4723,10 @@ mod tests {
 
     /// D3 — `edge_bands_annotation` pins: the source-tagged surface note,
     /// both regimes, the capped-ends rider, and the None contract
-    /// (strict plans / empty maps carry no verdict).
+    /// (strict plans / empty maps carry no verdict). The v5 D3 format:
+    /// the source tag + regime, then the SAME layering facts as
+    /// [`bands_annotation`] (the shared `bands_layering_facts`), with
+    /// the polar-fallback rider.
     #[test]
     fn edge_bands_annotation_strings() {
         let mut plan = DecorationPlan::default();
@@ -4073,30 +4734,32 @@ mod tests {
         plan.bands = Some(BandsMode::Interlace);
         assert_eq!(
             edge_bands_annotation(&plan).as_deref(),
-            Some("edge bands (base polygon edges) — interlace, 0 strands · 0 breaks")
+            Some("edge bands (base polygon edges) — interlace, 0 strands · 0 woven crossings · 0 flush joins · 0 caps")
         );
         plan.band_fills = vec![(Vec::new(), None); 7];
         plan.break_quads = vec![vec![]; 3];
         assert_eq!(
             edge_bands_annotation(&plan).as_deref(),
-            Some("edge bands (base polygon edges) — interlace, 7 strands · 3 breaks")
+            Some("edge bands (base polygon edges) — interlace, 7 strands · 3 woven crossings · 0 flush joins · 0 caps")
         );
         plan.bands_caps = 2;
         assert_eq!(
             edge_bands_annotation(&plan).as_deref(),
-            Some("edge bands (base polygon edges) — interlace, 7 strands · 3 breaks · 2 capped open ends")
+            Some("edge bands (base polygon edges) — interlace, 7 strands · 3 woven crossings · 0 flush joins · 2 caps")
+        );
+        plan.bands_fallback = 1;
+        assert_eq!(
+            edge_bands_annotation(&plan).as_deref(),
+            Some("edge bands (base polygon edges) — interlace, 7 strands · 3 woven crossings · 0 flush joins · 2 caps · 1 polar-fallback crossings")
         );
         plan.bands = Some(BandsMode::Flat);
         plan.break_quads = vec![];
         plan.bands_caps = 0;
+        plan.bands_fallback = 0;
+        plan.bands_flush = 5;
         assert_eq!(
             edge_bands_annotation(&plan).as_deref(),
-            Some("edge bands (base polygon edges) — flat (interlace gate or parity refused), 7 strands · caps at dangling ends")
-        );
-        plan.bands_caps = 4;
-        assert_eq!(
-            edge_bands_annotation(&plan).as_deref(),
-            Some("edge bands (base polygon edges) — flat (interlace gate or parity refused), 7 strands · caps at dangling ends · 4 capped open ends")
+            Some("edge bands (base polygon edges) — flat (no woven crossings), 7 strands · 0 woven crossings · 5 flush joins · 0 caps")
         );
     }
 
@@ -4162,12 +4825,14 @@ mod tests {
 
     /// A 3-valent odd junction: the two nearly-opposite darts pair and
     /// the strand FLOWS through the vertex; the one leftover dart is a
-    /// true dangling end (one pair + one cap). The bands plan on the
-    /// same walls demonstrates the cap collapse: the strict treatment
-    /// isolates every arm end into its own butt-capped stub (3 stubs,
-    /// 6 caps — the O junction alone collects three), the bands map
-    /// merges the flowing pair into one strand and caps only the
-    /// leftover (2 strands, 4 caps = the 4 true dangling ends).
+    /// true dangling end. The bands plan on the same walls demonstrates
+    /// the cap collapse AND the v5 vertex treatment: the strict
+    /// treatment isolates every arm end into its own butt-capped stub
+    /// (3 stubs, 6 caps — the O junction alone collects three), the
+    /// bands map merges the flowing pair into one strand, and the
+    /// leftover's end UNDER the host band trims FLUSH (the host governs
+    /// the junction): 2 strands, 3 caps (the three arm tips) + 1 flush
+    /// join (the stub's end under the host).
     #[test]
     fn bands_odd_pairing_three_valent_flows_and_collapses_caps() {
         // O at the origin, arms to A=(-5,0), B=(5,0), C=(0,5): the
@@ -4196,12 +4861,14 @@ mod tests {
             "3-valent: exactly one leftover dart"
         );
         // The bands plan: the A–O–B strand flows through the junction;
-        // only the C arm dangles. Open ends (the three Exits) keep the
-        // plan flat — the gate refusal is about TRUE open ends.
+        // only the C arm dangles. No X pass-through exists (O is an
+        // OddPair, not a Joint) — the map is FLAT, and the vertex
+        // treatment trims the stub's end under the host flush.
         let region = BBox::new(pt(-6.0, -1.0), pt(6.0, 6.0));
         let plan = plan_decoration_bands(&walls, 0.1, &region).expect("the T-map bands");
-        assert_eq!(plan.bands, Some(BandsMode::Flat), "true open ends: no weave");
-        assert_eq!(plan.bands_caps, 4, "the 4 true dangling ends, each capped once");
+        assert_eq!(plan.bands, Some(BandsMode::Flat), "no X pass-through: no weave");
+        assert_eq!(plan.bands_caps, 3, "the three arm tips cap");
+        assert_eq!(plan.bands_flush, 1, "the stub's end under the host trims flush");
         let (strands, _) = walk_strands(&m);
         assert_eq!(strands.len(), 2, "A–O–B + the C–O stub");
         let flowing = strands
@@ -4211,6 +4878,48 @@ mod tests {
         assert!(flowing.pts.contains(&o), "the strand passes through O");
         assert_ne!(flowing.pts.first(), Some(&o), "O is interior, not an end");
         assert_ne!(flowing.pts.last(), Some(&o));
+        // The trim geometry: identify the host (its sides span the full
+        // arm length) and the stub; the stub's junction end must
+        // terminate ON the host band's border (the flush cut), and no
+        // side endpoint may lie strictly inside a foreign fill (the
+        // orphan metric, at unit scale).
+        let host_idx = (0..plan.band_fills.len())
+            .find(|&bi| {
+                plan.side_lines[2 * bi]
+                    .0
+                    .iter()
+                    .any(|p| (p.x + 5.0).abs() < 1e-9)
+            })
+            .expect("the host strand spans to the A arm tip");
+        let stub_idx = 1 - host_idx;
+        let host = &plan.band_fills[host_idx];
+        for side in [&plan.side_lines[2 * stub_idx].0, &plan.side_lines[2 * stub_idx + 1].0] {
+            let ends = [*side.first().expect("the stub's sides survive the trim"), *side.last().unwrap()];
+            // The junction end: one endpoint is the flush cut — exactly
+            // ON the host band's border ring.
+            let on_border = ends.iter().any(|&p| {
+                (0..host.0.len()).any(|i| {
+                    dist_pt_seg(p, host.0[i], host.0[(i + 1) % host.0.len()]) < 1e-9
+                })
+            });
+            assert!(
+                on_border,
+                "the stub's junction end trims flush onto the host border: {side:?}"
+            );
+            // The orphan metric: no stub-side endpoint strictly inside
+            // a foreign fill.
+            for &p in &ends {
+                for (bi, fill) in plan.band_fills.iter().enumerate() {
+                    if bi == stub_idx {
+                        continue;
+                    }
+                    assert!(
+                        !strictly_inside_fill(p, &fill.0, fill.1.as_ref()),
+                        "no orphan stroke tips: {p:?} inside band {bi}"
+                    );
+                }
+            }
+        }
         // The strict (pre-v3) treatment of the same walls: O is Bad,
         // every dart unpaired, each arm isolated into its own stub.
         let ms = build_map(&walls);
@@ -4219,7 +4928,165 @@ mod tests {
         assert_eq!(old.len(), 3, "the strict map isolates every arm end");
         assert!(old.iter().all(|s| !s.closed));
         assert_eq!(old.len() * 2, 6, "the strict cap count: 6");
-        assert!(plan.bands_caps < 6, "the v3 collapse: 6 → 4 caps");
+        assert!(plan.bands_caps + plan.bands_flush < 6, "the v5 treatment: 6 → 4 ends");
+    }
+
+    /// The component parity solver (v5 D1), at unit level: a consistent
+    /// system seeds; a CONTRADICTORY component (an odd number of ≠-edges
+    /// around a cycle) flags every member for the polar-angle fallback;
+    /// components are solved independently; an even ≠-cycle stays
+    /// consistent. The constraint: x[s1] ^ x[s2] = w with
+    /// w = ((p1 ^ p2) & 1) == 0 — same-parity visit positions demand the
+    /// strands DIFFER (w = true), differing parity demands they be EQUAL.
+    #[test]
+    fn solve_component_parity_consistent_and_contradictory() {
+        // A single crossing, w = true (p1 = p2 = 0): x0 ≠ x1.
+        let (seed, fallback) = solve_component_parity(&[(0, 0, 0, 1, 0)], 2);
+        assert_ne!(seed[0], seed[1], "one crossing: the strands differ");
+        assert!(!fallback[0] && !fallback[1], "consistent: no fallback");
+        // The contradictory triangle: three strands pairwise crossing with
+        // all-≠ constraints (an odd cycle) — unsatisfiable, so the WHOLE
+        // component falls back.
+        let (seed, fallback) = solve_component_parity(
+            &[(0, 0, 0, 1, 0), (1, 1, 0, 2, 0), (2, 2, 0, 0, 0)],
+            3,
+        );
+        assert!(
+            fallback[0] && fallback[1] && fallback[2],
+            "the odd ≠-cycle contradicts: every member falls back ({fallback:?})"
+        );
+        let _ = seed;
+        // A contradictory triangle PLUS a consistent pair (the pair's
+        // w = false: equal): the pair keeps its seed — components are
+        // independent.
+        let (seed, fallback) = solve_component_parity(
+            &[
+                (0, 0, 0, 1, 0),
+                (1, 1, 0, 2, 0),
+                (2, 2, 0, 0, 0),
+                (3, 3, 0, 4, 1), // w = ((0^1)&1)==0 → false: x3 = x4
+            ],
+            5,
+        );
+        assert!(fallback[0] && fallback[1] && fallback[2], "the triangle falls back");
+        assert!(!fallback[3] && !fallback[4], "the pair does not");
+        assert_eq!(seed[3], seed[4], "the pair's equality constraint holds");
+        // The even ≠-cycle (a square of ≠-edges) is consistent: 2-colour.
+        let (seed, fallback) = solve_component_parity(
+            &[
+                (0, 0, 0, 1, 0),
+                (1, 1, 0, 2, 0),
+                (2, 2, 0, 3, 0),
+                (3, 3, 0, 0, 0),
+            ],
+            4,
+        );
+        assert!(
+            !fallback.iter().any(|&f| f),
+            "the even cycle is 2-colourable: no fallback"
+        );
+        assert_ne!(seed[0], seed[1]);
+        assert_eq!(seed[0], seed[2]);
+        assert_ne!(seed[0], seed[3]);
+    }
+
+    /// The v5 contradiction fallback at PLAN level: three strands in one
+    /// crossing COMPONENT whose constraints contradict. The Λ strand A
+    /// crosses the straight band B twice (straight THROUGH both — the
+    /// bend sits at the apex, a degree-2 corner); the vertical C crosses
+    /// B BETWEEN A's two crossings, shifting B's visit ordinals so the
+    /// two A–B crossings demand x[A] ≠ x[B] at one and x[A] = x[B] at
+    /// the other — an odd cycle of ≠-edges. The whole component {A, B,
+    /// C} contradicts, so ALL THREE crossings take the deterministic
+    /// polar-angle fallback (the greater polar angle over): the map
+    /// still WEAVES (Interlace — breaks generated), the verdict carries
+    /// the fallback rider, and the plan is deterministic. (The walls are
+    /// pre-split at the crossings — the production wall sources
+    /// (`walls()`'s PIC emission, `edge_walls`) cut at interior
+    /// crossings before the map ever sees them, and the deg-≥4 pairing
+    /// needs every strand to pass STRAIGHT through a crossing vertex —
+    /// a bend AT the crossing would make the vertex Bad.)
+    #[test]
+    fn bands_parity_contradiction_falls_back_to_polar_angles() {
+        // B: the straight band along y=0, split at all three crossings:
+        // visits (-1,0)=0, (0,0)=1, (1,0)=2.
+        // A: the Λ (-2,-1) → (-1,0) → (0,1) → (1,0) → (2,-1): visits
+        // (-1,0)=0, (1,0)=1 (the apex (0,1) is a degree-2 corner — no
+        // visit; both crossing points are STRAIGHT pass-throughs of A).
+        // C: the vertical (0,-1) → (0,0) → (0,0.5): visits (0,0)=0 only;
+        // its top end sits ≥ 0.28 clear of A's ribbon (no trim).
+        // The constraints: (-1,0): p_A=0, p_B=0 → w=true (A ≠ B);
+        // (1,0): p_A=1, p_B=2 → w=false (A = B) — contradictory;
+        // (0,0): p_B=1, p_C=0 → w=false (B = C) drags C into the
+        // component. Every strand end sits clear of every foreign fill,
+        // so all six dangling ends cap and nothing trims.
+        let walls = vec![
+            // B, split at (-1,0), (0,0), (1,0).
+            Wall { a: pt(-5.0, 0.0), b: pt(-1.0, 0.0) },
+            Wall { a: pt(-1.0, 0.0), b: pt(0.0, 0.0) },
+            Wall { a: pt(0.0, 0.0), b: pt(1.0, 0.0) },
+            Wall { a: pt(1.0, 0.0), b: pt(5.0, 0.0) },
+            // A, the Λ with its apex at (0,1) — each arm one straight
+            // segment, straight through both crossings.
+            Wall { a: pt(-2.0, -1.0), b: pt(-1.0, 0.0) },
+            Wall { a: pt(-1.0, 0.0), b: pt(0.0, 1.0) },
+            Wall { a: pt(0.0, 1.0), b: pt(1.0, 0.0) },
+            Wall { a: pt(1.0, 0.0), b: pt(2.0, -1.0) },
+            // C, the vertical through B's middle, topping out at 0.5.
+            Wall { a: pt(0.0, -1.0), b: pt(0.0, 0.0) },
+            Wall { a: pt(0.0, 0.0), b: pt(0.0, 0.5) },
+        ];
+        let region = BBox::new(pt(-6.0, -2.0), pt(6.0, 2.0));
+        let plan = plan_decoration_bands(&walls, 0.1, &region).expect("the zigzag bands");
+        assert_eq!(plan.bands, Some(BandsMode::Interlace), "the fallback still weaves");
+        assert_eq!(plan.break_quads.len(), 3, "all three crossings carry a break");
+        assert_eq!(
+            plan.bands_fallback, 3,
+            "the contradictory component falls back at all three"
+        );
+        assert_eq!(plan.bands_caps, 6, "the six dangling ends cap");
+        assert_eq!(plan.bands_flush, 0, "no end trims flush (no host covers a foot)");
+        assert_eq!(plan.band_fills.len(), 3, "the band, the Λ and the vertical");
+        let note = bands_annotation(&plan).expect("the verdict");
+        assert!(
+            note.contains("· 3 polar-fallback crossings"),
+            "the fallback rider names the count: {note:?}"
+        );
+        // Determinism: the same walls and region reproduce the plan.
+        let again = plan_decoration_bands(&walls, 0.1, &region).expect("determinism");
+        assert_eq!(plan, again, "the fallback plan is deterministic");
+    }
+
+    /// The v5 whole-strand delete: a short stub whose centreline runs
+    /// UNDER a host band (parallel, never touching it) — its lower side
+    /// has the host as a candidate but never EXITS it (no border
+    /// crossing walking inward), so the whole stub deletes; the host is
+    /// untouched (both ends still capped). The renderers skip deleted
+    /// geometry — no degenerate rings reach them.
+    #[test]
+    fn bands_deleted_strand_swallowed_whole() {
+        // Host along y=0 (band spans y ∈ [-0.05, 0.05] at w=0.1); stub
+        // parallel at y=0.02, x ∈ [0,1] — fully inside the host's width.
+        let walls = vec![
+            Wall { a: pt(-5.0, 0.0), b: pt(5.0, 0.0) },
+            Wall { a: pt(0.0, 0.02), b: pt(1.0, 0.02) },
+        ];
+        let region = BBox::new(pt(-6.0, -1.0), pt(2.0, 1.0));
+        let plan = plan_decoration_bands(&walls, 0.1, &region).expect("the swallowed stub");
+        assert_eq!(plan.band_fills.len(), 1, "the swallowed stub is deleted");
+        assert_eq!(plan.side_lines.len(), 2, "the host keeps its two sides");
+        assert_eq!(plan.band_classes.len(), 1, "the class list stays parallel");
+        assert_eq!(plan.bands_caps, 2, "the host's two dangling ends cap");
+        assert_eq!(plan.bands_flush, 0, "nothing trimmed flush (the stub never touched a border from outside)");
+        assert_eq!(plan.bands, Some(BandsMode::Flat), "no crossings: no weave");
+        // The survivor is the host: its sides span the full arm length.
+        assert!(
+            plan.side_lines[0]
+                .0
+                .iter()
+                .any(|p| (p.x - 5.0).abs() < 1e-9),
+            "the host's sides reach the B arm tip"
+        );
     }
 
     /// A 5-valent odd junction: two pairs + one leftover (the brief's

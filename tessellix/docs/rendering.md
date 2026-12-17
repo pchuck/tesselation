@@ -54,7 +54,7 @@ rather than rendering a broken pattern.
 The fill gate above is the STRICT one, and so are outline / interlace /
 outline-interlace. `--strapwork-bands` (the islamic-scoped band render —
 [USAGE.md](USAGE.md)) is a different pipeline entirely: the BANDS entry
-(`plan_decoration_bands`, bands v4) draws the displayed tiling's OWN BASE
+(`plan_decoration_bands`, bands v5) draws the displayed tiling's OWN BASE
 POLYGON EDGES — the edge graph (`edge_walls`: every unique tile edge,
 shared edges deduplicated on the 1e-6 grid, the view rim kept; the
 round-4 visual ruling replaced the pre-v4 wall-map source, and with it
@@ -62,44 +62,67 @@ the δ coupling: the bands no longer need `--strapwork`, and a δ given
 beside them drives only the construction-line layer) — as **thick
 ribbons**, not a face mosaic: the base tiling stays visible between the
 bands (the SVG export's paper shows through; the GUI canvas keeps its
-base layer underneath). Two honest regimes, decided by the same
-crossing-parity analysis the strict interlace style uses:
+base layer underneath). Two honest regimes, decided by the WEAVE CENSUS
+(v5 — a census, never a gate refusal):
 
-- **full interlace** — the bands gates (`check_interlace_bands`: the
-  strict `check_interlace` gates minus the odd-degree refusal — no core
-  open ends, no Bad vertices, every crossing crossed by exactly two
-  strands; odd junctions pair and flow, below) AND the parity system
-  (`parity_seeds`: consistent over/under alternation) both close:
-  the bands carry over/under breaks at every crossing (the same
-  `break_at` geometry as `--decoration interlace`), annotated
-  `interlace bands — N breaks` on the SVG comment channel;
-- **flat bands** — either analysis refuses (open wall ends, Bad vertices,
-  multi-strand crossings, self-crossing in phase, parity contradiction):
-  the bands render as flat ribbons (side lines + band fills, NO breaks —
-  an open map has no honest total over/under order), and the square butt
-  caps (the band ring closes across the offset feet) sit at the TRUE
-  dangling ends only — view-rim exits and the single leftover dart of
-  each odd junction — annotated
-  `flat bands (crossing parity unavailable) — caps at dangling ends`
-  with the capped-open-ends count.
+- **full interlace** — the map WEAVES: at least one X pass-through (a
+  4-valent straight-pair vertex crossed by exactly two distinct strand
+  passes) generated an over/under break (where the geometry allows —
+  transversal and well-conditioned, the same `break_at` geometry
+  `--decoration interlace` uses). The over/under comes from the
+  alternation parity (`parity_seeds` law), solved per crossing
+  COMPONENT; a contradictory component takes the deterministic
+  polar-angle fallback instead of refusing the whole weave (the greater
+  polar angle over, exact ties to the lower strand index — the count
+  rides the verdict as "· N polar-fallback crossings"). Annotated
+  `interlace bands — N strands · N woven crossings · N flush joins ·
+  N caps` on the SVG comment channel;
+- **flat bands** — the map carries NO woven crossings (every crossing
+  tangential, or the map crossing-free — the common edge-graph case:
+  T-junctions and odd junctions are the vertex treatment's territory,
+  not crossings): the bands render as flat ribbons (side lines + band
+  fills, NO breaks). Annotated `flat bands — N strands · 0 woven
+  crossings · N flush joins · N caps`.
 
-Odd-junction treatment (bands v3, unchanged by the v4 source swap) is
-the documented most-nearly-opposite pairing: at an odd-degree vertex
-the darts pair greedily by minimum straight-through deviation (ties to
-the greater polar angle, then canonical adjacency order), one leftover
-dart stays unpaired, and the vertex becomes a flat `OddPair` junction —
-strands FLOW through the paired darts (it is not a crossing, so it
-carries no break and no parity constraint). A 3-valent vertex yields
-one flowing pair + one cap, a 5-valent one two pairs + one cap, so the
-caps collapse from O(edge-graph edges) to O(true dangling ends).
-Nothing is invented at a junction: the leftover is a genuine open end.
-The verdict rides two functions with a documented split (v4): the SVG
-comment channel carries the regime-only note from `bands_annotation`
-("interlace bands — N breaks" / "flat bands (crossing parity
-unavailable) — caps at dangling ends"), while the TUI stderr note and
-the GUI canvas note carry the SOURCE-TAGGED verdict from
-`edge_bands_annotation` ("edge bands (base polygon edges) — …", with
-the strand and break counts and the capped-open-ends count).
+Vertex treatment (v5 D1 — zero orphan stroke tips): the junctions that
+are NOT crossings get the three-way treatment. X pass-throughs carry
+interlace breaks (above). T-ends — open strand ends lying strictly
+inside a foreign band fill — are TRIMMED FLUSH UNDER the host: each
+side polyline of the stub is truncated at the first UNION-EXIT crossing
+walking inward from the foot (the first host-border crossing whose
+point is strictly inside no foreign fill — overlapping hosts can put
+one host's border inside a neighbour, so the walk continues past those),
+and the band ring rebuilt across the cut; the host band stays unbroken
+and nothing protrudes (a side that never exits the host union, or a cut
+pair that crosses over, DELETES the strand — the renderers skip deleted
+geometry). The trim runs to a FIXPOINT against the rebuilt geometry: a
+cut clean against one pass's host union can land inside a REBUILT
+foreign fill, so passes repeat (bounded; a stall deletes the offending
+strand) until no open endpoint lies strictly inside a foreign fill —
+the acceptance holds on the final plan, not just the first pass. Corners stay mitred (a turn is a join, never a break); ends
+no host covers keep the square butt cap (the band ring closes across
+the offset feet). The annotation counts the layering facts: woven
+crossings, flush joins, caps — the acceptance metric is ZERO orphan
+stroke tips (no band side-stroke endpoint strictly inside a foreign
+band fill) over the whole registry.
+
+Odd-junction treatment (bands v3, unchanged by v5) is the documented
+most-nearly-opposite pairing: at an odd-degree vertex the darts pair
+greedily by minimum straight-through deviation (ties to the greater
+polar angle, then canonical adjacency order), one leftover dart stays
+unpaired, and the vertex becomes a flat `OddPair` junction — strands
+FLOW through the paired darts (it is not a crossing, so it carries no
+break and no parity constraint). A 3-valent vertex yields one flowing
+pair + one leftover end, a 5-valent one two pairs + one leftover end;
+the leftover end is exactly the vertex treatment's territory (flush
+under a host band, capped when no host covers it). Nothing is invented
+at a junction: the leftover is a genuine open end. The verdict rides
+two functions with a documented split (v4): the SVG comment channel
+carries the regime-only note from `bands_annotation` ("interlace bands
+— …" / "flat bands — …", the layering facts above), while the TUI
+stderr note and the GUI canvas note carry the SOURCE-TAGGED verdict
+from `edge_bands_annotation` ("edge bands (base polygon edges) —
+interlace / flat (no woven crossings), …", the same layering facts).
 
 Band width: `--band-w` when given; absent, the **w85-derived default**
 (`bands_default_band_w`): the Wichmann W85 panel's strap width:spine

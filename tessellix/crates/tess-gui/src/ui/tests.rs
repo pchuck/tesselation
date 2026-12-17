@@ -2178,18 +2178,19 @@
     }
 
     /// `strapwork_bands` — the canvas twin of the TUI's `--strapwork-bands`
-    /// mode (bands v4): off → byte-identical shape list; on, the bands
+    /// mode (bands v5): off → byte-identical shape list; on, the bands
     /// ride the displayed tiling's OWN BASE POLYGON EDGES (the edge graph
-    /// — δ-free): the plan's verdict decides the arms. On the
-    /// girih-star-cross composite (interior corners the interlace gate
-    /// refuses) → flat capped bands: band-fill meshes (strand-class tones
-    /// under classic — ochre / lapis / bone arms), border side lines, and
-    /// the honest source-tagged verdict annotation ("edge bands (base
-    /// polygon edges) — flat …"), purely appended after the base canvas;
-    /// on the point-contact band card (girih-shesh-band — its tiles meet
-    /// at points with the edges continuing straight: no interior corners,
-    /// the gate passes) → interlace, zero counted crossings, every stub
-    /// butt-capped; a non-islamic card → one honest centered error text,
+    /// — δ-free): the v5 WEAVE CENSUS decides the arms. On the
+    /// girih-star-cross composite (genuine X pass-throughs in the edge
+    /// graph) → interlace: band-fill meshes + break quads + over patches +
+    /// over lines (strand-class tones under classic — ochre / lapis / bone
+    /// arms), border side lines, and the honest source-tagged verdict
+    /// annotation ("edge bands (base polygon edges) — interlace, …"),
+    /// purely appended after the base canvas; on the point-contact band
+    /// card (girih-shesh-band — its tiles meet at points with the edges
+    /// continuing straight: the contacts are tangential, zero woven
+    /// crossings) → flat bands with the stubs' T-ends trimmed flush under
+    /// their hosts; a non-islamic card → one honest centered error text,
     /// zero band shapes.
     #[test]
     fn canvas_strapwork_bands_shape_list() {
@@ -2256,11 +2257,12 @@
         let mut gui = super::GuiApp::new();
         assert!(!gui.strapwork_bands, "the toggle defaults off");
 
-        // The islamic composite card at the rich flat view (800×600 @30
-        // → ±13.33×±10 world at scale 1.0; 70 tiles — the v4 edge graph's
-        // interior corners refuse the interlace gate → flat capped bands:
-        // 65 strands, 124 butt caps): the v4 plan rides the BASE EDGES of
-        // the cached rendered tiles — δ-free (the old
+        // The islamic composite card at the rich view (800×600 @30
+        // → ±13.33×±10 world at scale 1.0; 70 tiles — the v5 weave census
+        // finds 19 genuine X pass-throughs in the edge graph → INTERLACE:
+        // 30 surviving strands, 19 woven crossings, 53 flush joins, 1 cap;
+        // the stubs wholly under a host are deleted): the plan rides the
+        // BASE EDGES of the cached rendered tiles — δ-free (the old
         // `strapwork_delta_deg` pin does not enter the plan at all; the
         // field stays as pane-carried wall-map state, tested below).
         gui.app.select_id("girih-star-cross");
@@ -2288,22 +2290,33 @@
             .expect("the bands path renders the composite card");
         assert_eq!(
             plan.bands,
-            Some(tess_core::strapwork::BandsMode::Flat),
-            "the composite card's interior corners refuse the interlace gate: flat capped bands"
+            Some(tess_core::strapwork::BandsMode::Interlace),
+            "the composite card's edge graph weaves: the v5 census finds genuine X pass-throughs"
         );
         assert!(
             plan.faces.is_empty(),
             "bands paint no faces — the base tiling stays visible between them"
         );
-        assert!(
-            plan.break_quads.is_empty() && plan.break_patch.is_empty(),
-            "flat bands carry no breaks"
+        assert_eq!(
+            plan.break_quads.len(),
+            19,
+            "one paper break quad per woven crossing"
         );
-        assert!(
-            plan.bands_caps > 0,
-            "the map's dangling strand ends are butt-capped"
+        assert_eq!(
+            plan.break_patch.len(),
+            plan.break_quads.len(),
+            "one over-strand patch per woven crossing"
+        );
+        assert_eq!(
+            plan.bands_flush, 53,
+            "the surviving stubs' T-ends trimmed flush under their hosts"
+        );
+        assert_eq!(
+            plan.bands_caps, 1,
+            "the one end no host covers keeps its butt cap"
         );
         let (want_bands, want_sides, want_quads, want_patches, want_over) = drawable(plan);
+        assert_eq!(want_bands, 30, "one band fill per surviving strand");
         assert!(want_bands > 0, "the girih-star-cross view must place bands");
 
         assert_eq!(
@@ -2318,18 +2331,20 @@
             "nothing before the bands changes"
         );
 
-        // The colour law: band fills are vertex-coloured through the
-        // SHARED `band_paint_rgb` law under classic — the named arms only
-        // (ochre / lapis / bone by strand class); a flat map has no paper
-        // quads and no patches, but the law's arms stay the only mesh
-        // tones. Side lines are stroke shapes. No face colours, no
-        // fabricated tones.
+        // The colour law: band fills and over patches are vertex-coloured
+        // through the SHARED `band_paint_rgb` law under classic — the named
+        // arms only (ochre / lapis / bone by strand class); the interlace
+        // break quads cut to the paper tone (the canvas background — the
+        // over/under illusion's stand-in for the SVG even-odd rule). Side
+        // lines are stroke shapes. No face colours, no fabricated tones.
         let (wr, wg, wb) = super::paint::rgb(tess_core::svg::DECOR_BAND);
         let ochre = egui::Color32::from_rgb(wr, wg, wb);
         let (ar, ag, ab) = super::paint::rgb(tess_core::svg::DECOR_FACE_A);
         let lapis = egui::Color32::from_rgb(ar, ag, ab);
         let (br, bg, bb) = super::paint::rgb(tess_core::svg::DECOR_FACE_B);
         let bone = egui::Color32::from_rgb(br, bg, bb);
+        let (ppr, ppg, ppb) = super::paint::rgb(super::paint::BACKGROUND);
+        let paper = egui::Color32::from_rgb(ppr, ppg, ppb);
         let mut n_mesh = 0usize;
         let mut n_lines = 0usize;
         let mut n_text = 0usize;
@@ -2340,7 +2355,10 @@
                     n_mesh += 1;
                     for v in &mesh.vertices {
                         assert!(
-                            v.color == ochre || v.color == lapis || v.color == bone,
+                            v.color == ochre
+                                || v.color == lapis
+                                || v.color == bone
+                                || v.color == paper,
                             "bands vertex carries a non-band colour {:?}",
                             v.color
                         );
@@ -2358,9 +2376,9 @@
         assert_eq!(n_lines, want_sides + want_over, "side + over lines");
         assert_eq!(n_text, 1, "exactly the verdict annotation");
         let note = text_of(on.last().unwrap()).expect("the last appended shape is the annotation");
-        assert!(
-            note.starts_with("edge bands (base polygon edges) — flat")
-                && note.contains("caps at dangling ends"),
+        assert_eq!(
+            note,
+            "edge bands (base polygon edges) — interlace, 30 strands · 19 woven crossings · 53 flush joins · 1 caps",
             "the annotation is the honest source-tagged verdict: {note:?}"
         );
 
@@ -2371,11 +2389,11 @@
         assert_eq!(off2, off, "toggling off restores the byte-identical canvas");
 
         // The point-contact band card: girih-shesh-band's tiles meet at
-        // points with their edges continuing straight — the edge graph
-        // pairs through the contact vertices (no interior corners for the
-        // gate to refuse) → INTERLACE; zero counted crossings (the strands
-        // are stubs between dangling ends), every end butt-capped: band
-        // fills + side lines + caps + the honest annotation.
+        // points with their edges continuing straight — the contacts are
+        // tangential, so the v5 weave census finds zero woven crossings →
+        // FLAT; the stubs' T-ends trim flush under their hosts, the two
+        // ends no host covers keep their butt caps: band fills + side
+        // lines + the honest annotation.
         gui.app.select_id("girih-shesh-band");
         gui.app.reset_view();
         gui.app.viewport.zoom = 120.0; // the point-contact card's own view
@@ -2393,34 +2411,38 @@
             .expect("the bands path renders the band card");
         assert_eq!(
             sc_plan.bands,
-            Some(tess_core::strapwork::BandsMode::Interlace),
-            "the point-contact card's edge graph passes the gate: interlace"
+            Some(tess_core::strapwork::BandsMode::Flat),
+            "the point-contact card's edge graph has no woven crossings: flat bands"
         );
         assert!(
             sc_plan.break_quads.is_empty() && sc_plan.break_patch.is_empty(),
-            "zero counted crossings — no breaks"
+            "zero woven crossings — no breaks"
         );
-        assert!(
-            sc_plan.bands_caps > 0,
-            "the map's open strand ends are butt-capped"
+        assert_eq!(
+            sc_plan.bands_flush, 48,
+            "the stubs' T-ends trimmed flush under their hosts"
+        );
+        assert_eq!(
+            sc_plan.bands_caps, 2,
+            "the two ends no host covers keep their butt caps"
         );
         let (sc_bands, sc_sides, sc_quads, sc_patches, sc_over) = drawable(sc_plan);
         assert!(sc_bands > 0, "the shesh-band view must place bands");
         assert_eq!(
             sc_on.len(),
             sc_off.len() + sc_bands + sc_sides + sc_quads + sc_patches + sc_over + 1,
-            "interlace bands + the honest annotation, purely appended"
+            "flat bands + the honest annotation, purely appended"
         );
         assert_eq!(
             &sc_on[..sc_off.len()],
             &sc_off[..],
-            "the base canvas is untouched on the interlace path"
+            "the base canvas is untouched on the flat path"
         );
         let sc_note = text_of(sc_on.last().unwrap())
             .expect("the last appended shape is the verdict annotation");
-        assert!(
-            sc_note.starts_with("edge bands (base polygon edges) — interlace")
-                && sc_note.contains("breaks"),
+        assert_eq!(
+            sc_note,
+            "edge bands (base polygon edges) — flat (no woven crossings), 25 strands · 0 woven crossings · 48 flush joins · 2 caps",
             "the annotation is honest: {sc_note:?}"
         );
 
@@ -2581,7 +2603,7 @@
         );
         assert!(gui.construction_lines, "the construction render applies");
         // The weave set at δ=75: the angle is RECORDED as the pane-carried
-        // wall-map angle record (bands v4: the bands twin no longer
+        // wall-map angle record (bands v5: the bands twin no longer
         // consumes δ — the field stays as the record), but bands stays
         // off — the set's render is a weave export, and the canvas must
         // not misrepresent it.
@@ -2716,7 +2738,7 @@
     }
 
     /// The bands twin's palette parameterization and δ-INDEPENDENCE
-    /// (bands v4): the pane-carried angle no longer reaches the bands
+    /// (bands v5): the pane-carried angle no longer reaches the bands
     /// plan — δ still enters the RenderKey (a δ change re-keys the cache,
     /// one regeneration) but the plan is IDENTICAL (the edge bands ride
     /// the base polygon edges, not a δ wall map). The palette re-roles the
