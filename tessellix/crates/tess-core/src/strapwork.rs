@@ -842,6 +842,14 @@ enum VKind {
     /// Anything else: odd degree ≥ 3, or a degree ≥ 4 vertex whose darts
     /// do not pair straight (or pair into fewer than two strands).
     Bad,
+    /// Odd degree ≥ 3 on the BANDS map only (bands v3, W2): the darts
+    /// paired by the documented most-nearly-opposite rule (see
+    /// [`build_map_with`]), one leftover dart unpaired. Strands flow
+    /// through the paired darts; the leftover is a true dangling end
+    /// (butt-capped). Never occurs on the strict map (odd degree ≥ 3 is
+    /// [`VKind::Bad`] there); carries no crossings (not a [`VKind::Joint`]),
+    /// so it records no visits and contributes no break.
+    OddPair,
 }
 
 /// The planar map induced by wall segments: merged vertices (1e-6 grid,
@@ -890,9 +898,69 @@ impl WallMap {
     }
 }
 
+/// How [`build_map_with`] treats odd-degree vertices (bands v3, W2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OddMode {
+    /// The strict map: odd degree ≥ 3 is [`VKind::Bad`], nothing pairs
+    /// (the pre-bands-v3 behaviour — byte-identical by construction).
+    Strict,
+    /// The bands map: the most-nearly-opposite darts pair (the rule
+    /// documented on [`build_map_with`]), one leftover dart stays
+    /// unpaired, and the vertex is [`VKind::OddPair`].
+    Pair,
+}
+
+/// Deviation tolerance for the odd-junction tie-break: two candidate
+/// pairs whose straight-through deviations differ by at most this are
+/// TIED (the documented rule then breaks to the greater polar angle,
+/// then canonical adjacency order). Bucketing keeps 1-ulp float noise
+/// from pre-empting the geometric tie-breaks on exactly-tied darts.
+const ODD_TIE_EPS: f64 = 1e-9;
+
 /// Merge wall endpoints on the 1e-6 grid (centroid-averaged, like the
 /// audit's map) and compute vertex kinds + the straight-through pairing.
 fn build_map(walls: &[Wall]) -> WallMap {
+    build_map_with(walls, OddMode::Strict)
+}
+
+/// [`build_map`] with an explicit odd-degree treatment.
+///
+/// The even-degree machinery is shared verbatim: degree 0 → [`VKind::Bad`];
+/// degree 1 → [`VKind::Exit`]; degree 2 → [`VKind::Straight2`] /
+/// [`VKind::Corner`] with the two darts paired; degree ≥ 4 → greedy
+/// antiparallel pairing within the audit tolerance (1e-4 on |sin| of the
+/// deviation), [`VKind::Joint`] on success and [`VKind::Bad`] on failure.
+///
+/// # The odd-degree rule (bands v3, W2 — [`OddMode::Pair`] only)
+///
+/// At an odd-degree vertex `v` (degree `d ≥ 3`), the half-edges are
+/// indexed by adjacency slot `i = 0..d` — adjacency order, i.e. sorted by
+/// neighbour vertex index, the map's canonical order — with unit directions
+/// `u_i`. The pairing runs globally-greedy:
+///
+/// 1. While at least two half-edges are unused, consider every unused
+///    pair `(i, j)`, `i < j`, with straight-through deviation
+///    `dev(i, j) = |π − angle(u_i, u_j)|` (the angle in `[0, π]`; the
+///    minimum deviation is the most nearly opposite pair).
+/// 2. Pair the minimum-deviation pair. Ties (equal deviation — hence, up
+///    to float rounding, equal included angle) break to the pair whose
+///    larger polar angle `max(φ_i, φ_j)` (`atan2`, normalised to
+///    `[0, 2π)`) is greater; a remaining tie breaks to canonical adjacency
+///    order (`i`, then `j`, ascending). "Equal deviation" is bucketed by
+///    [`ODD_TIE_EPS`]: candidates within that slack of the running minimum
+///    are tied, so 1-ulp float noise cannot pre-empt the geometric
+///    tie-breaks.
+/// 3. Repeat until one dart is left; it stays unpaired — a TRUE dangling
+///    end (butt-capped; it seeds one stub strand).
+///
+/// So a 3-valent vertex yields one pair + one cap, a 5-valent one two
+/// pairs + one cap, and so on. The vertex is [`VKind::OddPair`]: not a
+/// [`VKind::Joint`], so [`walk_one`] records no visit there, the parity
+/// system never constrains it, and it contributes no break — breaks stay
+/// at the 4-valent crossings. [`OddMode::Strict`] keeps the pre-v3
+/// behaviour (odd degree ≥ 3 → [`VKind::Bad`], nothing pairs): the strict
+/// decoration pipeline is byte-identical to the pre-v3 engine.
+fn build_map_with(walls: &[Wall], odd: OddMode) -> WallMap {
     let mut acc: BTreeMap<(i64, i64), (f64, f64, u32)> = BTreeMap::new();
     let mut edges: Vec<((i64, i64), (i64, i64))> = Vec::with_capacity(walls.len());
     for w in walls {
@@ -926,7 +994,10 @@ fn build_map(walls: &[Wall]) -> WallMap {
 
     // Pairing: at every even-degree vertex pair darts by best-antiparallel
     // match (audit tol 1e-4 on |sin| of the deviation). Odd-degree
-    // vertices pair nothing. Degree-2 bends pair their two darts (a band
+    // vertices pair nothing in Strict mode (VKind::Bad); in Pair mode
+    // (bands v3, W2) the most-nearly-opposite darts pair greedily with
+    // one leftover dart unpaired (VKind::OddPair — see build_map_with).
+    // Degree-2 bends pair their two darts (a band
     // turns there — the audit stops strand walks at corners, but band
     // geometry must follow them; corners still gate interlace).
     let mut pairs = vec![Vec::new(); adj.len()];
@@ -943,7 +1014,66 @@ fn build_map(walls: &[Wall]) -> WallMap {
             continue;
         }
         if deg % 2 == 1 {
-            kind[v] = VKind::Bad; // odd degree ≥ 3
+            if odd == OddMode::Strict {
+                kind[v] = VKind::Bad; // odd degree ≥ 3
+                continue;
+            }
+            // Bands v3 (W2): global-greedy most-nearly-opposite pairing,
+            // one leftover dart unpaired (a true dangling end). The exact
+            // selection + tie-break rule is documented on build_map_with.
+            let p = pts[v];
+            let dirs: Vec<Vec2> = adj[v].iter().map(|&w| unit(pts[w] - p)).collect();
+            let phis: Vec<f64> = dirs
+                .iter()
+                .map(|d| d.y.atan2(d.x).rem_euclid(2.0 * std::f64::consts::PI))
+                .collect();
+            let mut used = vec![false; deg];
+            loop {
+                // Global-greedy min-deviation pair with the documented
+                // tie-break. `best` holds (dev, −max(φ_i,φ_j), i, j); a
+                // candidate replaces it only when its deviation is
+                // STRICTLY smaller by more than ODD_TIE_EPS, or (dev
+                // tied within the eps) its −max(φ) is smaller (greater
+                // polar angle wins), or (dev AND φ tied) its canonical
+                // (i, j) adjacency order is smaller. Bucketing dev by
+                // ODD_TIE_EPS keeps 1-ulp float noise from silently
+                // pre-empting the geometric tie-breaks.
+                let mut best: Option<(f64, f64, usize, usize)> = None;
+                for i in 0..deg {
+                    if used[i] {
+                        continue;
+                    }
+                    for j in i + 1..deg {
+                        if used[j] {
+                            continue;
+                        }
+                        let dev =
+                            std::f64::consts::PI - dirs[i].dot(dirs[j]).clamp(-1.0, 1.0).acos();
+                        let cand = (dev, -phis[i].max(phis[j]), i, j);
+                        let better = match best {
+                            None => true,
+                            Some((bd, bnphi, bi, bj)) => {
+                                if (cand.0 - bd).abs() > ODD_TIE_EPS {
+                                    cand.0 < bd
+                                } else if cand.1 != bnphi {
+                                    cand.1 < bnphi
+                                } else {
+                                    (cand.2, cand.3) < (bi, bj)
+                                }
+                            }
+                        };
+                        if better {
+                            best = Some(cand);
+                        }
+                    }
+                }
+                let Some((_, _, i, j)) = best else { break };
+                used[i] = true;
+                used[j] = true;
+                pairs[v][i] = Some(adj[v][j]);
+                pairs[v][j] = Some(adj[v][i]);
+            }
+            kind[v] = VKind::OddPair;
             continue;
         }
         if deg == 2 {
@@ -1052,6 +1182,9 @@ pub fn validity_stats(walls: &[Wall], region: &BBox) -> ValidityStats {
             VKind::Bad => stats.bad += 1,
             VKind::Straight2 => stats.straight2 += 1,
             VKind::Joint => stats.joint += 1,
+            // The strict map never carries OddPair (odd degree ≥ 3 is
+            // Bad there); the arm keeps the match exhaustive.
+            VKind::OddPair => {}
         }
     }
     stats
@@ -2053,39 +2186,126 @@ pub fn plan_decoration_medallion(
 
 // ---------------------------------------------------- strapwork bands v2 --
 
-/// The w85 strap proportion (strapwork bands v2, D3): the Wichmann W85
-/// panel's drawn strap is 9 grid units on a lattice of constant
-/// L = 283.92 (`docs/tilings/girih-w85.md`: "exact Q(√3) strap grid
-/// L = 283.92, strap 9") — strap/pitch = 9/283.92 ≈ 0.0317. The ratio
-/// is confirmed against the panel's own bake: the strap quad of the W85
-/// cell measures 2.70 × 28.48 world units in the 0.3-scale zoom whose
-/// viewport spans one lattice constant (285.7 ≈ 283.92), i.e. the strap
-/// is 3.15% of the pattern pitch. [`bands_default_band_w`] applies the
-/// ratio to the wall map's own pitch — the host tiling's mean tile edge,
-/// the scale the strapwork rays live at — so a band reads against its
-/// host the way a W85 strap reads against its grid, at any host scale
-/// or contact angle.
-pub const BAND_STRAP_RATIO_W85: f64 = 9.0 / 283.92;
+/// The w85 width:spine ratio (strapwork bands v3, W1), measured on the
+/// baked strap faces of the Wichmann W85 panel (`w85-zoom.svg`: the 0.3×
+/// zoom whose viewport spans one lattice constant, 285.7 ≈ 283.92; the
+/// card's own constants: strap 9 on L = 283.92, `docs/tilings/girih-w85.md`).
+/// The elongated strap faces are width-9 ribbons (2.70 SVG units at the
+/// 0.3× scale) whose straight runs (spines) measure 23.029 SVG units =
+/// 76.8 card units:
+///
+/// * the doc anchor 9/76.8 = 2.70/23.029 ≈ 0.117 — the perpendicular
+///   width over the spine (the hexagonal strap face's long sides);
+/// * the min-vertex metric 3.118/23.029 ≈ 0.135 — the face's slanted end
+///   side over the same spine.
+///
+/// The measured window [0.117, 0.135] brackets the two metrics; the
+/// landed constant is the window's midpoint. [`bands_default_band_w`]
+/// applies it to the wall map's own spine scale — the mean straight-run
+/// length of the strands the bands actually run along — so a band reads
+/// against its host the way a W85 strap reads against its grid: width and
+/// spine scale together, the proportion IS the constant, at any host
+/// scale or contact angle. (The pre-v3 law anchored the lattice-pitch
+/// ratio 9/283.92 ≈ 0.0317 to the host's mean tile edge — ~4× too thin
+/// against the baked strap's own width:spine; the spine anchor
+/// reproduces the baked proportion, 0.117–0.135.)
+pub const BAND_SPINE_RATIO_W85: f64 = 0.126;
 
-/// The bands default band width (D3): [`BAND_STRAP_RATIO_W85`] × the
-/// mean host tile edge (the wall network's local pitch — every tile
-/// edge fires a midpoint ray pair, so the mean edge IS the network's
-/// repeat scale). Pure function of the tiles, deterministic; an empty
-/// host falls back to the historical 0.1 (no walls ⇒ no bands ⇒ the
-/// value is inert there anyway).
-pub fn bands_default_band_w(tiles: &[Tile]) -> f64 {
-    let (mut sum, mut n) = (0.0f64, 0usize);
-    for t in tiles {
-        let q = &t.poly.pts;
-        for i in 0..q.len() {
-            sum += (q[(i + 1) % q.len()] - q[i]).length();
-            n += 1;
+/// The bands default band width (bands v3, W1): [`BAND_SPINE_RATIO_W85`] ×
+/// the mean wall-map SPINE length — the mean straight-run length over the
+/// strands the bands actually run along (see [`mean_strap_spine`]). The
+/// statistic is computed on the bands map (odd junctions paired,
+/// [`OddMode::Pair`]) — the same strands the plan draws — from the walls
+/// themselves, so it tracks the rendered geometry at any view. Pure
+/// function of the walls, deterministic; no walls (or no strands) falls
+/// back to the historical 0.1 (no walls ⇒ no bands ⇒ the value is inert
+/// there anyway).
+pub fn bands_default_band_w(walls: &[Wall]) -> f64 {
+    match mean_strap_spine(walls) {
+        Some(spine) if spine > 0.0 => BAND_SPINE_RATIO_W85 * spine,
+        _ => 0.1,
+    }
+}
+
+/// The mean wall-map spine length: the mean straight-run length over ALL
+/// strands of the bands map. A **run** is the maximal sub-path between
+/// consecutive junction stops — occurrences in the strand's vertex order
+/// of a degree ≥ 4 [`VKind::Joint`] (exactly the vertices where
+/// [`walk_one`] records a visit) — plus the run-outs from the strand ends
+/// to the first/last stop. A stop-less open strand is one run; a
+/// stop-less closed strand is the whole cycle. Corners and odd junctions
+/// do NOT split runs: the band follows them, and the strap's straight
+/// spine (what the width law calibrates against) is measured junction to
+/// junction. Deterministic: the walk's own vertex order, plain sums.
+///
+/// Public because it is the wall map's own scale metric: the bands width
+/// law ([`bands_default_band_w`]) is [`BAND_SPINE_RATIO_W85`] × this, so
+/// the rendered width:spine proportion IS the constant at any host scale
+/// or contact angle — the quantity the W85 bake calibration pins.
+/// `None` for an empty map or a strand-less map (the width law then
+/// falls back to the historical 0.1).
+pub fn mean_strap_spine(walls: &[Wall]) -> Option<f64> {
+    let m = build_map_with(walls, OddMode::Pair);
+    if m.pts.is_empty() {
+        return None;
+    }
+    let (strands, _at) = walk_strands(&m);
+    if strands.is_empty() {
+        return None;
+    }
+    let seg = |a: usize, b: usize| (m.pts[b] - m.pts[a]).length();
+    let mut sum = 0.0f64;
+    let mut n = 0usize;
+    for s in &strands {
+        let np = s.pts.len();
+        let path = |lo: usize, hi: usize| -> f64 {
+            s.pts[lo..=hi]
+                .windows(2)
+                .map(|w| seg(w[0], w[1]))
+                .sum()
+        };
+        let stops: Vec<usize> = (0..np)
+            .filter(|&i| m.deg(s.pts[i]) >= 4 && m.kind[s.pts[i]] == VKind::Joint)
+            .collect();
+        if s.closed {
+            if stops.is_empty() {
+                // A joint-less cycle: the whole ring is one run (the
+                // closing edge pts[np-1] → pts[0] included).
+                sum += path(0, np - 1) + seg(np - 1, 0);
+                n += 1;
+            } else {
+                // Cyclic runs between consecutive stops; the last wraps
+                // through the closing edge back onto the first stop.
+                for w in 0..stops.len() {
+                    let a = stops[w];
+                    let b = stops[(w + 1) % stops.len()];
+                    if a <= b && (a != b || stops.len() > 1) {
+                        sum += path(a, b);
+                    } else {
+                        // The wrap run (a == b: the single-stop cycle —
+                        // the whole ring from the stop back onto itself).
+                        sum += path(a, np - 1) + seg(np - 1, 0) + path(0, b);
+                    }
+                }
+                n += stops.len();
+            }
+        } else {
+            // Open: the ends are boundaries too — the run-outs to the
+            // first and from the last stop.
+            let mut bounds = vec![0usize];
+            bounds.extend(stops.iter().copied());
+            bounds.push(np - 1);
+            for w in bounds.windows(2) {
+                sum += path(w[0], w[1]);
+            }
+            n += bounds.len() - 1;
         }
     }
     if n == 0 {
-        return 0.1;
+        None
+    } else {
+        Some(sum / n as f64)
     }
-    BAND_STRAP_RATIO_W85 * (sum / n as f64)
 }
 
 /// The honest annotation of a bands plan (D4): the user-facing verdict
@@ -2096,8 +2316,11 @@ pub fn bands_default_band_w(tiles: &[Tile]) -> f64 {
 /// * [`BandsMode::Interlace`]: "interlace bands — N breaks" (the
 ///   crossing parity closed; N = the break count).
 /// * [`BandsMode::Flat`]: "flat bands (crossing parity unavailable) —
-///   caps at strand ends" (the strict gates or the parity system
-///   refused; the bands render as flat ribbons).
+///   caps at dangling ends" (the bands gates or the parity system
+///   refused; the bands render as flat ribbons). Since bands v3 the caps
+///   sit at TRUE dangling ends only — view-rim exits and the single
+///   leftover dart of an odd junction — not at every wall-map edge:
+///   strands flow through the paired odd junctions.
 ///
 /// Whenever the map left open strand ends, the capped-ends count rides
 /// along ("· M capped open ends") — the square butt caps are the M393
@@ -2109,8 +2332,7 @@ pub fn bands_annotation(plan: &DecorationPlan) -> Option<String> {
             format!("interlace bands — {} breaks", plan.break_quads.len())
         }
         BandsMode::Flat => {
-            "flat bands (crossing parity unavailable) — caps at strand ends"
-                .to_string()
+            "flat bands (crossing parity unavailable) — caps at dangling ends".to_string()
         }
     };
     if plan.bands_caps > 0 {
@@ -2176,36 +2398,51 @@ fn strand_classes(m: &WallMap, strands: &[Strand], at: &[Vec<(usize, usize)>]) -
 ///
 /// # The two regimes (honest, derived — never a silent fallback)
 ///
-/// * **Full interlace** ([`BandsMode::Interlace`]): the strict crossing
-///   gates ([`check_interlace`]) AND the parity system ([`parity_seeds`])
-///   both close — the Kaplan regime (2/4-valent core, every crossing
-///   crossed by exactly two strands, consistent alternation). The bands
-///   carry over/under breaks at every crossing, the same `break_at`
-///   geometry the strict `--decoration interlace` arm computes.
+/// * **Full interlace** ([`BandsMode::Interlace`]): the bands crossing
+///   gates ([`check_interlace_bands`] — the strict gates minus the
+///   odd-degree refusal: core open ends and Bad vertices refuse, every
+///   crossing carries exactly two strands) AND the parity system
+///   ([`parity_seeds`]) both close. The bands carry over/under breaks at
+///   every crossing, the same `break_at` geometry the strict
+///   `--decoration interlace` arm computes. (M394 census note: the 21
+///   interlace cards have ZERO odd-degree vertices in their core maps —
+///   their bands map is identical to the strict one — so W2 only ever
+///   widens the regime: flat cards with odd junctions can flip flat →
+///   interlace, interlace cards never flip.)
 /// * **Flat bands** ([`BandsMode::Flat`]): either analysis refuses —
-///   core open ends (degree-1 exits, 2-valent end-caps), odd-degree or
-///   unpaired vertices, multi-strand crossings, self-crossing in phase,
-///   or a parity contradiction. The bands still render: side lines +
-///   band fills per strand (the Outline plumbing) with NO breaks (an
-///   open or unpaired map has no honest total over/under order), and
-///   every open strand end carries a square butt cap. The verdict is
-///   annotated honestly ([`bands_annotation`]).
+///   core open ends (degree-1 exits, 2-valent end-caps), Bad vertices,
+///   multi-strand crossings, self-crossing in phase, or a parity
+///   contradiction. The bands still render: side lines + band fills per
+///   strand (the Outline plumbing) with NO breaks (an open map has no
+///   honest total over/under order). The square butt caps sit at TRUE
+///   dangling ends only (bands v3, W2): view-rim exits and the single
+///   leftover dart of each odd junction — strands flow through the
+///   paired odd junctions instead of being isolated into butt-capped
+///   segments. The verdict is annotated honestly ([`bands_annotation`]).
 ///
-/// # Odd-junction treatment (D2)
+/// # Odd-junction treatment (bands v3, W2)
 ///
-/// A vertex the strict map classes as [`VKind::Bad`] (odd degree ≥ 3,
-/// unpaired darts) simply does not continue strands through it:
-/// [`walk_strands`] stops there, the strand end is butt-capped, and the
-/// vertex contributes no break. That is the deterministic derivation —
-/// nothing is invented at a junction the weave cannot pair, and the
-/// annotation's capped-ends count says how many ends the map left open.
+/// Odd-degree vertices are no longer [`VKind::Bad`] dead ends on the
+/// bands map: the most-nearly-opposite darts pair (the rule documented
+/// on [`build_map_with`] — minimum straight-through deviation, ties to
+/// the greater polar angle, then canonical adjacency order), the vertex
+/// becomes [`VKind::OddPair`], and strands flow through the pairs. One
+/// leftover dart per odd vertex stays unpaired — a TRUE dangling end,
+/// butt-capped (a stub strand flowing from the other end). So a 3-valent
+/// vertex yields one flowing pair + one cap, a 5-valent one two pairs +
+/// one cap, and the caps collapse from O(wall-map edges) to O(true
+/// dangling ends). OddPair vertices are not Joints: they record no
+/// visits, carry no parity constraint and no break — breaks stay at the
+/// 4-valent crossings where the parity closes. The annotation's
+/// capped-ends count says how many ends the map left open.
 ///
 /// # Byte identity
 ///
 /// The strict [`plan_decoration`] / [`plan_decoration_general`] paths
-/// are untouched: every strict plan carries `bands: None`, empty class
-/// lists and `bands_caps: 0`, so the renderers' strict outputs are
-/// byte-identical by construction.
+/// are untouched (they keep [`build_map`] — [`OddMode::Strict`], odd
+/// degree ≥ 3 → [`VKind::Bad`] as before): every strict plan carries
+/// `bands: None`, empty class lists and `bands_caps: 0`, so the
+/// renderers' strict outputs are byte-identical by construction.
 pub fn plan_decoration_bands(
     walls: &[Wall],
     band_w: f64,
@@ -2224,18 +2461,19 @@ pub fn plan_decoration_bands(
         line_w,
         ..Default::default()
     };
-    let m = build_map(walls);
+    let m = build_map_with(walls, OddMode::Pair);
     if m.pts.is_empty() {
         // The strict paths' empty-map contract: no strands, no verdict.
         return Ok(plan);
     }
     let core = m.core(region);
     let (strands, at) = walk_strands(&m);
-    // The interlace verdict: the strict gates AND the parity system must
-    // BOTH close. Either refusal drops the plan to flat bands (the
-    // errors are the strict pipeline's honest messages; the bands path
-    // does not surface them — it renders the fallback and annotates).
-    let seeds = match check_interlace(&m, &core, &at, Decoration::Interlace, None) {
+    // The interlace verdict: the BANDS gates (check_interlace_bands —
+    // the strict gates minus the odd-degree refusal; the odd junctions
+    // are paired, W2) AND the parity system must BOTH close. Either
+    // refusal drops the plan to flat bands (the bands path does not
+    // surface the gate errors — it renders the fallback and annotates).
+    let seeds = match check_interlace_bands(&m, &core, &at) {
         Ok(()) => parity_seeds(&m, &strands, &at, Decoration::Interlace).ok(),
         Err(_) => None,
     };
@@ -2372,6 +2610,47 @@ fn check_interlace(
             w.x,
             w.y
         )));
+    }
+    Ok(())
+}
+
+/// The BANDS interlace gate (bands v3, W2): [`check_interlace`] with the
+/// odd-degree refusal DROPPED — the bands map pairs the odd junctions
+/// ([`VKind::OddPair`], [`OddMode::Pair`]), so odd vertices are no longer
+/// a structural refusal; the strands flow through their paired darts.
+///
+/// What stays, and why:
+///
+/// * the core **Exit | Corner** refusal — true open ends (view-rim exits,
+///   ray end-caps) mean strands do not close into a weave at this angle;
+///   the bands path keeps this honestly (flat bands, capped at the
+///   dangling ends);
+/// * the core **Bad** refusal — a degree ≥ 4 vertex whose darts do not
+///   pair straight has no honest strand continuation;
+/// * the **not2** gate — every core crossing ([`VKind::Joint`]) must be
+///   crossed by exactly two strands. [`VKind::OddPair`] vertices are
+///   never Joints and record no visits, so their `at` lists are empty —
+///   they drop out of this gate naturally (an odd junction is a flat
+///   meeting point, not a crossing, and carries no break).
+///
+/// Consequence for the regime census: the M394 interlace cards (zero
+/// odd-degree vertices in their core maps) produce a bands map identical
+/// to the strict one and STAY interlace; only flat cards with odd
+/// vertices can flip flat → interlace (monotone — the gate only widens).
+/// The bands path discards the refusal payload (the verdict is the
+/// annotation, not the error), hence the unit error type.
+fn check_interlace_bands(m: &WallMap, core: &[bool], at: &[Vec<(usize, usize)>]) -> Result<(), ()> {
+    let n = m.pts.len();
+    if (0..n).any(|v| core[v] && matches!(m.kind[v], VKind::Exit | VKind::Corner)) {
+        return Err(());
+    }
+    if (0..n).any(|v| core[v] && m.kind[v] == VKind::Bad) {
+        return Err(());
+    }
+    if (0..n).any(|v| {
+        core[v] && m.kind[v] == VKind::Joint && m.deg(v) >= 4 && at[v].len() != 2
+    }) {
+        return Err(());
     }
     Ok(())
 }
@@ -3362,7 +3641,7 @@ mod tests {
         );
         let note = bands_annotation(&plan).expect("the flat verdict");
         assert!(
-            note.starts_with("flat bands (crossing parity unavailable) — caps at strand ends"),
+            note.starts_with("flat bands (crossing parity unavailable) — caps at dangling ends"),
             "the flat verdict is honest: {note:?}"
         );
         assert!(
@@ -3456,45 +3735,262 @@ mod tests {
         plan.break_quads = vec![];
         assert_eq!(
             bands_annotation(&plan).as_deref(),
-            Some("flat bands (crossing parity unavailable) — caps at strand ends · 2 capped open ends")
+            Some("flat bands (crossing parity unavailable) — caps at dangling ends · 2 capped open ends")
         );
         plan.bands_caps = 0;
         assert_eq!(
             bands_annotation(&plan).as_deref(),
-            Some("flat bands (crossing parity unavailable) — caps at strand ends")
+            Some("flat bands (crossing parity unavailable) — caps at dangling ends")
         );
     }
 
-    /// The D3 default: the Wichmann W85 strap proportion (9/283.92 —
-    /// the W85 cell's strap width over its lattice constant) applied to
-    /// the host's mean tile edge; the empty host falls back to the
-    /// historical 0.1.
+    /// The bands-v3 W1 default: the w85 width:spine window's midpoint
+    /// constant applied to the wall map's mean SPINE length — the mean
+    /// straight-run over the strands the bands actually run along — so
+    /// the proportion IS the constant at any host scale or contact
+    /// angle. The empty-walls host falls back to the historical 0.1
+    /// (inert: no walls ⇒ no bands).
     #[test]
     fn bands_default_width_is_the_w85_proportion() {
-        assert!((BAND_STRAP_RATIO_W85 - 9.0 / 283.92).abs() < 1e-15);
-        // Unit-square hosts: every edge is 1.0, so the mean edge is 1.0
-        // and the default is the ratio itself.
-        let w = bands_default_band_w(&square_grid(2));
-        assert!((w - BAND_STRAP_RATIO_W85).abs() < 1e-12, "{w}");
-        // A 2×-scaled host doubles the mean edge — the proportion holds
-        // at any host scale.
-        let big: Vec<Tile> = square_grid(2)
+        // The constant sits in the measured w85 window [9/76.8,
+        // 3.118/23.029] ≈ [0.117, 0.135] — the doc anchor (the strap's
+        // perpendicular width over its spine) to the min-vertex metric
+        // (the face's slanted end side over the same spine). It IS the
+        // window's midpoint.
+        assert!(
+            (BAND_SPINE_RATIO_W85 - 0.5 * (9.0 / 76.8 + 3.118 / 23.029)).abs() < 1e-3,
+            "the constant is the measured window's midpoint: {BAND_SPINE_RATIO_W85}"
+        );
+        assert!(
+            BAND_SPINE_RATIO_W85 >= 9.0 / 76.8 && BAND_SPINE_RATIO_W85 <= 3.118 / 23.029,
+            "the constant is inside the measured window: {BAND_SPINE_RATIO_W85}"
+        );
+        // The law reproduces exactly on a real map: bw / mean-spine ==
+        // the constant (the width:spine window holds by construction).
+        let ws = walls(&square_grid(3), 45.0);
+        let bw = bands_default_band_w(&ws);
+        let spine = mean_strap_spine(&ws).expect("the square map has strands");
+        assert!((bw / spine - BAND_SPINE_RATIO_W85).abs() < 1e-12, "{bw} / {spine}");
+        // Zoom-invariance: scaling every wall coordinate by 2× doubles
+        // both the spine and the default width — the proportion is
+        // scale-free (the same look at any view scale).
+        let big: Vec<Wall> = ws
             .iter()
-            .map(|t| Tile {
-                family: t.family,
-                reflected: t.reflected,
-                proto: t.proto,
-                poly: Polygon::from_slice(
-                    &t.poly.pts.iter().map(|p| *p * 2.0).collect::<Vec<_>>(),
-                ),
-                seed: t.seed,
-                level: t.level,
+            .map(|w| Wall {
+                a: w.a * 2.0,
+                b: w.b * 2.0,
             })
             .collect();
-        let w2 = bands_default_band_w(&big);
-        assert!((w2 - 2.0 * BAND_STRAP_RATIO_W85).abs() < 1e-12, "{w2}");
+        let bw2 = bands_default_band_w(&big);
+        assert!((bw2 - 2.0 * bw).abs() < 1e-9, "{bw2} vs {bw}");
+        assert!(
+            (bw2 / mean_strap_spine(&big).unwrap() - BAND_SPINE_RATIO_W85).abs() < 1e-12,
+            "the proportion is scale-free"
+        );
         // The empty host: the documented inert fallback.
         assert!((bands_default_band_w(&[]) - 0.1).abs() < 1e-15);
+    }
+
+    // ─────────────── bands v3, W2 — odd-junction pairing ───────────────
+
+    /// Locate the slot of the arm from vertex `o` toward `target`
+    /// (geometrically — adjacency slot order is canonical but the test
+    /// must not depend on merge indices).
+    fn arm_slot(m: &WallMap, o: usize, target: Vec2) -> usize {
+        let p0 = m.pts[o];
+        let want = unit(target - p0);
+        (0..m.deg(o))
+            .find(|&i| (unit(m.pts[m.adj[o][i]] - p0) - want).length() < 1e-9)
+            .unwrap_or_else(|| panic!("no arm of vertex {o} points toward {target:?}"))
+    }
+
+    /// A 3-valent odd junction: the two nearly-opposite darts pair and
+    /// the strand FLOWS through the vertex; the one leftover dart is a
+    /// true dangling end (one pair + one cap). The bands plan on the
+    /// same walls demonstrates the cap collapse: the strict treatment
+    /// isolates every arm end into its own butt-capped stub (3 stubs,
+    /// 6 caps — the O junction alone collects three), the bands map
+    /// merges the flowing pair into one strand and caps only the
+    /// leftover (2 strands, 4 caps = the 4 true dangling ends).
+    #[test]
+    fn bands_odd_pairing_three_valent_flows_and_collapses_caps() {
+        // O at the origin, arms to A=(-5,0), B=(5,0), C=(0,5): the
+        // antiparallel A/B arms pair (dev 0), C (90° off both) is the
+        // leftover.
+        let walls = vec![
+            Wall { a: pt(-5.0, 0.0), b: pt(0.0, 0.0) },
+            Wall { a: pt(5.0, 0.0), b: pt(0.0, 0.0) },
+            Wall { a: pt(0.0, 5.0), b: pt(0.0, 0.0) },
+        ];
+        let m = build_map_with(&walls, OddMode::Pair);
+        let o = (0..m.pts.len())
+            .find(|&v| m.deg(v) == 3)
+            .expect("the T-junction is the only 3-valent vertex");
+        assert_eq!(m.kind[o], VKind::OddPair, "the odd junction pairs, not Bad");
+        let (ia, ib, ic) = (
+            arm_slot(&m, o, pt(-5.0, 0.0)),
+            arm_slot(&m, o, pt(5.0, 0.0)),
+            arm_slot(&m, o, pt(0.0, 5.0)),
+        );
+        assert_eq!(m.pairs[o][ia], Some(m.adj[o][ib]), "A pairs with B");
+        assert_eq!(m.pairs[o][ib], Some(m.adj[o][ia]), "B pairs with A");
+        assert_eq!(m.pairs[o][ic], None, "the perpendicular arm is the leftover");
+        assert!(
+            (0..m.deg(o)).filter(|&i| m.pairs[o][i].is_none()).count() == 1,
+            "3-valent: exactly one leftover dart"
+        );
+        // The bands plan: the A–O–B strand flows through the junction;
+        // only the C arm dangles. Open ends (the three Exits) keep the
+        // plan flat — the gate refusal is about TRUE open ends.
+        let region = BBox::new(pt(-6.0, -1.0), pt(6.0, 6.0));
+        let plan = plan_decoration_bands(&walls, 0.1, &region).expect("the T-map bands");
+        assert_eq!(plan.bands, Some(BandsMode::Flat), "true open ends: no weave");
+        assert_eq!(plan.bands_caps, 4, "the 4 true dangling ends, each capped once");
+        let (strands, _) = walk_strands(&m);
+        assert_eq!(strands.len(), 2, "A–O–B + the C–O stub");
+        let flowing = strands
+            .iter()
+            .find(|s| s.pts.len() == 3)
+            .expect("the flowing A–O–B strand");
+        assert!(flowing.pts.contains(&o), "the strand passes through O");
+        assert_ne!(flowing.pts.first(), Some(&o), "O is interior, not an end");
+        assert_ne!(flowing.pts.last(), Some(&o));
+        // The strict (pre-v3) treatment of the same walls: O is Bad,
+        // every dart unpaired, each arm isolated into its own stub.
+        let ms = build_map(&walls);
+        assert_eq!(ms.kind[o], VKind::Bad, "the strict map keeps O Bad");
+        let (old, _) = walk_strands(&ms);
+        assert_eq!(old.len(), 3, "the strict map isolates every arm end");
+        assert!(old.iter().all(|s| !s.closed));
+        assert_eq!(old.len() * 2, 6, "the strict cap count: 6");
+        assert!(plan.bands_caps < 6, "the v3 collapse: 6 → 4 caps");
+    }
+
+    /// A 5-valent odd junction: two pairs + one leftover (the brief's
+    /// 5-valent rule). The two exactly-antiparallel pairs form; the
+    /// diagonal dart is the leftover even though a 37°-deviation pair
+    /// with it exists — the dev-0 pairs are consumed first.
+    #[test]
+    fn bands_odd_pairing_five_valent_two_pairs_one_cap() {
+        let walls = vec![
+            Wall { a: pt(1.0, 0.0), b: pt(0.0, 0.0) },   //   0°
+            Wall { a: pt(-1.0, 0.0), b: pt(0.0, 0.0) },  // 180°
+            Wall { a: pt(0.0, 1.0), b: pt(0.0, 0.0) },   //  90°
+            Wall { a: pt(0.0, -1.0), b: pt(0.0, 0.0) },  // 270°
+            Wall { a: pt(0.6, 0.8), b: pt(0.0, 0.0) },   //  ~53° leftover
+        ];
+        let m = build_map_with(&walls, OddMode::Pair);
+        let o = (0..m.pts.len())
+            .find(|&v| m.deg(v) == 5)
+            .expect("the 5-valent junction");
+        assert_eq!(m.kind[o], VKind::OddPair);
+        let (i0, i180, i90, i270, i53) = (
+            arm_slot(&m, o, pt(1.0, 0.0)),
+            arm_slot(&m, o, pt(-1.0, 0.0)),
+            arm_slot(&m, o, pt(0.0, 1.0)),
+            arm_slot(&m, o, pt(0.0, -1.0)),
+            arm_slot(&m, o, pt(0.6, 0.8)),
+        );
+        assert_eq!(m.pairs[o][i0], Some(m.adj[o][i180]), "0° pairs with 180°");
+        assert_eq!(m.pairs[o][i180], Some(m.adj[o][i0]));
+        assert_eq!(m.pairs[o][i90], Some(m.adj[o][i270]), "90° pairs with 270°");
+        assert_eq!(m.pairs[o][i270], Some(m.adj[o][i90]));
+        assert_eq!(m.pairs[o][i53], None, "the diagonal dart is the leftover");
+        assert!(
+            (0..m.deg(o)).filter(|&i| m.pairs[o][i].is_none()).count() == 1,
+            "5-valent: exactly one leftover dart"
+        );
+    }
+
+    /// The documented tie-break: candidate pairs tied on deviation break
+    /// to the GREATER polar angle. Arms at 0°, 135°, 225°: dev(0°,135°)
+    /// = dev(0°,225°) = 45° (exactly tied — the arms are mirror images
+    /// about the 0° axis, so the deviations are bit-identical), while
+    /// dev(135°,225°) = 90°. The tie runs to max(φ): the (0°,225°) pair
+    /// carries 225° > 135°, so 0° pairs with 225° and 135° is the
+    /// leftover. (A smaller-angle-first or slot-order rule would pair
+    /// 0° with 135° instead — this test pins the documented order.)
+    #[test]
+    fn bands_odd_pairing_tie_breaks_to_greater_polar_angle() {
+        let d = std::f64::consts::FRAC_1_SQRT_2;
+        let walls = vec![
+            Wall { a: pt(1.0, 0.0), b: pt(0.0, 0.0) },  //   0°
+            Wall { a: pt(-d, d), b: pt(0.0, 0.0) },     // 135°
+            Wall { a: pt(-d, -d), b: pt(0.0, 0.0) },    // 225°
+        ];
+        let m = build_map_with(&walls, OddMode::Pair);
+        let o = (0..m.pts.len())
+            .find(|&v| m.deg(v) == 3)
+            .expect("the 3-valent junction");
+        assert_eq!(m.kind[o], VKind::OddPair);
+        let (i0, i135, i225) = (
+            arm_slot(&m, o, pt(1.0, 0.0)),
+            arm_slot(&m, o, pt(-d, d)),
+            arm_slot(&m, o, pt(-d, -d)),
+        );
+        assert_eq!(
+            m.pairs[o][i0],
+            Some(m.adj[o][i225]),
+            "the greater polar angle (225°) wins the deviation tie"
+        );
+        assert_eq!(m.pairs[o][i225], Some(m.adj[o][i0]));
+        assert_eq!(m.pairs[o][i135], None, "135° is the leftover");
+    }
+
+    /// The strict-path guard (byte identity at the map level): the
+    /// strict treatment never pairs odd darts — every odd-degree vertex
+    /// (≥ 3) is [`VKind::Bad`], [`VKind::OddPair`] never occurs, and
+    /// [`build_map`] is exactly [`build_map_with`] in Strict mode. The
+    /// generic-δ square map (real odd vertices) exercises the guard on
+    /// a non-trivial map; the rendered byte-identity evidence is the
+    /// 160-cell strict battery (W4).
+    #[test]
+    fn strict_map_never_pairs_odd_vertices() {
+        // A square-grid wall map carries only even joints + degree-1
+        // exits at EVERY δ (its intersections are even, its rim is
+        // degree-1), so the guard needs explicit odd junctions. Build a
+        // representative odd network: a 3-valent T-junction at the
+        // origin AND a 5-valent star well clear of it (they never
+        // merge — the arms are ≥ 1 apart).
+        let d = std::f64::consts::FRAC_1_SQRT_2;
+        let mut walls = vec![
+            // T-junction at (0,0): arms to (-5,0), (5,0), (0,5).
+            Wall { a: pt(-5.0, 0.0), b: pt(0.0, 0.0) },
+            Wall { a: pt(5.0, 0.0), b: pt(0.0, 0.0) },
+            Wall { a: pt(0.0, 5.0), b: pt(0.0, 0.0) },
+        ];
+        // 5-valent star at (20,0): five unit arms.
+        for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0), (d, d)] {
+            walls.push(Wall {
+                a: pt(20.0 + dx, dy),
+                b: pt(20.0, 0.0),
+            });
+        }
+        let strict = build_map(&walls);
+        let delegated = build_map_with(&walls, OddMode::Strict);
+        assert_eq!(strict.pts, delegated.pts);
+        assert_eq!(strict.kind, delegated.kind);
+        assert_eq!(strict.pairs, delegated.pairs);
+        let odd_count = (0..strict.pts.len())
+            .filter(|&v| strict.deg(v) >= 3 && strict.deg(v) % 2 == 1)
+            .count();
+        assert_eq!(odd_count, 2, "the T-junction (3-valent) and the star (5-valent)");
+        for v in 0..strict.pts.len() {
+            if strict.deg(v) >= 3 && strict.deg(v) % 2 == 1 {
+                assert_eq!(strict.kind[v], VKind::Bad, "odd vertex {v} stays Bad");
+                assert!(
+                    strict.pairs[v].iter().all(|p| p.is_none()),
+                    "odd vertex {v} pairs nothing in the strict map"
+                );
+            }
+            assert_ne!(strict.kind[v], VKind::OddPair, "the strict map never pairs odd darts");
+        }
+        // And the bands map on the same walls DOES pair them.
+        let paired = build_map_with(&walls, OddMode::Pair);
+        assert!(
+            (0..paired.pts.len()).filter(|&v| paired.kind[v] == VKind::OddPair).count() == 2,
+            "the bands map pairs both odd vertices the strict map refuses"
+        );
     }
 
     #[test]

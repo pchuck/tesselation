@@ -43,7 +43,11 @@
 //!                                  regime — classic contact angles close
 //!                                  the weave, generic ones do not.
 //!     [--band-w W]                 band width in world units for the
-//!                                  decoration (default 0.1 at scale 1)
+//!                                  decoration / bands layer (default
+//!                                  0.1 at scale 1; under
+//!                                  --strapwork-bands, absent → the
+//!                                  w85-derived default
+//!                                  bands_default_band_w)
 //!     [--motif NAME]               §22e motif record layer: fuse the motif's
 //!                                  monster medallion figure at every tiling
 //!                                  vertex into the strapwork wall map —
@@ -550,7 +554,7 @@ struct ExportArgs {
     /// to the base render when absent (off-state contract).
     strap_lines: bool,
     /// `--strapwork-bands`: the islamic-scoped strapwork mode (M245;
-    /// bands v2). A self-contained decoration render that draws the wall
+    /// bands v3). A self-contained decoration render that draws the wall
     /// map's strands as THICK RIBBONS — full interlace (over/under breaks
     /// at every crossing, the Kaplan regime) where the crossing-parity
     /// analysis closes, flat capped bands (butt caps at the open strand
@@ -564,8 +568,9 @@ struct ExportArgs {
     /// bands style). It is a byte no-op when absent (off-state byte
     /// identity is the acceptance contract). Band width: `--band-w` when
     /// given, else the w85-derived default (`bands_default_band_w` — the
-    /// Wichmann W85 strap proportion 9/283.92 of the host's mean tile
-    /// edge); an invalid band width fails through the same
+    /// Wichmann W85 strap width:spine proportion, the measured window's
+    /// midpoint 0.126, of the wall map's mean spine length); an invalid
+    /// band width fails through the same
     /// `DecorationError` channel as `--decoration`: no SVG, exit 1 —
     /// there is no silent fallback.
     strapwork_bands: bool,
@@ -1788,8 +1793,9 @@ fn export(args: &[String]) -> Result<(), String> {
         // (the decoration render is paper + decoration only); the GUI
         // canvas keeps its base layer underneath. Band width: explicit
         // `--band-w` wins; absent, the w85-derived default
-        // (`bands_default_band_w` — the Wichmann W85 strap proportion,
-        // 9/283.92 of the host's mean tile edge). The `--palette` modes
+        // (`bands_default_band_w` — the Wichmann W85 strap width:spine
+        // proportion, BAND_SPINE_RATIO_W85 × the wall map's mean spine
+        // length). The `--palette` modes
         // recolour the strand classes (`svg::band_paint_rgb`); the common
         // single-weave map is one class, so classic reads as the uniform
         // ochre W85 strap. The honest DecorationError for an invalid band
@@ -1802,14 +1808,14 @@ fn export(args: &[String]) -> Result<(), String> {
         let band_w = if a.band_w_explicit {
             a.band_w
         } else {
-            tess_core::strapwork::bands_default_band_w(&result.tiles)
+            tess_core::strapwork::bands_default_band_w(&walls)
         };
         let plan =
             tess_core::strapwork::plan_decoration_bands(&walls, band_w, &region.padding(-1e-9))
                 .map_err(|e| e.to_string())?;
         // The honest verdict (D4): the same string the SVG comment and
         // the GUI canvas note carry — "interlace bands — N breaks" or
-        // "flat bands (crossing parity unavailable) — caps at strand
+        // "flat bands (crossing parity unavailable) — caps at dangling
         // ends", with the capped-open-ends count when the map left ends.
         if let Some(note) = tess_core::strapwork::bands_annotation(&plan) {
             eprintln!("note: {note}");
@@ -6222,7 +6228,7 @@ mod tests {
         assert_eq!(deco_count(&svg, "face"), 0, "the flat render paints no faces");
         let note = svg_annotation(&svg).expect("the flat verdict rides as the SVG comment");
         assert!(
-            note.starts_with("flat bands (crossing parity unavailable) — caps at strand ends"),
+            note.starts_with("flat bands (crossing parity unavailable) — caps at dangling ends"),
             "the never-clean card takes the flat arm: {note:?}"
         );
         assert!(deco_count(&svg, "band") > 0, "the flat render places band fills");
@@ -6322,7 +6328,7 @@ mod tests {
 
     #[test]
     fn palette_mode_pins_and_two_tone_containment() {
-        // Mode pins on the W85 band capture (bands v2, default view,
+        // Mode pins on the W85 band capture (bands v3, default view,
         // δ 60): the classic single-weave cell — ONE crossing component,
         // so classic paints the whole weave ochre (the W85 strap
         // reading), invert repaints the live arm lapis (the exact arm
@@ -6330,20 +6336,20 @@ mod tests {
         // classic on a single-class map (the documented collapse).
         let base = ["--tiling", "girih-w85", "--strapwork", "60", "--strapwork-bands"];
         let classic = export_svg("palette_bands_absent", &base, &[]);
-        assert_eq!(classic.len(), 58220, "classic byte length");
+        assert_eq!(classic.len(), 58208, "classic byte length");
         assert_eq!(
             fnv1a64(classic.as_bytes()),
-            12184149091684808756,
-            "classic band-capture pin (bands v2, re-derived at this tip)"
+            11924517146809629414,
+            "classic band-capture pin (bands v3, re-derived at this tip)"
         );
         let classic_x = export_svg("palette_bands_classic", &base, &["--palette", "classic"]);
         assert_eq!(classic_x, classic, "--palette classic == flag absent, byte-for-byte");
         let invert = export_svg("palette_bands_invert", &base, &["--palette", "invert"]);
-        assert_eq!(invert.len(), 58112, "invert byte length (the 10-byte delta is the tone digits: 108 fills × one character)");
+        assert_eq!(invert.len(), 58100, "invert byte length (the 108-byte delta is the tone digits: 108 fills × one character)");
         assert_eq!(
             fnv1a64(invert.as_bytes()),
-            7859492880067809632,
-            "invert band-capture pin (bands v2, re-derived at this tip)"
+            8698280848723551782,
+            "invert band-capture pin (bands v3, re-derived at this tip)"
         );
         let mono = export_svg("palette_bands_mono_ochre", &base, &["--palette", "mono-ochre"]);
         assert_eq!(

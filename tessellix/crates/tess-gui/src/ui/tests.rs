@@ -2403,7 +2403,7 @@
         let sc_note = text_of(sc_on.last().unwrap())
             .expect("the last appended shape is the verdict annotation");
         assert!(
-            sc_note.contains("flat bands") && sc_note.contains("caps at strand ends"),
+            sc_note.contains("flat bands") && sc_note.contains("caps at dangling ends"),
             "the annotation is honest: {sc_note:?}"
         );
 

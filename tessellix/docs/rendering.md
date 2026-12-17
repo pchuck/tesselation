@@ -54,39 +54,53 @@ rather than rendering a broken pattern.
 The fill gate above is the STRICT one, and so are outline / interlace /
 outline-interlace. `--strapwork-bands` (the islamic-scoped band render —
 [USAGE.md](USAGE.md)) is a different pipeline entirely: the BANDS entry
-(`plan_decoration_bands`, bands v2) draws the wall map's **strands as
+(`plan_decoration_bands`, bands v3) draws the wall map's **strands as
 thick ribbons**, not a face mosaic — the base tiling stays visible
 between the bands (the SVG export's paper shows through; the GUI canvas
 keeps its base layer underneath). Two honest regimes, decided by the
 same crossing-parity analysis the strict interlace style uses:
 
-- **full interlace** — the strict gates (`check_interlace`: 2/4-valent
-  core, every crossing crossed by exactly two strands) AND the parity
-  system (`parity_seeds`: consistent over/under alternation) both close:
+- **full interlace** — the bands gates (`check_interlace_bands`: the
+  strict `check_interlace` gates minus the odd-degree refusal — no core
+  open ends, no Bad vertices, every crossing crossed by exactly two
+  strands; odd junctions pair and flow, below) AND the parity system
+  (`parity_seeds`: consistent over/under alternation) both close:
   the bands carry over/under breaks at every crossing (the same
   `break_at` geometry as `--decoration interlace`), annotated
   `interlace bands — N breaks`;
-- **flat bands** — either analysis refuses (open wall ends, odd-degree
-  or unpaired vertices, multi-strand crossings, self-crossing in phase,
-  parity contradiction): the bands render as flat ribbons (side lines +
-  band fills, NO breaks — an open or unpaired map has no honest total
-  over/under order), every open strand end carries a square butt cap
-  (the band ring closes across the offset feet), annotated
-  `flat bands (crossing parity unavailable) — caps at strand ends`
+- **flat bands** — either analysis refuses (open wall ends, Bad vertices,
+  multi-strand crossings, self-crossing in phase, parity contradiction):
+  the bands render as flat ribbons (side lines + band fills, NO breaks —
+  an open map has no honest total over/under order), and the square butt
+  caps (the band ring closes across the offset feet) sit at the TRUE
+  dangling ends only — view-rim exits and the single leftover dart of
+  each odd junction — annotated
+  `flat bands (crossing parity unavailable) — caps at dangling ends`
   with the capped-open-ends count.
 
-Odd-junction treatment is the deterministic derivation: a vertex the
-map classes as unpaired simply does not continue strands — `walk_strands`
-stops there, the end is butt-capped, and the vertex contributes no
-break. Nothing is invented at a junction the weave cannot pair. The
-verdict rides every surface from ONE function (`bands_annotation`): the
-SVG comment, the GUI canvas note, the TUI stderr note.
+Odd-junction treatment (bands v3) is the documented most-nearly-opposite
+pairing: at an odd-degree vertex the darts pair greedily by minimum
+straight-through deviation (ties to the greater polar angle, then
+canonical adjacency order), one leftover dart stays unpaired, and the
+vertex becomes a flat `OddPair` junction — strands FLOW through the
+paired darts (it is not a crossing, so it carries no break and no parity
+constraint). A 3-valent vertex yields one flowing pair + one cap, a
+5-valent one two pairs + one cap, so the caps collapse from
+O(wall-map edges) to O(true dangling ends). Nothing is invented at a
+junction: the leftover is a genuine open end. The verdict rides every
+surface from ONE function (`bands_annotation`): the SVG comment, the GUI
+canvas note, the TUI stderr note.
 
 Band width: `--band-w` when given; absent, the **w85-derived default**
-(`bands_default_band_w`): the Wichmann W85 panel's strap proportion —
-strap 9 on lattice constant L = 283.92 (`docs/tilings/girih-w85.md`),
-i.e. 9/283.92 ≈ 0.0317 of the host's mean tile edge — so a band reads
-against its host the way a W85 strap reads against its grid.
+(`bands_default_band_w`): the Wichmann W85 panel's strap width:spine
+proportion, measured on the baked strap faces of the W85 panel — the
+perpendicular width over the spine (the doc anchor 9/76.8 ≈ 0.117) to
+the min-vertex metric (3.118/23.029 ≈ 0.135) — so the landed constant is
+the window's midpoint 0.126, applied to the wall map's own SPINE scale
+(the mean straight-run length of the strands the bands actually run
+along). Width and spine scale together, so a band reads against its host
+the way a W85 strap reads against its grid, at any host scale or contact
+angle.
 
 The strand-class palette (`--palette`, `svg::band_paint_rgb`) recolours
 the band fills and over-strand patches by crossing component: strands

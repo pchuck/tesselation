@@ -2810,13 +2810,14 @@ impl GuiApp {
     /// kept for back-compat) and a pane-opened entry carries its own
     /// `--strapwork` value (the pane render fix) — and planned through
     /// the BANDS entry [`tess_core::strapwork::plan_decoration_bands`]
-    /// (bands v2): thick ribbons along the wall-map strands, full
+    /// (bands v3): thick ribbons along the wall-map strands, full
     /// interlace where the crossing parity closes, flat capped bands
     /// (honestly annotated via [`tess_core::strapwork::bands_annotation`])
     /// where it refuses — NOT the face mosaic of the Fill style. The
     /// band width is the w85-derived default
     /// [`tess_core::strapwork::bands_default_band_w`] (the Wichmann W85
-    /// strap proportion, 9/283.92 of the host's mean tile edge). The base
+    /// strap width:spine proportion, the measured window's midpoint
+    /// 0.126, of the wall map's mean spine length). The base
     /// tiling stays visible between the bands — the canvas keeps its base
     /// layer underneath and paints the bands on top. Every refusal is
     /// honest: a non-islamic card, or an invalid band width, fails with
@@ -2860,7 +2861,7 @@ impl GuiApp {
         // where the CLI draws bands.
         tess_core::strapwork::plan_decoration_bands(
             &walls,
-            tess_core::strapwork::bands_default_band_w(&result.tiles),
+            tess_core::strapwork::bands_default_band_w(&walls),
             &region.padding(-1e-9),
         )
         .map_err(|e| e.to_string())
@@ -3691,7 +3692,7 @@ impl GuiApp {
         // equivalent of the SVG export's even-odd rule; a paper repaint
         // would hide the base there). The honest verdict annotation
         // (`bands_annotation`: "interlace bands — N breaks" / "flat
-        // bands (crossing parity unavailable) — caps at strand ends",
+        // bands (crossing parity unavailable) — caps at dangling ends",
         // with the capped-open-ends count when the map left ends) rides
         // top-left. A non-islamic card or an invalid band width surfaces
         // an honest centered error in the `result.message` style instead
