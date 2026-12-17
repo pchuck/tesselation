@@ -2802,38 +2802,38 @@ impl GuiApp {
     }
 
     /// The islamic strapwork-bands plan for the canvas (the
-    /// `strapwork_bands` toggle): scoped to islamic-family cards through
-    /// the same `tess_tilings::families::classify_into` the CLI's
-    /// `--strapwork-bands` uses; the wall map is built at the pane-set
-    /// contact angle `delta_deg` — the toggle-only path pins the
-    /// canonical [`STRAPWORK_BANDS_GUI_DELTA_DEG`] (pre-fix behavior,
-    /// kept for back-compat) and a pane-opened entry carries its own
-    /// `--strapwork` value (the pane render fix) — and planned through
-    /// the BANDS entry [`tess_core::strapwork::plan_decoration_bands`]
-    /// (bands v3): thick ribbons along the wall-map strands, full
-    /// interlace where the crossing parity closes, flat capped bands
-    /// (honestly annotated via [`tess_core::strapwork::bands_annotation`])
-    /// where it refuses — NOT the face mosaic of the Fill style. The
+    /// `strapwork_bands` toggle, strapwork-bands v4): scoped to
+    /// islamic-family cards through the same `tess_tilings::families::
+    /// classify_into` the CLI's `--strapwork-bands` uses; the strand
+    /// source is the displayed tiling's OWN base polygon edges
+    /// ([`tess_core::strapwork::edge_walls`] — every unique edge of the
+    /// cached rendered tiles, shared edges deduped; the user's round-4
+    /// ruling: the straps follow the base polygons, NOT a derived
+    /// contact wall map), and planned through the BANDS entry
+    /// [`tess_core::strapwork::plan_decoration_bands`] (bands v3): thick
+    /// ribbons along the edge strands, full interlace where the crossing
+    /// parity closes, flat capped bands (honestly annotated via
+    /// [`tess_core::strapwork::edge_bands_annotation`]) where it refuses
+    /// — NOT the face mosaic of the Fill style. The v4 ruling drops the
+    /// fused-wall-map / δ coupling for bands entirely: the contact angle
+    /// does not drive this plan (δ still drives the wall-map arms — the
+    /// construction render, the fused weaves, the decoration render —
+    /// through `strapwork`/`strapwork_delta_deg` state, untouched). The
     /// band width is the w85-derived default
     /// [`tess_core::strapwork::bands_default_band_w`] (the Wichmann W85
     /// strap width:spine proportion, the measured window's midpoint
-    /// 0.126, of the wall map's mean spine length). The base
-    /// tiling stays visible between the bands — the canvas keeps its base
-    /// layer underneath and paints the bands on top. Every refusal is
-    /// honest: a non-islamic card, or an invalid band width, fails with
-    /// a user-facing string — never a silent fallback. The plan is the
-    /// pre-flight verdict: it rides the cached plan (computed once per
-    /// regeneration, keyed by the toggle), and the canvas annotates the
-    /// verdict in place — no per-frame recompute.
+    /// 0.126, of the EDGE map's mean spine length — the base tiling's
+    /// own edge scale). The base tiling stays visible between the bands
+    /// — the canvas keeps its base layer underneath and paints the bands
+    /// on top. Every refusal is honest: a non-islamic card, or an invalid
+    /// band width, fails with a user-facing string — never a silent
+    /// fallback. The plan is the pre-flight verdict: it rides the cached
+    /// plan (computed once per regeneration, keyed by the toggle), and
+    /// the canvas annotates the verdict in place — no per-frame recompute.
     pub(super) fn compute_strapwork_plan(
         result: &tess_core::TilingResult,
         tiling_id: &str,
         region: &tess_core::BBox,
-        delta_deg: f64,
-        fused: Option<&std::result::Result<
-            tess_tilings::medallion::weave::FusedWeave,
-            String,
-        >>,
     ) -> std::result::Result<tess_core::strapwork::DecorationPlan, String> {
         let islamic = tess_tilings::families::classify_into(tiling_id)
             .map(|c| c.families.contains(&"Islamic"))
@@ -2844,21 +2844,14 @@ impl GuiApp {
                     .to_string(),
             );
         }
-        // The wall map the bands ride: the fused set
-        // (construction/interstitial/motif/medallion, or the plain δ
-        // map) whenever an experimental wall arm is active — the same
-        // walls the CLI's `--strapwork-bands` consumes — and the plain
-        // δ-walls otherwise (the toggle-only path). A wall-map refusal
-        // propagates as the bands error.
-        let walls: Vec<tess_core::strapwork::Wall> = match fused {
-            Some(Ok(w)) => w.walls.clone(),
-            Some(Err(msg)) => return Err(msg.clone()),
-            None => tess_core::strapwork::walls(&result.tiles, delta_deg),
-        };
-        // The same hairline inset the CLI's --strapwork-bands arm
-        // feeds (main.rs): drops vertices that sit exactly on the region
-        // edge — a zero-band plan can otherwise render a blank page
-        // where the CLI draws bands.
+        // The bands ride the base polygon edges of the CACHED rendered
+        // tiles (the v4 ruling — no derived wall map, no δ). The same
+        // hairline inset the CLI's --strapwork-bands arm feeds
+        // (main.rs): drops vertices that sit exactly on the region edge —
+        // a zero-band plan can otherwise render a blank page where the
+        // CLI draws bands.
+        let walls: Vec<tess_core::strapwork::Wall> =
+            tess_core::strapwork::edge_walls(&result.tiles);
         tess_core::strapwork::plan_decoration_bands(
             &walls,
             tess_core::strapwork::bands_default_band_w(&walls),
@@ -3039,24 +3032,16 @@ impl GuiApp {
             }
             let region = self.app.viewport.world_bbox(w, h);
             let exp = self.compute_exp(&result, &tiling_id, &region);
-            // M245 strapwork-bands: the decoration plan is computed once
-            // per regeneration and stored on the cache entry, keyed by
-            // the toggle. It reuses the fused wall map whenever a wall
-            // map is on (construction-lines / interstitial / motif /
-            // medallion / plain delta) — the CLI's bands arm consumes
-            // the same fused walls — and falls back to the plain δ-walls
-            // only for the toggle-only path (byte-identical to pre-fix).
-            // Decoration and bands are mutually exclusive (the CLI
-            // refuses the combo), so bands is not computed when the
-            // decoration arm is active.
+            // M245 strapwork-bands (v4): the decoration plan is computed
+            // once per regeneration and stored on the cache entry, keyed
+            // by the toggle. The strand source is the base polygon edges
+            // of the cached rendered tiles (the v4 ruling — no fused
+            // wall map, no δ coupling; δ still drives the wall-map arms
+            // through `exp`). Decoration and bands are mutually exclusive
+            // (the CLI refuses the combo), so bands is not computed when
+            // the decoration arm is active.
             let strapwork = if self.strapwork_bands && self.decoration.is_none() {
-                Some(Self::compute_strapwork_plan(
-                    &result,
-                    &tiling_id,
-                    &region,
-                    self.strapwork_delta_deg,
-                    exp.as_ref().map(|e| &e.walls),
-                ))
+                Some(Self::compute_strapwork_plan(&result, &tiling_id, &region))
             } else {
                 None
             };
@@ -3675,29 +3660,32 @@ impl GuiApp {
                 }
             }
         }
-        // M245 strapwork bands (the `strapwork_bands` toggle), bands v2:
+        // M245 strapwork bands (the `strapwork_bands` toggle), bands v4:
         // the canvas twin of the TUI's `--strapwork-bands` mode — THICK
-        // RIBBONS along the wall map's strands, not the face mosaic of
-        // the Fill style. Layers, bottom-up OVER the base tiling (which
-        // stays visible between the bands): band fills coloured by
-        // strand class through the SHARED law `svg::band_paint_rgb`
-        // under the pane-set palette (`strapwork_palette`: classic — the
-        // common single-weave map is one class, the uniform ochre W85
-        // strap; invert swaps the two arms; mono-ochre flattens); side
-        // lines in the border tone; interlace break quads cut to paper,
-        // the over strand repainted across the break with its side lines
-        // redrawn. Closed strands' band rings are triangulated as quad
-        // strips between the paired offset feet, so the ring's hole is
-        // a TRUE hole — the base tiling shows through it (the canvas
-        // equivalent of the SVG export's even-odd rule; a paper repaint
-        // would hide the base there). The honest verdict annotation
-        // (`bands_annotation`: "interlace bands — N breaks" / "flat
-        // bands (crossing parity unavailable) — caps at dangling ends",
-        // with the capped-open-ends count when the map left ends) rides
-        // top-left. A non-islamic card or an invalid band width surfaces
-        // an honest centered error in the `result.message` style instead
-        // of painting — never a silent fallback. Off adds no shape at
-        // all (byte-identical canvas).
+        // RIBBONS along the BASE POLYGON EDGES of the displayed tiling
+        // (the v4 ruling: the straps follow the base polygons, not a
+        // derived contact wall map), not the face mosaic of the Fill
+        // style. Layers, bottom-up OVER the base tiling (which stays
+        // visible between the bands): band fills coloured by strand
+        // class through the SHARED law `svg::band_paint_rgb` under the
+        // pane-set palette (`strapwork_palette`: classic — the common
+        // single-weave map is one class, the uniform ochre W85 strap;
+        // invert swaps the two arms; mono-ochre flattens); side lines in
+        // the border tone; interlace break quads cut to paper, the over
+        // strand repainted across the break with its side lines redrawn.
+        // Closed strands' band rings are triangulated as quad strips
+        // between the paired offset feet, so the ring's hole is a TRUE
+        // hole — the base tiling shows through it (the canvas equivalent
+        // of the SVG export's even-odd rule; a paper repaint would hide
+        // the base there). The honest verdict annotation
+        // (`edge_bands_annotation`: "edge bands (base polygon edges) —
+        // interlace, N strands · N breaks" / "… flat (interlace gate or
+        // parity refused), N strands · caps at dangling ends", with the
+        // capped-open-ends count when the map left ends) rides top-left.
+        // A non-islamic card or an invalid band width surfaces an honest
+        // centered error in the `result.message` style instead of
+        // painting — never a silent fallback. Off adds no shape at all
+        // (byte-identical canvas).
         if !self.dual_overlay {
           if let Some(outcome) = &cache.strapwork {
             match outcome {
@@ -3855,10 +3843,12 @@ impl GuiApp {
                             ));
                         }
                     }
-                    // The honest verdict annotation (D4): the same string
-                    // the SVG comment and the TUI stderr note carry.
-                    // Reads the cached plan: no recompute.
-                    if let Some(note) = tess_core::strapwork::bands_annotation(plan) {
+                    // The honest verdict annotation (D4, v4): the
+                    // source-tagged edge-bands note — the same string
+                    // the TUI stderr note carries (the SVG comment keeps
+                    // the regime-only `bands_annotation` channel). Reads
+                    // the cached plan: no recompute.
+                    if let Some(note) = tess_core::strapwork::edge_bands_annotation(plan) {
                         painter.text(
                             rect.left_top() + egui::vec2(8.0, 8.0),
                             egui::Align2::LEFT_TOP,

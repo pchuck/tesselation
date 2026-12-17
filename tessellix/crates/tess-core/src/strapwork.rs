@@ -159,6 +159,133 @@ pub fn walls_layered(tiles: &[Tile], delta_deg: f64, extra: &[Wall]) -> Vec<Wall
     fuse_layers(base, extra)
 }
 
+/// The base-polygon edge network of `tiles` (strapwork-bands v4): every
+/// unique polygon edge — the edges the generator emitted, shared edges
+/// deduplicated — as one [`Wall`]. This is the wall source the
+/// strapwork-bands render rides on (user ruling, round-4 visual verdict:
+/// the bands must follow the displayed tiling's OWN edges, not a derived
+/// contact wall map), and it feeds [`plan_decoration_bands`] unchanged —
+/// the bands entry accepts any segment set, so the M393/M395 machinery
+/// (odd-junction pairing, w85-proportioned width, interlace/flat verdict)
+/// carries over verbatim with the base tiling's edge lengths as the host
+/// scale.
+///
+/// # Construction
+///
+/// Every edge `pts[i] → pts[(i+1) % n]` of every tile with `n ≥ 3`
+/// vertices is collected; edges shorter than [`EPS_EDGE`] are degenerate
+/// and dropped; the set is deduplicated endpoint-canonical on the same
+/// 1e-6 grid as [`walls`] ( [`key_seg`] ), so an edge shared by two
+/// tiles yields exactly one wall. Rim edges and partial-tile edges are
+/// kept as-is — the view region's hairline inset (the callers feed
+/// `region.padding(-1e-9)`) is what trims the core/rim distinction inside
+/// [`plan_decoration_bands`], not this function.
+///
+/// # Vertex treatment (the documented rule)
+///
+/// The edge graph has NO mid-edge crossings (no two distinct base edges
+/// cross at an interior point of both — tiles meet edge-to-edge), so
+/// every vertex is a polygon vertex, and [`build_map_with`] classifies
+/// it exactly as the wall-map engine does:
+///
+/// * **4-valent pass-throughs** (the square-grid interior, the 3.6.3.6
+///   vertices, every vertex where the two edge families continue
+///   straight): greedy antiparallel pairing succeeds within the audit
+///   tolerance → [`VKind::Joint`] — the strands PASS THROUGH the vertex,
+///   and the existing crossing semantics apply: where the interlace
+///   regime closes, each such crossing carries a two-strand over/under
+///   break, exactly as on the wall map (the M394/M395 break machinery
+///   keys on the Joint visits, unchanged).
+/// * **Pure turns** (degree-2 polygon corners — the band reads the tile
+///   boundary): the two darts pair, [`VKind::Corner`]/[`VKind::Straight2`],
+///   the strand walk turns there and [`offset_pts`] mitres the band round
+///   the corner — a turn JOINS, it never breaks.
+/// * **Odd-degree vertices** (T-junction stubs, 3/5-valent meetings):
+///   [`OddMode::Pair`] pairs the most-nearly-opposite darts and leaves
+///   one true dangling end (butt-capped), unchanged from bands v3.
+///
+/// The default suggestion of the v4 brief is thus exactly what the
+/// existing engine delivers: keep the crossing semantics where pairing
+/// produces pass-throughs; pure turns join. No new vertex rule was
+/// needed — the rule IS the wall-map rule, applied to the base edges.
+///
+/// # Determinism
+///
+/// Pure function of `tiles` — no hidden state, no RNG. Output order: the
+/// dedup [`BTreeMap`]'s key order (endpoint-canonical [`SegKey`], the
+/// same canonical order as [`walls`]), so repeated calls — and
+/// permutations of the tile order — yield identical output.
+pub fn edge_walls(tiles: &[Tile]) -> Vec<Wall> {
+    let mut out: BTreeMap<SegKey, Wall> = BTreeMap::new();
+    for tile in tiles {
+        let pts = &tile.poly.pts;
+        let n = pts.len();
+        if n < 3 {
+            continue; // degenerate tile (no loop to emit)
+        }
+        for i in 0..n {
+            let (a, b) = (pts[i], pts[(i + 1) % n]);
+            if (b - a).length() <= EPS_EDGE {
+                continue; // degenerate zero-length edge
+            }
+            // Canonical orientation: store the wall in the dedup key's
+            // endpoint order, so the emitting tile's edge direction never
+            // leaks into the result — permutations of the tile order yield
+            // byte-identical output (the determinism contract above). This
+            // is a pure representational canonicalisation: [`build_map_with`]
+            // accumulates endpoint centroids and SYMMETRIC adjacency, and
+            // pairs by geometric direction, so the bands geometry is
+            // orientation-agnostic.
+            let (ka, kb) = (key_pt(a), key_pt(b));
+            let (key, wall) = if ka <= kb {
+                ((ka, kb), Wall { a, b })
+            } else {
+                // NB: explicit `a: b, b: a` — the field shorthand
+                // `Wall { b, a }` would NOT swap (it means `b: b, a: a`).
+                ((kb, ka), Wall { a: b, b: a })
+            };
+            out.insert(key, wall);
+        }
+    }
+    out.into_values().collect()
+}
+
+/// The strand spines of the BANDS map built on `walls` — the D4 probe
+/// surface for [`edge_walls`]-driven bands: the vertex-merged map
+/// ([`build_map_with`] with [`OddMode::Pair`], the bands' odd-junction
+/// treatment) decomposed into strands ([`walk_strands`]), with ONE
+/// segment per traversed map edge, in walk order — a closed strand
+/// contributes its wrap edge (`pts[n-1] → pts[0]`) as its last segment.
+///
+/// Every wall whose endpoints quantize to distinct grid keys appears in
+/// EXACTLY ONE spine segment (the walk marks each dart seen in both
+/// directions, so no edge is traversed twice); walls that quantize to a
+/// single key (degenerate at [`GRID`] precision) are skipped by the map
+/// and contribute nothing. The segment endpoints are the map's
+/// CENTROID-AVERAGED vertices — they agree with the wall endpoints'
+/// [`key_pt`] grid keys up to the centroid's sub-grid rounding (the
+/// stated ε of the edge-bijection probe: the 1e-6 grid itself).
+///
+/// Deterministic: the map's vertex order is the [`BTreeMap`] key order,
+/// the walk order follows it. This is a probe/library surface — the
+/// render itself rides [`plan_decoration_bands`], which walks the same
+/// strands internally.
+pub fn bands_spine_segments(walls: &[Wall]) -> Vec<(Vec2, Vec2)> {
+    let m = build_map_with(walls, OddMode::Pair);
+    let (strands, _) = walk_strands(&m);
+    let mut out = Vec::new();
+    for s in &strands {
+        let pts = &s.pts;
+        for i in 0..pts.len().saturating_sub(1) {
+            out.push((m.pts[pts[i]], m.pts[pts[i + 1]]));
+        }
+        if s.closed && pts.len() >= 2 {
+            out.push((m.pts[pts[pts.len() - 1]], m.pts[pts[0]]));
+        }
+    }
+    out
+}
+
 /// Split a **bare** segment layer with no generic base at all — the
 /// C2 construction entry (islamic expansion, phase 2): the layer is
 /// self-split at its mutual crossings and T-junctions exactly as
@@ -2326,6 +2453,12 @@ pub fn mean_strap_spine(walls: &[Wall]) -> Option<f64> {
 /// along ("· M capped open ends") — the square butt caps are the M393
 /// "documented square cap" vocabulary: the band ring closes across the
 /// offset feet ([`offset_pts`]).
+///
+/// This is the REGIME-only verdict (the SVG export's comment channel).
+/// The strapwork-bands v4 toggle surfaces (CLI stderr note, GUI canvas
+/// note) carry the source-tagged [`edge_bands_annotation`] instead — the
+/// bands ride the base polygon edges ([`edge_walls`]), not a derived
+/// wall map — reading the same plan counts.
 pub fn bands_annotation(plan: &DecorationPlan) -> Option<String> {
     let base = match plan.bands? {
         BandsMode::Interlace => {
@@ -2334,6 +2467,56 @@ pub fn bands_annotation(plan: &DecorationPlan) -> Option<String> {
         BandsMode::Flat => {
             "flat bands (crossing parity unavailable) — caps at dangling ends".to_string()
         }
+    };
+    if plan.bands_caps > 0 {
+        Some(format!("{base} · {} capped open ends", plan.bands_caps))
+    } else {
+        Some(base)
+    }
+}
+
+/// The honest verdict of the EDGE bands render (strapwork-bands v4, D3):
+/// the surface note the two toggle surfaces carry — the CLI stderr note
+/// and the GUI canvas note — when the bands ride the displayed tiling's
+/// BASE POLYGON EDGES ([`edge_walls`]) rather than a derived contact wall
+/// map. Same regime counts as [`bands_annotation`] (the break count, the
+/// capped-open-ends count) — tagged with the edge source and the strand
+/// count, so the render states WHAT it bands:
+///
+/// * [`BandsMode::Interlace`]: "edge bands (base polygon edges) —
+///   interlace, N strands · N breaks"
+/// * [`BandsMode::Flat`]: "edge bands (base polygon edges) — flat
+///   (interlace gate or parity refused), N strands · caps at dangling
+///   ends" — the bands still render, honestly capped; the parenthetical
+///   names the two honest refusals (the bands interlace gate or the
+///   parity system), never a silent fallback.
+///
+/// Whenever the map left open strand ends, the capped-ends count rides
+/// along ("· M capped open ends"), exactly as [`bands_annotation`].
+/// `None` for a plan without a bands verdict (a strict decoration plan
+/// or the empty map).
+///
+/// # The two verdict channels (v4 split, documented)
+///
+/// [`bands_annotation`] remains the REGIME-only verdict — the SVG export's
+/// `<!-- … -->` comment channel (the renderer's shared string) and the
+/// library surfaces keep it; this function is the SOURCE-TAGGED surface
+/// note. Both read the same plan counts, so they can never disagree on
+/// the regime — only the surface note additionally names the edge source
+/// (the v4 ruling: the straps follow the base polygons, the user's
+/// criterion) and the strand count.
+pub fn edge_bands_annotation(plan: &DecorationPlan) -> Option<String> {
+    let mode = plan.bands?;
+    let strands = plan.band_fills.len();
+    let base = match mode {
+        BandsMode::Interlace => format!(
+            "edge bands (base polygon edges) — interlace, {strands} strands · {} breaks",
+            plan.break_quads.len()
+        ),
+        BandsMode::Flat => format!(
+            "edge bands (base polygon edges) — flat (interlace gate or parity refused), \
+             {strands} strands · caps at dangling ends"
+        ),
     };
     if plan.bands_caps > 0 {
         Some(format!("{base} · {} capped open ends", plan.bands_caps))
@@ -3741,6 +3924,179 @@ mod tests {
         assert_eq!(
             bands_annotation(&plan).as_deref(),
             Some("flat bands (crossing parity unavailable) — caps at dangling ends")
+        );
+    }
+
+    // ─────────────────────────────────────── strapwork-bands v4 (edge walls) ──
+
+    /// D1 — `edge_walls` is the base-polygon edge network: shared edges
+    /// deduped endpoint-canonical on the 1e-6 grid, degenerate
+    /// zero-length edges dropped, rim edges kept, deterministic
+    /// (key-ordered) output that is invariant to the tile order.
+    #[test]
+    fn edge_walls_dedup_rim_degeneracy_and_order() {
+        // 2×2 unit squares: 16 raw edges, 12 unique (the 4 interior
+        // edges are each shared by two tiles and collapse).
+        let ws = edge_walls(&square_grid(2));
+        assert_eq!(ws.len(), 12, "unique-edge count: {ws:?}");
+        // Every wall IS a base edge (endpoints coincide with two tile
+        // vertices — no derived geometry anywhere).
+        let tiles = square_grid(2);
+        for w in &ws {
+            let on_vertex = |p: Vec2| {
+                tiles.iter().any(|t| {
+                    t.poly.pts.iter().any(|q| (q.x - p.x).abs() < 1e-12 && (q.y - p.y).abs() < 1e-12)
+                })
+            };
+            assert!(on_vertex(w.a) && on_vertex(w.b), "wall off the base grid: {w:?}");
+        }
+        // Determinism: repeated calls identical…
+        assert_eq!(edge_walls(&tiles), ws);
+        // …and invariant to the tile order (the canonical key order
+        // decides the output, not the input permutation).
+        let mut rev = tiles.clone();
+        rev.reverse();
+        assert_eq!(edge_walls(&rev), ws, "tile-order invariance");
+        // Rim kept as-is: a single square (all four edges rim) yields 4.
+        let one = vec![tile(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)])];
+        assert_eq!(edge_walls(&one).len(), 4, "rim edges kept");
+        // Degenerate edges dropped: a loop with a repeated vertex (one
+        // zero-length edge) yields the 4 real edges, nothing else.
+        let dup = vec![tile(&[(0.0, 0.0), (1.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)])];
+        assert_eq!(edge_walls(&dup).len(), 4, "zero-length edge dropped");
+        // Degenerate tiles (n < 3) contribute nothing.
+        assert!(edge_walls(&[tile(&[(0.0, 0.0), (1.0, 0.0)])]).is_empty());
+        assert!(edge_walls(&[]).is_empty());
+    }
+
+    /// D1 — the vertex-treatment rule on the edge graph, pinned
+    /// structurally: the square-grid interior vertices are 4-valent
+    /// PASS-THROUGHs (two straight pairs → [`VKind::Joint`]), the strands
+    /// run straight through them, and every interior crossing carries
+    /// exactly two strand passes (the crossing semantics the break
+    /// machinery keys on — unchanged from the wall map). The pure turns
+    /// (the boundary corners) join: the outer boundary is ONE closed
+    /// strand walking the whole rim, corner by corner.
+    #[test]
+    fn edge_walls_vertex_treatment_passthroughs_and_turns() {
+        let ws = edge_walls(&square_grid(3));
+        let m = build_map_with(&ws, OddMode::Pair);
+        // The interior vertices (1,1),(1,2),(2,1),(2,2): 4-valent Joints
+        // with straight pairing — the pass-through rule. (square_grid(3)
+        // spans [0,3]²; its interior vertices are the 4 grid points with
+        // both coordinates in the open interval (1,3).)
+        let interior: Vec<usize> = (0..m.pts.len())
+            .filter(|&v| {
+                let p = m.pts[v];
+                (1.0..3.0).contains(&p.x) && (1.0..3.0).contains(&p.y)
+            })
+            .collect();
+        assert_eq!(interior.len(), 4, "the 3×3 grid has 4 interior vertices");
+        for &v in &interior {
+            assert_eq!(m.deg(v), 4, "interior vertex is 4-valent");
+            assert_eq!(m.kind[v], VKind::Joint, "straight pairing succeeds → Joint");
+        }
+        // The strands: the 4 interior grid lines (2 horizontal + 2
+        // vertical, each open, capped at the boundary's unpaired darts)
+        // + the outer boundary ring (the pure turns JOIN into one closed
+        // strand — no cap, no break: a turn is a join, never a break).
+        let (strands, at) = walk_strands(&m);
+        let closed: Vec<&Strand> = strands.iter().filter(|s| s.closed).collect();
+        assert_eq!(closed.len(), 1, "one closed strand: the boundary ring");
+        let ring = closed[0];
+        assert_eq!(ring.pts.len(), 12, "the ring walks all 12 rim edges");
+        assert!(ring.visits.is_empty(), "corners are turns, not crossings");
+        // Every interior vertex is a genuine 2-pass crossing.
+        for &v in &interior {
+            assert_eq!(at[v].len(), 2, "interior vertex crossed by exactly 2 strands");
+        }
+        // The open strands: 4 grid lines × 2 butt caps = 8.
+        let open: Vec<&Strand> = strands.iter().filter(|s| !s.closed).collect();
+        assert_eq!(open.len(), 4, "the 4 interior grid lines");
+        for s in &open {
+            assert_eq!(s.visits.len(), 2, "each grid line crosses 2 interior vertices");
+        }
+        // The plan closes the loop: the bands plan on the edge walls is
+        // Ok, the verdict is honest, and the width law reads the EDGE
+        // spines. Mean-spine derivation on this host (structure verified
+        // by full strand dump — see .scratch/bandv4/REPORT.md): 4 open
+        // grid-line strands × 3 unit runs (run-out + Joint-to-Joint +
+        // run-out) = 12 unit runs, plus the closed joint-less boundary
+        // ring = 1 run, over 13 runs. The ring run is 11 unit segments +
+        // the closing segment — and the closing segment is where the
+        // statistic deviates from the ideal 24/13: `mean_strap_spine`'s
+        // closed-strand closing edge `seg(np - 1, 0)` passes STRAND
+        // POSITIONS to a closure expecting MAP indices, so on this map it
+        // measures dist(map[0], map[11]) = dist((0,0), (2,3)) = √13
+        // instead of the rim edge (1,0)→(0,0) = 1. Pre-existing at
+        // d554fb1 (HEAD, bands v3) in BOTH closed-strand branches —
+        // verified untouched by this diff, entangled with the v3 width
+        // calibration (the W85 ratio pins are self-consistent either way),
+        // and out of bandv4 scope: reported to the orchestrator as a
+        // follow-up. The pin below records the MEASURED value
+        // (23 + √13)/13 = 2.0465808673433838, not the ideal 24/13, until
+        // that fix lands.
+        let region = BBox::new(pt(-1.0, -1.0), pt(4.0, 4.0));
+        let bw = bands_default_band_w(&ws);
+        let spine = mean_strap_spine(&ws).expect("edge map has strands");
+        let measured_run_sum = 23.0 + 13.0f64.sqrt(); // 12 grid-line runs + 11 ring segs + √13
+        assert!(
+            (spine - measured_run_sum / 13.0).abs() < 1e-12,
+            "mean edge spine: {spine}"
+        );
+        assert!(
+            (bw - BAND_SPINE_RATIO_W85 * spine).abs() < 1e-12,
+            "the width law rides the edge spines: {bw} vs {spine}"
+        );
+        let plan = plan_decoration_bands(&ws, bw, &region).expect("bands on the edge graph");
+        assert!(plan.bands.is_some(), "the bands verdict is present");
+        assert_eq!(
+            plan.band_fills.len(),
+            strands.len(),
+            "one band fill per strand"
+        );
+        // The honest edge annotation reads the same counts.
+        let note = edge_bands_annotation(&plan).expect("the edge verdict");
+        let regime = bands_annotation(&plan).expect("the regime verdict");
+        assert!(note.starts_with("edge bands (base polygon edges) — "), "{note}");
+        assert!(note.contains(&format!("{} strands", strands.len())), "{note}");
+        assert!(note.contains(&regime.split(" — ").nth(1).unwrap().to_string()), "{note} vs {regime}");
+    }
+
+    /// D3 — `edge_bands_annotation` pins: the source-tagged surface note,
+    /// both regimes, the capped-ends rider, and the None contract
+    /// (strict plans / empty maps carry no verdict).
+    #[test]
+    fn edge_bands_annotation_strings() {
+        let mut plan = DecorationPlan::default();
+        assert!(edge_bands_annotation(&plan).is_none(), "no verdict without a mode");
+        plan.bands = Some(BandsMode::Interlace);
+        assert_eq!(
+            edge_bands_annotation(&plan).as_deref(),
+            Some("edge bands (base polygon edges) — interlace, 0 strands · 0 breaks")
+        );
+        plan.band_fills = vec![(Vec::new(), None); 7];
+        plan.break_quads = vec![vec![]; 3];
+        assert_eq!(
+            edge_bands_annotation(&plan).as_deref(),
+            Some("edge bands (base polygon edges) — interlace, 7 strands · 3 breaks")
+        );
+        plan.bands_caps = 2;
+        assert_eq!(
+            edge_bands_annotation(&plan).as_deref(),
+            Some("edge bands (base polygon edges) — interlace, 7 strands · 3 breaks · 2 capped open ends")
+        );
+        plan.bands = Some(BandsMode::Flat);
+        plan.break_quads = vec![];
+        plan.bands_caps = 0;
+        assert_eq!(
+            edge_bands_annotation(&plan).as_deref(),
+            Some("edge bands (base polygon edges) — flat (interlace gate or parity refused), 7 strands · caps at dangling ends")
+        );
+        plan.bands_caps = 4;
+        assert_eq!(
+            edge_bands_annotation(&plan).as_deref(),
+            Some("edge bands (base polygon edges) — flat (interlace gate or parity refused), 7 strands · caps at dangling ends · 4 capped open ends")
         );
     }
 

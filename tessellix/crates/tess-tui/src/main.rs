@@ -554,23 +554,29 @@ struct ExportArgs {
     /// to the base render when absent (off-state contract).
     strap_lines: bool,
     /// `--strapwork-bands`: the islamic-scoped strapwork mode (M245;
-    /// bands v3). A self-contained decoration render that draws the wall
-    /// map's strands as THICK RIBBONS — full interlace (over/under breaks
-    /// at every crossing, the Kaplan regime) where the crossing-parity
-    /// analysis closes, flat capped bands (butt caps at the open strand
-    /// ends) where it refuses — the verdict annotated honestly on stderr
-    /// and as an SVG comment (`bands_annotation`). NOT a face mosaic:
-    /// the base tiling stays visible between the bands (the SVG export's
-    /// paper shows through). It is scoped to the islamic-family substrate
-    /// ids, requires `--strapwork DEG` (the contact angle that drives the
-    /// wall map), and is mutually exclusive with `--decoration` (the two
-    /// are different renders of the same wall map; this one fixes the
-    /// bands style). It is a byte no-op when absent (off-state byte
-    /// identity is the acceptance contract). Band width: `--band-w` when
-    /// given, else the w85-derived default (`bands_default_band_w` — the
-    /// Wichmann W85 strap width:spine proportion, the measured window's
-    /// midpoint 0.126, of the wall map's mean spine length); an invalid
-    /// band width fails through the same
+    /// bands v4). A self-contained decoration render that draws the
+    /// displayed tiling's OWN BASE POLYGON EDGES (the edge graph —
+    /// `edge_walls`, shared edges deduplicated; the round-4 visual
+    /// ruling: the straps follow the base polygons, NOT a derived
+    /// contact wall map) as THICK RIBBONS — full interlace (over/under
+    /// breaks at every crossing, the Kaplan regime) where the
+    /// crossing-parity analysis closes, flat capped bands (butt caps at
+    /// the open strand ends) where it refuses — the verdict annotated
+    /// honestly on stderr (the source-tagged `edge_bands_annotation`) and
+    /// as an SVG comment (the regime-only `bands_annotation`). NOT a
+    /// face mosaic: the base tiling stays visible between the bands (the
+    /// SVG export's paper shows through). It is scoped to the
+    /// islamic-family substrate ids and is mutually exclusive with
+    /// `--decoration` (the two are different decoration renders; this
+    /// one fixes the bands style). `--strapwork DEG` is NOT required (the
+    /// bands are δ-free); when both are given the bands ride the edge
+    /// walls and δ drives only the construction-line layer. It is a
+    /// byte no-op when absent (off-state byte identity is the acceptance
+    /// contract). Band width: `--band-w` when given, else the w85-derived
+    /// default (`bands_default_band_w` — the Wichmann W85 strap
+    /// width:spine proportion, the measured window's midpoint 0.126, of
+    /// the EDGE map's mean spine length — the base tiling's own edge
+    /// scale); an invalid band width fails through the same
     /// `DecorationError` channel as `--decoration`: no SVG, exit 1 —
     /// there is no silent fallback.
     strapwork_bands: bool,
@@ -1276,16 +1282,17 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
     // "replaces the tiling render" overlay flag.
     if a.strapwork_bands && a.decoration.is_some() {
         return Err(
-            "--strapwork-bands is not applicable with --decoration (both select a decoration render of the wall map; --strapwork-bands fixes the bands style)"
+            "--strapwork-bands is not applicable with --decoration (both select a decoration render; --strapwork-bands fixes the bands style)"
                 .into(),
         );
     }
-    if a.strapwork_bands && a.strapwork.is_none() {
-        return Err(
-            "--strapwork-bands requires --strapwork DEG (the strapwork contact angle drives the wall map)"
-                .into(),
-        );
-    }
+    // v4: --strapwork-bands no longer requires --strapwork — the bands
+    // ride the base polygon edges of the rendered tiling
+    // (`edge_walls`), not a derived contact wall map, so there is no
+    // wall-map angle for the mode to demand. When BOTH flags are given,
+    // bands win on the edge walls; the contact angle δ then drives only
+    // the construction-line layer (`--construction-lines`, which composes
+    // with bands as gate context only) and is otherwise unused here.
     if a.strapwork_bands
         && !tess_tilings::families::classify_into(&a.tiling)
             .map(|c| c.families.contains(&"Islamic"))
@@ -1783,41 +1790,50 @@ fn export(args: &[String]) -> Result<(), String> {
     // of rim artefacts) outside it, so only genuine openings fail. The
     // hairline inset drops vertices that sit exactly on the region edge.
     let (svg, dual_n) = if a.strapwork_bands {
-        // The strapwork-bands carrier (bands v2): THICK RIBBONS along the
-        // wall map's strands — not the face mosaic of the Fill style. The
-        // bands ride the same fused-wall-map plumbing the strict styles
-        // use: full interlace (over/under breaks at every crossing) where
-        // the crossing-parity analysis closes, flat capped bands (honestly
+        // The strapwork-bands carrier (bands v4): THICK RIBBONS along the
+        // BASE POLYGON EDGES of the displayed tiling — not the face mosaic
+        // of the Fill style, and NOT a derived contact wall map (the
+        // round-4 visual ruling: the straps follow the base polygons).
+        // The wall source is `edge_walls(&result.tiles)` — every unique
+        // polygon edge, shared edges deduplicated — fed to the same bands
+        // entry [`tess_core::strapwork::plan_decoration_bands`]: full
+        // interlace (over/under breaks at every crossing) where the
+        // crossing-parity analysis closes, flat capped bands (honestly
         // annotated) where it refuses. The base tiling stays visible
         // between the bands — in this SVG export the paper shows through
         // (the decoration render is paper + decoration only); the GUI
         // canvas keeps its base layer underneath. Band width: explicit
         // `--band-w` wins; absent, the w85-derived default
         // (`bands_default_band_w` — the Wichmann W85 strap width:spine
-        // proportion, BAND_SPINE_RATIO_W85 × the wall map's mean spine
-        // length). The `--palette` modes
-        // recolour the strand classes (`svg::band_paint_rgb`); the common
-        // single-weave map is one class, so classic reads as the uniform
-        // ochre W85 strap. The honest DecorationError for an invalid band
-        // width surfaces exactly like `--decoration`: no SVG, exit 1 —
-        // never a silent fallback. (Mutual exclusivity with --decoration
-        // is validated above, so `med` is None here unless
-        // --construction-lines is set — under it the construction map
-        // rides the same bands path and the medallion gate context is
-        // simply unused by the bands style.)
+        // proportion, BAND_SPINE_RATIO_W85 × the EDGE map's mean spine
+        // length — the base tiling's own edge scale). The `--palette`
+        // modes recolour the strand classes (`svg::band_paint_rgb`); the
+        // common single-weave map is one class, so classic reads as the
+        // uniform ochre W85 strap. The honest DecorationError for an
+        // invalid band width surfaces exactly like `--decoration`: no SVG,
+        // exit 1 — never a silent fallback. δ (`--strapwork`) no longer
+        // gates this mode: when both are given, bands ride the edge walls
+        // and δ drives only the construction-line layer. (Mutual
+        // exclusivity with --decoration is validated above, so `med` is
+        // None here unless --construction-lines is set — under it the
+        // construction map rides the same bands path and the medallion
+        // gate context is simply unused by the bands style.)
+        let edge_walls = tess_core::strapwork::edge_walls(&result.tiles);
         let band_w = if a.band_w_explicit {
             a.band_w
         } else {
-            tess_core::strapwork::bands_default_band_w(&walls)
+            tess_core::strapwork::bands_default_band_w(&edge_walls)
         };
         let plan =
-            tess_core::strapwork::plan_decoration_bands(&walls, band_w, &region.padding(-1e-9))
+            tess_core::strapwork::plan_decoration_bands(&edge_walls, band_w, &region.padding(-1e-9))
                 .map_err(|e| e.to_string())?;
-        // The honest verdict (D4): the same string the SVG comment and
-        // the GUI canvas note carry — "interlace bands — N breaks" or
-        // "flat bands (crossing parity unavailable) — caps at dangling
-        // ends", with the capped-open-ends count when the map left ends.
-        if let Some(note) = tess_core::strapwork::bands_annotation(&plan) {
+        // The honest verdict (D4, v4): the source-tagged edge-bands note
+        // — "edge bands (base polygon edges) — interlace, N strands · N
+        // breaks" / "… flat (interlace gate or parity refused), N strands
+        // · caps at dangling ends", with the capped-open-ends count when
+        // the map left ends. The SVG comment channel keeps the regime-only
+        // `bands_annotation` (the renderer's shared string).
+        if let Some(note) = tess_core::strapwork::edge_bands_annotation(&plan) {
             eprintln!("note: {note}");
         }
         (
@@ -4204,7 +4220,7 @@ mod tests_export_contract {
             defaults.prototile_insets
         );
 
-        // --strapwork-bands default off (M245; bands v2).
+        // --strapwork-bands default off (M245; bands v4).
         let (line_no, _line, cells) = export_table_row(
             &doc,
             "the verdict annotated honestly",
@@ -5768,7 +5784,7 @@ mod tests {
     #[test]
     fn strapwork_bands_conflicts_are_named_parse_errors() {
         // (a) × --decoration: mutually exclusive — both select a decoration
-        // render of the wall map.
+        // render; --strapwork-bands fixes the bands style.
         let err = parse_export(&args(&[
             "--tiling", "girih-star-cross", "--strapwork", "60",
             "--decoration", "fill", "--strapwork-bands",
@@ -5779,15 +5795,20 @@ mod tests {
             "--strapwork-bands × --decoration must name both flags, got {err:?}"
         );
 
-        // (b) requires --strapwork DEG (the contact angle drives the wall map).
-        let err = parse_export(&args(&[
+        // (b) v4: --strapwork DEG is NOT required — the bands ride the base
+        // polygon edges (δ-free), so the flag pair parses on its own (the
+        // pre-v4 "requires --strapwork DEG" refusal is gone; both-flags
+        // input still parses, bands winning on the edge walls).
+        let a = parse_export(&args(&[
             "--tiling", "girih-star-cross", "--strapwork-bands",
         ]))
-        .unwrap_err();
-        assert!(
-            err.contains("--strapwork-bands") && err.contains("--strapwork DEG"),
-            "--strapwork-bands without --strapwork must name the requirement, got {err:?}"
-        );
+        .expect("v4: bands without --strapwork parses (δ-free edge bands)");
+        assert!(a.strapwork_bands && a.strapwork.is_none());
+        let a = parse_export(&args(&[
+            "--tiling", "girih-star-cross", "--strapwork", "60", "--strapwork-bands",
+        ]))
+        .expect("v4: bands + --strapwork parses (δ drives only the construction layer)");
+        assert!(a.strapwork_bands && a.strapwork == Some(60.0));
 
         // (c) islamic scope: a non-islamic substrate is a named refusal.
         let err = parse_export(&args(&[
@@ -6093,7 +6114,7 @@ mod tests {
         }
     }
 
-    // ── bands v2 on-state renders (the band pipeline, not the face mosaic) ──
+    // ── bands v4 on-state renders (the band pipeline, not the face mosaic) ──
 
     /// Count `data-deco="<tag>"` marker occurrences in an SVG (the
     /// cross-renderer count authority: every layer element carries its
@@ -6102,78 +6123,68 @@ mod tests {
         svg.matches(&format!(r#"data-deco="{tag}""#)).count()
     }
 
-    /// The honest verdict comment (`bands_annotation` — the same string
-    /// the TUI stderr note and the GUI canvas note carry), or `None` for
-    /// a strict plan (no verdict rides a strict render).
+    /// The honest verdict comment channel: the SVG export carries the
+    /// REGIME-ONLY `bands_annotation` ("interlace bands — N breaks" /
+    /// "flat bands (crossing parity unavailable) — caps at dangling ends"
+    /// · M capped open ends), or `None` for a strict plan (no verdict
+    /// rides a strict render). The v4 SOURCE-TAGGED note
+    /// (`edge_bands_annotation` — "edge bands (base polygon edges) — …")
+    /// is the stderr/canvas channel; both read the same plan counts.
     fn svg_annotation(svg: &str) -> Option<String> {
         let (_, rest) = svg.split_once("<!--")?;
         let (note, _) = rest.split_once("-->")?;
         Some(note.trim().to_string())
     }
 
+    /// The band/patch fill tones of a decoration render, in path order —
+    /// the palette-arm census surface (bands v4).
+    fn fills(svg: &str) -> Vec<String> {
+        svg.split("<path ")
+            .filter(|c| {
+                c.starts_with(r#"data-deco="band"#) || c.starts_with(r#"data-deco="patch"#)
+            })
+            .map(|chunk| {
+                chunk
+                    .split(r#"fill="rgb("#)
+                    .nth(1)
+                    .expect("band/patch path carries a fill")
+                    .split(')')
+                    .next()
+                    .unwrap()
+                    .to_string()
+            })
+            .collect()
+    }
+
+    /// The paper-toned break quads of a decoration render — the
+    /// palette-invariance census surface.
+    fn paper_breaks(svg: &str) -> usize {
+        svg.split("<path ")
+            .filter(|c| c.starts_with(r#"data-deco="break"#))
+            .filter(|c| c.contains(r#"fill="rgb(40,42,58)""#))
+            .count()
+    }
+
     #[test]
     fn strapwork_bands_on_state_band_renders_and_honest_verdicts() {
-        // bands v2: the on-state is a BAND render — thick ribbons along
-        // the wall map's strands — never a face mosaic. In every regime:
-        // zero `data-deco="face"` paths (the base tiling stays visible
+        // bands v4: the on-state is a BAND render — thick ribbons along
+        // the BASE POLYGON EDGES of the displayed tiling (the edge graph,
+        // δ-free) — never a face mosaic. In every regime: zero
+        // `data-deco="face"` paths (the base tiling stays visible
         // between the bands; the SVG export's paper shows through), and
-        // the honest verdict rides as the SVG comment.
+        // the honest verdict rides as the SVG comment (regime-only
+        // channel; the stderr note carries the source-tagged v4 string).
 
-        // (1) girih-w85 at the battery's default view, δ 60: the strict
-        // interlace gate CLOSES on this weave (battery cell
-        // girih-w85@60@interlace OK — and the strict Interlace arm runs
-        // the same check_interlace + parity_seeds pair), so the bands
-        // path takes the FULL INTERLACE arm: one paper break quad and
-        // one over-strand patch per counted crossing, the over side
-        // lines redrawn, and the verdict counts the breaks. The panel's
-        // open strand ends still carry their butt caps — the verdict
-        // counts those too (interlace and caps coexist honestly).
+        // (1) girih-w85 at the battery's default view: the EDGE graph's
+        // verdict, whatever regime the base tiling's own edges take —
+        // interlace (one paper break quad and one over-strand patch per
+        // counted crossing, the over side lines redrawn) or flat capped
+        // bands — renders as bands, exit 0, with the verdict counting
+        // honestly. Open strand ends carry their butt caps (interlace
+        // and caps coexist honestly).
         let svg = export_svg(
             "w85_bands_interlace",
             &["--tiling", "girih-w85", "--strapwork", "60", "--strapwork-bands"],
-            &[],
-        );
-        assert_eq!(deco_count(&svg, "face"), 0, "bands paint no faces");
-        let note = svg_annotation(&svg).expect("the interlace verdict rides as the SVG comment");
-        let n: usize = note
-            .strip_prefix("interlace bands — ")
-            .and_then(|rest| rest.split(" breaks").next())
-            .and_then(|n| n.parse().ok())
-            .unwrap_or_else(|| panic!("the interlace verdict counts breaks: {note:?}"));
-        assert!(n > 0, "the W85 weave crosses — the verdict counts breaks");
-        assert_eq!(
-            deco_count(&svg, "break"), n,
-            "one paper break quad per counted crossing"
-        );
-        assert_eq!(
-            deco_count(&svg, "patch"), n,
-            "one over-strand patch per counted crossing"
-        );
-        assert!(deco_count(&svg, "band") > 0, "the interlace render places band fills");
-        assert!(deco_count(&svg, "side") > 0, "the interlace render places side lines");
-        assert!(deco_count(&svg, "over") > 0, "the over strands are repainted across the breaks");
-        let caps: usize = note
-            .split(" · ")
-            .nth(1)
-            .and_then(|tail| tail.split(" capped open ends").next())
-            .and_then(|c| c.parse().ok())
-            .unwrap_or_else(|| panic!("the open ends are counted: {note:?}"));
-        assert!(caps > 0, "the panel's open strand ends are butt-capped and counted");
-
-        // (2) girih-star-cross, scale 2.0, δ 60: the measured panel's
-        // wall map is Eulerian in this tight window (the banked strict
-        // fill capture on the same view proves it) and the parity system
-        // closes — the bands path takes the FULL INTERLACE arm at scale
-        // (thousands of crossings), every band fill a NAMED tone (the
-        // classic arms — ochre / lapis / bone), never the paper charcoal
-        // (the bands law has no paper arm).
-        let svg = export_svg(
-            "sc_bands_interlace",
-            &[
-                "--tiling", "girih-star-cross", "--scale", "2.0",
-                "--strapwork", "60", "--strapwork-bands",
-                "--width", "1200", "--height", "1200",
-            ],
             &[],
         );
         assert_eq!(deco_count(&svg, "face"), 0, "bands paint no faces");
@@ -6182,11 +6193,47 @@ mod tests {
             note.starts_with("interlace bands — ") && note.contains(" breaks"),
             "the verdict counts the crossings: {note:?}"
         );
+        let n: usize = note
+            .strip_prefix("interlace bands — ")
+            .and_then(|rest| rest.split(" breaks").next())
+            .and_then(|n| n.parse().ok())
+            .unwrap_or_else(|| panic!("the interlace verdict counts breaks: {note:?}"));
+        // v4 measured: the W85 card is ONE host tile in the default view,
+        // so its edge graph is the tile's own boundary ring — one closed
+        // strand, zero crossings (every vertex a rim corner turn), zero
+        // caps. (The pre-v4 render banded the δ wall map INSIDE the tile —
+        // 96 crossings; the v4 ruling bands the BASE EDGES instead.)
+        assert_eq!(n, 0, "the single-tile W85 edge ring does not cross itself");
+        assert_eq!(deco_count(&svg, "break"), 0, "no crossings → no break quads");
+        assert_eq!(deco_count(&svg, "patch"), 0, "no crossings → no over patches");
+        assert_eq!(deco_count(&svg, "over"), 0, "no crossings → no over repaints");
+        assert!(!note.contains("capped open ends"), "a closed ring has no open ends: {note:?}");
+        assert_eq!(deco_count(&svg, "band"), 1, "one closed band ring");
+        assert_eq!(deco_count(&svg, "side"), 2, "the ring's two offset side lines");
+
+        // (2) girih-star-cross, default view, NO --strapwork (v4: the
+        // bands are δ-free): the composite card's edge graph has interior
+        // T-junctions / degree-2 bends the interlace gate honestly refuses
+        // → the FLAT arm: 69 capped strands (132 open ends), band fills a
+        // NAMED tone (the classic arms — ochre / lapis / bone), never the
+        // paper charcoal (the bands law has no paper arm).
+        let svg = export_svg(
+            "sc_bands_flat",
+            &["--tiling", "girih-star-cross", "--strapwork-bands"],
+            &[],
+        );
+        assert_eq!(deco_count(&svg, "face"), 0, "bands paint no faces");
+        let note = svg_annotation(&svg).expect("the flat verdict rides as the SVG comment");
+        assert!(
+            note.starts_with("flat bands (crossing parity unavailable) — caps at dangling ends"),
+            "the composite card takes the flat arm on its edge graph: {note:?}"
+        );
         assert!(
             note.contains("capped open ends"),
-            "the panel's open strand ends are counted beside the breaks: {note:?}"
+            "the dangling ends are counted: {note:?}"
         );
-        assert!(deco_count(&svg, "band") > 0 && deco_count(&svg, "break") > 0);
+        assert_eq!(deco_count(&svg, "band"), 69, "69 edge strands, one band fill each");
+        assert_eq!(deco_count(&svg, "break"), 0, "flat bands carry no breaks");
         for chunk in svg
             .split("<path ")
             .filter(|c| c.starts_with(r#"data-deco="band"#) || c.starts_with(r#"data-deco="patch"#))
@@ -6204,18 +6251,17 @@ mod tests {
             );
         }
 
-        // (3) girih-shesh-band — never-clean at every δ (F2 TABLE §2):
-        // the strict gates REFUSE this map, but the bands path RENDERS
-        // it as flat capped bands (the odd-junction treatment: a vertex
-        // the map cannot pair simply does not continue strands — the
-        // ends are butt-capped, nothing is invented), exit 0, a valid
-        // SVG with the flat verdict — never a silent fallback.
+        // (3) girih-shesh-band, default view: the band card's tiles meet
+        // at points with their edges continuing straight — the edge graph
+        // pairs through the contact vertices (no interior corners for the
+        // gate to refuse) → INTERLACE, but with zero counted crossings
+        // (the strands are stubs between dangling ends): 324 open strands,
+        // 648 butt caps, exit 0 — the honest verdict, never a silent
+        // fallback.
         let path = std::env::temp_dir()
             .join(format!("tess_tui_bands_shesh_{}.svg", std::process::id()));
         let mut argv: Vec<String> = [
-            "--tiling", "girih-shesh-band", "--scale", "2.0",
-            "--strapwork", "60", "--strapwork-bands",
-            "--width", "1200", "--height", "1200",
+            "--tiling", "girih-shesh-band", "--strapwork-bands",
         ]
         .iter()
         .map(|s| s.to_string())
@@ -6223,18 +6269,43 @@ mod tests {
         argv.push("--out".to_string());
         argv.push(path.to_string_lossy().to_string());
         let r = super::export(&argv);
-        assert!(r.is_ok(), "the bands path renders the never-clean card: {r:?}");
+        assert!(r.is_ok(), "the bands path renders the band card: {r:?}");
         let svg = std::fs::read_to_string(&path).expect("the bands SVG is written");
-        assert_eq!(deco_count(&svg, "face"), 0, "the flat render paints no faces");
-        let note = svg_annotation(&svg).expect("the flat verdict rides as the SVG comment");
+        assert_eq!(deco_count(&svg, "face"), 0, "the render paints no faces");
+        let note = svg_annotation(&svg).expect("the verdict rides as the SVG comment");
         assert!(
-            note.starts_with("flat bands (crossing parity unavailable) — caps at dangling ends"),
-            "the never-clean card takes the flat arm: {note:?}"
+            note.starts_with("interlace bands — 0 breaks · 648 capped open ends"),
+            "the band card's edge graph: 324 stub strands, all capped: {note:?}"
         );
-        assert!(deco_count(&svg, "band") > 0, "the flat render places band fills");
-        assert_eq!(deco_count(&svg, "break"), 0, "flat bands carry no breaks");
+        assert_eq!(deco_count(&svg, "band"), 324, "one band fill per stub strand");
+        assert_eq!(deco_count(&svg, "break"), 0, "zero counted crossings");
         let _ = std::fs::remove_file(&path);
         assert!(!path.exists(), "cleanup");
+
+        // (4) δ-INDEPENDENCE (the v4 ruling): the bands ride the base
+        // polygon edges, so `--strapwork DEG` cannot change them — the
+        // flag alone, δ 60, and δ 45 all produce the IDENTICAL SVG (δ
+        // drives only the construction-line layer; on the bands path it
+        // is unused geometry). The pre-v4 surface keyed the bands off the
+        // δ wall map; this byte-identity pin is the regression test for
+        // the decoupling.
+        let bare = export_svg(
+            "bands_delta_free_a",
+            &["--tiling", "girih-star-cross", "--strapwork-bands"],
+            &[],
+        );
+        let d60 = export_svg(
+            "bands_delta_free_b",
+            &["--tiling", "girih-star-cross", "--strapwork", "60", "--strapwork-bands"],
+            &[],
+        );
+        let d45 = export_svg(
+            "bands_delta_free_c",
+            &["--tiling", "girih-star-cross", "--strapwork", "45", "--strapwork-bands"],
+            &[],
+        );
+        assert_eq!(bare, d60, "δ 60 must not change the edge bands — one byte");
+        assert_eq!(bare, d45, "δ 45 must not change the edge bands — one byte");
     }
 
     // ── --palette (role→color taxonomy of the strapwork-bands render) ──
@@ -6328,81 +6399,72 @@ mod tests {
 
     #[test]
     fn palette_mode_pins_and_two_tone_containment() {
-        // Mode pins on the W85 band capture (bands v3, default view,
-        // δ 60): the classic single-weave cell — ONE crossing component,
-        // so classic paints the whole weave ochre (the W85 strap
-        // reading), invert repaints the live arm lapis (the exact arm
-        // swap), and mono-ochre collapses to ochre — byte-identical to
-        // classic on a single-class map (the documented collapse).
-        let base = ["--tiling", "girih-w85", "--strapwork", "60", "--strapwork-bands"];
+        // Mode pins on the W85 band capture (bands v4, default view —
+        // δ-free: the edge bands are byte-identical with or without
+        // --strapwork): the single-tile W85 card is ONE host tile, so its
+        // edge graph is the boundary ring — ONE strand, one class, the
+        // uniform ochre W85 strap reading. classic paints it ochre,
+        // mono-ochre collapses to the same ochre (byte-identical on a
+        // single-class map, the documented collapse); invert repaints the
+        // live arm lapis (the exact arm swap).
+        let base = ["--tiling", "girih-w85", "--strapwork-bands"];
         let classic = export_svg("palette_bands_absent", &base, &[]);
-        assert_eq!(classic.len(), 58208, "classic byte length");
+        assert_eq!(classic.len(), 2252, "classic byte length (2250 chars + the comment's em-dash is 3 UTF-8 bytes)");
         assert_eq!(
             fnv1a64(classic.as_bytes()),
-            11924517146809629414,
-            "classic band-capture pin (bands v3, re-derived at this tip)"
+            15048321114559969913,
+            "classic band-capture pin (bands v4 edge bands, re-derived at this tip)"
         );
         let classic_x = export_svg("palette_bands_classic", &base, &["--palette", "classic"]);
         assert_eq!(classic_x, classic, "--palette classic == flag absent, byte-for-byte");
         let invert = export_svg("palette_bands_invert", &base, &["--palette", "invert"]);
-        assert_eq!(invert.len(), 58100, "invert byte length (the 108-byte delta is the tone digits: 108 fills × one character)");
-        assert_eq!(
-            fnv1a64(invert.as_bytes()),
-            8698280848723551782,
-            "invert band-capture pin (bands v3, re-derived at this tip)"
-        );
+        assert_ne!(invert, classic, "invert repaints the live arm");
         let mono = export_svg("palette_bands_mono_ochre", &base, &["--palette", "mono-ochre"]);
         assert_eq!(
             mono, classic,
             "mono-ochre == classic on a single-class map (the documented collapse)"
         );
 
-        // Class census: every band + patch fill is a NAMED tone; on the
-        // single-class W85 weave classic paints all of them ochre,
-        // invert paints all of them lapis (the exact arm swap at
-        // unchanged counts), the break quads stay paper in every mode,
-        // and no mode invents a tone or paints the paper arm onto a
-        // band (the bands law has none).
-        let fills = |svg: &str| -> Vec<String> {
-            svg.split("<path ")
-                .filter(|c| {
-                    c.starts_with(r#"data-deco="band"#) || c.starts_with(r#"data-deco="patch"#)
-                })
-                .map(|chunk| {
-                    chunk
-                        .split(r#"fill="rgb("#)
-                        .nth(1)
-                        .expect("band/patch path carries a fill")
-                        .split(')')
-                        .next()
-                        .unwrap()
-                        .to_string()
-                })
-                .collect()
-        };
-        let (c, i, m) = (fills(&classic), fills(&invert), fills(&mono));
-        assert_eq!(c.len(), 108, "12 band fills + 96 over patches on the W85 weave");
+        // The multi-class arm census on the shesh band card (bands v4):
+        // 324 stub strands over 324 classes — classic paints class 0 ochre
+        // and class 1 lapis (one each) with the rest bone; invert swaps
+        // the two arms EXACTLY PER FILL (the position-wise swap law);
+        // mono-ochre collapses every fill to ochre. No mode invents a
+        // tone or paints the paper arm onto a band (the bands law has
+        // none), and the break quads stay paper in every mode (zero on
+        // this card — the census is tone-exact regardless).
+        let sbase = ["--tiling", "girih-shesh-band", "--strapwork-bands"];
+        let sc = export_svg("palette_bands_shesh_classic", &sbase, &[]);
+        let si = export_svg("palette_bands_shesh_invert", &sbase, &["--palette", "invert"]);
+        let sm = export_svg("palette_bands_shesh_mono", &sbase, &["--palette", "mono-ochre"]);
+        let (c, i, m) = (fills(&sc), fills(&si), fills(&sm));
+        assert_eq!(c.len(), 324, "324 edge-band fills");
         assert_eq!(i.len(), c.len(), "the swap preserves the fill count");
         assert_eq!(m.len(), c.len());
-        assert!(
-            c.iter().all(|f| f == "198,138,61"),
-            "classic = the uniform ochre W85 strap"
-        );
-        assert!(
-            i.iter().all(|f| f == "42,82,132"),
-            "invert = the live class arm reads lapis (the exact swap)"
-        );
-        assert!(m.iter().all(|f| f == "198,138,61"), "mono-ochre = every fill ochre");
-        // The break quads stay the paper tone under every mode.
-        let paper_breaks = |svg: &str| -> usize {
-            svg.split("<path ")
-                .filter(|c| c.starts_with(r#"data-deco="break"#))
-                .filter(|c| c.contains(r#"fill="rgb(40,42,58)""#))
-                .count()
+        let ochre = "198,138,61";
+        let lapis = "42,82,132";
+        let bone = "226,213,186";
+        // The arm-swap law on the three named tones (const patterns keep
+        // the output 'static): ochre ↔ lapis, bone fixed.
+        let swap = |f: &str| -> &'static str {
+            match f {
+                "198,138,61" => "42,82,132",
+                "42,82,132" => "198,138,61",
+                _ => "226,213,186",
+            }
         };
-        assert_eq!(paper_breaks(&classic), 96, "96 paper break quads");
-        assert_eq!(paper_breaks(&invert), 96, "the break tone is palette-invariant");
-        assert_eq!(paper_breaks(&mono), 96);
+        assert_eq!(c.iter().filter(|f| *f == &ochre).count(), 1, "classic arm 0: one ochre");
+        assert_eq!(c.iter().filter(|f| *f == &lapis).count(), 1, "classic arm 1: one lapis");
+        assert_eq!(c.iter().filter(|f| *f == &bone).count(), 322, "the rest: bone");
+        for (cf, if_) in c.iter().zip(&i) {
+            assert_eq!(if_, swap(cf), "invert swaps the two arms exactly per fill");
+        }
+        assert!(m.iter().all(|f| f == ochre), "mono-ochre = every fill ochre");
+        // The break quads stay the paper tone under every mode (zero here:
+        // this card's edge graph counts no crossings).
+        assert_eq!(paper_breaks(&sc), 0);
+        assert_eq!(paper_breaks(&si), 0, "the break tone is palette-invariant");
+        assert_eq!(paper_breaks(&sm), 0);
 
         // Containment: the two-tone captures never see the taxonomy — the
         // modes are refused without the carrier (pinned above), and the

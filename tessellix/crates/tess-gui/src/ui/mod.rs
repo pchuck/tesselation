@@ -332,30 +332,33 @@ pub struct GuiApp {
     /// dispatch reads this to decide whether a wall map is built at all.
     strapwork: Option<f64>,
     /// Render-canvas toggle: the islamic-scoped strapwork mode's band
-    /// render (bands v2's `--strapwork-bands` in the canvas vocabulary) —
-    /// thick ribbons along the wall map's strands (full interlace where
-    /// the crossing parity closes, flat capped bands where it refuses —
-    /// the honest verdict annotated on-canvas via
-    /// [`tess_core::strapwork::bands_annotation`]), coloured by strand
-    /// class under the pane-set palette ([`Self::strapwork_palette`];
+    /// render (bands v4's `--strapwork-bands` in the canvas vocabulary) —
+    /// thick ribbons along the BASE POLYGON EDGES of the displayed tiling
+    /// (the user's round-4 ruling: the straps follow the base polygons,
+    /// not a derived contact wall map — full interlace where the crossing
+    /// parity closes, flat capped bands where it refuses; the honest
+    /// source-tagged verdict annotated on-canvas via
+    /// [`tess_core::strapwork::edge_bands_annotation`]), coloured by
+    /// strand class under the pane-set palette ([`Self::strapwork_palette`];
     /// classic — the common single-weave map is one class, the uniform
     /// ochre W85 strap). The base tiling stays visible between the bands.
-    /// The wall map is built at the pane-set contact angle
-    /// [`Self::strapwork_delta_deg`] (toggle-only path: the canonical
-    /// [`STRAPWORK_BANDS_GUI_DELTA_DEG`]; a pane-opened entry: the
-    /// entry's own `--strapwork` value). Scoped to islamic-family cards
-    /// via `tess_tilings::families::classify_into`; on any other card the
-    /// toggle refuses honestly through the canvas `result.message`
-    /// channel instead of painting. Off adds no shape at all
-    /// (byte-identical canvas).
+    /// The strand source is the cached render's own tiles
+    /// ([`tess_core::strapwork::edge_walls`]) — NO contact angle drives
+    /// it (the v4 ruling drops the δ coupling; [`Self::strapwork_delta_deg`]
+    /// remains pane-carried state for the wall-map arms only). Scoped to
+    /// islamic-family cards via `tess_tilings::families::classify_into`;
+    /// on any other card the toggle refuses honestly through the canvas
+    /// `result.message` channel instead of painting. Off adds no shape at
+    /// all (byte-identical canvas).
     strapwork_bands: bool,
-    /// The strapwork wall-map contact angle the canvas bands twin
-    /// builds at. The toggle-only path (registry renders, no entry
-    /// flags) pins the canonical [`STRAPWORK_BANDS_GUI_DELTA_DEG`] —
-    /// the pre-fix behavior, kept for back-compat. A pane-opened entry
-    /// overrides it with the entry's own `--strapwork` value (the pane
-    /// render fix: the entry's angle reaches the canvas bands twin).
-    /// Pane-set only — the canvas has no δ input of its own.
+    /// The strapwork wall-map contact angle the pane carried (the
+    /// entry's `--strapwork` value, defaulting to the canonical
+    /// [`STRAPWORK_BANDS_GUI_DELTA_DEG`] on the toggle-only path). Pane-set
+    /// only — the canvas has no δ input of its own. STRAPWORK-BANDS v4:
+    /// this field NO LONGER DRIVES the bands plan — the bands ride the
+    /// base polygon edges, δ-free; the field remains as the pane-carried
+    /// angle record for the wall-map arms (and the render key's back-compat
+    /// geometry slot).
     strapwork_delta_deg: f64,
     /// The bands strand-class paint taxonomy: `classic` is the shipped
     /// rule (class 0 ochre, class 1 lapis, higher classes bone — the
@@ -417,11 +420,11 @@ pub struct GuiApp {
 /// on a real change. Color mode is deliberately excluded: painting reads
 /// it live every frame and it never affects the generated geometry. The
 /// strapwork-bands toggle IS included (unlike the other paint-time
-/// toggles) because the decoration plan it drives is expensive (wall map
-/// + `plan_decoration`) and is therefore computed once per cache
-/// regeneration and stored on the [`RenderCache`] — the toggle must be a
-/// distinct key so a flip recomputes the plan rather than reusing a
-/// stale one. The same reasoning applies to the experimental flags: the
+/// toggles) because the decoration plan it drives is expensive (the
+/// base-edge wall set + `plan_decoration_bands`) and is therefore computed
+/// once per cache regeneration and stored on the [`RenderCache`] — the
+/// toggle must be a distinct key so a flip recomputes the plan rather than
+/// reusing a stale one. The same reasoning applies to the experimental flags: the
 /// fused wall map / decoration plan / dual generation they drive are
 /// computed once per regeneration and stored on the [`RenderCache`].
 /// (The class-(a) paint-time toggles — highlight_reflected,
@@ -437,12 +440,14 @@ struct RenderKey {
     w: u32,
     h: u32,
     strapwork_bands: bool,
-    /// The bands twin's contact angle (geometry — a δ change re-plans).
+    /// The pane-carried wall-map contact angle (bands v4: the bands plan
+    /// is δ-free — it rides the base polygon edges — so this slot keeps
+    /// the back-compat key geometry of the wall-map arms; a δ change
+    /// still re-keys the cache, harmless and order-stable).
     strapwork_delta_deg: f64,
     /// The fused wall-map contact angle (`--strapwork`; geometry —
     /// a δ change re-plans the wall map). Distinct from
-    /// `strapwork_delta_deg`, which is the bands twin's default-or-override
-    /// pin.
+    /// `strapwork_delta_deg`, the pane-carried bands-twin angle record.
     strapwork: Option<f64>,
     /// The decoration style (`--decoration`; geometry via the walls + plan).
     decoration: Option<tess_core::strapwork::Decoration>,

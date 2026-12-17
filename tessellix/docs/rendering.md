@@ -54,11 +54,16 @@ rather than rendering a broken pattern.
 The fill gate above is the STRICT one, and so are outline / interlace /
 outline-interlace. `--strapwork-bands` (the islamic-scoped band render —
 [USAGE.md](USAGE.md)) is a different pipeline entirely: the BANDS entry
-(`plan_decoration_bands`, bands v3) draws the wall map's **strands as
-thick ribbons**, not a face mosaic — the base tiling stays visible
-between the bands (the SVG export's paper shows through; the GUI canvas
-keeps its base layer underneath). Two honest regimes, decided by the
-same crossing-parity analysis the strict interlace style uses:
+(`plan_decoration_bands`, bands v4) draws the displayed tiling's OWN BASE
+POLYGON EDGES — the edge graph (`edge_walls`: every unique tile edge,
+shared edges deduplicated on the 1e-6 grid, the view rim kept; the
+round-4 visual ruling replaced the pre-v4 wall-map source, and with it
+the δ coupling: the bands no longer need `--strapwork`, and a δ given
+beside them drives only the construction-line layer) — as **thick
+ribbons**, not a face mosaic: the base tiling stays visible between the
+bands (the SVG export's paper shows through; the GUI canvas keeps its
+base layer underneath). Two honest regimes, decided by the same
+crossing-parity analysis the strict interlace style uses:
 
 - **full interlace** — the bands gates (`check_interlace_bands`: the
   strict `check_interlace` gates minus the odd-degree refusal — no core
@@ -67,7 +72,7 @@ same crossing-parity analysis the strict interlace style uses:
   (`parity_seeds`: consistent over/under alternation) both close:
   the bands carry over/under breaks at every crossing (the same
   `break_at` geometry as `--decoration interlace`), annotated
-  `interlace bands — N breaks`;
+  `interlace bands — N breaks` on the SVG comment channel;
 - **flat bands** — either analysis refuses (open wall ends, Bad vertices,
   multi-strand crossings, self-crossing in phase, parity contradiction):
   the bands render as flat ribbons (side lines + band fills, NO breaks —
@@ -78,29 +83,34 @@ same crossing-parity analysis the strict interlace style uses:
   `flat bands (crossing parity unavailable) — caps at dangling ends`
   with the capped-open-ends count.
 
-Odd-junction treatment (bands v3) is the documented most-nearly-opposite
-pairing: at an odd-degree vertex the darts pair greedily by minimum
-straight-through deviation (ties to the greater polar angle, then
-canonical adjacency order), one leftover dart stays unpaired, and the
-vertex becomes a flat `OddPair` junction — strands FLOW through the
-paired darts (it is not a crossing, so it carries no break and no parity
-constraint). A 3-valent vertex yields one flowing pair + one cap, a
-5-valent one two pairs + one cap, so the caps collapse from
-O(wall-map edges) to O(true dangling ends). Nothing is invented at a
-junction: the leftover is a genuine open end. The verdict rides every
-surface from ONE function (`bands_annotation`): the SVG comment, the GUI
-canvas note, the TUI stderr note.
+Odd-junction treatment (bands v3, unchanged by the v4 source swap) is
+the documented most-nearly-opposite pairing: at an odd-degree vertex
+the darts pair greedily by minimum straight-through deviation (ties to
+the greater polar angle, then canonical adjacency order), one leftover
+dart stays unpaired, and the vertex becomes a flat `OddPair` junction —
+strands FLOW through the paired darts (it is not a crossing, so it
+carries no break and no parity constraint). A 3-valent vertex yields
+one flowing pair + one cap, a 5-valent one two pairs + one cap, so the
+caps collapse from O(edge-graph edges) to O(true dangling ends).
+Nothing is invented at a junction: the leftover is a genuine open end.
+The verdict rides two functions with a documented split (v4): the SVG
+comment channel carries the regime-only note from `bands_annotation`
+("interlace bands — N breaks" / "flat bands (crossing parity
+unavailable) — caps at dangling ends"), while the TUI stderr note and
+the GUI canvas note carry the SOURCE-TAGGED verdict from
+`edge_bands_annotation` ("edge bands (base polygon edges) — …", with
+the strand and break counts and the capped-open-ends count).
 
 Band width: `--band-w` when given; absent, the **w85-derived default**
 (`bands_default_band_w`): the Wichmann W85 panel's strap width:spine
 proportion, measured on the baked strap faces of the W85 panel — the
 perpendicular width over the spine (the doc anchor 9/76.8 ≈ 0.117) to
 the min-vertex metric (3.118/23.029 ≈ 0.135) — so the landed constant is
-the window's midpoint 0.126, applied to the wall map's own SPINE scale
+the window's midpoint 0.126, applied to the edge graph's own SPINE scale
 (the mean straight-run length of the strands the bands actually run
-along). Width and spine scale together, so a band reads against its host
-the way a W85 strap reads against its grid, at any host scale or contact
-angle.
+along — the base polygon edges under v4). Width and spine scale
+together, so a band reads against its host the way a W85 strap reads
+against its grid, at any host scale.
 
 The strand-class palette (`--palette`, `svg::band_paint_rgb`) recolours
 the band fills and over-strand patches by crossing component: strands

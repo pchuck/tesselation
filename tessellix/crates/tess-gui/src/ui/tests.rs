@@ -2178,16 +2178,19 @@
     }
 
     /// `strapwork_bands` — the canvas twin of the TUI's `--strapwork-bands`
-    /// mode (bands v2): off → byte-identical shape list; on an Eulerian
-    /// islamic card (girih-star-cross, canonical 60°) → full interlace:
-    /// band-fill meshes (strand-class ochre under classic — the common
-    /// single weave is one class), border side lines, paper break quads,
-    /// class-coloured over patches, over side lines, and the honest
-    /// verdict annotation ("interlace bands — N breaks"), purely appended
-    /// after the base canvas; on the never-clean card (girih-shesh-band,
-    /// never-clean at every δ — F2 TABLE §2) → flat capped bands (no
-    /// breaks) + the honest annotation ("flat bands …"); a non-islamic
-    /// card → one honest centered error text, zero band shapes.
+    /// mode (bands v4): off → byte-identical shape list; on, the bands
+    /// ride the displayed tiling's OWN BASE POLYGON EDGES (the edge graph
+    /// — δ-free): the plan's verdict decides the arms. On the
+    /// girih-star-cross composite (interior corners the interlace gate
+    /// refuses) → flat capped bands: band-fill meshes (strand-class tones
+    /// under classic — ochre / lapis / bone arms), border side lines, and
+    /// the honest source-tagged verdict annotation ("edge bands (base
+    /// polygon edges) — flat …"), purely appended after the base canvas;
+    /// on the point-contact band card (girih-shesh-band — its tiles meet
+    /// at points with the edges continuing straight: no interior corners,
+    /// the gate passes) → interlace, zero counted crossings, every stub
+    /// butt-capped; a non-islamic card → one honest centered error text,
+    /// zero band shapes.
     #[test]
     fn canvas_strapwork_bands_shape_list() {
         fn walk(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
@@ -2253,18 +2256,20 @@
         let mut gui = super::GuiApp::new();
         assert!(!gui.strapwork_bands, "the toggle defaults off");
 
-        // Ever-clean islamic card at the canonical 60°: girih-star-cross
-        // is ever-clean at every δ (F2 TABLE), and the zoomed-in view
-        // (800×600 @120 → ±3.33×±2.5 world at scale 2.0 — tile-space
-        // ±1.67×±1.25) keeps the region strictly inside the r=5 battery
-        // window where the wall map is Eulerian.
+        // The islamic composite card at the rich flat view (800×600 @30
+        // → ±13.33×±10 world at scale 1.0; 70 tiles — the v4 edge graph's
+        // interior corners refuse the interlace gate → flat capped bands:
+        // 65 strands, 124 butt caps): the v4 plan rides the BASE EDGES of
+        // the cached rendered tiles — δ-free (the old
+        // `strapwork_delta_deg` pin does not enter the plan at all; the
+        // field stays as pane-carried wall-map state, tested below).
         gui.app.select_id("girih-star-cross");
         gui.app.reset_view(); // islamic cards carry no center override → origin
         gui.app.set_param_value(
             tess_core::params::ParamId::new("scale"),
-            tess_core::params::ParamValue::Float(2.0),
+            tess_core::params::ParamValue::Float(1.0),
         );
-        gui.app.viewport.zoom = 120.0;
+        gui.app.viewport.zoom = 30.0;
         let off = pass(&mut gui);
 
         gui.strapwork_bands = true;
@@ -2280,19 +2285,23 @@
             .as_ref()
             .expect("the on-state cache entry carries the plan")
             .as_ref()
-            .expect("girih-star-cross at the canonical 60° is ever-clean");
+            .expect("the bands path renders the composite card");
         assert_eq!(
             plan.bands,
-            Some(tess_core::strapwork::BandsMode::Interlace),
-            "the ever-clean card closes the crossing parity: full interlace"
+            Some(tess_core::strapwork::BandsMode::Flat),
+            "the composite card's interior corners refuse the interlace gate: flat capped bands"
         );
         assert!(
             plan.faces.is_empty(),
             "bands paint no faces — the base tiling stays visible between them"
         );
         assert!(
-            !plan.break_quads.is_empty(),
-            "the full interlace carries over/under breaks"
+            plan.break_quads.is_empty() && plan.break_patch.is_empty(),
+            "flat bands carry no breaks"
+        );
+        assert!(
+            plan.bands_caps > 0,
+            "the map's dangling strand ends are butt-capped"
         );
         let (want_bands, want_sides, want_quads, want_patches, want_over) = drawable(plan);
         assert!(want_bands > 0, "the girih-star-cross view must place bands");
@@ -2309,14 +2318,18 @@
             "nothing before the bands changes"
         );
 
-        // The colour law: band fills and over patches are vertex-coloured
-        // in the classic band arms only (single weave = class 0 = the
-        // DECOR_BAND ochre), break quads in the paper tone, side/over
-        // lines are stroke shapes. No face colours, no fabricated tones.
+        // The colour law: band fills are vertex-coloured through the
+        // SHARED `band_paint_rgb` law under classic — the named arms only
+        // (ochre / lapis / bone by strand class); a flat map has no paper
+        // quads and no patches, but the law's arms stay the only mesh
+        // tones. Side lines are stroke shapes. No face colours, no
+        // fabricated tones.
         let (wr, wg, wb) = super::paint::rgb(tess_core::svg::DECOR_BAND);
         let ochre = egui::Color32::from_rgb(wr, wg, wb);
-        let (pr, pg, pb) = super::paint::rgb(super::paint::BACKGROUND);
-        let paper = egui::Color32::from_rgb(pr, pg, pb);
+        let (ar, ag, ab) = super::paint::rgb(tess_core::svg::DECOR_FACE_A);
+        let lapis = egui::Color32::from_rgb(ar, ag, ab);
+        let (br, bg, bb) = super::paint::rgb(tess_core::svg::DECOR_FACE_B);
+        let bone = egui::Color32::from_rgb(br, bg, bb);
         let mut n_mesh = 0usize;
         let mut n_lines = 0usize;
         let mut n_text = 0usize;
@@ -2327,7 +2340,7 @@
                     n_mesh += 1;
                     for v in &mesh.vertices {
                         assert!(
-                            v.color == ochre || v.color == paper,
+                            v.color == ochre || v.color == lapis || v.color == bone,
                             "bands vertex carries a non-band colour {:?}",
                             v.color
                         );
@@ -2346,8 +2359,9 @@
         assert_eq!(n_text, 1, "exactly the verdict annotation");
         let note = text_of(on.last().unwrap()).expect("the last appended shape is the annotation");
         assert!(
-            note.contains("interlace bands") && note.contains("breaks"),
-            "the annotation is honest: {note:?}"
+            note.starts_with("edge bands (base polygon edges) — flat")
+                && note.contains("caps at dangling ends"),
+            "the annotation is the honest source-tagged verdict: {note:?}"
         );
 
         // Off again: the canvas is byte-identical to the first off state
@@ -2356,13 +2370,15 @@
         let off2 = pass(&mut gui);
         assert_eq!(off2, off, "toggling off restores the byte-identical canvas");
 
-        // Non-Eulerian card: girih-shesh-band is never-clean at every δ
-        // (F2 TABLE §2) — the strict interlace gate refused it with
-        // odd-degree; the bands path RENDERS it as flat capped bands:
-        // band fills + side lines (no breaks — an unpaired map has no
-        // honest total over/under order) + the honest annotation.
+        // The point-contact band card: girih-shesh-band's tiles meet at
+        // points with their edges continuing straight — the edge graph
+        // pairs through the contact vertices (no interior corners for the
+        // gate to refuse) → INTERLACE; zero counted crossings (the strands
+        // are stubs between dangling ends), every end butt-capped: band
+        // fills + side lines + caps + the honest annotation.
         gui.app.select_id("girih-shesh-band");
         gui.app.reset_view();
+        gui.app.viewport.zoom = 120.0; // the point-contact card's own view
         let sc_off = pass(&mut gui);
         gui.strapwork_bands = true;
         let sc_on = pass(&mut gui);
@@ -2374,15 +2390,15 @@
             .as_ref()
             .expect("the shesh-band on-state cache carries the plan")
             .as_ref()
-            .expect("the bands path renders the never-clean card");
+            .expect("the bands path renders the band card");
         assert_eq!(
             sc_plan.bands,
-            Some(tess_core::strapwork::BandsMode::Flat),
-            "the never-clean map falls back to flat bands"
+            Some(tess_core::strapwork::BandsMode::Interlace),
+            "the point-contact card's edge graph passes the gate: interlace"
         );
         assert!(
             sc_plan.break_quads.is_empty() && sc_plan.break_patch.is_empty(),
-            "flat bands carry no breaks"
+            "zero counted crossings — no breaks"
         );
         assert!(
             sc_plan.bands_caps > 0,
@@ -2393,17 +2409,18 @@
         assert_eq!(
             sc_on.len(),
             sc_off.len() + sc_bands + sc_sides + sc_quads + sc_patches + sc_over + 1,
-            "flat bands + the honest annotation, purely appended"
+            "interlace bands + the honest annotation, purely appended"
         );
         assert_eq!(
             &sc_on[..sc_off.len()],
             &sc_off[..],
-            "the base canvas is untouched on the flat path"
+            "the base canvas is untouched on the interlace path"
         );
         let sc_note = text_of(sc_on.last().unwrap())
             .expect("the last appended shape is the verdict annotation");
         assert!(
-            sc_note.contains("flat bands") && sc_note.contains("caps at dangling ends"),
+            sc_note.starts_with("edge bands (base polygon edges) — interlace")
+                && sc_note.contains("breaks"),
             "the annotation is honest: {sc_note:?}"
         );
 
@@ -2563,9 +2580,11 @@
             "--palette invert reaches the canvas state"
         );
         assert!(gui.construction_lines, "the construction render applies");
-        // The weave set at δ=75: the angle is RECORDED for the bands
-        // twin, but bands stays off — the set's render is a weave
-        // export, and the canvas must not misrepresent it.
+        // The weave set at δ=75: the angle is RECORDED as the pane-carried
+        // wall-map angle record (bands v4: the bands twin no longer
+        // consumes δ — the field stays as the record), but bands stays
+        // off — the set's render is a weave export, and the canvas must
+        // not misrepresent it.
         let weave_fix = tess_core::experimental::ExpEntry {
             id: "exp-test-weave-fixture",
             title: "test fixture",
@@ -2696,14 +2715,17 @@
         assert_eq!(gui.exp_param_err, None);
     }
 
-    /// The bands twin's δ/palette parameterization (the pane render
-    /// fix, class (b)): the pane-carried angle RE-PLANS the wall map
-    /// (δ is geometry — it enters the RenderKey), and the palette
-    /// re-roles the BAND colours at paint time (no re-plan — same
-    /// cached DecorationPlan, swapped vertex colours under the
-    /// `band_paint_rgb` strand-class law).
+    /// The bands twin's palette parameterization and δ-INDEPENDENCE
+    /// (bands v4): the pane-carried angle no longer reaches the bands
+    /// plan — δ still enters the RenderKey (a δ change re-keys the cache,
+    /// one regeneration) but the plan is IDENTICAL (the edge bands ride
+    /// the base polygon edges, not a δ wall map). The palette re-roles the
+    /// BAND colours at paint time (no re-plan — same cached DecorationPlan,
+    /// swapped vertex colours under the `band_paint_rgb` strand-class
+    /// law: class 0 ↔ class 1 arms exchange, higher classes stay bone,
+    /// the arm total is conserved — vertices move, none are invented).
     #[test]
-    fn bands_twin_replans_at_pane_delta_and_repaints_at_pane_palette() {
+    fn bands_twin_is_delta_free_and_repaints_at_pane_palette() {
         fn walk(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
             match shape {
                 egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
@@ -2729,10 +2751,9 @@
         let lapis = egui::Color32::from_rgb(lr, lg, lb);
         let ochre = egui::Color32::from_rgb(or_, og, ob);
 
-        // girih-star-cross at the canonical 60° in the tight window:
-        // the bands path PLANS it (never refuses — the regime is
-        // interlace vs flat, derived from the gates, not a clean/unclean
-        // verdict).
+        // girih-star-cross in the tight window: the bands path PLANS it
+        // (never refuses — the regime is interlace vs flat, derived from
+        // the gates on the EDGE graph, not a δ wall map).
         let mut gui = super::GuiApp::new();
         gui.app.select_id("girih-star-cross");
         gui.app.reset_view();
@@ -2744,41 +2765,27 @@
         let off = pass(&mut gui);
         let misses_off = gui.render_cache_misses;
 
-        // Bands on at the canonical δ: the appended tail is the BANDS
-        // layer (pure-append law, proven by the shape-list test).
+        // Bands on: the appended tail is the BANDS layer (pure-append law,
+        // proven by the shape-list test).
         gui.strapwork_bands = true;
         let on60 = pass(&mut gui);
-        assert_eq!(gui.render_cache_misses, misses_off + 1, "δ60 re-plans");
+        assert_eq!(gui.render_cache_misses, misses_off + 1, "the toggle plans");
         let plan_60 = gui
             .render_cache
             .as_ref()
             .unwrap()
             .strapwork
             .as_ref()
-            .expect("the bands path plans the canonical angle")
+            .expect("the bands path plans the edge graph")
             .as_ref()
             .expect("plan ok")
             .clone();
-        // The strand-class structure of this map, pinned at the PLAN
-        // level: the tight-window weave is ONE crossing component —
-        // every band fill and every over patch is class 0 (the common
-        // single-weave case; the SVG twin's classic capture shows the
-        // uniform ochre W85 strap, no lapis/bone fills).
+        // The plan carries a verdict and its classes are painted through
+        // the law; the class census itself is plan-derived (the edge map's
+        // strand systems — crossing components — rank the classes).
         assert!(
-            plan_60
-                .band_classes
-                .iter()
-                .all(|&c| c == 0),
-            "the weave's band classes: {:?}",
-            plan_60.band_classes
-        );
-        assert!(
-            plan_60
-                .patch_classes
-                .iter()
-                .all(|&c| c == 0),
-            "the weave's patch classes: {:?}",
-            plan_60.patch_classes
+            plan_60.bands.is_some(),
+            "the edge plan carries a bands verdict"
         );
         let count_color = |shapes: &[egui::Shape], color: egui::Color32| -> usize {
             shapes[off.len()..]
@@ -2791,19 +2798,22 @@
                 .filter(|c| *c == color)
                 .count()
         };
+        let (br, bg, bb) = super::paint::rgb(tess_core::svg::DECOR_FACE_B);
+        let bone = egui::Color32::from_rgb(br, bg, bb);
         let n_ochre_classic = count_color(&on60, ochre);
         let n_lapis_classic = count_color(&on60, lapis);
-        assert!(n_ochre_classic > 0, "classic: the class-0 arm paints the ochre W85 strap");
-        assert_eq!(
-            n_lapis_classic, 0,
-            "classic: no class-1/≥2 strands exist on this single-weave map, so no lapis/bone vertex"
+        let n_bone_classic = count_color(&on60, bone);
+        assert!(
+            n_ochre_classic > 0,
+            "classic: the class-0 arm always paints the ochre strap"
         );
 
         // Palette-only change (the pane-open state for --palette
         // invert): paint-time role swap at the SAME cached plan — no
-        // re-plan; the law swaps the two class arms, so on this
-        // single-class map the ONE live arm repaints lapis (the
-        // documented visible swap — invert is NOT a no-op on it).
+        // re-plan. The law exchanges the class-0 ↔ class-1 arms (bone
+        // stays bone): the arm total is conserved — vertices MOVE from
+        // ochre to lapis (class 0) and lapis to ochre (class 1), the
+        // count never changes.
         gui.strapwork_palette = tess_core::svg::Palette::Invert;
         let painted = pass(&mut gui);
         assert_eq!(
@@ -2813,25 +2823,29 @@
         );
         let n_lapis_invert = count_color(&painted, lapis);
         let n_ochre_invert = count_color(&painted, ochre);
+        let n_bone_invert = count_color(&painted, bone);
         assert_eq!(
-            n_lapis_invert, n_ochre_classic,
-            "invert: the live class-0 arm re-roles to lapis at the unchanged vertex count"
+            n_ochre_invert + n_lapis_invert,
+            n_ochre_classic + n_lapis_classic,
+            "invert: the arm total is conserved — the swap moves vertices, never invents them"
         );
-        assert_eq!(
-            n_ochre_invert, n_lapis_classic,
-            "invert: the (empty) class-1 arm stays empty — the swap moves vertices, it never invents them"
+        assert!(
+            n_lapis_invert > n_lapis_classic,
+            "invert: the class-0 arm (ochre, non-empty) re-roles to lapis"
         );
+        assert_eq!(n_bone_invert, n_bone_classic, "invert: bone is fixed");
 
         // δ = 75 (the pane-open state for a --strapwork 75 entry): the
-        // key changes → exactly one regeneration → a DIFFERENT plan
-        // (the δ pin is gone: the canvas twin honors the entry angle).
+        // key changes → exactly one regeneration — but the PLAN IS THE
+        // SAME (the v4 ruling: the bands ride the base polygon edges; δ
+        // drives only the wall-map arms, never the bands plan).
         gui.strapwork_palette = tess_core::svg::Palette::Classic;
         gui.strapwork_delta_deg = 75.0;
-        let _on75 = pass(&mut gui);
+        let on75 = pass(&mut gui);
         assert_eq!(
             gui.render_cache_misses,
             misses_off + 2,
-            "δ is geometry: it enters the RenderKey and re-plans"
+            "δ enters the RenderKey: one regeneration (harmless, order-stable)"
         );
         let plan_75 = gui
             .render_cache
@@ -2843,9 +2857,13 @@
             .as_ref()
             .expect("plan ok")
             .clone();
-        assert_ne!(
+        assert_eq!(
             plan_60, plan_75,
-            "the wall maps at 60° and 75° are different plans"
+            "the bands plan is δ-FREE: 60° and 75° plan the identical edge map"
+        );
+        assert_eq!(
+            on75, on60,
+            "the repaint is identical too (classic palette restored, same geometry)"
         );
     }
 
