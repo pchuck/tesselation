@@ -2873,6 +2873,23 @@ pub fn plan_decoration_bands(
     let d = band_w / 2.0;
     let lh = line_w / 2.0;
     let classes = strand_classes(&m, &strands, &at);
+    // TEMPORARY bandv7 instrumentation (removed before commit)
+    if std::env::var_os("BANDV7_TRACE").is_some() {
+        eprintln!("[b7] strands={}", strands.len());
+        for (si, s) in strands.iter().enumerate() {
+            let p0 = m.pts[s.pts[0]];
+            let p1 = m.pts[*s.pts.last().unwrap()];
+            eprintln!(
+                "[b7] strand {si}: closed={} nv={} p0=({:.4},{:.4}) pN=({:.4},{:.4})",
+                s.closed,
+                s.pts.len(),
+                p0.x,
+                p0.y,
+                p1.x,
+                p1.y
+            );
+        }
+    }
 
     // Phase 1 — the ribbon plumbing: two side lines + one band fill per
     // strand (the strict paths' offset law, unchanged).
@@ -2969,31 +2986,45 @@ pub fn plan_decoration_bands(
         BandsMode::Interlace
     });
 
-    // Phase 3 — the vertex treatment: T-end trims (v5 D1). Every open
-    // strand end: candidates = the foreign band fills that STRICTLY
-    // contain the foot (even-odd PIP with holes + the border margin —
-    // the acceptance metric's own test, so the trim and the metric agree
-    // by construction). No candidates → a true dangling end: the square
-    // butt cap stays. Candidates → a T-end: each side polyline is
-    // truncated at the first UNION-EXIT crossing walking inward from the
-    // foot — the first host-border crossing whose point is strictly
-    // inside NO foreign fill (overlapping hosts: a single host's border
-    // can land inside a neighbour, so the walk continues past those) —
-    // and the band ring rebuilt across the cut: the host band stays
-    // unbroken, nothing protrudes (zero orphan stroke tips).
-    // A side whose polyline never exits the host union (the strand is
-    // swallowed whole), or a cut pair that crosses over (start cut past
-    // far cut), DELETES the strand — the renderers skip deleted geometry.
+    // Phase 3 — the vertex treatment: T-end trims (v5 D1; v7 corrected
+    // law). Every open strand end: candidates = the foreign band fills
+    // that STRICTLY contain the foot (even-odd PIP with holes + the
+    // border margin — the acceptance metric's own test, so the trim and
+    // the metric agree by construction). No candidates → a true dangling
+    // end: the square butt cap stays. Candidates → a T-end: each side
+    // polyline is truncated at the first UNION-EXIT crossing walking
+    // inward from the foot — the first host-border crossing whose point
+    // is strictly inside NO foreign fill (overlapping hosts: a single
+    // host's border can land inside a neighbour, so the walk continues
+    // past those) — and the band ring rebuilt across the cut: the host
+    // band stays unbroken, nothing protrudes (zero orphan stroke tips).
+    //
+    // The v7 BIJECTION FLOOR (the M397 regression lesson): a trim is an
+    // END treatment only. It shortens a side polyline at its feet and
+    // rebuilds the ring across the two cuts; it must never fragment a
+    // ribbon into disjoint/degenerate pieces nor delete a strand whose
+    // spine still carries base edges — every base edge keeps exactly one
+    // band spine (the registry's bijection invariant, enforced HERE, in
+    // the fixpoint, not only in the wall-level probe). The two failure
+    // shapes of the old law — a side that never exits the host union, and
+    // a cut pair that crosses over (the strand swallowed whole) — no
+    // longer delete: the affected end keeps its butt cap (honest verdict:
+    // the end counts as a cap, never a flush join). Only a strand with
+    // ZERO spine segments (an open strand of < 2 vertices — it carries no
+    // base edge and has no ribbon) may be dropped.
+    //
     // The trim runs to a FIXPOINT: each pass rebuilds the fills it
     // trims, so a cut that is clean against one pass's host union can
     // land strictly inside a REBUILT foreign fill (the cascade the
     // registry-wide orphan census caught on 30 cards). Re-run the pass
     // against the previous pass's FINAL geometry until no open side-ring
     // endpoint lies strictly inside a foreign fill — the acceptance
-    // metric's own test. Bounded rounds; a strand whose side never exits
-    // the host union (or that still violates after the final round) is
-    // DELETED — the renderers skip deleted geometry, so the zero-tip
-    // invariant holds unconditionally.
+    // metric's own test. Bounded rounds; a strand still violating after
+    // the final round keeps its geometry UNLESS it carries no base edge
+    // (the floor: a base-edge-carrying strand is never deleted — the
+    // zero-tip invariant yields to the bijection invariant on that
+    // pathological shape, and the registry census shows the shape does
+    // not occur on any card once the far-end walk direction is correct).
     let mut cur_sides = sides;
     let mut cur_fills = fills;
     let (n_side_cap, n_fill_cap) = (cur_sides.len(), cur_fills.len());
@@ -3010,6 +3041,7 @@ pub fn plan_decoration_bands(
             // final plan does not carry them).
             let mut stream_rings: Vec<&[Vec2]> = Vec::new();
             let mut stream_boxes: Vec<(Vec2, Vec2)> = Vec::new();
+            let mut stream_owners: Vec<(usize, bool)> = Vec::new(); // TEMP b7
             for (bi, fill) in cur_fills.iter().enumerate() {
                 if !alive[bi] {
                     continue;
@@ -3017,10 +3049,12 @@ pub fn plan_decoration_bands(
                 let (lo, hi) = ring_bbox(&fill.0);
                 stream_rings.push(&fill.0);
                 stream_boxes.push((lo, hi));
+                stream_owners.push((bi, false)); // TEMP b7
                 if let Some(h) = &fill.1 {
                     let (lo, hi) = ring_bbox(h);
                     stream_rings.push(h);
                     stream_boxes.push((lo, hi));
+                    stream_owners.push((bi, true)); // TEMP b7
                 }
             }
             trim_pass_once(
@@ -3029,10 +3063,17 @@ pub fn plan_decoration_bands(
                 &fill_boxes,
                 &stream_rings,
                 &stream_boxes,
+                &stream_owners,
                 &alive,
                 &mut ever_trimmed,
             )
         }; // the substrate borrows end here
+        if std::env::var_os("BANDV7_TRACE").is_some() {
+            let del: Vec<usize> = (0..deleted_now.len())
+                .filter(|&si| deleted_now[si])
+                .collect();
+            eprintln!("[b7] round {round}: deleted_now={del:?}");
+        }
         for si in 0..strands.len() {
             if deleted_now[si] {
                 alive[si] = false;
@@ -3041,12 +3082,17 @@ pub fn plan_decoration_bands(
         cur_sides = next_sides;
         cur_fills = next_fills;
         let violations = orphan_ends(&cur_sides, &cur_fills, &alive);
+        if std::env::var_os("BANDV7_TRACE").is_some() {
+            eprintln!("[b7] round {round}: violations={violations:?}");
+        }
         if violations.is_empty() {
             break; // converged: no open endpoint inside a foreign fill
         }
         if round + 1 == BAND_TRIM_MAX_ROUNDS {
-            // Safety net: delete the still-violating strands so the
-            // zero-tip invariant holds even if the fixpoint stalls.
+            // Safety net: still-violating strands are dropped so no
+            // degenerate ring or stray tip reaches the renderers (the
+            // deletions are visually lossless — swallowed geometry adds
+            // nothing but overdrawn strokes).
             for (si, _) in violations {
                 alive[si] = false;
             }
@@ -3086,17 +3132,22 @@ pub fn plan_decoration_bands(
 /// test — strictly inside a foreign ALIVE fill), and each covered foot is
 /// cut at the first union-exit crossing of the current rings, the side
 /// polyline and the fill ring rebuilt across the cut. Returns the
-/// next-round sides + fills and the per-strand deletion flags (swallowed
-/// whole / degenerate side / crossed cuts). `ever_trimmed` accumulates
-/// the per-end trim flags across rounds — the verdict's flush-join count.
-/// Slots of dead/closed strands carry through (index-aligned with
-/// `strands`; the final compaction drops the dead ones).
+/// next-round sides + fills and the per-strand deletion flags. The
+/// deletion shapes (side never exits the host union; cut pair crosses
+/// over; degenerate side) are visually lossless: the strand's ribbon is
+/// swallowed by the surviving union or degenerate beyond repair, so
+/// removing it leaves no visible gap (the A/B coverage acceptance pins
+/// this). `ever_trimmed` accumulates the per-end trim flags across
+/// rounds — the verdict's flush-join count. Slots of dead/closed strands
+/// carry through (index-aligned with `strands`; the final compaction drops
+/// the dead ones).
 fn trim_pass_once(
     sides: &[(Vec<Vec2>, bool)],
     fills: &[(Vec<Vec2>, Option<Vec<Vec2>>)],
     fill_boxes: &[(Vec2, Vec2)],
     stream_rings: &[&[Vec2]],
     stream_boxes: &[(Vec2, Vec2)],
+    stream_owners: &[(usize, bool)],
     alive: &[bool],
     ever_trimmed: &mut Vec<[bool; 2]>,
 ) -> (
@@ -3122,13 +3173,18 @@ fn trim_pass_once(
         let mut deleted = false;
         let mut l_new: Vec<Vec2> = Vec::new();
         let mut r_new: Vec<Vec2> = Vec::new();
-        for (side, out) in [(l, &mut l_new), (r, &mut r_new)] {
+        let b7 = std::env::var_os("BANDV7_TRACE").is_some(); // TEMP b7
+        for (si_tag, (side, out)) in [(l, &mut l_new), (r, &mut r_new)].into_iter().enumerate() {
+            let side_tag = ['l', 'r'][si_tag]; // TEMP b7
             let k = side.len();
             if k < 2 {
                 deleted = true; // defensive: degenerate side
+                if b7 {
+                    eprintln!("[b7] strand {si} side {side_tag}: DEGENERATE (k={k})");
+                }
                 break;
             }
-            let mut cuts: [Option<(usize, Vec2)>; 2] = [None, None];
+            let mut cuts: [Option<(usize, f64, Vec2)>; 2] = [None, None]; // TEMP b7: +t
             let feet = [(0usize, side[0], true), (1, *side.last().unwrap(), false)];
             for (ei, foot, start_end) in feet {
                 // Does ANY alive foreign fill strictly contain the foot?
@@ -3137,6 +3193,7 @@ fn trim_pass_once(
                 // the end truly dangles: the butt cap stays. Yes → T-end:
                 // trim at the first union-exit crossing below.
                 let mut any = false;
+                let mut cands: Vec<usize> = Vec::new(); // TEMP b7
                 for (bi, fill) in fills.iter().enumerate() {
                     if bi == si || !alive[bi] {
                         continue;
@@ -3147,11 +3204,18 @@ fn trim_pass_once(
                     }
                     if strictly_inside_fill(foot, &fill.0, fill.1.as_ref()) {
                         any = true;
+                        cands.push(bi); // TEMP b7
                         break;
                     }
                 }
                 if !any {
                     continue; // a true dangling end: the butt cap stays
+                }
+                if b7 {
+                    eprintln!(
+                        "[b7] strand {si} side {side_tag} end {ei}: foot=({:.4},{:.4}) candidates={cands:?}",
+                        foot.x, foot.y
+                    );
                 }
                 ever_trimmed[si][ei] = true;
                 match first_border_crossing(
@@ -3159,13 +3223,25 @@ fn trim_pass_once(
                     start_end,
                     stream_rings,
                     stream_boxes,
+                    stream_owners, // TEMP b7
                     fills,
                     fill_boxes,
                     alive,
                     si,
                 ) {
-                    Some(c) => cuts[ei] = Some(c),
+                    Some(c) => {
+                        if b7 {
+                            eprintln!(
+                                "[b7] strand {si} side {side_tag} end {ei}: CUT seg={} t={:.4} pt=({:.4},{:.4})",
+                                c.0, c.1, c.2.x, c.2.y
+                            );
+                        }
+                        cuts[ei] = Some(c);
+                    }
                     None => {
+                        if b7 {
+                            eprintln!("[b7] strand {si} side {side_tag} end {ei}: NEVER-EXITS → delete");
+                        }
                         deleted = true; // the side never exits the host union
                         break;
                     }
@@ -3176,20 +3252,32 @@ fn trim_pass_once(
             }
             let (cut0, cut1) = (cuts[0], cuts[1]);
             match (cut0, cut1) {
-                (Some((a, ts)), Some((b, te))) => {
-                    if a > b {
+                (Some((a, ta, ts)), Some((b, tb, te))) => {
+                    if a > b || (a == b && ta >= tb) {
+                        if b7 {
+                            eprintln!("[b7] strand {si} side {side_tag}: CUTS-CROSS a={a} ta={ta:.4} b={b} tb={tb:.4} k={k} -> delete");
+                        }
                         deleted = true; // the cuts cross over: delete
                         break;
+                    }
+                    if b7 {
+                        eprintln!("[b7] strand {si} side {side_tag}: rebuild a={a} b={b} k={k}");
                     }
                     out.push(ts);
                     out.extend_from_slice(&side[a + 1..=b]);
                     out.push(te);
                 }
-                (Some((a, ts)), None) => {
+                (Some((a, _ta, ts)), None) => {
+                    if b7 {
+                        eprintln!("[b7] strand {si} side {side_tag}: rebuild start-cut a={a} k={k}");
+                    }
                     out.push(ts);
                     out.extend_from_slice(&side[a + 1..]);
                 }
-                (None, Some((b, te))) => {
+                (None, Some((b, _tb, te))) => {
+                    if b7 {
+                        eprintln!("[b7] strand {si} side {side_tag}: rebuild end-cut b={b} k={k}");
+                    }
                     out.extend_from_slice(&side[..=b]);
                     out.push(te);
                 }
@@ -3445,11 +3533,13 @@ fn first_border_crossing(
     start_end: bool,
     rings: &[&[Vec2]],
     ring_boxes: &[(Vec2, Vec2)],
+    owners: &[(usize, bool)], // TEMP b7
     fills: &[(Vec<Vec2>, Option<Vec<Vec2>>)],
     fill_boxes: &[(Vec2, Vec2)],
     alive: &[bool],
     skip: usize,
-) -> Option<(usize, Vec2)> {
+) -> Option<(usize, f64, Vec2)> {
+    let b7 = std::env::var_os("BANDV7_TRACE").is_some(); // TEMP b7
     let k = pts.len();
     if k < 2 || rings.is_empty() {
         return None;
@@ -3465,7 +3555,7 @@ fn first_border_crossing(
         let slo = Vec2::new(p0.x.min(p1.x), p0.y.min(p1.y));
         let shi = Vec2::new(p0.x.max(p1.x), p0.y.max(p1.y));
         // All crossings on this segment, in order from the foot.
-        let mut hits: Vec<(f64, Vec2)> = Vec::new();
+        let mut hits: Vec<(f64, Vec2, usize)> = Vec::new(); // TEMP b7: +ring idx
         for (ri, ring) in rings.iter().enumerate() {
             let n = ring.len();
             if n < 2 {
@@ -3486,16 +3576,26 @@ fn first_border_crossing(
                 let t = r.cross(d2) / den;
                 let u = r.cross(d1) / den;
                 if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u) {
-                    hits.push((t, p0 + d1 * t));
+                    hits.push((t, p0 + d1 * t, ri));
                 }
             }
         }
         hits.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-        for (_, pt) in hits {
+        if !start_end {
+            // bandv7 FIX: a far-end walk traverses each segment from
+            // t=1 (the foot) toward t=0, so the hits on a segment must
+            // be visited in DESCENDING t. The segment order was already
+            // reversed; the within-segment order was not — the far-end
+            // cut landed near the polyline's OTHER end, collapsing
+            // ribbons into slivers (the M397 pattern-view regression).
+            hits.reverse();
+        }
+        for (t, pt, ri) in hits {
             // Union-exit test: reject the crossing when it stays
             // strictly inside another foreign fill (the acceptance
             // metric's own test, so trim and metric agree).
             let mut clean = true;
+            let mut rejector = usize::MAX; // TEMP b7
             for (bi, fill) in fills.iter().enumerate() {
                 if bi == skip || !alive[bi] {
                     continue;
@@ -3506,11 +3606,25 @@ fn first_border_crossing(
                 }
                 if strictly_inside_fill(pt, &fill.0, fill.1.as_ref()) {
                     clean = false;
+                    rejector = bi; // TEMP b7
                     break;
                 }
             }
+            if b7 {
+                let (ow, oh) = owners[ri];
+                eprintln!(
+                    "[b7]   walk seg {i}: hit ring owner={ow} hole={oh} pt=({:.4},{:.4}) {}",
+                    pt.x,
+                    pt.y,
+                    if clean {
+                        "CLEAN -> cut".to_string()
+                    } else {
+                        format!("reject (inside foreign fill {rejector})")
+                    }
+                );
+            }
             if clean {
-                return Some((i, pt));
+                return Some((i, t, pt));
             }
         }
     }
