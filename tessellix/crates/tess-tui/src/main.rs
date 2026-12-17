@@ -554,14 +554,19 @@ struct ExportArgs {
     /// to the base render when absent (off-state contract).
     strap_lines: bool,
     /// `--strapwork-bands`: the islamic-scoped strapwork mode (M245;
-    /// bands v5). A self-contained decoration render that draws the
+    /// bands v6). A self-contained decoration render that draws the
     /// displayed tiling's OWN BASE POLYGON EDGES (the edge graph —
     /// `edge_walls`, shared edges deduplicated; the round-4 visual
     /// ruling: the straps follow the base polygons, NOT a derived
-    /// contact wall map) as THICK RIBBONS — full interlace (over/under
-    /// breaks at every crossing, the Kaplan regime) where the
-    /// crossing-parity analysis closes, flat capped bands (butt caps at
-    /// the open strand ends) where it refuses — the verdict annotated
+    /// contact wall map) as THICK RIBBONS. Crossings are censused and
+    /// woven in BOTH regimes (v6 D1): the plan splits the walls at
+    /// interior proper crossings first, so every pass-through becomes a
+    /// map vertex the census, the per-component parity and the break
+    /// machinery see; the regime word reports whether the map weaves
+    /// (≥ 1 break generated — full interlace, the Kaplan regime) or not
+    /// (flat bands, butt caps at the open strand ends) — never a
+    /// treatment refusal, and the parity provenance / continuous counts
+    /// ride the verdict as riders — the verdict annotated
     /// honestly on stderr (the source-tagged `edge_bands_annotation`) and
     /// as an SVG comment (the regime-only `bands_annotation`). NOT a
     /// face mosaic: the base tiling stays visible between the bands (the
@@ -1790,16 +1795,19 @@ fn export(args: &[String]) -> Result<(), String> {
     // of rim artefacts) outside it, so only genuine openings fail. The
     // hairline inset drops vertices that sit exactly on the region edge.
     let (svg, dual_n) = if a.strapwork_bands {
-        // The strapwork-bands carrier (bands v5): THICK RIBBONS along the
+        // The strapwork-bands carrier (bands v6): THICK RIBBONS along the
         // BASE POLYGON EDGES of the displayed tiling — not the face mosaic
         // of the Fill style, and NOT a derived contact wall map (the
         // round-4 visual ruling: the straps follow the base polygons).
         // The wall source is `edge_walls(&result.tiles)` — every unique
         // polygon edge, shared edges deduplicated — fed to the same bands
-        // entry [`tess_core::strapwork::plan_decoration_bands`]: full
-        // interlace (over/under breaks at every crossing) where the
-        // crossing-parity analysis closes, flat capped bands (honestly
-        // annotated) where it refuses. The base tiling stays visible
+        // entry [`tess_core::strapwork::plan_decoration_bands`]. Crossings
+        // are censused and woven in BOTH regimes (v6 D1): the plan splits
+        // the walls at interior proper crossings first, so a mid-segment
+        // X pass-through is a map vertex and the census, parity and break
+        // machinery see it; the regime word then reports whether the map
+        // weaves (≥ 1 break generated) or not — never a treatment refusal.
+        // The base tiling stays visible
         // between the bands — in this SVG export the paper shows through
         // (the decoration render is paper + decoration only); the GUI
         // canvas keeps its base layer underneath. Band width: explicit
@@ -1827,13 +1835,16 @@ fn export(args: &[String]) -> Result<(), String> {
         let plan =
             tess_core::strapwork::plan_decoration_bands(&edge_walls, band_w, &region.padding(-1e-9))
                 .map_err(|e| e.to_string())?;
-        // The honest verdict (D4, v5): the source-tagged edge-bands note
-        // — "edge bands (base polygon edges) — interlace | flat (no
-        // woven crossings), S strands · W woven crossings · F flush joins
-        // · C caps", plus the " · N polar-fallback crossings" rider when a
-        // contradictory crossing component fell back. The SVG comment
-        // channel keeps the regime-only `bands_annotation` (the renderer's
-        // shared string — the same layering facts).
+        // The honest verdict (D4, v5; riders v6): the source-tagged
+        // edge-bands note — "edge bands (base polygon edges) — interlace |
+        // flat (no woven crossings), S strands · W woven crossings · F
+        // flush joins · C caps", plus the " · N polar-fallback crossings"
+        // rider when a contradictory crossing component fell back and the
+        // " · N crossings drawn continuous (no break geometry)" rider when
+        // the census counts pass-throughs the break geometry refuses
+        // (tangential/degenerate). The SVG comment channel keeps the
+        // regime-only `bands_annotation` (the renderer's shared string —
+        // the same layering facts and the same riders).
         if let Some(note) = tess_core::strapwork::edge_bands_annotation(&plan) {
             eprintln!("note: {note}");
         }

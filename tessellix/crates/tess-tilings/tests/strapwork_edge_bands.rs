@@ -310,14 +310,15 @@ fn bandv5_diagnostic_eight_cards() {
         if let Some(plan) = bands_plan(t) {
             let tips = orphan_stroke_tips(&plan);
             println!(
-                "plan: regime={:?} fills={} sides={} quads={} caps={} flush={} fallback={}",
+                "plan: regime={:?} fills={} sides={} quads={} caps={} flush={} fallback={} crossings={}",
                 plan.bands,
                 plan.band_fills.len(),
                 plan.side_lines.len(),
                 plan.break_quads.len(),
                 plan.bands_caps,
                 plan.bands_flush,
-                plan.bands_fallback
+                plan.bands_fallback,
+                plan.bands_crossings
             );
             println!(
                 "orphan stroke tips: {} (caps={})",

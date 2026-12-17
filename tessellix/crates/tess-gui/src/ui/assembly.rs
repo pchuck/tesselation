@@ -1381,9 +1381,11 @@ impl GuiApp {
                                 .checkbox(&mut self.strapwork_bands, "strapwork bands")
                                 .on_hover_text(
                                     "Islamic strapwork mode: draw the wall map's strands as thick \
-                                     ribbons — full interlace (over/under breaks at every crossing) \
-                                     where the crossing parity closes, flat capped bands where it \
-                                     refuses, the verdict annotated on-canvas — the canvas twin of \
+                                     ribbons — crossings are censused and woven in both regimes \
+                                     (the plan splits walls at interior crossings first): full \
+                                     interlace (over/under breaks) where the map weaves, flat \
+                                     capped bands where no break exists, the verdict annotated \
+                                     on-canvas — the canvas twin of \
                                      --strapwork-bands (same DecorationPlan model as the SVG). The \
                                      base tiling stays visible between the bands. Non-islamic cards \
                                      surface an honest canvas error instead of painting. Shown only \
@@ -2810,10 +2812,13 @@ impl GuiApp {
     /// cached rendered tiles, shared edges deduped; the user's round-4
     /// ruling: the straps follow the base polygons, NOT a derived
     /// contact wall map), and planned through the BANDS entry
-    /// [`tess_core::strapwork::plan_decoration_bands`] (bands v5): thick
+    /// [`tess_core::strapwork::plan_decoration_bands`] (bands v6): thick
     /// ribbons along the edge strands, the regime from the WEAVE CENSUS —
-    /// full interlace where the map weaves (over/under breaks at the X
-    /// pass-throughs), flat bands where it does not (honestly annotated
+    /// crossings are censused and woven in BOTH regimes (v6 D1: the plan
+    /// splits the walls at interior proper crossings first, so every
+    /// pass-through becomes a map vertex): full interlace where the map
+    /// weaves (over/under breaks at the X
+    /// pass-throughs), flat bands where no break exists (honestly annotated
     /// via [`tess_core::strapwork::edge_bands_annotation`]) — NOT the
     /// face mosaic of the Fill style. The v4 ruling drops the
     /// fused-wall-map / δ coupling for bands entirely: the contact angle

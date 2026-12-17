@@ -63,7 +63,13 @@ beside them drives only the construction-line layer) — as **thick
 ribbons**, not a face mosaic: the base tiling stays visible between the
 bands (the SVG export's paper shows through; the GUI canvas keeps its
 base layer underneath). Two honest regimes, decided by the WEAVE CENSUS
-(v5 — a census, never a gate refusal):
+(v6 — a census, never a gate refusal): before the map is built the plan
+SPLITs the walls at their interior proper crossings, so a mid-segment
+X pass-through becomes a map vertex the census sees in BOTH regimes
+(the round-5 defect #2 — raw stroke overdraw at flat-regime crossings —
+is fixed at the root: the census could never see a crossing that was
+not a vertex). T-contacts and parallel overlaps are not pass-throughs —
+they stay the vertex treatment's territory.
 
 - **full interlace** — the map WEAVES: at least one X pass-through (a
   4-valent straight-pair vertex crossed by exactly two distinct strand
@@ -81,7 +87,11 @@ base layer underneath). Two honest regimes, decided by the WEAVE CENSUS
   tangential, or the map crossing-free — the common edge-graph case:
   T-junctions and odd junctions are the vertex treatment's territory,
   not crossings): the bands render as flat ribbons (side lines + band
-  fills, NO breaks). Annotated `flat bands — N strands · 0 woven
+  fills, NO breaks). A censused pass-through whose break geometry
+  refuses (tangential strip, degenerate patch) keeps its census count
+  and rides the verdict as "· N crossings drawn continuous (no break
+  geometry)" — the flat verdict never claims "no crossings" while
+  crossings exist. Annotated `flat bands — N strands · 0 woven
   crossings · N flush joins · N caps`.
 
 Vertex treatment (v5 D1 — zero orphan stroke tips): the junctions that

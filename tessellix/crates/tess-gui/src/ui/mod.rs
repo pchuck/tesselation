@@ -335,9 +335,11 @@ pub struct GuiApp {
     /// render (bands v5's `--strapwork-bands` in the canvas vocabulary) —
     /// thick ribbons along the BASE POLYGON EDGES of the displayed tiling
     /// (the user's round-4 ruling: the straps follow the base polygons,
-    /// not a derived contact wall map — the v5 weave census decides the
-    /// regime: full interlace where the map weaves, flat bands where it
-    /// does not; the honest
+    /// not a derived contact wall map — the v6 weave census decides the
+    /// regime: crossings are censused and woven in BOTH regimes (the plan
+    /// splits walls at interior proper crossings first), full interlace
+    /// where the map weaves, flat bands where no break
+    /// exists; the honest
     /// source-tagged verdict annotated on-canvas via
     /// [`tess_core::strapwork::edge_bands_annotation`]), coloured by
     /// strand class under the pane-set palette ([`Self::strapwork_palette`];

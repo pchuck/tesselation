@@ -84,6 +84,11 @@ const EPS_PAR: f64 = 1e-9;
 /// as the tess-tilings cross-checks).
 const GRID: f64 = 1e6;
 
+/// v6 D1: parameter window for [`split_walls_at_crossings`] — a crossing
+/// closer than this (as a fraction of a piece) to either piece's endpoint
+/// is a vertex hit or a T-contact, not an interior pass-through.
+const CROSS_SPLIT_EPS: f64 = 1e-7;
+
 type SegKey = ((i64, i64), (i64, i64));
 
 fn key_pt(p: Vec2) -> (i64, i64) {
@@ -865,11 +870,16 @@ fn deco_err_w(
 }
 
 /// The bands verdict of a [`DecorationPlan`] built by
-/// [`plan_decoration_bands`] (strapwork bands v2): full interlace where
-/// the crossing-parity analysis closes, flat capped ribbons where it
-/// refuses. Strict `--decoration` plans carry `bands: None` — the
-/// verdict is the bands path's own channel (SVG annotation comment, GUI
-/// canvas note, TUI stderr note).
+/// [`plan_decoration_bands`] (strapwork bands v2; regime law v6): the
+/// map weaves whenever a break exists at a pass-through crossing; flat
+/// only when the census carries NO crossable crossing (crossing-free, or
+/// every pass-through tangential/degenerate — the continuous rider counts
+/// those). The v5 "regime gate" reading (flat = crossing treatment
+/// refused) is gone: crossings are censused and woven in BOTH regimes
+/// (v6 D1, [`split_walls_at_crossings`]), and parity provenance rides the
+/// verdict as a rider, never as a treatment gap. Strict `--decoration`
+/// plans carry `bands: None` — the verdict is the bands path's own channel
+/// (SVG annotation comment, GUI canvas note, TUI stderr note).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum BandsMode {
     /// Full interlace: the map carries at least one woven crossing —
@@ -877,11 +887,12 @@ pub enum BandsMode {
     /// parity where its component closes, the polar-angle fallback
     /// where a component contradicts).
     Interlace,
-    /// Flat bands: no woven crossings — every crossing tangential or
-    /// the map crossing-free. The bands render as flat ribbons (side
-    /// lines + band fills, no breaks) with the v5 vertex treatment:
-    /// T-ends trimmed flush under their host bands, dangling ends
-    /// square butt-capped.
+    /// Flat bands: no crossable crossing exists — the map is
+    /// crossing-free, or every pass-through is tangential/degenerate
+    /// (the continuous rider names them). The bands render as flat
+    /// ribbons (side lines + band fills, no breaks) with the v5 vertex
+    /// treatment: T-ends trimmed flush under their host bands, dangling
+    /// ends square butt-capped.
     #[default]
     Flat,
 }
@@ -981,6 +992,16 @@ pub struct DecorationPlan {
     /// the lower strand index, noted in the verdict rider). 0 when every
     /// crossing component's parity closes; 0 on every strict plan.
     pub bands_fallback: usize,
+    /// The census's pass-through crossing count (v6 D1): vertices of the
+    /// bands map crossed by exactly two distinct strand passes — including
+    /// the crossings the wall-splitting step ([`split_walls_at_crossings`])
+    /// turns interior mid-segment crossings of the edge map into map
+    /// vertices. [`DecorationPlan::break_quads`] counts the crossings that
+    /// actually WOKE (break geometry exists); the difference rides the
+    /// verdict as the continuous rider — a crossing with no break geometry
+    /// (tangential or degenerate patch) is drawn continuous, never silently
+    /// dropped. 0 on every strict plan.
+    pub bands_crossings: usize,
 }
 
 // --------------------------------------------------------------- wall map --
@@ -2485,7 +2506,10 @@ pub fn mean_strap_spine(walls: &[Wall]) -> Option<f64> {
 /// A parity-contradictory crossing component rides a rider — "· N
 /// polar-fallback crossings" — the v5 D1 note that those crossings took
 /// the deterministic polar-angle over/under instead of the alternation
-/// parity.
+/// parity. A censused pass-through whose break geometry refuses rides
+/// the v6 D1 continuous rider — "· N crossings drawn continuous (no
+/// break geometry)" — so a flat verdict never claims "no crossings"
+/// while the census counts them ([`DecorationPlan::bands_crossings`]).
 ///
 /// This is the REGIME-only verdict (the SVG export's comment channel).
 /// The strapwork-bands v5 toggle surfaces (CLI stderr note, GUI canvas
@@ -2501,6 +2525,12 @@ pub fn bands_annotation(plan: &DecorationPlan) -> Option<String> {
     );
     if plan.bands_fallback > 0 {
         s.push_str(&format!(" · {} polar-fallback crossings", plan.bands_fallback));
+    }
+    let continuous = plan.bands_crossings.saturating_sub(plan.break_quads.len());
+    if continuous > 0 {
+        s.push_str(&format!(
+            " · {continuous} crossings drawn continuous (no break geometry)"
+        ));
     }
     Some(s)
 }
@@ -2565,7 +2595,96 @@ pub fn edge_bands_annotation(plan: &DecorationPlan) -> Option<String> {
     if plan.bands_fallback > 0 {
         s.push_str(&format!(" · {} polar-fallback crossings", plan.bands_fallback));
     }
+    let continuous = plan.bands_crossings.saturating_sub(plan.break_quads.len());
+    if continuous > 0 {
+        s.push_str(&format!(
+            " · {continuous} crossings drawn continuous (no break geometry)"
+        ));
+    }
     Some(s)
+}
+
+/// v6 D1: split the band-centerline walls at their interior PROPER
+/// crossings, so every pass-through crossing becomes a map vertex.
+///
+/// The edge map only knows vertices where wall ENDPOINTS meet: straight
+/// straps that cross MID-SEGMENT were never vertices, so the crossings
+/// census (phase 2 of [`plan_decoration_bands`]) could not see them and
+/// the flat regime rendered them as raw overdraw (the round-5 defect #2:
+/// "when some of the straps intersect, their lines cross"). Splitting
+/// every piece at its interior crossings turns each pass-through into a
+/// degree-4 [`VKind::Joint`] vertex — the straight pieces' darts pair
+/// antiparallel by construction — so the census, the per-component parity
+/// and the break geometry see the crossing in BOTH regimes.
+///
+/// Proper crossings only (both parameters strictly interior, outside
+/// [`CROSS_SPLIT_EPS`]): an endpoint landing on another piece's interior
+/// is a T-CONTACT — the vertex treatment's territory (the phase-3 flush
+/// trim), not a pass-through — and parallel/collinear overlaps carry no
+/// crossing. Crossings outside `region` are skipped (the core census is
+/// region-gated, and window-rim fragments would only add rim vertices).
+///
+/// Deterministic: the pair loop runs in wall index order; each piece's cut
+/// list is sorted by parameter (stable sort, insertion order on ties); the
+/// rebuild emits each piece's fragments in parameter order. Fragments that
+/// quantize to one grid key are dropped by [`build_map_with`] itself.
+fn split_walls_at_crossings(walls: &[Wall], region: BBox) -> Vec<Wall> {
+    let n = walls.len();
+    let mut boxes: Vec<(Vec2, Vec2)> = Vec::with_capacity(n);
+    for w in walls {
+        boxes.push((
+            Vec2::new(w.a.x.min(w.b.x), w.a.y.min(w.b.y)),
+            Vec2::new(w.a.x.max(w.b.x), w.a.y.max(w.b.y)),
+        ));
+    }
+    let mut cuts: Vec<Vec<(f64, Vec2)>> = vec![Vec::new(); n];
+    for i in 0..n {
+        for j in i + 1..n {
+            if boxes[i].1.x < boxes[j].0.x
+                || boxes[j].1.x < boxes[i].0.x
+                || boxes[i].1.y < boxes[j].0.y
+                || boxes[j].1.y < boxes[i].0.y
+            {
+                continue; // bboxes disjoint: no crossing
+            }
+            let (p, d) = (walls[i].a, walls[i].b - walls[i].a);
+            let (q, e) = (walls[j].a, walls[j].b - walls[j].a);
+            let den = d.cross(e);
+            if den.abs() < 1e-12 {
+                continue; // parallel or collinear
+            }
+            let qp = q - p;
+            let t = qp.cross(e) / den;
+            let u = qp.cross(d) / den;
+            if !(CROSS_SPLIT_EPS < t && t < 1.0 - CROSS_SPLIT_EPS)
+                || !(CROSS_SPLIT_EPS < u && u < 1.0 - CROSS_SPLIT_EPS)
+            {
+                continue; // endpoint-on-interior (T-contact) or vertex hit
+            }
+            let x = p + d * t;
+            if !region.contains_point(x) {
+                continue; // outside the view core
+            }
+            cuts[i].push((t, x));
+            cuts[j].push((u, x));
+        }
+    }
+    let n_cuts: usize = cuts.iter().map(Vec::len).sum();
+    let mut out: Vec<Wall> = Vec::with_capacity(n + n_cuts);
+    for (i, w) in walls.iter().enumerate() {
+        let mut cs = std::mem::take(&mut cuts[i]);
+        cs.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        let mut prev = w.a;
+        for &(_, x) in &cs {
+            if x == prev {
+                continue; // the same grid point arrived from two pairs
+            }
+            out.push(Wall { a: prev, b: x });
+            prev = x;
+        }
+        out.push(Wall { a: prev, b: w.b });
+    }
+    out
 }
 
 /// Strand classes for the bands palette (D3): the interlocking strap
@@ -2623,7 +2742,22 @@ fn strand_classes(m: &WallMap, strands: &[Strand], at: &[Vec<(usize, usize)>]) -
 /// interlace breaks are the same fused-wall-map plumbing the strict
 /// styles use.
 ///
-/// # The two regimes (v5 law — the weave census, never a gate refusal)
+/// # The wall split (v6 D1 — crossings censused in BOTH regimes)
+///
+/// Before the map is built, [`split_walls_at_crossings`] cuts every wall
+/// at its interior PROPER crossings (both parameters strictly interior):
+/// a straight strap that crosses another MID-SEGMENT was never a map
+/// vertex, so the census could not see it and the flat regime rendered
+/// the crossing as raw stroke overdraw (round-5 defect #2). After the
+/// split every pass-through is a degree-4 [`VKind::Joint`] vertex — the
+/// census, the per-component parity and the break machinery weave it in
+/// BOTH regimes. T-contacts (an endpoint landing on another piece's
+/// interior) and parallel/collinear overlaps are not pass-throughs:
+/// they stay the vertex treatment's territory. The split rides the bands
+/// path ONLY — [`bands_spine_segments`] and the strict decoration paths
+/// keep the raw edge walls untouched.
+///
+/// # The two regimes (v6 law — the weave census, never a gate refusal)
 ///
 /// * **Full interlace** ([`BandsMode::Interlace`]): the map WEAVES — at
 ///   least one X pass-through generated an over/under break. Every
@@ -2643,7 +2777,12 @@ fn strand_classes(m: &WallMap, strands: &[Strand], at: &[Vec<(usize, usize)>]) -
 ///   (the common edge-graph case: T-junctions and odd junctions are the
 ///   vertex treatment's territory, not crossings). The bands still
 ///   render: side lines + band fills per strand (the Outline plumbing)
-///   with NO breaks.
+///   with NO breaks. A censused pass-through whose break geometry
+///   [`break_at`] refuses (tangential strip, degenerate patch) keeps its
+///   census count and rides the verdict as the continuous rider
+///   ([`DecorationPlan::bands_crossings`] minus the breaks) — "· N
+///   crossings drawn continuous (no break geometry)" — so the flat
+///   verdict never again claims "no crossings" while crossings exist.
 ///
 /// # The vertex treatment (v5 D1 — zero orphan stroke tips)
 ///
@@ -2700,13 +2839,14 @@ fn strand_classes(m: &WallMap, strands: &[Strand], at: &[Vec<(usize, usize)>]) -
 /// `bands: None`, empty class lists and zero bands counts, so the
 /// renderers' strict outputs are byte-identical by construction.
 ///
-/// `region` is no longer consulted (v5: the regime is derived from the
-/// weave census, not gated on the view core — the parameter stays for
-/// API stability).
+/// `region` IS consulted (v6 D1): [`split_walls_at_crossings`] clips the
+/// split to the view core — window-rim fragments would only add rim
+/// vertices — but the regime itself is still derived from the weave
+/// census, never gated on the view.
 pub fn plan_decoration_bands(
     walls: &[Wall],
     band_w: f64,
-    _region: &BBox,
+    region: &BBox,
 ) -> Result<DecorationPlan, DecorationError> {
     if !band_w.is_finite() || band_w <= 0.0 {
         return Err(DecorationError {
@@ -2721,7 +2861,10 @@ pub fn plan_decoration_bands(
         line_w,
         ..Default::default()
     };
-    let m = build_map_with(walls, OddMode::Pair);
+    // v6 D1: the census rides the SPLIT map — interior proper crossings of
+    // the edge map become Joint vertices, so both regimes weave them.
+    let split = split_walls_at_crossings(walls, *region);
+    let m = build_map_with(&split, OddMode::Pair);
     if m.pts.is_empty() {
         // The strict paths' empty-map contract: no strands, no verdict.
         return Ok(plan);
@@ -2779,6 +2922,7 @@ pub fn plan_decoration_bands(
         }
         crossings.push((v, s1, p1, s2, p2));
     }
+    plan.bands_crossings = crossings.len();
     // The constraint graph over strands: at a crossing exactly one pass
     // is over ⇒ x[s1] ^ x[s2] = w with w = ((p1 ^ p2) & 1) == 0 (the
     // [`parity_seeds`] alternation law — the strict path's, solved per
@@ -2815,7 +2959,10 @@ pub fn plan_decoration_bands(
             }
         }
     }
-    // The regime: the map weaves iff at least one break generated.
+    // The regime (v6 law): the map weaves iff at least one break generated;
+    // flat only when the census carries no crossable crossing (crossing-free,
+    // or every pass-through drawn continuous). Parity provenance rides the
+    // verdict as the fallback rider, never as a treatment gap (v6 D1/D2).
     plan.bands = Some(if plan.break_quads.is_empty() {
         BandsMode::Flat
     } else {
@@ -4929,6 +5076,118 @@ mod tests {
         assert!(old.iter().all(|s| !s.closed));
         assert_eq!(old.len() * 2, 6, "the strict cap count: 6");
         assert!(plan.bands_caps + plan.bands_flush < 6, "the v5 treatment: 6 → 4 ends");
+    }
+
+    /// v6 D1: mid-segment proper crossings are censused and woven in
+    /// BOTH regimes — the wall-split step turns the interior crossing of
+    /// two straight straps into a Joint vertex, so the census sees a
+    /// 2-strand pass-through and the break machinery weaves it (the
+    /// flat-regime overdraw of round-5 defect #2, fixed at the root: the
+    /// census could never see a crossing that was not a map vertex).
+    #[test]
+    fn bands_split_weaves_mid_segment_crossings() {
+        let walls = [
+            Wall {
+                a: pt(-5.0, 0.0),
+                b: pt(5.0, 0.0),
+            },
+            Wall {
+                a: pt(0.0, -5.0),
+                b: pt(0.0, 5.0),
+            },
+        ];
+        let region = BBox::new(pt(-6.0, -6.0), pt(6.0, 6.0));
+        let plan = plan_decoration_bands(&walls, 0.5, &region).expect("the cross bands");
+        assert_eq!(plan.bands_crossings, 1, "the interior crossing is censused");
+        assert_eq!(plan.bands, Some(BandsMode::Interlace), "the map weaves");
+        assert_eq!(plan.break_quads.len(), 1, "one erase quad at the crossing");
+        assert_eq!(plan.break_patch.len(), 1, "one over-strand patch");
+        assert_eq!(plan.over_lines.len(), 1, "the over strand's sides redrawn");
+        assert_eq!(plan.bands_fallback, 0, "a single crossing's parity closes");
+        let note = bands_annotation(&plan).expect("the annotation");
+        assert!(note.contains("1 woven crossings"), "{note}");
+        assert!(!note.contains("continuous"), "{note}");
+        // Determinism: the same walls plan identically (split included).
+        let again = plan_decoration_bands(&walls, 0.5, &region).expect("determinism");
+        assert_eq!(plan.break_quads, again.break_quads);
+        assert_eq!(plan.band_fills, again.band_fills);
+        assert_eq!(bands_annotation(&again).expect("again"), note);
+    }
+
+    /// v6 D1: a T-CONTACT (an endpoint on another piece's interior) is
+    /// not a pass-through — the split leaves it to the vertex treatment
+    /// (the flush trim), and the census counts no crossing.
+    #[test]
+    fn bands_t_contact_is_not_a_pass_through() {
+        let walls = [
+            Wall {
+                a: pt(-5.0, 0.0),
+                b: pt(5.0, 0.0),
+            },
+            Wall {
+                a: pt(0.0, -5.0),
+                b: pt(0.0, 0.0),
+            },
+        ];
+        let region = BBox::new(pt(-6.0, -6.0), pt(6.0, 6.0));
+        let plan = plan_decoration_bands(&walls, 0.5, &region).expect("the T bands");
+        assert_eq!(plan.bands_crossings, 0, "a T-contact is not a crossing");
+        assert_eq!(plan.bands, Some(BandsMode::Flat), "no weave, flush trim");
+        assert_eq!(plan.break_quads.len(), 0, "no break at a T-contact");
+    }
+
+    /// v6 D1/D2: the continuous rider — a pass-through the break geometry
+    /// refuses (tangential strips, sin θ below the break gate) keeps its
+    /// census count and rides the verdict as "· N crossings drawn
+    /// continuous (no break geometry)": the flat regime never again
+    /// claims "no crossings" while crossings exist. The fallback rider
+    /// pins with it (parity provenance, v5 D1).
+    #[test]
+    fn bands_continuous_and_fallback_riders_pin() {
+        let walls = [
+            Wall {
+                a: pt(-5.0, 0.0),
+                b: pt(5.0, 0.0),
+            },
+            Wall {
+                a: pt(-5.0, -1e-4),
+                b: pt(5.0, 1e-4),
+            },
+        ];
+        let region = BBox::new(pt(-6.0, -6.0), pt(6.0, 6.0));
+        let plan = plan_decoration_bands(&walls, 0.5, &region).expect("the near-parallel bands");
+        assert_eq!(plan.bands_crossings, 1, "the shallow crossing is censused");
+        assert_eq!(plan.break_quads.len(), 0, "sin θ below the gate: no break");
+        assert_eq!(plan.bands, Some(BandsMode::Flat), "no weave without a break");
+        let note = bands_annotation(&plan).expect("the annotation");
+        assert!(
+            note.contains("1 crossings drawn continuous (no break geometry)"),
+            "{note}"
+        );
+        assert!(!note.contains("polar-fallback"), "{note}");
+        // The edge channel carries the same facts + the same riders.
+        let edge = edge_bands_annotation(&plan).expect("the edge annotation");
+        assert!(
+            edge.contains("1 crossings drawn continuous (no break geometry)"),
+            "{edge}"
+        );
+        // A contradictory component's fallback count rides the same
+        // verdict (mutate the plan, the annotation-channel precedent).
+        let mut mut_plan = plan;
+        mut_plan.bands_fallback = 1;
+        mut_plan.bands_crossings = 3;
+        mut_plan.break_quads.push(vec![
+            pt(0.0, 0.0),
+            pt(1.0, 0.0),
+            pt(1.0, 1.0),
+            pt(0.0, 1.0),
+        ]);
+        let note = bands_annotation(&mut_plan).expect("the annotated plan");
+        assert!(note.contains("· 1 polar-fallback crossings"), "{note}");
+        assert!(note.contains("· 2 crossings drawn continuous"), "{note}");
+        let edge = edge_bands_annotation(&mut_plan).expect("the edge annotation");
+        assert!(edge.contains("· 1 polar-fallback crossings"), "{edge}");
+        assert!(edge.contains("· 2 crossings drawn continuous"), "{edge}");
     }
 
     /// The component parity solver (v5 D1), at unit level: a consistent
