@@ -2831,8 +2831,10 @@ impl GuiApp {
     /// 0.126, of the EDGE map's mean spine length — the base tiling's
     /// own edge scale). The base tiling stays visible between the bands
     /// — the canvas keeps its base layer underneath and paints the bands
-    /// on top. Every refusal is honest: a non-islamic card, or an invalid
-    /// band width, fails with a user-facing string — never a silent
+    /// on top. Every refusal is honest: a non-islamic card, a built-in
+    /// strapwork card (user ruling 2026-12-17 — the card draws its own
+    /// interlace as emitted ink tiles), or an invalid band width fails
+    /// with a user-facing string — never a silent
     /// fallback. The plan is the pre-flight verdict: it rides the cached
     /// plan (computed once per regeneration, keyed by the toggle), and
     /// the canvas annotates the verdict in place — no per-frame recompute.
@@ -2847,6 +2849,18 @@ impl GuiApp {
         if !islamic {
             return Err(
                 "strapwork-bands is scoped to islamic substrates; this tiling is not an islamic card"
+                    .to_string(),
+            );
+        }
+        // The built-in strapwork cards (user ruling 2026-12-17): the card
+        // draws its own interlace as emitted ink tiles, so the bands render
+        // would only clutter the built-in drawing. Defense in depth — the
+        // caps law already withholds the toggle on these cards, but a
+        // lingering toggle state (e.g. a stale cache key) must never render
+        // bands there either.
+        if tess_tilings::families::has_builtin_strapwork(tiling_id) {
+            return Err(
+                "--strapwork-bands is not available on this card: it draws its own built-in strapwork (emitted ink tiles)"
                     .to_string(),
             );
         }
@@ -2899,7 +2913,11 @@ impl GuiApp {
         ToggleCaps {
             strapwork_bands: tess_tilings::families::classify_into(tiling_id)
                 .map(|c| c.families.contains(&"Islamic"))
-                .unwrap_or(false),
+                .unwrap_or(false)
+                // The built-in strapwork cards (user ruling 2026-12-17)
+                // draw their own interlace as emitted ink tiles — the
+                // toggle must not appear on their panes at all.
+                && !tess_tilings::families::has_builtin_strapwork(tiling_id),
             large_tile_outline: result.tiles.iter().any(tess_core::svg::large_tile_outlined),
             highlight_reflected: result.tiles.iter().any(|t| t.reflected),
             tile_marks: !self

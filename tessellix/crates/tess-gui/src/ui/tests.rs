@@ -2180,9 +2180,9 @@
     /// `strapwork_bands` — the canvas twin of the TUI's `--strapwork-bands`
     /// mode (bands v5): off → byte-identical shape list; on, the bands
     /// ride the displayed tiling's OWN BASE POLYGON EDGES (the edge graph
-    /// — δ-free): the v5 WEAVE CENSUS decides the arms. On the
-    /// girih-star-cross composite (genuine X pass-throughs in the edge
-    /// graph) → interlace: band-fill meshes + break quads + over patches +
+    /// — δ-free): the v5 WEAVE CENSUS decides the arms. On the zellige
+    /// VCVC filler patch (genuine X pass-throughs in the edge graph) →
+    /// interlace: band-fill meshes + break quads + over patches +
     /// over lines (strand-class tones under classic — ochre / lapis / bone
     /// arms), border side lines, and the honest source-tagged verdict
     /// annotation ("edge bands (base polygon edges) — interlace, …"),
@@ -2191,7 +2191,8 @@
     /// continuing straight: the contacts are tangential, zero woven
     /// crossings) → flat bands with the stubs' T-ends trimmed flush under
     /// their hosts; a non-islamic card → one honest centered error text,
-    /// zero band shapes.
+    /// zero band shapes; a built-in strapwork card (user ruling
+    /// 2026-12-17) → the toggle never appears and the plan refuses.
     #[test]
     fn canvas_strapwork_bands_shape_list() {
         fn walk(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
@@ -2257,15 +2258,18 @@
         let mut gui = super::GuiApp::new();
         assert!(!gui.strapwork_bands, "the toggle defaults off");
 
-        // The islamic composite card at the rich view (800×600 @30
-        // → ±13.33×±10 world at scale 1.0; 70 tiles — the v5 weave census
-        // finds 19 genuine X pass-throughs in the edge graph → INTERLACE:
-        // 30 surviving strands, 19 woven crossings, 53 flush joins, 1 cap;
-        // the stubs wholly under a host are deleted): the plan rides the
-        // BASE EDGES of the cached rendered tiles — δ-free (the old
-        // `strapwork_delta_deg` pin does not enter the plan at all; the
-        // field stays as pane-carried wall-map state, tested below).
-        gui.app.select_id("girih-star-cross");
+        // The zellige VCVC filler patch at the rich view (800×600 @30
+        // → ±13.33×±10 world at scale 1.0 — the v5 weave census finds 16
+        // genuine X pass-throughs over 3 strands in the edge graph →
+        // INTERLACE: 3 surviving strands, 16 woven crossings, 0 flush
+        // joins, 0 caps — the patch card's strands leave no open stub
+        // ends): the plan rides the BASE EDGES of the cached rendered
+        // tiles — δ-free (the old `strapwork_delta_deg` pin does not
+        // enter the plan at all; the field stays as pane-carried
+        // wall-map state, tested below). (The former carrier here was
+        // girih-star-cross — a built-in strapwork card since the
+        // 2026-12-17 ruling; the built-in refusal is pinned below.)
+        gui.app.select_id("zellij-vcvc-filler-patch");
         gui.app.reset_view(); // islamic cards carry no center override → origin
         gui.app.set_param_value(
             tess_core::params::ParamId::new("scale"),
@@ -2291,7 +2295,7 @@
         assert_eq!(
             plan.bands,
             Some(tess_core::strapwork::BandsMode::Interlace),
-            "the composite card's edge graph weaves: the v5 census finds genuine X pass-throughs"
+            "the patch card's edge graph weaves: the v5 census finds genuine X pass-throughs"
         );
         assert!(
             plan.faces.is_empty(),
@@ -2299,7 +2303,7 @@
         );
         assert_eq!(
             plan.break_quads.len(),
-            19,
+            16,
             "one paper break quad per woven crossing"
         );
         assert_eq!(
@@ -2308,16 +2312,16 @@
             "one over-strand patch per woven crossing"
         );
         assert_eq!(
-            plan.bands_flush, 53,
-            "the surviving stubs' T-ends trimmed flush under their hosts"
+            plan.bands_flush, 0,
+            "the patch card's strands leave no T-ends to trim"
         );
         assert_eq!(
-            plan.bands_caps, 1,
-            "the one end no host covers keeps its butt cap"
+            plan.bands_caps, 0,
+            "no open stub end survives to cap"
         );
         let (want_bands, want_sides, want_quads, want_patches, want_over) = drawable(plan);
-        assert_eq!(want_bands, 30, "one band fill per surviving strand");
-        assert!(want_bands > 0, "the girih-star-cross view must place bands");
+        assert_eq!(want_bands, 3, "one band fill per surviving strand");
+        assert!(want_bands > 0, "the patch card's view must place bands");
 
         assert_eq!(
             on.len(),
@@ -2378,7 +2382,7 @@
         let note = text_of(on.last().unwrap()).expect("the last appended shape is the annotation");
         assert_eq!(
             note,
-            "edge bands (base polygon edges) — interlace, 30 strands · 19 woven crossings · 53 flush joins · 1 caps",
+            "edge bands (base polygon edges) — interlace, 3 strands · 16 woven crossings · 0 flush joins · 0 caps",
             "the annotation is the honest source-tagged verdict: {note:?}"
         );
 
@@ -2468,6 +2472,41 @@
         assert!(
             err.contains("islamic"),
             "the refusal names the scope: {err:?}"
+        );
+
+        // Built-in strapwork card (user ruling 2026-12-17): girih-star-
+        // cross draws its own interlace as emitted ink tiles — the caps
+        // law withholds the toggle (pinned in the visibility-matrix test),
+        // and the two defense layers fire: (1) the stale-toggle reset
+        // clears a bands toggle carried over from the previous card on the
+        // selection change — the canvas renders the base tiling, zero band
+        // shapes; (2) a DIRECT-state bands toggle (set without a selection
+        // change, the lingering-state corner) is refused by the plan guard
+        // — the named refusal text, zero band shapes.
+        gui.app.select_id("girih-star-cross");
+        gui.app.reset_view();
+        // (the toggle carries over from the square section above, still on)
+        let builtin_reset = pass(&mut gui);
+        assert!(
+            !gui.strapwork_bands,
+            "the stale-toggle reset clears the bands toggle on the built-in card"
+        );
+        gui.strapwork_bands = true;
+        let builtin_on = pass(&mut gui);
+        assert_eq!(
+            builtin_on.len(),
+            builtin_reset.len() + 1,
+            "the direct-state refusal adds exactly one text shape"
+        );
+        assert_eq!(
+            &builtin_on[..builtin_reset.len()],
+            &builtin_reset[..],
+            "the base canvas is untouched on the built-in refusal path"
+        );
+        let err = text_of(builtin_on.last().unwrap()).expect("the appended shape is the refusal text");
+        assert!(
+            err.contains("built-in strapwork"),
+            "the refusal names the ruling: {err:?}"
         );
     }
 
@@ -2773,11 +2812,13 @@
         let lapis = egui::Color32::from_rgb(lr, lg, lb);
         let ochre = egui::Color32::from_rgb(or_, og, ob);
 
-        // girih-star-cross in the tight window: the bands path PLANS it
-        // (never refuses — the regime is interlace vs flat, derived from
-        // the gates on the EDGE graph, not a δ wall map).
+        // The zellige VCVC filler patch in the tight window: the bands
+        // path PLANS it (never refuses — the regime is interlace vs flat,
+        // derived from the gates on the EDGE graph, not a δ wall map).
+        // (The former carrier here was girih-star-cross — a built-in
+        // strapwork card since the 2026-12-17 ruling.)
         let mut gui = super::GuiApp::new();
-        gui.app.select_id("girih-star-cross");
+        gui.app.select_id("zellij-vcvc-filler-patch");
         gui.app.reset_view();
         gui.app.set_param_value(
             tess_core::params::ParamId::new("scale"),
@@ -4975,9 +5016,10 @@
         let caps = gui.current_caps().unwrap();
         assert!(caps.prototile_insets && !caps.tile_marks && !caps.strapwork_bands);
 
-        // Islamic card: strapwork bands only (girih-star-cross is ever-
-        // clean, so the toggle paints instead of refusing).
-        gui.select_card("girih-star-cross");
+        // Islamic card: strapwork bands only (hexagram is ever-clean, so
+        // the toggle paints instead of refusing; the built-in strapwork
+        // cards are refused below — user ruling 2026-12-17).
+        gui.select_card("hexagram");
         assert_eq!(
             labels_sorted(emitted_toggles(&mut gui, screen)),
             want(&["strapwork bands"]),
@@ -4990,7 +5032,20 @@
                 && !caps.highlight_reflected
                 && !caps.tile_marks
                 && !caps.prototile_insets,
-            "girih-star-cross capability matrix: {caps:?}"
+            "hexagram capability matrix: {caps:?}"
+        );
+
+        // Built-in strapwork card (user ruling 2026-12-17): girih-star-
+        // cross draws its own interlace as emitted ink tiles — the caps
+        // law withholds the bands toggle entirely (the card has no other
+        // overlay capability, so the second row is not emitted at all).
+        gui.select_card("girih-star-cross");
+        let got = emitted_toggles(&mut gui, screen);
+        assert!(got.is_empty(), "a built-in strapwork card hides every overlay toggle: {got:?}");
+        let caps = gui.current_caps().expect("star-cross caps cached after two passes");
+        assert!(
+            !caps.strapwork_bands,
+            "the built-in card's caps law never offers the bands toggle: {caps:?}"
         );
     }
 

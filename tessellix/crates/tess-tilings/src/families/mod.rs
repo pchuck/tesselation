@@ -119,6 +119,39 @@ pub fn classify_into(id: &str) -> Option<TilingClass> {
     None
 }
 
+/// Cards whose implementation draws its own strapwork — the interlace
+/// is emitted as ink tiles by the card itself (a feature of the original
+/// implementation), so the strapwork-bands algorithm must never engage
+/// (user ruling 2026-12-17: the toggle "shouldn't even appear on that
+/// tiling's pane" — the bands render would only clutter the built-in
+/// drawing). Both cards are reproduction panels: girih-w85 (Wichmann
+/// W85) and girih-star-cross carry their drawn straps as unit-cell tiles.
+pub fn has_builtin_strapwork(id: &str) -> bool {
+    matches!(id, "girih-w85" | "girih-star-cross")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::has_builtin_strapwork;
+
+    /// The built-in strapwork cards (user ruling 2026-12-17): the two
+    /// reproduction panels that emit their own interlace as ink tiles.
+    #[test]
+    fn builtin_strapwork_cards_are_named_exactly() {
+        assert!(has_builtin_strapwork("girih-w85"));
+        assert!(has_builtin_strapwork("girih-star-cross"));
+    }
+
+    /// The predicate is an id whitelist, not a family scan: other
+    /// islamic cards (and non-islamic ones) are never built-in.
+    #[test]
+    fn other_cards_are_never_builtin_strapwork() {
+        for id in ["hexagram", "pic-3-6-3-6", "square", "khatam-girih"] {
+            assert!(!has_builtin_strapwork(id), "{id} is not a built-in strapwork card");
+        }
+    }
+}
+
 /// The registration chain (see the module docs): families register in
 /// this order; `lib.rs::registry()` threads the builder through them.
 // `mut` is unneeded only in degenerate subset builds with no families.

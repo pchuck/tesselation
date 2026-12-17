@@ -1308,6 +1308,16 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
             "--strapwork-bands applies only to islamic-family substrates; tiling '{tiling_name}' is not an islamic substrate"
         ));
     }
+    // The built-in strapwork cards (user ruling 2026-12-17): the card's
+    // implementation draws its own interlace as emitted ink tiles, so the
+    // bands render would only clutter the built-in drawing — a named
+    // refusal, never a silent no-op (and never a toggle on the pane).
+    if a.strapwork_bands && tess_tilings::families::has_builtin_strapwork(&a.tiling) {
+        return Err(format!(
+            "--strapwork-bands is not available on tiling '{}': the card draws its own built-in strapwork (emitted ink tiles); the bands render would only clutter it",
+            a.tiling
+        ));
+    }
     // The mode replaces the tiling render, so every overlay flag that keys
     // off the tiling render is a named refusal (mirroring the --decoration
     // exclusions above) — never a silent no-op.
@@ -3187,7 +3197,7 @@ mod tests_export_contract {
             (
                 &[
                     "--tiling",
-                    "girih-star-cross",
+                    "hexagram",
                     "--strapwork",
                     "60",
                     "--strapwork-bands",
@@ -3197,7 +3207,7 @@ mod tests_export_contract {
             (
                 &[
                     "--tiling",
-                    "girih-star-cross",
+                    "hexagram",
                     "--strapwork",
                     "60",
                     "--strapwork-bands",
@@ -3325,7 +3335,7 @@ mod tests_export_contract {
             .unwrap_or_else(|e| panic!("docs/USAGE.md line {line_no} (--band-w requires carrier): --band-w WITH --decoration must parse: {e}"));
         parse_export(&args(&["--tiling", "square", "--band-w", "0.2", "--deform", "sine", "60", "15", "1", "--decoration", "fill"]))
             .unwrap_or_else(|e| panic!("docs/USAGE.md line {line_no} (--band-w requires carrier): --band-w WITH --decoration (deform) must parse: {e}"));
-        parse_export(&args(&["--tiling", "girih-star-cross", "--strapwork", "60", "--strapwork-bands", "--band-w", "0.3"]))
+        parse_export(&args(&["--tiling", "hexagram", "--strapwork", "60", "--strapwork-bands", "--band-w", "0.3"]))
             .unwrap_or_else(|e| panic!("docs/USAGE.md line {line_no} (--band-w requires carrier): --band-w WITH --strapwork-bands must parse: {e}"));
     }
 
@@ -3830,7 +3840,7 @@ mod tests_export_contract {
         // shape — never a silent no-op on a two-tone render)…
         for mode in ["invert", "mono-ochre"] {
             let err = parse_export(&args(&[
-                "--tiling", "girih-star-cross", "--strapwork", "60", "--palette", mode,
+                "--tiling", "hexagram", "--strapwork", "60", "--palette", mode,
             ]))
             .unwrap_err();
             assert!(
@@ -3849,7 +3859,7 @@ mod tests_export_contract {
         // …and an unknown name is refused by name (the verbatim refusal is
         // pinned in the tests module).
         let err = parse_export(&args(&[
-            "--tiling", "girih-star-cross", "--strapwork", "60",
+            "--tiling", "hexagram", "--strapwork", "60",
             "--strapwork-bands", "--palette", "bogus",
         ]))
         .unwrap_err();
@@ -5145,7 +5155,7 @@ mod tests_export_contract {
             "docs/USAGE.md line {line_no} (--strap-lines refused with --decoration): named parse error expected, got {err:?}"
         );
         let err = parse_export(&args(&[
-            "--tiling", "girih-star-cross", "--strapwork", "60", "--strapwork-bands", "--strap-lines",
+            "--tiling", "hexagram", "--strapwork", "60", "--strapwork-bands", "--strap-lines",
         ]))
         .unwrap_err();
         assert!(
@@ -5784,12 +5794,15 @@ mod tests {
 
     #[test]
     fn strapwork_bands_flag_parses_and_defaults_off() {
+        // The carrier is a plain islamic card: the built-in strapwork
+        // cards (girih-w85, girih-star-cross) refuse the flag outright
+        // (user ruling 2026-12-17), pinned below.
         let a = parse_export(&args(&[
-            "--tiling", "girih-star-cross", "--strapwork", "60", "--strapwork-bands",
+            "--tiling", "hexagram", "--strapwork", "60", "--strapwork-bands",
         ]))
         .expect("flag parses");
         assert!(a.strapwork_bands, "the flag must set the export arg");
-        let d = parse_export(&args(&["--tiling", "girih-star-cross"])).expect("defaults");
+        let d = parse_export(&args(&["--tiling", "hexagram"])).expect("defaults");
         assert!(!d.strapwork_bands, "the flag defaults off");
     }
 
@@ -5798,7 +5811,7 @@ mod tests {
         // (a) × --decoration: mutually exclusive — both select a decoration
         // render; --strapwork-bands fixes the bands style.
         let err = parse_export(&args(&[
-            "--tiling", "girih-star-cross", "--strapwork", "60",
+            "--tiling", "hexagram", "--strapwork", "60",
             "--decoration", "fill", "--strapwork-bands",
         ]))
         .unwrap_err();
@@ -5812,12 +5825,12 @@ mod tests {
         // pre-v4 "requires --strapwork DEG" refusal is gone; both-flags
         // input still parses, bands winning on the edge walls).
         let a = parse_export(&args(&[
-            "--tiling", "girih-star-cross", "--strapwork-bands",
+            "--tiling", "hexagram", "--strapwork-bands",
         ]))
         .expect("v4: bands without --strapwork parses (δ-free edge bands)");
         assert!(a.strapwork_bands && a.strapwork.is_none());
         let a = parse_export(&args(&[
-            "--tiling", "girih-star-cross", "--strapwork", "60", "--strapwork-bands",
+            "--tiling", "hexagram", "--strapwork", "60", "--strapwork-bands",
         ]))
         .expect("v4: bands + --strapwork parses (δ drives only the construction layer)");
         assert!(a.strapwork_bands && a.strapwork == Some(60.0));
@@ -5837,7 +5850,7 @@ mod tests {
         // the --decoration exclusions), never a silent no-op.
         for flag in ["--dual-overlay", "--mirror", "--tile-marks", "--prototile-insets"] {
             let err = parse_export(&args(&[
-                "--tiling", "girih-star-cross", "--strapwork", "60",
+                "--tiling", "hexagram", "--strapwork", "60",
                 "--strapwork-bands", flag,
             ]))
             .unwrap_err();
@@ -5846,6 +5859,39 @@ mod tests {
                 "{flag} × --strapwork-bands must name both flags, got {err:?}"
             );
         }
+    }
+
+    /// The built-in strapwork cards (user ruling 2026-12-17): the CLI
+    /// refuses `--strapwork-bands` on them with a named error — the card
+    /// draws its own interlace as emitted ink tiles, so the bands render
+    /// would only clutter the built-in drawing. A control islamic card
+    /// (hexagram) still accepts.
+    #[test]
+    fn strapwork_bands_is_refused_on_builtin_strapwork_cards() {
+        for tiling in ["girih-w85", "girih-star-cross"] {
+            // Even with the δ the old carrier test used — the refusal is
+            // card-scoped, not flag-combination-scoped.
+            let err = parse_export(&args(&[
+                "--tiling", tiling, "--strapwork", "60", "--strapwork-bands",
+            ]))
+            .unwrap_err();
+            assert!(
+                err.contains("--strapwork-bands is not available on tiling")
+                    && err.contains(tiling)
+                    && err.contains("built-in strapwork"),
+                "tiling '{tiling}' must refuse --strapwork-bands by name, got {err:?}"
+            );
+            // The bare flag form refuses identically (no δ needed).
+            let err = parse_export(&args(&["--tiling", tiling, "--strapwork-bands"])).unwrap_err();
+            assert!(
+                err.contains("--strapwork-bands is not available on tiling"),
+                "tiling '{tiling}' bare-flag form must refuse, got {err:?}"
+            );
+        }
+        // Control: a plain islamic card still accepts.
+        let a = parse_export(&args(&["--tiling", "hexagram", "--strapwork-bands"]))
+            .expect("a non-built-in islamic card accepts --strapwork-bands");
+        assert!(a.strapwork_bands);
     }
 
     // ── θ-freedom export route (--two-point-theta / --two-point-delta /
@@ -6189,59 +6235,40 @@ mod tests {
         // channel; the stderr note carries the source-tagged edge string
         // — the same layering facts). The v5 verdict counts the LAYERING
         // FACTS: strands · woven crossings · flush joins · caps.
+        //
+        // (The former case (1) here banded girih-w85's single-tile edge
+        // ring (flat, one closed strand). Since the 2026-12-17 built-in
+        // strapwork ruling the CLI refuses --strapwork-bands on w85 (the
+        // card draws its own interlace as emitted ink tiles), so the
+        // single-tile closed-ring scenario is no longer reachable on the
+        // CLI surface; the flat regime stays covered by case (3) below.)
 
-        // (1) girih-w85 at the battery's default view: the W85 card is
-        // ONE host tile in the default view, so its edge graph is the
-        // tile's own boundary ring — one closed strand, zero crossings
-        // (every vertex a rim corner turn), zero open ends. The v5 WEAVE
-        // CENSUS finds no crossing → FLAT, and the closed ring carries no
-        // ends to trim or cap. (The pre-v4 render banded the δ wall map
-        // INSIDE the tile — 96 crossings; the v4 ruling bands the BASE
-        // EDGES instead.)
+        // (2) zellij-vcvc-filler-patch, default view: the zellige patch
+        // card's edge graph carries 16 genuine X pass-throughs over 3
+        // strands — the v5 WEAVE CENSUS weaves → INTERLACE (one paper
+        // break quad + one over-strand patch + two over-line segments per
+        // crossing); the patch card's strands leave no open stub ends to
+        // trim or cap (0 flush joins, 0 caps). The band/patch fills carry
+        // a NAMED tone (the classic arms — ochre / lapis / bone), never
+        // the paper charcoal (the bands law has no paper arm). (The
+        // former carrier here was girih-star-cross — a built-in strapwork
+        // card since the 2026-12-17 ruling.)
         let svg = export_svg(
-            "w85_bands_flat_ring",
-            &["--tiling", "girih-w85", "--strapwork", "60", "--strapwork-bands"],
-            &[],
-        );
-        assert_eq!(deco_count(&svg, "face"), 0, "bands paint no faces");
-        let note = svg_annotation(&svg).expect("the flat verdict rides as the SVG comment");
-        assert_eq!(
-            note,
-            "flat bands — 1 strands · 0 woven crossings · 0 flush joins · 0 caps",
-            "the single-tile W85 edge ring: one closed strand, no ends: {note:?}"
-        );
-        assert_eq!(deco_count(&svg, "break"), 0, "no crossings → no break quads");
-        assert_eq!(deco_count(&svg, "patch"), 0, "no crossings → no over patches");
-        assert_eq!(deco_count(&svg, "over"), 0, "no crossings → no over repaints");
-        assert_eq!(deco_count(&svg, "band"), 1, "one closed band ring");
-        assert_eq!(deco_count(&svg, "side"), 2, "the ring's two offset side lines");
-
-        // (2) girih-star-cross, default view, NO --strapwork (the bands
-        // are δ-free): the composite card's edge graph carries 22 genuine
-        // X pass-throughs — the v5 WEAVE CENSUS weaves → INTERLACE (one
-        // paper break quad + one over-strand patch + two over-line
-        // segments per crossing), with the surviving stubs' T-ends
-        // trimmed flush under host bands and the stubs wholly under a
-        // host deleted: 32 surviving strands (29 open → 57 flush joins +
-        // 1 cap, 3 closed rings). The band/patch fills carry a NAMED
-        // tone (the classic arms — ochre / lapis / bone), never the paper
-        // charcoal (the bands law has no paper arm).
-        let svg = export_svg(
-            "sc_bands_interlace",
-            &["--tiling", "girih-star-cross", "--strapwork-bands"],
+            "vcvv_bands_interlace",
+            &["--tiling", "zellij-vcvc-filler-patch", "--strapwork-bands"],
             &[],
         );
         assert_eq!(deco_count(&svg, "face"), 0, "bands paint no faces");
         let note = svg_annotation(&svg).expect("the verdict rides as the SVG comment");
         assert_eq!(
             note,
-            "interlace bands — 32 strands · 22 woven crossings · 57 flush joins · 1 caps",
-            "the composite card's edge graph weaves: {note:?}"
+            "interlace bands — 3 strands · 16 woven crossings · 0 flush joins · 0 caps",
+            "the patch card's edge graph weaves: {note:?}"
         );
-        assert_eq!(deco_count(&svg, "band"), 32, "one band fill per surviving strand");
-        assert_eq!(deco_count(&svg, "break"), 22, "one paper break quad per crossing");
-        assert_eq!(deco_count(&svg, "patch"), 22, "one over-strand patch per crossing");
-        assert_eq!(deco_count(&svg, "over"), 44, "two over-line segments per crossing");
+        assert_eq!(deco_count(&svg, "band"), 3, "one band fill per surviving strand");
+        assert_eq!(deco_count(&svg, "break"), 16, "one paper break quad per crossing");
+        assert_eq!(deco_count(&svg, "patch"), 16, "one over-strand patch per crossing");
+        assert_eq!(deco_count(&svg, "over"), 32, "two over-line segments per crossing");
         for chunk in svg
             .split("<path ")
             .filter(|c| c.starts_with(r#"data-deco="band"#) || c.starts_with(r#"data-deco="patch"#))
@@ -6302,17 +6329,17 @@ mod tests {
         // the decoupling.
         let bare = export_svg(
             "bands_delta_free_a",
-            &["--tiling", "girih-star-cross", "--strapwork-bands"],
+            &["--tiling", "zellij-vcvc-filler-patch", "--strapwork-bands"],
             &[],
         );
         let d60 = export_svg(
             "bands_delta_free_b",
-            &["--tiling", "girih-star-cross", "--strapwork", "60", "--strapwork-bands"],
+            &["--tiling", "zellij-vcvc-filler-patch", "--strapwork", "60", "--strapwork-bands"],
             &[],
         );
         let d45 = export_svg(
             "bands_delta_free_c",
-            &["--tiling", "girih-star-cross", "--strapwork", "45", "--strapwork-bands"],
+            &["--tiling", "zellij-vcvc-filler-patch", "--strapwork", "45", "--strapwork-bands"],
             &[],
         );
         assert_eq!(bare, d60, "δ 60 must not change the edge bands — one byte");
@@ -6324,20 +6351,20 @@ mod tests {
     #[test]
     fn palette_flag_parses_and_defaults_classic() {
         let a = parse_export(&args(&[
-            "--tiling", "girih-star-cross", "--strapwork", "60",
+            "--tiling", "hexagram", "--strapwork", "60",
             "--strapwork-bands", "--palette", "invert",
         ]))
         .expect("--palette invert parses on its carrier");
         assert_eq!(a.palette, tess_core::svg::Palette::Invert);
         for mode in tess_core::svg::PALETTE_MODES {
             let a = parse_export(&args(&[
-                "--tiling", "girih-star-cross", "--strapwork", "60",
+                "--tiling", "hexagram", "--strapwork", "60",
                 "--strapwork-bands", "--palette", mode,
             ]))
             .unwrap_or_else(|e| panic!("--palette {mode} must parse on the carrier: {e}"));
             assert_eq!(a.palette.name(), *mode, "the parsed mode round-trips its name");
         }
-        let d = parse_export(&args(&["--tiling", "girih-star-cross"])).expect("defaults");
+        let d = parse_export(&args(&["--tiling", "hexagram"])).expect("defaults");
         assert_eq!(d.palette, tess_core::svg::Palette::Classic, "flag absent == classic");
     }
 
@@ -6347,7 +6374,7 @@ mod tests {
         // named and the valid set is parenthesized — the M247
         // carrier-refusal pattern).
         let err = parse_export(&args(&[
-            "--tiling", "girih-star-cross", "--strapwork", "60",
+            "--tiling", "hexagram", "--strapwork", "60",
             "--strapwork-bands", "--palette", "bogus",
         ]))
         .unwrap_err();
@@ -6357,10 +6384,13 @@ mod tests {
             "unknown --palette modes must refuse with this one text"
         );
         // Banked (night) and rejected (mono-lapis, bone-bg) exp-palette
-        // rows stay refused by name — nothing was landed for them.
+        // rows stay refused by name — nothing was landed for them. (The
+        // carrier is hexagram: the built-in strapwork cards refuse the
+        // bands flag outright, user ruling 2026-12-17 — though the bad
+        // --palette value fires during the arg scan, before any gate.)
         for banked in ["night", "mono-lapis", "bone-bg"] {
             let err = parse_export(&args(&[
-                "--tiling", "girih-star-cross", "--strapwork", "60",
+                "--tiling", "hexagram", "--strapwork", "60",
                 "--strapwork-bands", "--palette", banked,
             ]))
             .unwrap_err();
@@ -6374,7 +6404,7 @@ mod tests {
         let path = std::env::temp_dir()
             .join(format!("tess_tui_palette_refuse_{}.svg", std::process::id()));
         let mut argv: Vec<String> = [
-            "--tiling", "girih-star-cross", "--strapwork", "60",
+            "--tiling", "hexagram", "--strapwork", "60",
             "--strapwork-bands", "--palette", "bogus",
         ]
         .iter()
@@ -6391,9 +6421,11 @@ mod tests {
         // A mode without its carrier is a named refusal, never a silent
         // no-op on a two-tone render — the flag cannot reach TwoTone at
         // all (containment by surface, pinned here and at the core level).
+        // (The carrier is hexagram: the built-in strapwork cards refuse
+        // the bands flag outright, user ruling 2026-12-17.)
         for mode in ["invert", "mono-ochre"] {
             let err = parse_export(&args(&[
-                "--tiling", "girih-star-cross", "--strapwork", "60", "--palette", mode,
+                "--tiling", "hexagram", "--strapwork", "60", "--palette", mode,
             ]))
             .unwrap_err();
             assert!(
@@ -6410,20 +6442,22 @@ mod tests {
 
     #[test]
     fn palette_mode_pins_and_two_tone_containment() {
-        // Mode pins on the W85 band capture (bands v5, default view —
-        // δ-free: the edge bands are byte-identical with or without
-        // --strapwork): the single-tile W85 card is ONE host tile, so its
-        // edge graph is the boundary ring — ONE strand, one class, the
-        // uniform ochre W85 strap reading. classic paints it ochre,
-        // mono-ochre collapses to the same ochre (byte-identical on a
-        // single-class map, the documented collapse); invert repaints the
-        // live arm lapis (the exact arm swap).
-        let base = ["--tiling", "girih-w85", "--strapwork-bands"];
+        // Mode pins on the zellige VCVC filler patch band capture (bands
+        // v5, default view — δ-free: the edge bands are byte-identical
+        // with or without --strapwork): the patch card's edge map is ONE
+        // crossing component, so every strand ranks class 0 — the uniform
+        // ochre reading. classic paints it ochre, mono-ochre collapses
+        // to the same ochre (byte-identical on a single-class map, the
+        // documented collapse); invert repaints the live arm lapis (the
+        // exact arm swap). (The former carrier here was girih-w85 — a
+        // built-in strapwork card since the 2026-12-17 ruling, so the
+        // CLI refuses the mode on it.)
+        let base = ["--tiling", "zellij-vcvc-filler-patch", "--strapwork-bands"];
         let classic = export_svg("palette_bands_absent", &base, &[]);
-        assert_eq!(classic.len(), 2320, "classic byte length (the v5 regime comment + layering facts)");
+        assert_eq!(classic.len(), 15582, "classic byte length (the v5 regime comment + layering facts)");
         assert_eq!(
             fnv1a64(classic.as_bytes()),
-            4638582940379469150,
+            1235200927076724618,
             "classic band-capture pin (bands v5 edge bands, re-derived at this tip)"
         );
         let classic_x = export_svg("palette_bands_classic", &base, &["--palette", "classic"]);
