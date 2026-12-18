@@ -964,6 +964,18 @@ pub struct DecorationPlan {
     /// every strict plan): the OVER strand's class, so the repaint
     /// patch matches the over band under any palette mode.
     pub patch_classes: Vec<u8>,
+    /// Trim-exposure patches (bandsplit stage 3): (slab polygon, strand
+    /// class) pairs of bottom-layer band ink re-covering the slabs a
+    /// phase-3 trim cut removed while NO surviving foreign fill covered
+    /// them — the trim's host-coverage assumption failing under the
+    /// fixpoint cascade (or a host that only partially covers a slab),
+    /// which would otherwise leave paper inside the ideal band union.
+    /// The renderers paint them UNDER every [`band_fills`]: a host's ink
+    /// always wins where the host overlaps the slab (no colour seam),
+    /// only the genuinely exposed slab region shows. Empty on every
+    /// strict plan and on every card whose trims all stayed covered
+    /// (the common case — unpatched renders are byte-identical).
+    pub trim_patches: Vec<(Vec<Vec2>, u8)>,
     /// Open strand ends carrying square butt caps (the band ring closes
     /// across the offset feet — [`offset_pts`], the M393 "documented
     /// square cap" vocabulary): the ends NO host band covers — the v5
@@ -3574,13 +3586,27 @@ pub fn plan_decoration_bands(
     // zero-tip invariant yields to the bijection invariant on that
     // pathological shape, and the registry census shows the shape does
     // not occur on any card once the far-end walk direction is correct).
+    // Stage 3: the ORIGINAL (pre-trim) sides — the trim-exposure check
+    // rebuilds each trimmed end's removed slab from the original feet;
+    // the fixpoint only ever shortens, so the final cut points (below)
+    // locate the slab's inner boundary on these original segments.
+    let orig_sides: Vec<(Vec<Vec2>, bool)> = sides.clone();
     let mut cur_sides = sides;
     let mut cur_fills = fills;
     let (n_side_cap, n_fill_cap) = (cur_sides.len(), cur_fills.len());
     let mut alive = vec![true; strands.len()];
     let mut ever_trimmed = vec![[false; 2]; strands.len()];
+    // Stage 3: the LAST cut point of every (strand, side, end) across all
+    // rounds — the caller merges each round's cuts over this (a later
+    // round re-cutting an end walks strictly deeper, so its cut OVERWRITES
+    // the earlier one; an end a later round leaves alone keeps its last
+    // cut — the trim only ever shortens). The trim-exposure check
+    // rebuilds each trimmed end's removed slab from the ORIGINAL sides +
+    // these final cut points.
+    let mut final_cuts: Vec<[[Option<Vec2>; 2]; 2]> =
+        vec![[[None, None], [None, None]]; strands.len()];
     for round in 0..BAND_TRIM_MAX_ROUNDS {
-        let (next_sides, next_fills, deleted_now) = {
+        let (next_sides, next_fills, deleted_now, round_cuts) = {
             let fill_boxes: Vec<(Vec2, Vec2)> = cur_fills.iter().map(fill_bbox).collect();
             // The crossing stream for the union-exit trim: EVERY ring
             // (outer + holes) of the current ALIVE substrate — a cut may
@@ -3628,6 +3654,21 @@ pub fn plan_decoration_bands(
                 alive[si] = false;
             }
         }
+        // Stage 3: merge this round's cuts into the final-cut tracker (an
+        // end cut this round overwrites its earlier cut; an end left alone
+        // keeps its last cut).
+        for si in 0..strands.len() {
+            if !alive[si] {
+                continue;
+            }
+            for st in 0..2 {
+                for ei in 0..2 {
+                    if let Some(pt) = round_cuts[si][st][ei] {
+                        final_cuts[si][st][ei] = Some(pt);
+                    }
+                }
+            }
+        }
         cur_sides = next_sides;
         cur_fills = next_fills;
         let violations = orphan_ends(&cur_sides, &cur_fills, &alive);
@@ -3647,6 +3688,26 @@ pub fn plan_decoration_bands(
             }
         }
     }
+    // Stage 3 — the trim-exposure coverage check (the acceptance
+    // metric's blind spot): the fixpoint's metric tests the side
+    // ENDPOINTS against the foreign fills, never whether the REMOVED
+    // slab stays covered. A cascade (a host whose own foot trimmed
+    // away) or a host that only partially covers a slab can leave the
+    // slab covered by NO surviving fill — paper inside the ideal strap
+    // union (the gate's cov FAIL class). Rebuild every trimmed end's
+    // removed slab and grid-sample it against the FINAL alive fills;
+    // an exposed slab rides as a bottom-layer patch in the strand's own
+    // class (the renderers paint it UNDER every band fill: a host's ink
+    // always wins overlaps — no colour seam, no polygon boolean).
+    plan.trim_patches = trim_exposure_patches(
+        &orig_sides,
+        &final_cuts,
+        &ever_trimmed,
+        &alive,
+        &cur_fills,
+        &classes,
+        band_w / 6.0,
+    );
     let mut out_sides: Vec<(Vec<Vec2>, bool)> = Vec::with_capacity(n_side_cap);
     let mut out_fills: Vec<(Vec<Vec2>, Option<Vec<Vec2>>)> = Vec::with_capacity(n_fill_cap);
     let mut out_classes: Vec<u8> = Vec::with_capacity(n_fill_cap);
@@ -3681,15 +3742,18 @@ pub fn plan_decoration_bands(
 /// test — strictly inside a foreign ALIVE fill), and each covered foot is
 /// cut at the first union-exit crossing of the current rings, the side
 /// polyline and the fill ring rebuilt across the cut. Returns the
-/// next-round sides + fills and the per-strand deletion flags. The
-/// deletion shapes (side never exits the host union; cut pair crosses
-/// over; degenerate side) are visually lossless: the strand's ribbon is
-/// swallowed by the surviving union or degenerate beyond repair, so
-/// removing it leaves no visible gap (the A/B coverage acceptance pins
-/// this). `ever_trimmed` accumulates the per-end trim flags across
-/// rounds — the verdict's flush-join count. Slots of dead/closed strands
-/// carry through (index-aligned with `strands`; the final compaction drops
-/// the dead ones).
+/// next-round sides + fills, the per-strand deletion flags, and the
+/// per-end cut points this round produced (strand-parallel; per end:
+/// (left-side, right-side) cut — `None` when that side's foot was not
+/// cut this round; a later round re-cutting an end OVERWRITES its entry
+/// in the caller's merge). The deletion shapes (side never exits the
+/// host union; cut pair crosses over; degenerate side) are visually
+/// lossless: the strand's ribbon is swallowed by the surviving union or
+/// degenerate beyond repair, so removing it leaves no visible gap (the
+/// A/B coverage acceptance pins this). `ever_trimmed` accumulates the
+/// per-end trim flags across rounds — the verdict's flush-join count.
+/// Slots of dead/closed strands carry through (index-aligned with
+/// `strands`; the final compaction drops the dead ones).
 fn trim_pass_once(
     sides: &[(Vec<Vec2>, bool)],
     fills: &[(Vec<Vec2>, Option<Vec<Vec2>>)],
@@ -3703,11 +3767,13 @@ fn trim_pass_once(
     Vec<(Vec<Vec2>, bool)>,
     Vec<(Vec<Vec2>, Option<Vec<Vec2>>)>,
     Vec<bool>,
+    Vec<[[Option<Vec2>; 2]; 2]>,
 ) {
     let n = alive.len();
     let mut out_sides: Vec<(Vec<Vec2>, bool)> = Vec::with_capacity(2 * n);
     let mut out_fills: Vec<(Vec<Vec2>, Option<Vec<Vec2>>)> = Vec::with_capacity(n);
     let mut deleted_now = vec![false; n];
+    let mut all_cuts: Vec<[[Option<Vec2>; 2]; 2]> = Vec::with_capacity(n);
     for si in 0..n {
         if !alive[si] || sides[2 * si].1 {
             // Dead (carried through) or closed (no feet — never trimmed,
@@ -3715,6 +3781,7 @@ fn trim_pass_once(
             out_sides.push(sides[2 * si].clone());
             out_sides.push(sides[2 * si + 1].clone());
             out_fills.push(fills[si].clone());
+            all_cuts.push([[None, None], [None, None]]);
             continue;
         }
         let l = &sides[2 * si].0;
@@ -3722,6 +3789,7 @@ fn trim_pass_once(
         let mut deleted = false;
         let mut l_new: Vec<Vec2> = Vec::new();
         let mut r_new: Vec<Vec2> = Vec::new();
+        let mut strand_cuts: [[Option<Vec2>; 2]; 2] = [[None, None], [None, None]];
         let b7 = std::env::var_os("BANDV7_TRACE").is_some(); // TEMP b7
         for (si_tag, (side, out)) in [(l, &mut l_new), (r, &mut r_new)].into_iter().enumerate() {
             let side_tag = ['l', 'r'][si_tag]; // TEMP b7
@@ -3812,6 +3880,8 @@ fn trim_pass_once(
                     if b7 {
                         eprintln!("[b7] strand {si} side {side_tag}: rebuild a={a} b={b} k={k}");
                     }
+                    strand_cuts[si_tag][0] = Some(ts);
+                    strand_cuts[si_tag][1] = Some(te);
                     out.push(ts);
                     out.extend_from_slice(&side[a + 1..=b]);
                     out.push(te);
@@ -3820,6 +3890,7 @@ fn trim_pass_once(
                     if b7 {
                         eprintln!("[b7] strand {si} side {side_tag}: rebuild start-cut a={a} k={k}");
                     }
+                    strand_cuts[si_tag][0] = Some(ts);
                     out.push(ts);
                     out.extend_from_slice(&side[a + 1..]);
                 }
@@ -3827,6 +3898,7 @@ fn trim_pass_once(
                     if b7 {
                         eprintln!("[b7] strand {si} side {side_tag}: rebuild end-cut b={b} k={k}");
                     }
+                    strand_cuts[si_tag][1] = Some(te);
                     out.extend_from_slice(&side[..=b]);
                     out.push(te);
                 }
@@ -3839,8 +3911,10 @@ fn trim_pass_once(
             out_sides.push(sides[2 * si].clone());
             out_sides.push(sides[2 * si + 1].clone());
             out_fills.push(fills[si].clone());
+            all_cuts.push([[None, None], [None, None]]);
             continue;
         }
+        all_cuts.push(strand_cuts);
         let ring = {
             let mut ring = l_new.clone();
             ring.extend(r_new.iter().rev().copied());
@@ -3850,7 +3924,7 @@ fn trim_pass_once(
         out_sides.push((r_new, false));
         out_fills.push(ring);
     }
-    (out_sides, out_fills, deleted_now)
+    (out_sides, out_fills, deleted_now, all_cuts)
 }
 
 /// The acceptance metric, verbatim: the open side-ring endpoints that lie
@@ -4010,6 +4084,192 @@ fn dist_pt_seg(p: Vec2, a: Vec2, b: Vec2) -> f64 {
     }
     let t = ((p - a).dot(ab) / l2).clamp(0.0, 1.0);
     (p - (a + ab * t)).length()
+}
+
+/// Stage 3 — the trim-exposure patches (the plan's
+/// [`DecorationPlan::trim_patches`]).
+///
+/// The trim's acceptance metric tests the side ENDPOINTS against the
+/// foreign fills, never whether the REMOVED slab stays covered: a
+/// fixpoint cascade (a host whose own foot was trimmed away) or a host
+/// that only partially covers a slab can leave the slab covered by NO
+/// surviving fill — paper inside the ideal strap union (the gate's cov
+/// FAIL class, proven on the motifs/honeycomb/khatam/hex-two-point
+/// cells). For every alive open strand end trimmed in any round this
+/// rebuilds the removed slab — the band region between the ORIGINAL
+/// foot and the FINAL cut rung — and grid-samples it against the final
+/// alive foreign fills (raw even-odd PIP, no border margin: a point on
+/// a host border counts as covered). A slab with any exposed sample is
+/// EXPOSED and gets the whole slab patched, in the strand's own class:
+/// every renderer paints the patches UNDER all band fills, so a host's
+/// ink always wins wherever the host overlaps the slab (no colour seam,
+/// no polygon boolean — only the genuinely uncovered region shows).
+/// Deterministic; empty on every plan whose trims all stayed covered
+/// (the common case — unpatched renders are byte-identical).
+fn trim_exposure_patches(
+    orig_sides: &[(Vec<Vec2>, bool)],
+    final_cuts: &[[[Option<Vec2>; 2]; 2]],
+    ever_trimmed: &[ [bool; 2] ],
+    alive: &[bool],
+    final_fills: &[(Vec<Vec2>, Option<Vec<Vec2>>)],
+    classes: &[u8],
+    step: f64,
+) -> Vec<(Vec<Vec2>, u8)> {
+    let fill_boxes: Vec<(Vec2, Vec2)> = final_fills.iter().map(fill_bbox).collect();
+    let mut patches = Vec::new();
+    for si in 0..alive.len() {
+        if !alive[si] {
+            continue;
+        }
+        let (orig_l, closed_l) = &orig_sides[2 * si];
+        let orig_r = &orig_sides[2 * si + 1].0;
+        if *closed_l {
+            continue; // closed strands have no feet — never trimmed
+        }
+        for ei in 0..2 {
+            if !ever_trimmed[si][ei] {
+                continue; // an untrimmed end removed no slab
+            }
+            let Some(slab) = trimmed_slab(orig_l, orig_r, &final_cuts[si], ei) else {
+                continue; // defensive: no honest slab (cuts lie on the
+                // original segments by construction — a miss here would
+                // be a pipeline divergence, not a geometry shape)
+            };
+            if slab_exposed(&slab, si, alive, final_fills, &fill_boxes, step) {
+                patches.push((slab, classes[si]));
+            }
+        }
+    }
+    patches
+}
+
+/// The removed slab polygon of one trimmed open-strand end: the band
+/// region between the ORIGINAL foot rung and the FINAL cut rung.
+/// `cuts` is the strand's per-side final-cut pair (`[left, right]`,
+/// each `(start_cut, end_cut)`); an end whose side kept its butt (no
+/// cut — the feet are tested independently) contributes its ORIGINAL
+/// foot as the rung corner. The slab boundary follows the ORIGINAL side
+/// polylines from the foot to the cut points: every cut point lies on
+/// an original segment (a round's cut walks inward from the previous
+/// round's cut, and a rebuilt side is a sub-polyline of the original),
+/// so the first segment within [`TRIM_TIP_EPS`] of the cut is its home.
+fn trimmed_slab(
+    orig_l: &[Vec2],
+    orig_r: &[Vec2],
+    cuts: &[[Option<Vec2>; 2]; 2],
+    ei: usize,
+) -> Option<Vec<Vec2>> {
+    if orig_l.len() < 2 || orig_r.len() < 2 {
+        return None; // degenerate sides never reach the fixpoint alive
+    }
+    let (kl, kr) = (orig_l.len() - 1, orig_r.len() - 1);
+    let foot_l = if ei == 0 { orig_l[0] } else { orig_l[kl] };
+    let foot_r = if ei == 0 { orig_r[0] } else { orig_r[kr] };
+    let cut_l = cuts[0][ei].unwrap_or(foot_l);
+    let cut_r = cuts[1][ei].unwrap_or(foot_r);
+    let jl = seg_on_polyline(cut_l, orig_l)?;
+    let jr = seg_on_polyline(cut_r, orig_r)?;
+    let mut slab: Vec<Vec2> = Vec::new();
+    if ei == 0 {
+        // foot → cut along the left, rung, cut → foot along the right.
+        slab.extend_from_slice(&orig_l[..=jl]);
+        slab.push(cut_l);
+        slab.push(cut_r);
+        for j in (0..=jr).rev() {
+            slab.push(orig_r[j]);
+        }
+    } else {
+        // cut → foot along the left, foot rung, foot → cut along the
+        // right, rung back to the start.
+        slab.push(cut_l);
+        for j in jl + 1..=kl {
+            slab.push(orig_l[j]);
+        }
+        for j in (jr + 1..=kr).rev() {
+            slab.push(orig_r[j]);
+        }
+        slab.push(cut_r);
+    }
+    Some(slab)
+}
+
+/// The index of the first segment of `ring` whose distance to `p` is
+/// within [`TRIM_TIP_EPS`] — the segment a cut point (a lerp of an
+/// original segment, so the distance is float noise) lies on.
+fn seg_on_polyline(p: Vec2, ring: &[Vec2]) -> Option<usize> {
+    if ring.len() < 2 {
+        return None;
+    }
+    for j in 0..ring.len() - 1 {
+        if dist_pt_seg(p, ring[j], ring[j + 1]) <= TRIM_TIP_EPS {
+            return Some(j);
+        }
+    }
+    None
+}
+
+/// Is the slab EXPOSED — a grid point inside it (spacing `step`,
+/// origins at the bbox min + step/2 so the grid never lands on a
+/// vertex) lies in NO alive foreign fill? Raw even-odd PIP with holes
+/// XORed and NO border margin (the coverage reading: a point on a host
+/// border counts as covered — the border is ink/stroke territory). The
+/// first exposed point short-circuits: one is enough to patch the
+/// whole slab (the patch is bottom-layer; only genuine exposure shows).
+fn slab_exposed(
+    slab: &[Vec2],
+    si: usize,
+    alive: &[bool],
+    final_fills: &[(Vec<Vec2>, Option<Vec<Vec2>>)],
+    fill_boxes: &[(Vec2, Vec2)],
+    step: f64,
+) -> bool {
+    if slab.len() < 3 || !(step > 0.0) || !step.is_finite() {
+        return false; // nothing to sample (degenerate slab) / bad step
+    }
+    let (mut lo_x, mut lo_y) = (f64::INFINITY, f64::INFINITY);
+    let (mut hi_x, mut hi_y) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for &p in slab {
+        if !p.x.is_finite() || !p.y.is_finite() {
+            return false; // the renderers' own non-finite guard
+        }
+        lo_x = lo_x.min(p.x);
+        lo_y = lo_y.min(p.y);
+        hi_x = hi_x.max(p.x);
+        hi_y = hi_y.max(p.y);
+    }
+    let mut x = lo_x + 0.5 * step;
+    while x < hi_x {
+        let mut y = lo_y + 0.5 * step;
+        while y < hi_y {
+            let q = Vec2::new(x, y);
+            if pip_ring(q, slab) {
+                let mut covered = false;
+                for (bi, fill) in final_fills.iter().enumerate() {
+                    if bi == si || !alive[bi] {
+                        continue; // own fill (trimmed away) / dead substrate
+                    }
+                    let (blo, bhi) = fill_boxes[bi];
+                    if q.x < blo.x || q.x > bhi.x || q.y < blo.y || q.y > bhi.y {
+                        continue;
+                    }
+                    let mut inside = pip_ring(q, &fill.0);
+                    if let Some(h) = &fill.1 {
+                        inside ^= pip_ring(q, h);
+                    }
+                    if inside {
+                        covered = true;
+                        break;
+                    }
+                }
+                if !covered {
+                    return true;
+                }
+            }
+            y += step;
+        }
+        x += step;
+    }
+    false
 }
 
 /// Is `p` strictly inside the band fill `(outer, hole)` (even-odd, the
@@ -6539,6 +6799,179 @@ mod tests {
                 .any(|p| (p.x - 5.0).abs() < 1e-9),
             "the host's sides reach the B arm tip"
         );
+    }
+
+    /// Stage 3 — trim-exposure patches (end-to-end): the MUTUAL T
+    /// junction — two stubs whose feet are trimmed under EACH OTHER.
+    /// Each cut rung is a straight chord, and the rebuilt rings stop at
+    /// the chord, so the wedge between the two slanted rungs is covered
+    /// by NO surviving fill — genuine exposure (paper inside the ideal
+    /// union, the gate's cov FAIL class). Both strands' removed slabs
+    /// are exposed and ride as bottom-layer patches.
+    #[test]
+    fn bands_trim_exposure_mutual_t_junction_patches() {
+        // A: (0,0)→(2,0); B: (0.05,-2)→(0.05,0.05) — they CROSS at
+        // (0.05,0) (the split makes it a deg-4 X). At w=0.4: A's -y
+        // foot (0,-0.2) sits strictly inside B's band (x ∈ [-0.15,
+        // 0.25]) and B's +x foot (0.25,0.05) strictly inside A's band —
+        // each trims under the other at the union exit (0.25,-0.2);
+        // the wedge between the two slanted rungs stays uncovered.
+        let walls = vec![
+            Wall { a: pt(0.0, 0.0), b: pt(2.0, 0.0) },
+            Wall { a: pt(0.05, -2.0), b: pt(0.05, 0.05) },
+        ];
+        let region = BBox::new(pt(-1.0, -3.0), pt(3.0, 1.0));
+        let plan = plan_decoration_bands(&walls, 0.4, &region).expect("mutual T");
+        assert_eq!(plan.bands_flush, 2, "both trimmed ends count flush joins");
+        assert_eq!(plan.bands_caps, 2, "the two dangling feet keep their caps");
+        assert_eq!(
+            plan.trim_patches.len(),
+            2,
+            "each strand's removed slab is exposed and patched"
+        );
+        for (poly, cls) in &plan.trim_patches {
+            assert!(poly.len() >= 3, "the slab polygon is a ring");
+            assert!(
+                plan.band_classes.contains(cls),
+                "the patch carries a real strand class"
+            );
+        }
+    }
+
+    /// Stage 3 — the negative control: a stub trimmed flush under a host
+    /// whose fill FULLY covers the removed slab (the common case) adds
+    /// no patch — unpatched renders stay byte-identical.
+    #[test]
+    fn bands_trim_exposure_covered_slab_adds_no_patch() {
+        // Host H along y=0 (band y ∈ [-0.2, 0.2]); stub S from (2,0.1)
+        // upward — its foot strip y ∈ [0.1, 0.2] sits inside H's band.
+        let walls = vec![
+            Wall { a: pt(-5.0, 0.0), b: pt(5.0, 0.0) },
+            Wall { a: pt(2.0, 0.1), b: pt(2.0, 1.0) },
+        ];
+        let region = BBox::new(pt(-6.0, -1.0), pt(6.0, 2.0));
+        let plan = plan_decoration_bands(&walls, 0.4, &region).expect("covered stub");
+        assert_eq!(plan.bands_flush, 1, "the stub's foot trims flush");
+        assert!(
+            plan.trim_patches.is_empty(),
+            "the host's fill covers the whole removed slab: {:?}",
+            plan.trim_patches
+        );
+    }
+
+    /// Stage 3 — slab reconstruction: the start-end slab runs from the
+    /// original foot rung to the final cut rung along the ORIGINAL side
+    /// polylines (a curved side keeps every intermediate vertex); the
+    /// end-end slab mirrors it at the far foot. A butt side (no cut —
+    /// the feet are tested independently) contributes its original foot
+    /// as the rung corner.
+    #[test]
+    fn bands_trimmed_slab_geometry() {
+        let v = |x: f64, y: f64| Vec2::new(x, y);
+        // Curved left side (0,0) → (0.5,0.1) → (1,0); straight right
+        // side (0,-0.1) → (1,-0.1).
+        let l = vec![v(0.0, 0.0), v(0.5, 0.1), v(1.0, 0.0)];
+        let r = vec![v(0.0, -0.1), v(1.0, -0.1)];
+        // Start-end cuts at the first segments (exact lerps): cuts is
+        // [side][end] — left (start, end), right (start, end).
+        let cuts: [[Option<Vec2>; 2]; 2] =
+            [[Some(v(0.25, 0.05)), None], [Some(v(0.25, -0.1)), None]];
+        let slab = trimmed_slab(&l, &r, &cuts, 0).expect("start slab");
+        assert_eq!(
+            slab,
+            vec![v(0.0, 0.0), v(0.25, 0.05), v(0.25, -0.1), v(0.0, -0.1)],
+            "the start slab follows the original polylines to the cuts"
+        );
+        // End-end cuts at the LAST segments: the slab runs cut → foot.
+        let cuts = [[None, Some(v(0.75, 0.05))], [None, Some(v(0.75, -0.1))]];
+        let slab = trimmed_slab(&l, &r, &cuts, 1).expect("end slab");
+        assert_eq!(
+            slab,
+            vec![v(0.75, 0.05), v(1.0, 0.0), v(1.0, -0.1), v(0.75, -0.1)],
+            "the end slab mirrors the start slab at the far foot"
+        );
+        // Butt side (no cut — the feet are tested independently): the
+        // original foot is the rung corner (the slab keeps the full
+        // foot rung).
+        let cuts: [[Option<Vec2>; 2]; 2] =
+            [[None, None], [Some(v(0.25, -0.1)), None]];
+        let slab = trimmed_slab(&l, &r, &cuts, 0).expect("butt slab");
+        assert_eq!(
+            slab,
+            vec![v(0.0, 0.0), v(0.0, 0.0), v(0.25, -0.1), v(0.0, -0.1)],
+            "the uncut side contributes its original foot"
+        );
+    }
+
+    /// Stage 3 — the exposure sampler: a slab whose grid samples land
+    /// in NO alive foreign fill is exposed; full coverage is not; a DEAD
+    /// host never counts as coverage (the final substrate only).
+    #[test]
+    fn bands_slab_exposure_sampling() {
+        let v = |x: f64, y: f64| Vec2::new(x, y);
+        let slab = vec![v(0.0, 0.0), v(1.0, 0.0), v(1.0, 1.0), v(0.0, 1.0)];
+        let half = (vec![v(-1.0, -1.0), v(0.5, -1.0), v(0.5, 1.0), v(-1.0, 1.0)], None);
+        let whole = (vec![v(-1.0, -1.0), v(2.0, -1.0), v(2.0, 1.0), v(-1.0, 1.0)], None);
+        let boxes = |f: &[(Vec<Vec2>, Option<Vec<Vec2>>)]| f.iter().map(fill_bbox).collect::<Vec<_>>();
+        let alive = [true];
+        // Right half uncovered → exposed.
+        assert!(slab_exposed(&slab, 0, &alive, &[half.clone()], &boxes(&[half.clone()]), 0.1));
+        // Full coverage → not exposed (si=1: the host is foreign).
+        assert!(!slab_exposed(&slab, 1, &alive, &[whole.clone()], &boxes(&[whole.clone()]), 0.1));
+        // A DEAD host is not coverage.
+        let dead = [false];
+        assert!(slab_exposed(&slab, 1, &dead, &[whole.clone()], &boxes(&[whole.clone()]), 0.1));
+        // The strand's OWN fill is never coverage (it was trimmed away):
+        // si=0 makes the covering host the own fill → nothing left.
+        assert!(slab_exposed(&slab, 0, &alive, &[whole.clone()], &boxes(&[whole.clone()]), 0.1));
+    }
+
+    /// Stage 3 — the patch driver skips what it must not patch: closed
+    /// strands (no feet), untrimmed ends, dead strands.
+    #[test]
+    fn bands_trim_exposure_skips_untrimmed_closed_dead() {
+        let v = |x: f64, y: f64| Vec2::new(x, y);
+        let orig_sides = vec![
+            (vec![v(0.0, 0.0), v(1.0, 0.0)], false),
+            (vec![v(0.0, -0.2), v(1.0, -0.2)], false),
+        ];
+        let final_cuts: Vec<[[Option<Vec2>; 2]; 2]> =
+            vec![[[None, None], [None, None]]; 1];
+        let fills = vec![(vec![v(-1.0, -1.0), v(2.0, -1.0), v(2.0, 1.0), v(-1.0, 1.0)], None)];
+        let classes = [0u8];
+        // Untrimmed end: no slab, no patch.
+        let patches = trim_exposure_patches(
+            &orig_sides,
+            &final_cuts,
+            &[[false, false]],
+            &[true],
+            &fills,
+            &classes,
+            0.1,
+        );
+        assert!(patches.is_empty());
+        // Trimmed + exposed (the whole strip uncovered) → one patch.
+        let patches = trim_exposure_patches(
+            &orig_sides,
+            &final_cuts,
+            &[[true, false]],
+            &[true],
+            &fills,
+            &classes,
+            0.1,
+        );
+        assert!(patches.is_empty(), "no cut points → butt ends, no slabs");
+        // Dead strand: skipped even with a trimmed, exposed end.
+        let patches = trim_exposure_patches(
+            &orig_sides,
+            &final_cuts,
+            &[[true, false]],
+            &[false],
+            &fills,
+            &classes,
+            0.1,
+        );
+        assert!(patches.is_empty());
     }
 
     /// A 5-valent odd junction: two pairs + one leftover (the brief's

@@ -3209,6 +3209,28 @@ impl GuiApp {
                 }
                 painter.add(egui::Shape::Mesh(mesh));
             }
+            // Trim-exposure patches (bandsplit stage 3): bottom-layer
+            // band ink — painted UNDER every band fill (the decoration
+            // arm never palette-selects: fixed ochre, like the fills).
+            // Strict plans carry none (the strict paths never trim).
+            for (poly, _cls) in &plan.trim_patches {
+                if poly.len() < 3
+                    || poly.iter().any(|p| !p.x.is_finite() || !p.y.is_finite())
+                {
+                    continue;
+                }
+                let color = egui::Color32::from_rgb(wr, wg, wb);
+                let screen: Vec<egui::Pos2> = poly.iter().map(|p| to_screen(*p)).collect();
+                let tris = tess_core::Polygon::new(poly.clone()).triangulate();
+                let mut mesh = egui::Mesh::with_texture(egui::TextureId::default());
+                for p in &screen {
+                    mesh.colored_vertex(*p, color);
+                }
+                for t in tris {
+                    mesh.add_triangle(t[0], t[1], t[2]);
+                }
+                painter.add(egui::Shape::Mesh(mesh));
+            }
             // Band fills: the outer ring (strand), then the hole repainted
             // in paper color — the even-odd rule's stand-in.
             let paper_color = egui::Color32::from_rgb(pr, pg, pb);
@@ -3728,6 +3750,33 @@ impl GuiApp {
                     let (br2, bg2, bb2) = paint::rgb(paint::BORDER);
                     let line_w_px = plan.line_w * zoom as f64;
                     let band_paint = self.strapwork_palette.face_paint();
+                    // Trim-exposure patches (bandsplit stage 3):
+                    // bottom-layer band ink in the trimmed strand's
+                    // class — painted UNDER every band fill, so a host's
+                    // ink always wins where the host overlaps the slab
+                    // (no colour seam); only the genuinely exposed slab
+                    // region shows. Ear-clipped like every other simple
+                    // polygon on the canvas.
+                    for (poly, cls) in &plan.trim_patches {
+                        if poly.len() < 3
+                            || poly.iter().any(|p| !p.x.is_finite() || !p.y.is_finite())
+                        {
+                            continue;
+                        }
+                        let (r, g, b) =
+                            tess_core::svg::band_paint_rgb(band_paint, *cls, (pr, pg, pb));
+                        let color = egui::Color32::from_rgb(r, g, b);
+                        let screen: Vec<egui::Pos2> = poly.iter().map(|p| to_screen(*p)).collect();
+                        let tris = tess_core::Polygon::new(poly.clone()).triangulate();
+                        let mut mesh = egui::Mesh::with_texture(egui::TextureId::default());
+                        for p in &screen {
+                            mesh.colored_vertex(*p, color);
+                        }
+                        for t in tris {
+                            mesh.add_triangle(t[0], t[1], t[2]);
+                        }
+                        painter.add(egui::Shape::Mesh(mesh));
+                    }
                     // Band fills: class-coloured ribbons. Closed strands
                     // carry (outer, hole) rings whose vertices are PAIRED
                     // (offset_pts pairs the feet; bevel joins push 2/2):

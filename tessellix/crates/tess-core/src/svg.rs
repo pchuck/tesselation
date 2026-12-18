@@ -978,9 +978,10 @@ fn append_prototile_insets(s: &mut String, insets: &[InsetSpec], bbox: &BBox, mi
 // Paint order (each element carries a `data-deco` attribute naming its
 // layer, so the z-order is parseable and testable):
 //
-//   paper → face0/face1 (fill) → band (band fill) → side (side lines)
-//         → break (background-coloured breaks) → patch (over-strand
-//         repaint) → over (over-strand side-line segments)
+//   paper → face0/face1 (fill) → trimpatch (trim-exposure band ink,
+//         bottom layer — bandsplit stage 3) → band (band fill) → side
+//         (side lines) → break (background-coloured breaks) → patch
+//         (over-strand repaint) → over (over-strand side-line segments)
 //
 // The decoration replaces the tile rendering: the tiling grout is not
 // drawn, only the paper and the woven/coloured wall pattern (Kaplan's
@@ -1271,6 +1272,25 @@ pub fn render_svg_decorated(bbox: &BBox, plan: &DecorationPlan, paint: FacePaint
             s.push_str(&format!(
                 r#"<path data-deco="face{}" d="{}" fill="rgb({},{},{})"/>"#,
                 cls, d, r, g, b
+            ));
+        }
+    }
+    // Trim-exposure patches (bandsplit stage 3): bottom-layer band ink
+    // re-covering the slabs a phase-3 trim cut removed while no
+    // surviving fill covered them. Painted UNDER every band fill: a
+    // host's ink always wins where the host overlaps the slab (no
+    // colour seam), only the genuinely exposed region shows. Strict
+    // plans and covered-trim cards carry none (byte-identical).
+    for (poly, cls) in &plan.trim_patches {
+        if let Some(d) = deco_d(poly, true) {
+            let (r, g, b) = if plan.bands.is_some() {
+                band_paint_rgb(paint, *cls, (pr, pg, pb))
+            } else {
+                (wr, wg, wb)
+            };
+            s.push_str(&format!(
+                r#"<path data-deco="trimpatch" d="{}" fill="rgb({},{},{})"/>"#,
+                d, r, g, b
             ));
         }
     }
