@@ -6262,13 +6262,16 @@ mod tests {
         let note = svg_annotation(&svg).expect("the verdict rides as the SVG comment");
         assert_eq!(
             note,
-            "interlace bands — 3 strands · 16 woven crossings · 0 flush joins · 0 caps",
-            "the patch card's edge graph weaves: {note:?}"
+            "interlace bands — 7 strands · 19 woven crossings · 4 flush joins · 0 caps",
+            "the patch card's edge graph weaves: {note:?} (bands v7: the \
+             vertex-split turns the card's 3 self-contacts into woven \
+             crossings — 16 pre-split + 3 synthesized — and 3 strands \
+             into 7 sub-strands whose ends trim flush)"
         );
-        assert_eq!(deco_count(&svg, "band"), 3, "one band fill per surviving strand");
-        assert_eq!(deco_count(&svg, "break"), 16, "one paper break quad per crossing");
-        assert_eq!(deco_count(&svg, "patch"), 16, "one over-strand patch per crossing");
-        assert_eq!(deco_count(&svg, "over"), 32, "two over-line segments per crossing");
+        assert_eq!(deco_count(&svg, "band"), 7, "one band fill per surviving strand");
+        assert_eq!(deco_count(&svg, "break"), 19, "one paper break quad per crossing");
+        assert_eq!(deco_count(&svg, "patch"), 19, "one over-strand patch per crossing");
+        assert_eq!(deco_count(&svg, "over"), 38, "two over-line segments per crossing");
         for chunk in svg
             .split("<path ")
             .filter(|c| c.starts_with(r#"data-deco="band"#) || c.starts_with(r#"data-deco="patch"#))
@@ -6290,10 +6293,13 @@ mod tests {
         // at points with their edges continuing straight — the edge graph
         // pairs through the contact vertices, but the contacts are
         // TANGENTIAL (no transversal X pass-through): the v5 weave census
-        // finds zero woven crossings → FLAT. The 324 stub strands' 648
-        // ends: 643 trimmed flush under the host bands (T-ends), 5 true
-        // dangling ends keep their butt caps — exit 0, the honest verdict,
-        // never a silent fallback.
+        // finds zero woven crossings → FLAT. Bands v7: the vertex-split
+        // turns 5 of the card's strands into 7 sub-strands at their
+        // repeated contact vertices (revisits the census machinery now
+        // sees), and the trim treats the split ends as T-ends — 648 ends
+        // all trimmed flush under the host bands (the 5 pre-split
+        // dangling caps became flush), 0 caps survive — exit 0, the
+        // honest verdict, never a silent fallback.
         let path = std::env::temp_dir()
             .join(format!("tess_tui_bands_shesh_{}.svg", std::process::id()));
         let mut argv: Vec<String> = [
@@ -6311,11 +6317,12 @@ mod tests {
         let note = svg_annotation(&svg).expect("the verdict rides as the SVG comment");
         assert_eq!(
             note,
-            "flat bands — 324 strands · 0 woven crossings · 643 flush joins · 5 caps",
-            "the band card's edge graph: 324 stub strands, 643 flush + 5 capped ends: {note:?}"
+            "flat bands — 329 strands · 0 woven crossings · 648 flush joins · 0 caps",
+            "the band card's edge graph: 329 strands (5 split sub-strands), \
+             648 flush ends, 0 capped: {note:?}"
         );
-        assert_eq!(deco_count(&svg, "band"), 324, "one band fill per stub strand");
-        assert_eq!(deco_count(&svg, "side"), 648, "the stubs' two offset side lines each");
+        assert_eq!(deco_count(&svg, "band"), 329, "one band fill per stub strand");
+        assert_eq!(deco_count(&svg, "side"), 658, "the stubs' two offset side lines each");
         assert_eq!(deco_count(&svg, "break"), 0, "zero woven crossings");
         let _ = std::fs::remove_file(&path);
         assert!(!path.exists(), "cleanup");
@@ -6454,11 +6461,11 @@ mod tests {
         // CLI refuses the mode on it.)
         let base = ["--tiling", "zellij-vcvc-filler-patch", "--strapwork-bands"];
         let classic = export_svg("palette_bands_absent", &base, &[]);
-        assert_eq!(classic.len(), 15582, "classic byte length (the v5 regime comment + layering facts)");
+        assert_eq!(classic.len(), 18232, "classic byte length (the v7 regime comment + layering facts; the vertex-split + trim-patch layers re-measured at the M401 tip)");
         assert_eq!(
             fnv1a64(classic.as_bytes()),
-            1235200927076724618,
-            "classic band-capture pin (bands v5 edge bands, re-derived at this tip)"
+            14948285257705470844,
+            "classic band-capture pin (bands v7 edge bands, re-derived at this tip)"
         );
         let classic_x = export_svg("palette_bands_classic", &base, &["--palette", "classic"]);
         assert_eq!(classic_x, classic, "--palette classic == flag absent, byte-for-byte");
@@ -6470,20 +6477,22 @@ mod tests {
             "mono-ochre == classic on a single-class map (the documented collapse)"
         );
 
-        // The multi-class arm census on the shesh band card (bands v5):
-        // 324 stub strands over 324 classes — classic paints class 0 ochre
-        // and class 1 lapis (one each) with the rest bone; invert swaps
-        // the two arms EXACTLY PER FILL (the position-wise swap law);
-        // mono-ochre collapses every fill to ochre. No mode invents a
-        // tone or paints the paper arm onto a band (the bands law has
-        // none), and the break quads stay paper in every mode (zero on
-        // this card — the census is tone-exact regardless).
+        // The multi-class arm census on the shesh band card (bands v7): 329
+        // strands (the vertex-split turned 5 strands into 7 sub-strands,
+        // two of them sharing the parent's class 0) over 328 classes —
+        // classic paints class 0 ochre (2 fills), class 1 lapis (1) with
+        // the rest bone; invert swaps the two arms EXACTLY PER FILL (the
+        // position-wise swap law); mono-ochre collapses every fill to
+        // ochre. No mode invents a tone or paints the paper arm onto a
+        // band (the bands law has none), and the break quads stay paper
+        // in every mode (zero on this card — the census is tone-exact
+        // regardless).
         let sbase = ["--tiling", "girih-shesh-band", "--strapwork-bands"];
         let sc = export_svg("palette_bands_shesh_classic", &sbase, &[]);
         let si = export_svg("palette_bands_shesh_invert", &sbase, &["--palette", "invert"]);
         let sm = export_svg("palette_bands_shesh_mono", &sbase, &["--palette", "mono-ochre"]);
         let (c, i, m) = (fills(&sc), fills(&si), fills(&sm));
-        assert_eq!(c.len(), 324, "324 edge-band fills");
+        assert_eq!(c.len(), 329, "329 edge-band fills");
         assert_eq!(i.len(), c.len(), "the swap preserves the fill count");
         assert_eq!(m.len(), c.len());
         let ochre = "198,138,61";
@@ -6498,9 +6507,9 @@ mod tests {
                 _ => "226,213,186",
             }
         };
-        assert_eq!(c.iter().filter(|f| *f == &ochre).count(), 1, "classic arm 0: one ochre");
+        assert_eq!(c.iter().filter(|f| *f == &ochre).count(), 2, "classic arm 0: two ochre (the split pair shares class 0)");
         assert_eq!(c.iter().filter(|f| *f == &lapis).count(), 1, "classic arm 1: one lapis");
-        assert_eq!(c.iter().filter(|f| *f == &bone).count(), 322, "the rest: bone");
+        assert_eq!(c.iter().filter(|f| *f == &bone).count(), 326, "the rest: bone");
         for (cf, if_) in c.iter().zip(&i) {
             assert_eq!(if_, swap(cf), "invert swaps the two arms exactly per fill");
         }

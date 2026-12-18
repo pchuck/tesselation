@@ -2212,7 +2212,7 @@
         // (strip or simple ring), side line, break quad, patch and
         // over-line segment that passes the same finiteness guards the
         // canvas arm applies.
-        let drawable = |plan: &tess_core::strapwork::DecorationPlan| -> (usize, usize, usize, usize, usize) {
+        let drawable = |plan: &tess_core::strapwork::DecorationPlan| -> (usize, usize, usize, usize, usize, usize) {
             let finite = |ring: &[tess_core::Vec2], min: usize| {
                 ring.len() >= min && ring.iter().all(|p| p.x.is_finite() && p.y.is_finite())
             };
@@ -2227,6 +2227,14 @@
             let sides = plan.side_lines.iter().filter(|(r, _)| finite(r, 2)).count();
             let quads = plan.break_quads.iter().filter(|q| finite(q, 3)).count();
             let patches = plan.break_patch.iter().filter(|p| finite(p, 3)).count();
+            // Trim-exposure patches (bands v7 stage 3): bottom-layer ink
+            // the canvas paints under every band fill when a trimmed
+            // slab would otherwise expose paper.
+            let trims = plan
+                .trim_patches
+                .iter()
+                .filter(|(p, _)| finite(p, 3))
+                .count();
             let over: usize = plan
                 .over_lines
                 .iter()
@@ -2238,7 +2246,7 @@
                         .count()
                 })
                 .sum();
-            (bands, sides, quads, patches, over)
+            (bands, sides, quads, patches, over, trims)
         };
         let pass = |gui: &mut super::GuiApp| -> Vec<egui::Shape> {
             let ctx = egui::Context::default();
@@ -2303,8 +2311,10 @@
         );
         assert_eq!(
             plan.break_quads.len(),
-            16,
-            "one paper break quad per woven crossing"
+            19,
+            "one paper break quad per woven crossing (bands v7: the \
+             vertex-split weaves the card's three self-contact X's too — \
+             16 pre-split crossings + 3 synthesized)"
         );
         assert_eq!(
             plan.break_patch.len(),
@@ -2312,22 +2322,25 @@
             "one over-strand patch per woven crossing"
         );
         assert_eq!(
-            plan.bands_flush, 0,
-            "the patch card's strands leave no T-ends to trim"
+            plan.bands_flush, 4,
+            "the split sub-strand ends trim flush (bands v7 stage 2)"
         );
         assert_eq!(
             plan.bands_caps, 0,
             "no open stub end survives to cap"
         );
-        let (want_bands, want_sides, want_quads, want_patches, want_over) = drawable(plan);
-        assert_eq!(want_bands, 3, "one band fill per surviving strand");
+        let (want_bands, want_sides, want_quads, want_patches, want_over, want_trims) = drawable(plan);
+        assert_eq!(want_bands, 7, "one band fill per surviving strand (the \
+             three split contacts turn 3 strands into 7 sub-strands)");
+        assert_eq!(want_trims, 1, "one trim-exposure patch (stage 3)");
         assert!(want_bands > 0, "the patch card's view must place bands");
 
         assert_eq!(
             on.len(),
-            off.len() + want_bands + want_sides + want_quads + want_patches + want_over + 1,
-            "every bands layer (fills, side lines, breaks, patches, over \
-             lines) plus the verdict annotation, purely appended"
+            off.len() + want_bands + want_sides + want_quads + want_patches + want_over
+                + want_trims + 1,
+            "every bands layer (trim patches, fills, side lines, breaks, \
+             patches, over lines) plus the verdict annotation, purely appended"
         );
         assert_eq!(
             &on[..off.len()],
@@ -2374,15 +2387,15 @@
         }
         assert_eq!(
             n_mesh,
-            want_bands + want_quads + want_patches,
-            "band fills + break quads + patches"
+            want_bands + want_quads + want_patches + want_trims,
+            "trim patches + band fills + break quads + patches"
         );
         assert_eq!(n_lines, want_sides + want_over, "side + over lines");
         assert_eq!(n_text, 1, "exactly the verdict annotation");
         let note = text_of(on.last().unwrap()).expect("the last appended shape is the annotation");
         assert_eq!(
             note,
-            "edge bands (base polygon edges) — interlace, 3 strands · 16 woven crossings · 0 flush joins · 0 caps",
+            "edge bands (base polygon edges) — interlace, 7 strands · 19 woven crossings · 4 flush joins · 0 caps",
             "the annotation is the honest source-tagged verdict: {note:?}"
         );
 
@@ -2423,18 +2436,20 @@
             "zero woven crossings — no breaks"
         );
         assert_eq!(
-            sc_plan.bands_flush, 48,
-            "the stubs' T-ends trimmed flush under their hosts"
+            sc_plan.bands_flush, 50,
+            "the stubs' T-ends trimmed flush under their hosts (bands v7: \
+             the two pre-split dangling ends now trim too)"
         );
         assert_eq!(
-            sc_plan.bands_caps, 2,
-            "the two ends no host covers keep their butt caps"
+            sc_plan.bands_caps, 0,
+            "no open stub end survives to cap"
         );
-        let (sc_bands, sc_sides, sc_quads, sc_patches, sc_over) = drawable(sc_plan);
+        let (sc_bands, sc_sides, sc_quads, sc_patches, sc_over, sc_trims) = drawable(sc_plan);
         assert!(sc_bands > 0, "the shesh-band view must place bands");
         assert_eq!(
             sc_on.len(),
-            sc_off.len() + sc_bands + sc_sides + sc_quads + sc_patches + sc_over + 1,
+            sc_off.len() + sc_bands + sc_sides + sc_quads + sc_patches + sc_over
+                + sc_trims + 1,
             "flat bands + the honest annotation, purely appended"
         );
         assert_eq!(
@@ -2446,8 +2461,10 @@
             .expect("the last appended shape is the verdict annotation");
         assert_eq!(
             sc_note,
-            "edge bands (base polygon edges) — flat (no woven crossings), 25 strands · 0 woven crossings · 48 flush joins · 2 caps",
-            "the annotation is honest: {sc_note:?}"
+            "edge bands (base polygon edges) — flat (no woven crossings), 27 strands · 0 woven crossings · 50 flush joins · 0 caps",
+            "the annotation is honest: {sc_note:?} (bands v7: the vertex-split \
+             turned 2 strands into 4 sub-strands at their repeated vertices; \
+             the former 2 dangling caps trim flush)"
         );
 
         // Non-islamic card: the scope refusal is named, and nothing is
