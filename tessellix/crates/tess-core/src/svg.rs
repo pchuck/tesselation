@@ -1307,6 +1307,16 @@ pub fn render_svg_decorated(bbox: &BBox, plan: &DecorationPlan, paint: FacePaint
                 d.push_str(&hd); // second M starts the hole subpath (evenodd)
             }
         }
+        // Extra subtractive holes of a regularized OPEN band fill (see
+        // DecorationPlan::band_holes): each ring is another even-odd hole
+        // subpath, the SVG twin of the canvas slab triangulation.
+        if let Some(extra) = plan.band_holes.get(bi) {
+            for ho in extra {
+                if let Some(hd) = deco_d(ho, true) {
+                    d.push_str(&hd);
+                }
+            }
+        }
         let (r, g, b) = if plan.bands.is_some() {
             let cls = plan.band_classes.get(bi).copied().unwrap_or(0);
             band_paint_rgb(paint, cls, (pr, pg, pb))

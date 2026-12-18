@@ -3817,19 +3817,48 @@ impl GuiApp {
                                 painter.add(egui::Shape::Mesh(mesh));
                             }
                             _ if finite(outer) => {
-                                let screen: Vec<egui::Pos2> =
-                                    outer.iter().map(|p| to_screen(*p)).collect();
-                                let tris =
-                                    tess_core::Polygon::new(outer.clone()).triangulate();
-                                let mut mesh =
-                                    egui::Mesh::with_texture(egui::TextureId::default());
-                                for p in &screen {
-                                    mesh.colored_vertex(*p, color);
+                                // Regularized open fills carry extra
+                                // subtractive holes (DecorationPlan::
+                                // band_holes): triangulate outer-minus-
+                                // holes by slab slicing so the holes show
+                                // the base tiling through (the SVG even-odd
+                                // twin). Fills without extra holes keep
+                                // the simple-ring ear-clipper.
+                                let extra_holes = plan
+                                    .band_holes
+                                    .get(bi)
+                                    .filter(|hs| {
+                                        !hs.is_empty() && hs.iter().all(|h| finite(h))
+                                    });
+                                if let Some(holes) = extra_holes {
+                                    let tris =
+                                        tess_core::triangulate_with_holes(outer, holes);
+                                    let mut mesh =
+                                        egui::Mesh::with_texture(egui::TextureId::default());
+                                    let mut next = 0u32;
+                                    for t in tris {
+                                        mesh.colored_vertex(to_screen(t[0]), color);
+                                        mesh.colored_vertex(to_screen(t[1]), color);
+                                        mesh.colored_vertex(to_screen(t[2]), color);
+                                        mesh.add_triangle(next, next + 1, next + 2);
+                                        next += 3;
+                                    }
+                                    painter.add(egui::Shape::Mesh(mesh));
+                                } else {
+                                    let screen: Vec<egui::Pos2> =
+                                        outer.iter().map(|p| to_screen(*p)).collect();
+                                    let tris =
+                                        tess_core::Polygon::new(outer.clone()).triangulate();
+                                    let mut mesh =
+                                        egui::Mesh::with_texture(egui::TextureId::default());
+                                    for p in &screen {
+                                        mesh.colored_vertex(*p, color);
+                                    }
+                                    for t in tris {
+                                        mesh.add_triangle(t[0], t[1], t[2]);
+                                    }
+                                    painter.add(egui::Shape::Mesh(mesh));
                                 }
-                                for t in tris {
-                                    mesh.add_triangle(t[0], t[1], t[2]);
-                                }
-                                painter.add(egui::Shape::Mesh(mesh));
                             }
                             _ => {}
                         }

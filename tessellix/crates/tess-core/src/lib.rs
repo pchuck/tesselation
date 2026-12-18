@@ -37,7 +37,7 @@ pub mod view;
 pub use app::App;
 pub use category::TilingCategory;
 pub use classify::TilingClass;
-pub use geometry::{Affine, BBox, Point, Polygon, Vec2};
+pub use geometry::{triangulate_with_holes, Affine, BBox, Point, Polygon, Vec2};
 pub use params::{ParamId, ParamKind, ParamSet, ParamSpec, ParamValue};
 pub use browse::{
     attr_lines, browse_tabs, browse_tabs_with, browse_tabs_with_parallel, card_meta,

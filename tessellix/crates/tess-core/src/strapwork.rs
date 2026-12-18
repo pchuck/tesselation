@@ -58,7 +58,7 @@
 //! (endpoint-canonical, order- and direction-independent), so the
 //! emitted vector is identical across calls on identical input.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use crate::geometry::{BBox, Vec2};
 use crate::tiling::Tile;
@@ -922,6 +922,25 @@ pub struct DecorationPlan {
     pub side_lines: Vec<(Vec<Vec2>, bool)>,
     /// Band fill outlines: (outer loop, inner hole for closed strands).
     pub band_fills: Vec<(Vec<Vec2>, Option<Vec<Vec2>>)>,
+    /// Extra EVEN-ODD subpaths for OPEN band fills, parallel to
+    /// [`band_fills`] (empty inner vector for every fill that carries no
+    /// extra rings — closed strands keep their paired `hole` ring, strict
+    /// plans keep the outer vector empty). When an open strand's raw
+    /// `left + rev(right)` fill ring self-intersects (mitre-spike
+    /// collisions across narrow necks), [`plan_decoration_bands`]
+    /// regularizes it to the boundary loops of its even-odd fill region
+    /// (the exact region SVG's `fill-rule="evenodd"` already painted):
+    /// the largest CCW outer component fills `band_fills` and the CW hole
+    /// loops (petal interiors plus tiny parity-inverted lens holes) — or
+    /// any other disjoint CCW odd component — ride here. Under the
+    /// renderers' even-odd rule every ring is an XOR subpath: holes
+    /// subtract, disjoint components add; the base tiling shows through
+    /// the holes. Both renderers subtract them under their even-odd fill
+    /// rule (SVG appends them as extra hole subpaths; the canvas
+    /// triangulates outer-minus-holes by horizontal slab slicing), so the
+    /// two surfaces agree and no non-simple open ring reaches the canvas
+    /// ear-clipper (whose fan fallback was the round-7 solid-colour block).
+    pub band_holes: Vec<Vec<Vec<Vec2>>>,
     /// Interlace: background-coloured break quads (one per crossing).
     pub break_quads: Vec<Vec<Vec2>>,
     /// Interlace: over-strand repaint patches over each break.
@@ -2666,6 +2685,317 @@ fn poly_area(p: &[Vec2]) -> f64 {
     a.abs() / 2.0
 }
 
+// ------------------------------------ open-ring self-intersection regularizer --
+
+/// Proper interior intersection of the two segments `a→b` and `c→d`
+/// (parameter pair `(t, u)` in `(0, 1)` — endpoints, parallel and
+/// collinear pairs return `None`).
+fn proper_cross(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> Option<(f64, f64, Vec2)> {
+    let r = b - a;
+    let s = d - c;
+    let den = r.cross(s);
+    if den.abs() < 1e-14 {
+        return None;
+    }
+    let t = (c - a).cross(s) / den;
+    let u = (c - a).cross(r) / den;
+    const EPS: f64 = 1e-9;
+    if t > EPS && t < 1.0 - EPS && u > EPS && u < 1.0 - EPS {
+        Some((t, u, a + r * t))
+    } else {
+        None
+    }
+}
+
+/// Signed winding number of `ring` around `p` (ray cast to +x, the same
+/// oracle as the test metric's `pip_ring` but returning the count so
+/// overlapping windings do not cancel under a parity test).
+fn ring_winding(p: Vec2, ring: &[Vec2]) -> i32 {
+    let mut w = 0i32;
+    let n = ring.len();
+    for i in 0..n {
+        let a = ring[i];
+        let b = ring[(i + 1) % n];
+        if a.y <= p.y {
+            if b.y > p.y
+                && (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) > 0.0
+            {
+                w += 1;
+            }
+        } else if b.y <= p.y
+            && (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) < 0.0
+        {
+            w -= 1;
+        }
+    }
+    w
+}
+
+/// Signed (shoelace) area of a closed ring (no abs).
+fn signed_area_ring(ring: &[Vec2]) -> f64 {
+    let mut a = 0.0;
+    let n = ring.len();
+    for i in 0..n {
+        let q = ring[i];
+        let r = ring[(i + 1) % n];
+        a += q.x * r.y - r.x * q.y;
+    }
+    a * 0.5
+}
+
+/// True when the ring's non-adjacent segments never properly cross.
+fn ring_is_simple(ring: &[Vec2]) -> bool {
+    let n = ring.len();
+    if n < 3 {
+        return false;
+    }
+    for i in 0..n {
+        let a = ring[i];
+        let b = ring[(i + 1) % n];
+        for j in i + 2..n {
+            if i == 0 && j == n - 1 {
+                continue;
+            }
+            let c = ring[j];
+            let d = ring[(j + 1) % n];
+            if proper_cross(a, b, c, d).is_some() {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Regularize a non-simple OPEN band-fill ring (the raw
+/// `left + rev(right)` boundary) into the simple boundary of its
+/// EVEN-ODD fill region (parity of the signed winding — the region the
+/// SVG renderer's `fill-rule="evenodd"` already painted). Keeping the
+/// even-odd region (rather than switching to nonzero winding) preserves
+/// the fill coverage every existing acceptance metric measured on the
+/// raw ring (notably the orphan-stroke-tip metric), while making the
+/// ring simple and renderable identically on canvas and SVG.
+///
+/// Returns `None` when the ring has no proper self-crossing (identity —
+/// unaffected cards stay byte-identical), or when the arrangement cannot
+/// be reduced to geometrically simple loops (defensive fallback: the
+/// caller keeps the raw ring unchanged). On a proper self-crossing the
+/// ring segments are split at every proper crossing into a planar graph;
+/// every graph edge is classified filled vs unfilled by sampling its
+/// signed winding on both sides under the parity rule; the boundary
+/// edges separating the two are assembled into loops (filled side on the
+/// left): CCW odd components (the largest fills `band_fills`, any other
+/// disjoint component joins the extra ring list) and CW hole loops (the
+/// petal interiors and the tiny parity-inverted lens holes the crossing
+/// arms bound; a loop may revisit a crossing node — vertex-touching
+/// rings render identically under even-odd/SVG and slab triangulation).
+/// Deterministic: node/edge/loop order follows ring order.
+fn regularize_open_ring(ring: &[Vec2]) -> Option<(Vec<Vec2>, Vec<Vec<Vec2>>)> {
+    let n = ring.len();
+    if n < 4 {
+        return None;
+    }
+    // Node ids 0..n are the ring's own vertices; crossing points append
+    // after them (clustered within `MERGE_TOL` so triple crossings share
+    // a node). `splits[seg]` carries the crossing nodes on segment
+    // `ring[seg] → ring[seg+1]` with their line parameters.
+    let mut nodes: Vec<Vec2> = ring.to_vec();
+    let mut splits: Vec<Vec<(f64, usize)>> = vec![Vec::new(); n];
+    let mut found = false;
+    const MERGE_TOL: f64 = 1e-9;
+    for i in 0..n {
+        let a = ring[i];
+        let b = ring[(i + 1) % n];
+        for j in i + 2..n {
+            if i == 0 && j == n - 1 {
+                continue;
+            }
+            let c = ring[j];
+            let d = ring[(j + 1) % n];
+            if let Some((t, u, pt)) = proper_cross(a, b, c, d) {
+                found = true;
+                let mut nid = nodes.len();
+                for k in n..nodes.len() {
+                    let q = nodes[k];
+                    if (q.x - pt.x).abs() < MERGE_TOL && (q.y - pt.y).abs() < MERGE_TOL {
+                        nid = k;
+                        break;
+                    }
+                }
+                if nid == nodes.len() {
+                    nodes.push(pt);
+                }
+                splits[i].push((t, nid));
+                splits[j].push((u, nid));
+            }
+        }
+    }
+    if !found {
+        return None;
+    }
+    // Planar graph edges: each ring segment split at its crossing nodes.
+    let mut edges: Vec<(usize, usize)> = Vec::new();
+    let mut seen: HashSet<(usize, usize)> = HashSet::new();
+    for i in 0..n {
+        let mut seq = splits[i].clone();
+        seq.sort_by(|a, b| {
+            a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let mut prev = i;
+        for &(_, nid) in &seq {
+            if nid != prev {
+                let key = if prev < nid { (prev, nid) } else { (nid, prev) };
+                if seen.insert(key) {
+                    edges.push(key);
+                }
+                prev = nid;
+            }
+        }
+        let end = (i + 1) % n;
+        if prev != end {
+            let key = if prev < end { (prev, end) } else { (end, prev) };
+            if seen.insert(key) {
+                edges.push(key);
+            }
+        }
+    }
+    if edges.len() < 2 {
+        return None;
+    }
+    // Sample epsilon: small enough to stay inside the adjacent face of
+    // the thinnest subsegment, far above double-precision noise.
+    let mut min_len = f64::INFINITY;
+    for &(u, v) in &edges {
+        let l = (nodes[v] - nodes[u]).length();
+        if !l.is_finite() || l <= 1e-12 {
+            return None;
+        }
+        min_len = min_len.min(l);
+    }
+    let eps = (min_len * 0.05).min(1e-5);
+    if eps <= 1e-12 {
+        return None;
+    }
+    // Boundary edges: under the even-odd rule an edge separates the
+    // filled and unfilled regions iff exactly one side has ODD winding;
+    // orient it with the filled region on the LEFT (outer loop CCW,
+    // holes CW).
+    let mut directed: Vec<(usize, usize)> = Vec::new();
+    for &(u, v) in &edges {
+        let a = nodes[u];
+        let b = nodes[v];
+        let m = (a + b) * 0.5;
+        let d = b - a;
+        let len = d.length();
+        let nrm = Vec2::new(-d.y / len, d.x / len);
+        let wl = ring_winding(m + nrm * eps, ring);
+        let wr = ring_winding(m - nrm * eps, ring);
+        let fl = wl % 2 != 0;
+        let fr = wr % 2 != 0;
+        if fl && !fr {
+            directed.push((u, v));
+        } else if fr && !fl {
+            directed.push((v, u));
+        }
+    }
+    if directed.is_empty() {
+        return None;
+    }
+    // Assemble boundary loop(s), following outgoing boundary edges and
+    // resolving any multi-edge vertex with the most clockwise turn (the
+    // continuation that keeps the filled region on the left).
+    let mut out_next: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
+    for &(u, v) in &directed {
+        out_next[u].push(v);
+    }
+    let mut used: HashSet<(usize, usize)> = HashSet::new();
+    let mut outers: Vec<(f64, Vec<Vec2>)> = Vec::new();
+    let mut holes: Vec<Vec<Vec2>> = Vec::new();
+    for &(u0, v0) in &directed {
+        if used.contains(&(u0, v0)) {
+            continue;
+        }
+        let mut path: Vec<usize> = vec![u0];
+        let mut cur = (u0, v0);
+        let mut ok = true;
+        while !used.contains(&cur) {
+            used.insert(cur);
+            let (a, b) = cur;
+            path.push(b);
+            let outs: Vec<usize> = out_next[b]
+                .iter()
+                .copied()
+                .filter(|&w| !used.contains(&(b, w)))
+                .collect();
+            if outs.is_empty() {
+                if b == u0 {
+                    break;
+                }
+                ok = false;
+                break;
+            }
+            let nxt = if outs.len() == 1 {
+                outs[0]
+            } else {
+                let din = nodes[b] - nodes[a];
+                let mut best = outs[0];
+                let mut bestang = f64::INFINITY;
+                for &w in &outs {
+                    let dout = nodes[w] - nodes[b];
+                    let ang = din.cross(dout).atan2(din.dot(dout));
+                    if ang < bestang {
+                        bestang = ang;
+                        best = w;
+                    }
+                }
+                best
+            };
+            cur = (b, nxt);
+        }
+        if !ok || path.len() < 4 || path[0] != *path.last().unwrap() {
+            return None;
+        }
+        // Drop the closing duplicate vertex; validate it is geometrically
+        // simple (no proper self-crossing — a repeated NODE is allowed:
+        // parity boundary loops can touch themselves at a crossing vertex
+        // where two odd sectors meet diagonally; the slab triangulator and
+        // SVG even-odd both handle a vertex-touching ring) and classify by
+        // signed area.
+        let lp: Vec<Vec2> = path[..path.len() - 1].iter().map(|&k| nodes[k]).collect();
+        let ar = signed_area_ring(&lp);
+        if ar > 1e-12 {
+            if !ring_is_simple(&lp) {
+                return None;
+            }
+            outers.push((ar, lp));
+        } else if ar < -1e-12 {
+            if !ring_is_simple(&lp) {
+                return None;
+            }
+            holes.push(lp);
+        } else {
+            return None;
+        }
+    }
+    if outers.is_empty() {
+        return None;
+    }
+    // The largest-area outer component fills `band_fills`; any other
+    // disjoint odd component rides in `band_holes` (even-odd XOR subpath
+    // semantics: the renderer's fill rule and the orphan metric treat all
+    // subpaths alike). Order stays deterministic (loop order).
+    let mut best = 0usize;
+    for i in 1..outers.len() {
+        if outers[i].0 > outers[best].0 {
+            best = i;
+        }
+    }
+    let (_, outer) = outers.remove(best);
+    for (_, extra) in outers {
+        holes.push(extra);
+    }
+    Some((outer, holes))
+}
+
 // ------------------------------------------------------------- planning ----
 
 /// Build the render plan for one decoration style over `walls`.
@@ -3710,6 +4040,7 @@ pub fn plan_decoration_bands(
     );
     let mut out_sides: Vec<(Vec<Vec2>, bool)> = Vec::with_capacity(n_side_cap);
     let mut out_fills: Vec<(Vec<Vec2>, Option<Vec<Vec2>>)> = Vec::with_capacity(n_fill_cap);
+    let mut out_holes: Vec<Vec<Vec<Vec2>>> = Vec::with_capacity(n_fill_cap);
     let mut out_classes: Vec<u8> = Vec::with_capacity(n_fill_cap);
     for (si, s) in strands.iter().enumerate() {
         if !alive[si] {
@@ -3717,7 +4048,23 @@ pub fn plan_decoration_bands(
         }
         out_sides.push(cur_sides[2 * si].clone());
         out_sides.push(cur_sides[2 * si + 1].clone());
-        out_fills.push(cur_fills[si].clone());
+        let mut fill = cur_fills[si].clone();
+        let mut holes: Vec<Vec<Vec2>> = Vec::new();
+        // Open fills: a raw `left + rev(right)` ring can self-intersect
+        // (mitre spikes colliding across narrow necks); regularize it to
+        // the boundary loops of its even-odd region (one outer component
+        // plus subtractive holes / any disjoint odd component), so the
+        // canvas ear-clipper never meets a non-simple ring and SVG/GUI
+        // agree. Simple rings are untouched (`regularize_open_ring`
+        // returns None).
+        if !s.closed && fill.1.is_none() {
+            if let Some((outer, hs)) = regularize_open_ring(&fill.0) {
+                fill = (outer, None);
+                holes = hs;
+            }
+        }
+        out_fills.push(fill);
+        out_holes.push(holes);
         out_classes.push(classes[si]);
         if !s.closed {
             // The verdict's treatment counts: an end trimmed in ANY
@@ -3733,6 +4080,7 @@ pub fn plan_decoration_bands(
     }
     plan.side_lines = out_sides;
     plan.band_fills = out_fills;
+    plan.band_holes = out_holes;
     plan.band_classes = out_classes;
     Ok(plan)
 }
@@ -5544,6 +5892,15 @@ mod tests {
             "two side lines per strand"
         );
         assert_eq!(plan.band_classes.len(), plan.band_fills.len(), "one class per band");
+        assert_eq!(
+            plan.band_holes.len(),
+            plan.band_fills.len(),
+            "one extra-hole list per band fill"
+        );
+        assert!(
+            plan.band_holes.iter().all(|h| h.is_empty()),
+            "this clean weave needs no subtractive holes"
+        );
         assert!(
             plan.band_classes.iter().all(|&c| c == 0),
             "the single weave is one crossing component: classes {:?}",
@@ -6030,6 +6387,11 @@ mod tests {
             "two side lines per surviving strand"
         );
         assert_eq!(plan.band_classes.len(), plan.band_fills.len(), "one class per band");
+        assert_eq!(
+            plan.band_holes.len(),
+            plan.band_fills.len(),
+            "one extra-hole list per band fill"
+        );
         assert_eq!(plan.break_patch.len(), plan.break_quads.len());
         assert_eq!(plan.over_lines.len(), plan.break_quads.len());
         assert!(plan.bands_caps + plan.bands_flush > 0, "the open ends are treated");
@@ -7437,5 +7799,53 @@ mod tests {
         assert_eq!(snap_to_envelope(45.0, &[]), None);
         assert_eq!(snap_to_envelope(f64::NAN, &env), None);
         assert_eq!(snap_to_envelope(f64::INFINITY, &env), None);
+    }
+
+    /// Round-7 defect 6: an open band fill whose raw `left + rev(right)`
+    /// ring self-intersects (mitre spikes colliding at narrow necks) is
+    /// regularized to the simple boundary of its even-odd fill region
+    /// (parity of the winding — the region SVG already painted), with the
+    /// petal interiors and the tiny parity-inverted lens holes becoming
+    /// subtractive holes. Fixture: the raw fill 64 ring of the
+    /// `hankin-4-8-8-rosette-transform` window centred at (1.5, -0.5) at
+    /// zoom 60 (dump `.scratch/round7-block-ds/dumps/block_1p5_-0p5.txt`).
+    #[test]
+    fn regularize_open_ring_self_crossing_fixture() {
+        let raw: Vec<Vec2> = vec![Vec2::new(-6.64797391, -6.67736662), Vec2::new(-7.41080845, -7.44020117), Vec2::new(-7.7815797, -7.44020117), Vec2::new(-7.9583564, -7.26342447), Vec2::new(-8.74992397, -7.26342447), Vec2::new(-8.49122514, -7.00472564), Vec2::new(-8.32516418, -7.1707866), Vec2::new(-8.02914596, -6.45613541), Vec2::new(-7.31449477, -6.1601172), Vec2::new(-7.48055573, -5.99405624), Vec2::new(-7.08664778, -5.60014828), Vec2::new(-7.08664778, -4.05670597), Vec2::new(-7.48055573, -3.66279801), Vec2::new(-7.31449477, -3.49673705), Vec2::new(-8.02914596, -3.20071883), Vec2::new(-8.32516418, -2.48606764), Vec2::new(-8.49122514, -2.65212861), Vec2::new(-8.72914018, -2.41421356), Vec2::new(-8.49122514, -2.17629852), Vec2::new(-8.32516418, -2.34235948), Vec2::new(-8.02914596, -1.62770829), Vec2::new(-7.31449477, -1.33169007), Vec2::new(-7.48055573, -1.16562911), Vec2::new(-7.08664778, -0.771721159), Vec2::new(-7.08664778, 0.771721159), Vec2::new(-7.48055573, 1.16562911), Vec2::new(-7.31449477, 1.33169007), Vec2::new(-8.02914596, 1.62770829), Vec2::new(-8.32516418, 2.34235948), Vec2::new(-8.49122514, 2.17629852), Vec2::new(-8.72914018, 2.41421356), Vec2::new(-8.49122514, 2.65212861), Vec2::new(-8.32516418, 2.48606764), Vec2::new(-8.02914596, 3.20071883), Vec2::new(-7.31449477, 3.49673705), Vec2::new(-7.48055573, 3.66279801), Vec2::new(-7.08664778, 4.05670597), Vec2::new(-7.08664778, 4.63086664), Vec2::new(-7.0450802, 4.60147393), Vec2::new(-7.0450802, 4.03948811), Vec2::new(-7.4217703, 3.66279801), Vec2::new(-7.24111275, 3.48214046), Vec2::new(-7.99733151, 3.16890439), Vec2::new(-8.31056758, 2.41268562), Vec2::new(-8.49122514, 2.59334318), Vec2::new(-8.67035475, 2.41421356), Vec2::new(-8.49122514, 2.23508395), Vec2::new(-8.31056758, 2.4157415), Vec2::new(-7.99733151, 1.65952273), Vec2::new(-7.24111275, 1.34628667), Vec2::new(-7.4217703, 1.16562911), Vec2::new(-7.0450802, 0.788939013), Vec2::new(-7.0450802, -0.788939013), Vec2::new(-7.4217703, -1.16562911), Vec2::new(-7.24111275, -1.34628667), Vec2::new(-7.99733151, -1.65952273), Vec2::new(-8.31056758, -2.4157415), Vec2::new(-8.49122514, -2.23508395), Vec2::new(-8.67035475, -2.41421356), Vec2::new(-8.49122514, -2.59334318), Vec2::new(-8.31056758, -2.41268562), Vec2::new(-7.99733151, -3.16890439), Vec2::new(-7.24111275, -3.48214046), Vec2::new(-7.4217703, -3.66279801), Vec2::new(-7.0450802, -4.03948811), Vec2::new(-7.0450802, -5.61736614), Vec2::new(-7.4217703, -5.99405624), Vec2::new(-7.24111275, -6.17471379), Vec2::new(-7.99733151, -6.48794986), Vec2::new(-8.31056758, -7.24416863), Vec2::new(-8.49122514, -7.06351107), Vec2::new(-8.64957097, -7.2218569), Vec2::new(-7.94113854, -7.2218569), Vec2::new(-7.76436185, -7.39863359), Vec2::new(-7.42802631, -7.39863359), Vec2::new(-6.67736662, -6.64797391)];
+        assert!(!ring_is_simple(&raw), "fixture must be a non-simple self-crossing ring");
+        let (outer, holes) = regularize_open_ring(&raw)
+            .expect("a proper self-crossing open ring must regularize");
+        assert!(ring_is_simple(&outer), "regularized outer loop is simple");
+        assert_eq!(holes.len(), 6, "three petal holes + three lens holes are subtracted");
+        for h in &holes {
+            assert!(ring_is_simple(h), "each hole loop is simple");
+            assert!(signed_area_ring(h) < 0.0, "holes are CW (negative area)");
+        }
+        assert!(signed_area_ring(&outer) > 0.0, "outer loop is CCW (positive area)");
+        // The slab triangulation (canvas twin of SVG even-odd) covers exactly
+        // outer minus holes, with no coverage/area drift.
+        let tris = crate::geometry::triangulate_with_holes(&outer, &holes);
+        let tri_total: f64 = tris
+            .iter()
+            .map(|t| (t[1] - t[0]).cross(t[2] - t[0]).abs() * 0.5)
+            .sum();
+        let want = signed_area_ring(&outer)
+            + holes.iter().map(|h| signed_area_ring(h)).sum::<f64>();
+        assert!(
+            (tri_total - want).abs() < 1e-9,
+            "triangulated {tri_total} vs net fill area {want}"
+        );
+        assert!(
+            (want - 0.86073).abs() < 1e-4,
+            "net fill area matches the raw even-odd ring: {want}"
+        );
+        // Deterministic: the same ring regularizes to bit-identical loops.
+        let (outer2, holes2) = regularize_open_ring(&raw).unwrap();
+        assert_eq!(outer, outer2, "outer loop deterministic");
+        assert_eq!(holes, holes2, "holes deterministic");
+        // Simple rings are left untouched (identity — unaffected cards stay
+        // byte-identical): the regularizer returns None.
+        let simple = vec![pt(0.0, 0.0), pt(1.0, 0.0), pt(1.0, 1.0), pt(0.0, 1.0)];
+        assert!(regularize_open_ring(&simple).is_none());
     }
 }

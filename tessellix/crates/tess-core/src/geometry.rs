@@ -441,6 +441,82 @@ impl Polygon {
     }
 }
 
+/// Triangulate the even-odd region bounded by `outer` minus `holes`
+/// (simple rings; orientation irrelevant) by horizontal slab slicing.
+/// Returns world-coordinate triangles covering the region exactly — the
+/// canvas counterpart of the SVG even-odd fill for band fills that carry
+/// extra subtractive [`crate::strapwork::DecorationPlan::band_holes`].
+///
+/// Every slab lies between consecutive vertex y-values, so within a slab
+/// the boundary consists of straight segments and the inside intervals
+/// (sorted boundary crossings at the slab's mid-y, paired) are trapezoids
+/// with constant left/right edges; each trapezoid splits into two
+/// triangles. Degenerate (zero-area) triangles are skipped. Deterministic
+/// and exact for valid simple rings; returns empty on invalid input
+/// (fewer than 3 outer vertices or an odd crossing count).
+pub fn triangulate_with_holes(outer: &[Vec2], holes: &[Vec<Vec2>]) -> Vec<[Vec2; 3]> {
+    let rings: Vec<&[Vec2]> = std::iter::once(outer)
+        .chain(holes.iter().map(|h| h.as_slice()))
+        .collect();
+    if outer.len() < 3 {
+        return Vec::new();
+    }
+    let mut ys: Vec<f64> = Vec::new();
+    for r in &rings {
+        for p in *r {
+            if p.x.is_finite() && p.y.is_finite() {
+                ys.push(p.y);
+            }
+        }
+    }
+    ys.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    ys.dedup_by(|a, b| (*a - *b).abs() <= 1e-12);
+    let mut tris: Vec<[Vec2; 3]> = Vec::new();
+    for w in ys.windows(2) {
+        let (y0, y1) = (w[0], w[1]);
+        if y1 - y0 <= 1e-12 {
+            continue;
+        }
+        let ym = 0.5 * (y0 + y1);
+        // Boundary crossings of the mid-line: (x at ym, edge a→b).
+        let mut xs: Vec<(f64, Vec2, Vec2)> = Vec::new();
+        for r in &rings {
+            let n = r.len();
+            for i in 0..n {
+                let a = r[i];
+                let b = r[(i + 1) % n];
+                if (a.y <= ym && b.y > ym) || (b.y <= ym && a.y > ym) {
+                    let x = a.x + (ym - a.y) * (b.x - a.x) / (b.y - a.y);
+                    xs.push((x, a, b));
+                }
+            }
+        }
+        xs.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        if xs.len() % 2 != 0 {
+            return Vec::new();
+        }
+        for pair in xs.chunks(2) {
+            let (_, la, lb) = pair[0];
+            let (_, ra, rb) = pair[1];
+            let x_at = |a: Vec2, b: Vec2, y: f64| {
+                a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y)
+            };
+            let l0 = Vec2::new(x_at(la, lb, y0), y0);
+            let l1 = Vec2::new(x_at(la, lb, y1), y1);
+            let r0 = Vec2::new(x_at(ra, rb, y0), y0);
+            let r1 = Vec2::new(x_at(ra, rb, y1), y1);
+            let emit = |tris: &mut Vec<[Vec2; 3]>, a: Vec2, b: Vec2, c: Vec2| {
+                if (b - a).cross(c - a).abs() > 1e-12 {
+                    tris.push([a, b, c]);
+                }
+            };
+            emit(&mut tris, l0, r0, r1);
+            emit(&mut tris, l0, r1, l1);
+        }
+    }
+    tris
+}
+
 fn signed_area(pts: &[Vec2], idx: &[usize]) -> f64 {
     let mut a = 0.0;
     for i in 0..idx.len() {
@@ -693,6 +769,92 @@ mod tests {
             let sum: f64 = tris.iter().map(|t| tri_area(&poly.pts, t)).sum();
             assert!((sum - poly.area()).abs() < 1e-12);
             assert!(!in_any_tris(&poly.pts, tris, Vec2::new(1.75, 1.75)));
+        }
+    }
+
+    #[test]
+    fn triangulate_with_holes_exact_area_and_coverage() {
+        let outer = vec![
+            Vec2::new(0.0, 0.0),
+            Vec2::new(4.0, 0.0),
+            Vec2::new(4.0, 3.0),
+            Vec2::new(0.0, 3.0),
+        ];
+        let hole = vec![
+            Vec2::new(1.0, 1.0),
+            Vec2::new(3.0, 1.0),
+            Vec2::new(3.0, 2.0),
+            Vec2::new(1.0, 2.0),
+        ];
+        let tris = triangulate_with_holes(&outer, &[hole]);
+        let sum: f64 = tris
+            .iter()
+            .map(|t| (t[1] - t[0]).cross(t[2] - t[0]).abs() * 0.5)
+            .sum();
+        assert!((sum - 10.0).abs() < 1e-12, "outer 12 minus hole 2, got {sum}");
+        let count = |p: Vec2| {
+            tris.iter()
+                .filter(|t| point_in_triangle_strict(p, t[0], t[1], t[2]))
+                .count()
+        };
+        // Filled slabs: covered exactly once.
+        for p in [
+            Vec2::new(0.5, 0.5),
+            Vec2::new(1.0, 0.5),
+            Vec2::new(3.0, 0.5),
+            Vec2::new(1.0, 2.5),
+            Vec2::new(3.0, 2.5),
+        ] {
+            assert_eq!(count(p), 1, "filled sample {p}");
+        }
+        // The hole and the exterior must not be covered.
+        for p in [Vec2::new(2.0, 1.5), Vec2::new(2.0, 5.0), Vec2::new(-1.0, 1.5)] {
+            assert_eq!(count(p), 0, "hole/exterior sample {p}");
+        }
+    }
+
+    #[test]
+    fn triangulate_with_holes_vertex_touching_ring() {
+        // Two unit squares touching at a single corner, traced as ONE
+        // weakly-simple ring that revisits (2,2) — the parity-boundary
+        // shape regularize_open_ring can emit. Slab triangulation must
+        // cover both lobes exactly once and nothing outside.
+        let outer = vec![
+            Vec2::new(0.0, 0.0),
+            Vec2::new(2.0, 0.0),
+            Vec2::new(2.0, 2.0),
+            Vec2::new(4.0, 2.0),
+            Vec2::new(4.0, 4.0),
+            Vec2::new(2.0, 4.0),
+            Vec2::new(2.0, 2.0),
+            Vec2::new(0.0, 2.0),
+        ];
+        let tris = triangulate_with_holes(&outer, &[]);
+        let sum: f64 = tris
+            .iter()
+            .map(|t| (t[1] - t[0]).cross(t[2] - t[0]).abs() * 0.5)
+            .sum();
+        assert!((sum - 8.0).abs() < 1e-12, "two 4-area lobes, got {sum}");
+        let count = |p: Vec2| {
+            tris.iter()
+                .filter(|t| point_in_triangle_strict(p, t[0], t[1], t[2]))
+                .count()
+        };
+        for p in [
+            Vec2::new(1.0, 1.0),
+            Vec2::new(3.0, 3.0),
+            Vec2::new(1.0, 3.5),
+            Vec2::new(3.5, 1.0),
+        ] {
+            assert_eq!(count(p), 0, "outside sample {p}");
+        }
+        for p in [
+            Vec2::new(0.5, 1.5),
+            Vec2::new(1.5, 0.5),
+            Vec2::new(2.5, 3.5),
+            Vec2::new(3.5, 2.5),
+        ] {
+            assert_eq!(count(p), 1, "inside sample {p}");
         }
     }
 }

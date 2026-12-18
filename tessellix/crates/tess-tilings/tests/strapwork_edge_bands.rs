@@ -77,11 +77,20 @@ fn dist_pt_seg(p: Vec2, a: Vec2, b: Vec2) -> f64 {
     (p - (a + ab * t)).length()
 }
 
-/// Is `p` strictly inside the band fill `(outer, hole)` (even-odd, the
-/// renderer's fill rule) AND at least [`TIP_EPS`] from its border?
-fn tip_strictly_inside(p: Vec2, outer: &[Vec2], hole: Option<&Vec<Vec2>>) -> bool {
+/// Is `p` strictly inside the band fill `(outer, hole + extra_holes)`
+/// (even-odd, the renderer's fill rule) AND at least [`TIP_EPS`] from its
+/// border?
+fn tip_strictly_inside(
+    p: Vec2,
+    outer: &[Vec2],
+    hole: Option<&Vec<Vec2>>,
+    extra_holes: &[Vec<Vec2>],
+) -> bool {
     let mut inside = pip_ring(p, outer);
     if let Some(h) = hole {
+        inside ^= pip_ring(p, h);
+    }
+    for h in extra_holes {
         inside ^= pip_ring(p, h);
     }
     if !inside {
@@ -92,7 +101,7 @@ fn tip_strictly_inside(p: Vec2, outer: &[Vec2], hole: Option<&Vec<Vec2>>) -> boo
     for i in 0..n {
         dmin = dmin.min(dist_pt_seg(p, outer[i], outer[(i + 1) % n]));
     }
-    if let Some(h) = hole {
+    for h in hole.iter().copied().chain(extra_holes.iter()) {
         let m = h.len();
         for i in 0..m {
             dmin = dmin.min(dist_pt_seg(p, h[i], h[(i + 1) % m]));
@@ -124,7 +133,12 @@ pub fn orphan_stroke_tips(plan: &DecorationPlan) -> Vec<(usize, Vec2)> {
                 if bi == si {
                     continue; // own band — not foreign
                 }
-                if tip_strictly_inside(tip, outer, hole.as_ref()) {
+                let extra_holes = plan
+                    .band_holes
+                    .get(bi)
+                    .map(|h| h.as_slice())
+                    .unwrap_or(&[]);
+                if tip_strictly_inside(tip, outer, hole.as_ref(), extra_holes) {
                     out.push((si, tip));
                     break;
                 }
