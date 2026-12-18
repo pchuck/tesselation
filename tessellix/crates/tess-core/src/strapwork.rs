@@ -1559,6 +1559,262 @@ fn walk_one(
     }
 }
 
+// ------------------------------------------------------ vertex splitting --
+
+/// The piece set replacing the walked strands at a self-contact vertex
+/// (bandsplit stage 2). A strand passing through the same map vertex
+/// twice is cut at EVERY occurrence of EVERY repeated vertex, so each
+/// piece's offset ring is simple where the parent's ring carved an
+/// evenodd lens hole. `at` is the census rebuilt from the pieces'
+/// visits — cut ends carry SYNTHESISED visits (the parent's position and
+/// chord direction) so the crossing network keeps weaving the contact —
+/// and `groups` lists each split parent's piece indices (in order) for
+/// [`strand_classes`]' pre-union: one physical strand can never land in
+/// two colour classes.
+struct SplitSet {
+    strands: Vec<Strand>,
+    at: Vec<Vec<(usize, usize)>>,
+    groups: Vec<Vec<usize>>,
+}
+
+/// Split every strand at every occurrence of every repeated vertex.
+/// Strands without a repeated vertex pass through UNCHANGED (identity —
+/// the byte-identity mechanism for zero-repeat cards: strand order,
+/// indices and census are preserved exactly, so their renders are
+/// byte-identical).
+fn split_repeated_vertices(m: &WallMap, strands: &[Strand]) -> SplitSet {
+    let mut out: Vec<Strand> = Vec::with_capacity(strands.len());
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for s in strands {
+        let pieces = split_strand(m, s);
+        if pieces.len() == 1 {
+            out.push(pieces.into_iter().next().unwrap());
+        } else {
+            let base = out.len();
+            groups.push((base..base + pieces.len()).collect());
+            out.extend(pieces);
+        }
+    }
+    let mut at = vec![Vec::new(); m.pts.len()];
+    for (si, s) in out.iter().enumerate() {
+        for vi in &s.visits {
+            at[vi.vtx].push((si, vi.pos));
+        }
+    }
+    SplitSet {
+        strands: out,
+        at,
+        groups,
+    }
+}
+
+/// One strand cut at every occurrence of every repeated vertex.
+///
+/// Pieces are the index ranges between consecutive cuts; a piece is
+/// CLOSED iff its two endpoints share the cut vertex (the figure-8's
+/// middle loop). The census stays honest at the contact: at each cut
+/// occurrence carrying a parent pass-through visit, the synthetic visit
+/// goes to the ARRIVING piece — unless that piece is a loop at the
+/// vertex (both its ends at v), in which case the DEPARTING piece
+/// carries it. Exactly one piece represents each pass, so the rebuilt
+/// census keeps the parent's multiplicity (2 → a woven crossing; ≥3 →
+/// the census's skip — the at3/at4p residual). Pieces inherit the
+/// parent's visit POSITIONS, so the alternation parity carries over
+/// piecewise; dprev/dnext are recomputed as the piece's own arc lengths
+/// (the break patch clamp). Repeated vertices that are NOT joints record
+/// no parent visit: the split still applies (the lens coverage fix), but
+/// no synthetic crossing is possible there.
+fn split_strand(m: &WallMap, s: &Strand) -> Vec<Strand> {
+    let n = s.pts.len();
+    if n < 2 {
+        return vec![s.clone()];
+    }
+    let mut occ: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for (i, &v) in s.pts.iter().enumerate() {
+        occ.entry(v).or_default().push(i);
+    }
+    let repeated: Vec<usize> = occ
+        .iter()
+        .filter(|(_, os)| os.len() >= 2)
+        .map(|(&v, _)| v)
+        .collect();
+    if repeated.is_empty() {
+        return vec![s.clone()]; // zero repeats: identity (byte-identity)
+    }
+    let mut cuts: Vec<usize> = repeated
+        .iter()
+        .flat_map(|&v| occ[&v].iter().copied())
+        .collect();
+    cuts.sort_unstable();
+    cuts.dedup();
+
+    // Parent visit -> pts occurrence. Walk order == pts order, so the
+    // Joint indices enumerate s.visits in order; the closed strand's
+    // closing visit sits at occurrence 0 and sorts LAST. (An open
+    // strand's start/end vertices are never joints — their darts are
+    // unpaired — so the mapping is exact.)
+    let is_joint = |i: usize| m.deg(s.pts[i]) >= 4 && m.kind[s.pts[i]] == VKind::Joint;
+    let mut occ_visit: Vec<Option<usize>> = vec![None; n];
+    let mut slot = 0usize;
+    for i in 1..n {
+        if (s.closed || i < n - 1) && is_joint(i) {
+            occ_visit[i] = Some(slot);
+            slot += 1;
+        }
+    }
+    if s.closed && is_joint(0) {
+        occ_visit[0] = Some(slot);
+        slot += 1;
+    }
+    debug_assert_eq!(slot, s.visits.len());
+
+    // Piece ranges: (start, end) parent indices, `wrapped` for the
+    // closed strand's [ck..n-1]+[0..c1] arc. Open: the head [0..c1] and
+    // tail [ck..n-1] exist only when they carry ≥2 vertices.
+    let mut ranges: Vec<(usize, usize, bool)> = Vec::new();
+    if s.closed {
+        for w in cuts.windows(2) {
+            ranges.push((w[0], w[1], false));
+        }
+        ranges.push((*cuts.last().unwrap(), *cuts.first().unwrap(), true));
+    } else {
+        if cuts[0] > 0 {
+            ranges.push((0, cuts[0], false));
+        }
+        for w in cuts.windows(2) {
+            ranges.push((w[0], w[1], false));
+        }
+        if *cuts.last().unwrap() < n - 1 {
+            ranges.push((*cuts.last().unwrap(), n - 1, false));
+        }
+    }
+    if ranges.len() == 1 {
+        // Pathological: the cuts bound the whole strand (an open strand
+        // starting AND ending at the same repeated vertex) — nothing to
+        // cut; the parent passes through unchanged.
+        return vec![s.clone()];
+    }
+
+    // Which cut ends carry a synthetic visit, and which parent slot.
+    let np = ranges.len();
+    let mut synth_start: Vec<Option<usize>> = vec![None; np];
+    let mut synth_end: Vec<Option<usize>> = vec![None; np];
+    for &c in &cuts {
+        let Some(slot) = occ_visit[c] else { continue };
+        let v = s.pts[c];
+        // The piece ARRIVING at c (its range ends at c) and the piece
+        // DEPARTING from c.
+        let (ei, &(ea, _, _)) = ranges
+            .iter()
+            .enumerate()
+            .find(|(_, &(_, b, _))| b == c)
+            .expect("every cut ends a piece");
+        let di = ranges
+            .iter()
+            .position(|&(a, _, _)| a == c)
+            .expect("every cut starts a piece");
+        let e_loop = s.pts[ea] == v; // the arriving piece is a loop at v
+        if e_loop {
+            synth_start[di] = Some(slot);
+        } else {
+            synth_end[ei] = Some(slot);
+        }
+    }
+
+    // Build the pieces.
+    let mut pieces: Vec<Strand> = Vec::with_capacity(np);
+    for (pi, &(a, b, wrapped)) in ranges.iter().enumerate() {
+        // The piece's vertices (parent indices) in travel order. A piece
+        // whose ends share the cut vertex is a LOOP: stored WITHOUT the
+        // repeated endpoint — the parent's closed convention
+        // ([`offset_pts_at`] cycles pts modulo n; a duplicated end would
+        // offset a zero-length seam edge). Consecutive duplicate vertices
+        // cannot occur (degenerate walls are skipped by the map), so a
+        // loop keeps ≥2 vertices after the pop.
+        let mut pp: Vec<usize> = if wrapped {
+            let mut v: Vec<usize> = s.pts[a..].to_vec();
+            v.extend_from_slice(&s.pts[..=b]);
+            v
+        } else {
+            s.pts[a..=b].to_vec()
+        };
+        let closed = pp[0] == pp[pp.len() - 1];
+        if closed {
+            pp.pop();
+        }
+        let l = pp.len();
+        // Visit slots at the piece's own positions, in piece order:
+        // start synthetic (position 0), interiors, end synthetic.
+        let mut slots: Vec<usize> = Vec::new();
+        let mut vpos: Vec<usize> = Vec::new(); // parallel: pp positions
+        if let Some(t) = synth_start[pi] {
+            slots.push(t);
+            vpos.push(0);
+        }
+        // Interior occurrences: parent indices strictly inside the range.
+        let interior: Vec<usize> = if wrapped {
+            let mut v: Vec<usize> = (a + 1..n).collect();
+            v.extend(0..b);
+            v
+        } else {
+            (a + 1..b).collect()
+        };
+        for &i in &interior {
+            if let Some(t) = occ_visit[i] {
+                slots.push(t);
+                let pos = if i >= a { i - a } else { (n - a) + i };
+                vpos.push(pos);
+            }
+        }
+        if let Some(t) = synth_end[pi] {
+            slots.push(t);
+            vpos.push(l - 1);
+        }
+        // Arc lengths along the piece (its own polyline).
+        let arc = |i: usize, j: usize| -> f64 {
+            (i..j)
+                .map(|k| (m.pts[pp[k + 1]] - m.pts[pp[k]]).length())
+                .sum()
+        };
+        let mut visits: Vec<Visit> = Vec::with_capacity(slots.len());
+        for (k, &t) in slots.iter().enumerate() {
+            let pv = s.visits[t];
+            let dprev = if k == 0 {
+                arc(0, vpos[k])
+            } else {
+                arc(vpos[k - 1], vpos[k])
+            };
+            let mut dnext = if k + 1 < slots.len() {
+                arc(vpos[k], vpos[k + 1])
+            } else {
+                arc(vpos[k], l - 1)
+            };
+            if closed && k + 1 == slots.len() {
+                // Cyclic closure: the last visit's next runs on to the
+                // cycle seam edge and (the parent's rule) the opening leg
+                // back to the first visit.
+                dnext += (m.pts[pp[0]] - m.pts[pp[l - 1]]).length();
+                if slots.len() > 1 {
+                    dnext += arc(0, vpos[0]);
+                }
+            }
+            visits.push(Visit {
+                vtx: pv.vtx,
+                pos: pv.pos,
+                dir: pv.dir,
+                dprev,
+                dnext,
+            });
+        }
+        pieces.push(Strand {
+            pts: pp,
+            closed,
+            visits,
+        });
+    }
+    pieces
+}
+
 // ------------------------------------------------------------- parity UF --
 
 /// Union-find over strands carrying seed parities: `x[a] ^ x[b] = w`
@@ -2849,8 +3105,22 @@ fn split_walls_at_crossings(walls: &[Wall], region: BBox) -> Vec<Wall> {
 /// Multi-system maps (a fused medallion layer that never crosses the
 /// ground weave, disjoint strap families) separate into ranked classes
 /// the palette law ([`crate::svg::band_paint_rgb`]) colours distinctly.
-fn strand_classes(m: &WallMap, strands: &[Strand], at: &[Vec<(usize, usize)>]) -> Vec<u8> {
+fn strand_classes(
+    m: &WallMap,
+    strands: &[Strand],
+    at: &[Vec<(usize, usize)>],
+    groups: &[Vec<usize>],
+) -> Vec<u8> {
     let mut uf = FaceUf::new(strands.len());
+    // Bandsplit stage 2: pre-union every split parent's pieces — one
+    // physical strand can never land in two classes (colour seams where
+    // the census skips a vertex, the at3/at4p self-contacts). Zero-repeat
+    // cards carry no groups: classes are byte-identical.
+    for g in groups {
+        for &p in g.iter().skip(1) {
+            uf.union(g[0], p);
+        }
+    }
     for v in 0..m.pts.len() {
         if m.deg(v) < 4 || at[v].len() != 2 {
             continue;
@@ -2928,9 +3198,14 @@ fn quad_signed_area2(q: &[Vec2; 4]) -> f64 {
 /// the honest verdict, not a probe artefact.
 ///
 /// STAGE-2 COUPLING: the emitter re-runs the strand pipeline, so any change
-/// to it (e.g. the vertex splitting) MUST be factored into a shared helper
-/// that both [`plan_decoration_bands`] and this emitter call — the two may
-/// never diverge.
+/// to it MUST be factored into a shared helper that both
+/// [`plan_decoration_bands`] and this emitter call — the two may never
+/// diverge. The vertex splitting IS that shared helper
+/// ([`split_repeated_vertices`]): both call sites run it between the walk
+/// and the offset, so the ideal's rung union and the render's rings stay in
+/// lockstep at split vertices (a straight Joint pass-through offsets to the
+/// same normal within the pairing tolerance, so the piece feet coincide with
+/// the parent's mitre there).
 ///
 /// Deterministic and side-effect-free; it changes no render byte. Quads
 /// whose bounding box lies wholly outside `region` are dropped (the view
@@ -2941,10 +3216,13 @@ pub fn bands_ideal_quads(walls: &[Wall], band_w: f64, region: &BBox) -> Vec<[Vec
     if m.pts.is_empty() {
         return Vec::new();
     }
-    let (strands, _at) = walk_strands(&m);
+    let (walked, _at) = walk_strands(&m);
+    // STAGE-2 COUPLING: the vertex splitter is the SAME helper
+    // [`plan_decoration_bands`] runs — ideal and render may never diverge.
+    let split = split_repeated_vertices(&m, &walked);
     let d = band_w / 2.0;
     let mut quads: Vec<[Vec2; 4]> = Vec::new();
-    for s in &strands {
+    for s in &split.strands {
         let (l, r) = offset_pts_at(&m, s, d, JoinLaw::Classic);
         let n = l.len();
         if n < 2 || r.len() != n {
@@ -3120,10 +3398,19 @@ pub fn plan_decoration_bands(
         // The strict paths' empty-map contract: no strands, no verdict.
         return Ok(plan);
     }
-    let (strands, at) = walk_strands(&m);
+    let (walked, _at0) = walk_strands(&m);
+    // Bandsplit stage 2: cut every strand at EVERY occurrence of EVERY
+    // repeated vertex — the self-contact lenses are evenodd artefacts of
+    // one ring through a vertex twice. The pieces' rings are simple where
+    // the parent's carved a hole; the synthesised cut-end visits keep the
+    // census weaving the contact; [`SplitSet::groups`] pre-unions the
+    // pieces' classes. Zero-repeat cards: identity (byte-identical).
+    let split = split_repeated_vertices(&m, &walked);
+    let strands = split.strands;
+    let at = split.at;
     let d = band_w / 2.0;
     let lh = line_w / 2.0;
-    let classes = strand_classes(&m, &strands, &at);
+    let classes = strand_classes(&m, &strands, &at, &split.groups);
     // TEMPORARY bandv7 instrumentation (removed before commit)
     if std::env::var_os("BANDV7_TRACE").is_some() {
         eprintln!("[b7] strands={}", strands.len());
@@ -5194,6 +5481,268 @@ mod tests {
             (q_area - want).abs() <= 1e-9 * want.max(1.0),
             "annulus area {want} vs quad strip {q_area}"
         );
+    }
+
+    // ------------------------------------------------- vertex splitting ----
+
+    /// Find a map vertex by coordinates (hand-built-map convenience).
+    fn vtx(m: &WallMap, x: f64, y: f64) -> usize {
+        m.pts
+            .iter()
+            .position(|p| (p.x - x).abs() < 1e-9 && (p.y - y).abs() < 1e-9)
+            .unwrap_or_else(|| panic!("no map vertex at ({x}, {y})"))
+    }
+
+    /// The open figure-eight: the strand S–A–X–C–B–X–D–E passes through
+    /// the degree-4 joint X twice. The splitter cuts at every occurrence
+    /// of X: the head [S,A,X] and tail [X,D,E] stay open with synthetic
+    /// visits at the cut ends (the parent's slot positions carried over),
+    /// the middle loop [X,C,B,X] becomes a true closed ring stored WITHOUT
+    /// the duplicated endpoint (the parent's cycle convention). The
+    /// census at X keeps exactly two passes from DISTINCT strands, so the
+    /// contact weaves instead of carving an evenodd lens in one ring.
+    #[test]
+    fn split_open_figure_eight() {
+        let ws = vec![
+            wall((-4.0, 0.0), (-2.0, 0.0)),
+            wall((-2.0, 0.0), (0.0, 0.0)),
+            wall((0.0, 0.0), (2.0, 0.0)),
+            wall((2.0, 0.0), (0.0, 3.0)),
+            wall((0.0, 3.0), (0.0, 0.0)),
+            wall((0.0, 0.0), (0.0, -3.0)),
+            wall((0.0, -3.0), (4.0, 0.0)),
+        ];
+        let m = build_map(&ws);
+        let (strands, _at) = walk_strands(&m);
+        assert_eq!(strands.len(), 1, "the walls walk as one open strand");
+        let split = split_repeated_vertices(&m, &strands);
+        assert_eq!(split.groups, vec![vec![0, 1, 2]], "three pieces, one group");
+        let (s, a, x, c, b, d, e) = (
+            vtx(&m, -4.0, 0.0),
+            vtx(&m, -2.0, 0.0),
+            vtx(&m, 0.0, 0.0),
+            vtx(&m, 2.0, 0.0),
+            vtx(&m, 0.0, 3.0),
+            vtx(&m, 0.0, -3.0),
+            vtx(&m, 4.0, 0.0),
+        );
+        // Head: open, one synthetic visit at the cut (parent slot 0).
+        let h = &split.strands[0];
+        assert!(!h.closed);
+        assert_eq!(h.pts, vec![s, a, x]);
+        assert_eq!(h.visits.len(), 1);
+        assert_eq!(h.visits[0].vtx, x);
+        assert_eq!(h.visits[0].pos, 0);
+        assert!((h.visits[0].dprev - 4.0).abs() < 1e-12, "dprev = |SA|+|AX|");
+        assert_eq!(h.visits[0].dnext, 0.0, "the cut end carries no arc beyond");
+        // Middle: the closed ring without the duplicated endpoint vertex.
+        let lp = &split.strands[1];
+        assert!(lp.closed);
+        assert_eq!(lp.pts, vec![x, c, b]);
+        assert!(lp.visits.is_empty(), "the loop piece carries no synthetic");
+        // Tail: open, one synthetic visit at the cut (parent slot 1).
+        let t = &split.strands[2];
+        assert!(!t.closed);
+        assert_eq!(t.pts, vec![x, d, e]);
+        assert_eq!(t.visits.len(), 1);
+        assert_eq!(t.visits[0].vtx, x);
+        assert_eq!(t.visits[0].pos, 1);
+        assert_eq!(t.visits[0].dprev, 0.0, "the cut end carries no arc behind");
+        assert!((t.visits[0].dnext - 8.0).abs() < 1e-12, "dnext = |XD|+|DE|");
+        // Census: X keeps exactly two passes from distinct strands → woven.
+        assert_eq!(split.at[x].len(), 2);
+        assert_ne!(split.at[x][0].0, split.at[x][1].0);
+        // Offsets stay finite on every piece (no NaN mitres at the cuts).
+        for s in &split.strands {
+            let (l, r) = offset_pts(&m, s, 0.1);
+            assert!(
+                l.iter().chain(r.iter()).all(|p| p.x.is_finite() && p.y.is_finite()),
+                "piece offsets are finite"
+            );
+        }
+    }
+
+    /// The closed figure-eight: two loops through the joint X in ONE
+    /// closed strand. The splitter cuts the cycle into two closed ring
+    /// pieces (each ending-vertex shared with X), the synthetic visits
+    /// land on the DEPARTING pieces (each arriving piece is a loop at X),
+    /// and the census at X keeps its two passes from distinct strands.
+    #[test]
+    fn split_closed_figure_eight() {
+        let ws = vec![
+            wall((0.0, 0.0), (2.0, 0.0)),
+            wall((2.0, 0.0), (0.0, 2.0)),
+            wall((0.0, 2.0), (0.0, 0.0)),
+            wall((0.0, 0.0), (0.0, -2.0)),
+            wall((0.0, -2.0), (-2.0, 0.0)),
+            wall((-2.0, 0.0), (0.0, 0.0)),
+        ];
+        let m = build_map(&ws);
+        let (strands, _at) = walk_strands(&m);
+        assert_eq!(strands.len(), 1, "the walls walk as one closed strand");
+        assert!(strands[0].closed);
+        let split = split_repeated_vertices(&m, &strands);
+        assert_eq!(split.groups, vec![vec![0, 1]], "two pieces, one group");
+        let (x, a, b, c, d) = (
+            vtx(&m, 0.0, 0.0),
+            vtx(&m, -2.0, 0.0),
+            vtx(&m, 0.0, 2.0),
+            vtx(&m, 2.0, 0.0),
+            vtx(&m, 0.0, -2.0),
+        );
+        // Both pieces are closed rings WITHOUT duplicated endpoints.
+        // The synthetic visits carry the parent's slot positions (0 and
+        // 1 — one per piece, the two passes through X).
+        let mut poss = Vec::new();
+        for p in &split.strands {
+            assert!(p.closed, "every piece is a closed ring");
+            assert!(
+                p.pts.windows(2).all(|w| w[0] != w[1]),
+                "no consecutive duplicate vertices"
+            );
+            assert_eq!(p.visits.len(), 1, "one synthetic visit per ring");
+            assert_eq!(p.visits[0].vtx, x);
+            assert_eq!(p.visits[0].dprev, 0.0, "the seam visit starts the arc");
+            poss.push(p.visits[0].pos);
+        }
+        poss.sort_unstable();
+        assert_eq!(poss, vec![0, 1], "the parent's two slot positions survive");
+        // The two rings are the two loops (each contains X plus two
+        // corners), in cut order.
+        let mut found = [false; 2];
+        for p in &split.strands {
+            let set: std::collections::BTreeSet<usize> = p.pts.iter().copied().collect();
+            if set == [x, b, c].into_iter().collect() {
+                found[0] = true;
+            } else if set == [x, a, d].into_iter().collect() {
+                found[1] = true;
+            } else {
+                panic!("unexpected piece vertices {set:?}");
+            }
+        }
+        assert!(found[0] && found[1], "both loops present");
+        // Census: X keeps exactly two passes from distinct strands.
+        assert_eq!(split.at[x].len(), 2);
+        assert_ne!(split.at[x][0].0, split.at[x][1].0);
+        for s in &split.strands {
+            let (l, r) = offset_pts(&m, s, 0.1);
+            assert!(
+                l.iter().chain(r.iter()).all(|p| p.x.is_finite() && p.y.is_finite()),
+                "ring offsets are finite"
+            );
+        }
+    }
+
+    /// Three passes through one joint (the at3 residual): the strand
+    /// S–X–C–B–X–F–G–X–H–E visits the degree-6 joint X three times. Each
+    /// pass keeps exactly one census entry (the middle and tail pieces
+    /// carry the synthesised visits; the first loop piece carries none),
+    /// so the census multiplicity survives the split: at[X] has THREE
+    /// entries — the census's ≥3 skip keeps the contact continuous (the
+    /// accepted residual, not a woven crossing).
+    #[test]
+    fn split_three_occurrences_keep_census_multiplicity() {
+        let ws = vec![
+            wall((-3.0, 0.0), (0.0, 0.0)),
+            wall((0.0, 0.0), (2.0, 0.0)),
+            wall((2.0, 0.0), (2.0, 2.0)),
+            wall((2.0, 2.0), (0.0, 0.0)),
+            wall((0.0, 0.0), (-1.0, -1.0)),
+            wall((-1.0, -1.0), (0.0, -2.0)),
+            wall((0.0, -2.0), (0.0, 0.0)),
+            wall((0.0, 0.0), (0.0, 2.0)),
+            wall((0.0, 2.0), (0.0, 4.0)),
+        ];
+        let m = build_map(&ws);
+        let (strands, _at) = walk_strands(&m);
+        assert_eq!(strands.len(), 1, "the walls walk as one open strand");
+        let split = split_repeated_vertices(&m, &strands);
+        assert_eq!(split.groups, vec![vec![0, 1, 2, 3]], "four pieces, one group");
+        let (s, x, c, b, f, g, h, e) = (
+            vtx(&m, -3.0, 0.0),
+            vtx(&m, 0.0, 0.0),
+            vtx(&m, 2.0, 0.0),
+            vtx(&m, 2.0, 2.0),
+            vtx(&m, -1.0, -1.0),
+            vtx(&m, 0.0, -2.0),
+            vtx(&m, 0.0, 2.0),
+            vtx(&m, 0.0, 4.0),
+        );
+        // Head: open [S,X] with the synthetic at its cut end (slot 0).
+        let h0 = &split.strands[0];
+        assert!(!h0.closed);
+        assert_eq!(h0.pts, vec![s, x]);
+        assert_eq!(h0.visits.len(), 1);
+        assert_eq!((h0.visits[0].vtx, h0.visits[0].pos), (x, 0));
+        assert!((h0.visits[0].dprev - 3.0).abs() < 1e-12);
+        assert_eq!(h0.visits[0].dnext, 0.0);
+        // First loop: closed [X,C,B], no visits (both its cuts' passes
+        // were carried by the arriving/departing pieces).
+        let l1 = &split.strands[1];
+        assert!(l1.closed);
+        assert_eq!(l1.pts, vec![x, c, b]);
+        assert!(l1.visits.is_empty());
+        // Second loop: closed [X,F,G], synthetic slot 1 at the seam.
+        let l2 = &split.strands[2];
+        assert!(l2.closed);
+        assert_eq!(l2.pts, vec![x, f, g]);
+        assert_eq!(l2.visits.len(), 1);
+        assert_eq!((l2.visits[0].vtx, l2.visits[0].pos), (x, 1));
+        assert_eq!(l2.visits[0].dprev, 0.0);
+        // Tail: open [X,H,E], synthetic slot 2 at the cut end.
+        let t = &split.strands[3];
+        assert!(!t.closed);
+        assert_eq!(t.pts, vec![x, h, e]);
+        assert_eq!(t.visits.len(), 1);
+        assert_eq!((t.visits[0].vtx, t.visits[0].pos), (x, 2));
+        assert_eq!(t.visits[0].dprev, 0.0);
+        assert!((t.visits[0].dnext - 4.0).abs() < 1e-12, "|XH|+|HE|");
+        // Census multiplicity survives: THREE entries at X (the ≥3 skip).
+        assert_eq!(split.at[x].len(), 3);
+        let ids: std::collections::BTreeSet<usize> =
+            split.at[x].iter().map(|&(si, _)| si).collect();
+        assert_eq!(ids.len(), 3, "three distinct strands pass X");
+        for s in &split.strands {
+            let (l, r) = offset_pts(&m, s, 0.1);
+            assert!(
+                l.iter().chain(r.iter()).all(|p| p.x.is_finite() && p.y.is_finite()),
+                "piece offsets are finite"
+            );
+        }
+    }
+
+    /// Zero repeats: the splitter is the IDENTITY — same strand count,
+    /// same pts/closed/visits, empty groups, identical census (the
+    /// byte-identity mechanism for the zero-repeat cards).
+    #[test]
+    fn split_zero_repeat_is_identity() {
+        let ws = vec![
+            wall((-3.0, 0.0), (-1.0, 0.0)),
+            wall((-1.0, 0.0), (1.0, 0.0)),
+            wall((1.0, 0.0), (3.0, 0.0)),
+            wall((10.0, 10.0), (11.0, 10.0)),
+            wall((11.0, 10.0), (11.0, 11.0)),
+            wall((11.0, 11.0), (10.0, 11.0)),
+            wall((10.0, 11.0), (10.0, 10.0)),
+        ];
+        let m = build_map(&ws);
+        let (strands, at) = walk_strands(&m);
+        assert_eq!(strands.len(), 2, "one open line + one closed loop");
+        let split = split_repeated_vertices(&m, &strands);
+        assert!(split.groups.is_empty(), "no strand revisits a vertex");
+        assert_eq!(split.strands.len(), strands.len());
+        for (p, q) in split.strands.iter().zip(&strands) {
+            assert_eq!(p.pts, q.pts);
+            assert_eq!(p.closed, q.closed);
+            assert_eq!(p.visits.len(), q.visits.len());
+            for (a, b) in p.visits.iter().zip(&q.visits) {
+                assert_eq!(
+                    (a.vtx, a.pos, a.dprev, a.dnext),
+                    (b.vtx, b.pos, b.dprev, b.dnext)
+                );
+            }
+        }
+        assert_eq!(split.at, at, "the rebuilt census is the parent census");
     }
 
     /// The generic-δ square host (δ = 30°: rays end at non-midpoint
