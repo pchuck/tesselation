@@ -2882,6 +2882,109 @@ fn strand_classes(m: &WallMap, strands: &[Strand], at: &[Vec<(usize, usize)>]) -
     (0..strands.len()).map(|s| rank[&uf.find(s)]).collect()
 }
 
+/// Signed shoelace area (2·area) of a quad given as four corners in
+/// order; positive = counter-clockwise in the standard math orientation.
+fn quad_signed_area2(q: &[Vec2; 4]) -> f64 {
+    let mut a = 0.0;
+    for i in 0..4 {
+        let p = q[i];
+        let r = q[(i + 1) % 4];
+        a += p.x * r.y - r.x * p.y;
+    }
+    a
+}
+
+/// Gate tooling for the bands vertex-splitting job (bandsplit, 2026-12-17):
+/// the IDEAL band union of the bands substrate, emitted as per-segment rung
+/// quads in canonical CCW orientation.
+///
+/// The pipeline is [`plan_decoration_bands`]'s phase 1, minus the trim and
+/// plan assembly: [`split_walls_at_crossings`] → [`build_map_with`]
+/// (`OddMode::Pair`) → [`walk_strands`] → [`offset_pts_at`]
+/// (`JoinLaw::Classic`), then one quad per consecutive offset-point pair —
+/// the rung `(l[i], l[j], r[j], r[i])`, `j = i+1` (wrapping at `j = 0` for
+/// closed strands). [`offset_pts_at`] pushes BOTH sides at every centerline
+/// vertex, so the left/right rings stay index-aligned and the rung pairing
+/// is exact — including at a self-contact vertex visited twice by one
+/// strand (each visit carries its own rungs).
+///
+/// The union of these quads IS the physical strap region: each quad is the
+/// band segment between two consecutive centerline vertices, mitre corners
+/// included (a rung chord is exactly the ring-polyline edge the renderer
+/// draws). With no evenodd/nonzero subtleties: every quad is emitted
+/// counter-clockwise, so a nonzero fill of the whole set rasterizes the
+/// UNION exactly (overlaps wind ±2, singles ±1, nothing ever cancels).
+/// Self-overlapping rings (the vertex-splitting defect class) keep full
+/// quad coverage where the evenodd fill carves lenses — the gate's whole
+/// point. Unlike a winding-based reading, the union stays LOCAL: a
+/// multi-winding closed strand contributes its swept strap, never the
+/// winding interior between its windings.
+///
+/// Pre-trim caveat (accepted, measured): the phase-3 trim hides a trimmed
+/// foot strictly inside a host band, so the ideal over-claims exactly the
+/// trimmed foot strips; those pixels render band-colored there (the host
+/// fill covers them), so the gate's coverage check sees no violation. If a
+/// future trim ever leaves a foot exposed, the gate will flag it — which is
+/// the honest verdict, not a probe artefact.
+///
+/// STAGE-2 COUPLING: the emitter re-runs the strand pipeline, so any change
+/// to it (e.g. the vertex splitting) MUST be factored into a shared helper
+/// that both [`plan_decoration_bands`] and this emitter call — the two may
+/// never diverge.
+///
+/// Deterministic and side-effect-free; it changes no render byte. Quads
+/// whose bounding box lies wholly outside `region` are dropped (the view
+/// clips them anyway) to bound the emitter's output on dense cards.
+pub fn bands_ideal_quads(walls: &[Wall], band_w: f64, region: &BBox) -> Vec<[Vec2; 4]> {
+    let split = split_walls_at_crossings(walls, *region);
+    let m = build_map_with(&split, OddMode::Pair);
+    if m.pts.is_empty() {
+        return Vec::new();
+    }
+    let (strands, _at) = walk_strands(&m);
+    let d = band_w / 2.0;
+    let mut quads: Vec<[Vec2; 4]> = Vec::new();
+    for s in &strands {
+        let (l, r) = offset_pts_at(&m, s, d, JoinLaw::Classic);
+        let n = l.len();
+        if n < 2 || r.len() != n {
+            continue; // degenerate strand (the offset law guarantees alignment otherwise)
+        }
+        let last = if s.closed { n } else { n - 1 };
+        for i in 0..last {
+            let j = (i + 1) % n;
+            let mut q: [Vec2; 4] = [l[i], l[j], r[j], r[i]];
+            if !q.iter()
+                .flat_map(|p| [p.x, p.y])
+                .all(|v| v.is_finite())
+            {
+                continue; // the renderers' own non-finite guard
+            }
+            if quad_signed_area2(&q) < 0.0 {
+                q = [q[0], q[3], q[2], q[1]]; // canonical CCW
+            }
+            // View clip: drop quads wholly outside the region.
+            let (mut lo_x, mut lo_y) = (f64::INFINITY, f64::INFINITY);
+            let (mut hi_x, mut hi_y) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+            for p in &q {
+                lo_x = lo_x.min(p.x);
+                lo_y = lo_y.min(p.y);
+                hi_x = hi_x.max(p.x);
+                hi_y = hi_y.max(p.y);
+            }
+            if hi_x < region.min.x
+                || lo_x > region.max.x
+                || hi_y < region.min.y
+                || lo_y > region.max.y
+            {
+                continue;
+            }
+            quads.push(q);
+        }
+    }
+    quads
+}
+
 /// The strapwork-bands plan (strapwork bands v2, vertex treatment v5):
 /// thick ribbons along the wall-map strands — NOT the face mosaic of
 /// the Fill style. The plan paints no faces, so the base tiling stays
@@ -4936,6 +5039,161 @@ mod tests {
         // Determinism: the same walls and region reproduce the plan.
         let again = plan_decoration_bands(&ws, 0.12, &sq_core4(4)).expect("determinism");
         assert_eq!(plan, again, "the bands plan is deterministic");
+    }
+
+    // ─────────────────────── bandsplit gate tooling (ideal quads) ──
+
+    /// Crossing-number point-in-polygon (ray cast to +x): the test's own
+    /// containment oracle — independent of the emitter's bookkeeping.
+    fn pip_crossing(p: Vec2, poly: &[Vec2]) -> bool {
+        let mut inside = false;
+        let n = poly.len();
+        for i in 0..n {
+            let a = poly[i];
+            let b = poly[(i + 1) % n];
+            if (a.y > p.y) != (b.y > p.y) {
+                let x_at = a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y);
+                if p.x < x_at {
+                    inside = !inside;
+                }
+            }
+        }
+        inside
+    }
+
+    /// The ideal-quad emitter re-runs the bands phase-1 pipeline and its
+    /// union covers every in-view centerline edge midpoint (the physical
+    /// strap definition — the quad strip must contain the spine it
+    /// offsets), emits canonical CCW quads only, is deterministic, and the
+    /// view clip drops far-region quads while keeping every in-view quad.
+    #[test]
+    fn bands_ideal_quads_cover_the_centerlines() {
+        let ws = walls(&square_grid(4), 45.0);
+        let region = sq_core4(4);
+        let quads = bands_ideal_quads(&ws, 0.12, &region);
+        assert!(!quads.is_empty(), "the square@45 weave emits rung quads");
+        for q in &quads {
+            assert!(
+                quad_signed_area2(q) >= 0.0,
+                "every emitted quad is canonical CCW"
+            );
+        }
+        // Containment: re-run the pipeline (in-module) and check every
+        // in-view centerline edge midpoint lies in the emitted union.
+        let split = split_walls_at_crossings(&ws, region);
+        let m = build_map_with(&split, OddMode::Pair);
+        let (strands, _at) = walk_strands(&m);
+        assert!(!strands.is_empty(), "the substrate walks strands");
+        let mut checked = 0usize;
+        for s in &strands {
+            let n = s.pts.len();
+            if n < 2 {
+                continue;
+            }
+            let last = if s.closed { n } else { n - 1 };
+            for i in 0..last {
+                let a = m.pts[s.pts[i]];
+                let b = m.pts[s.pts[(i + 1) % n]];
+                let mid = Vec2::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+                // The split does not clip wall endpoints: strands run past
+                // the view, and the emitter's region filter drops their
+                // wholly-outside quads. Only in-view midpoints are checked.
+                if mid.x < region.min.x
+                    || mid.x > region.max.x
+                    || mid.y < region.min.y
+                    || mid.y > region.max.y
+                {
+                    continue;
+                }
+                assert!(
+                    quads.iter().any(|q| pip_crossing(mid, &q.to_vec())),
+                    "centerline edge midpoint ({:.4}, {:.4}) is inside the ideal union",
+                    mid.x,
+                    mid.y
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked > 0, "the substrate carries centerline edges");
+        // Determinism.
+        let again = bands_ideal_quads(&ws, 0.12, &region);
+        assert_eq!(quads, again, "the emitter is deterministic");
+        // View clip: a far region emits nothing; a superset region keeps
+        // every in-view quad.
+        let far = BBox::new(pt(100.0, 100.0), pt(101.0, 101.0));
+        assert!(
+            bands_ideal_quads(&ws, 0.12, &far).is_empty(),
+            "the far region clips everything away"
+        );
+        let huge = BBox::new(pt(-100.0, -100.0), pt(100.0, 100.0));
+        assert!(
+            bands_ideal_quads(&ws, 0.12, &huge).len() >= quads.len(),
+            "the huge region keeps every in-view quad"
+        );
+    }
+
+    /// A closed strand (one square loop) emits exactly one rung quad per
+    /// centerline edge — the wrap seam included — all strictly CCW, the
+    /// loop's edge midpoints covered, and the quad areas summing to the
+    /// annulus the plan fills (the exact tiling of a simple loop band).
+    #[test]
+    fn bands_ideal_quads_closed_loop_wraps() {
+        let o = pt(0.0, 0.0);
+        let ws = vec![
+            Wall {
+                a: o,
+                b: pt(4.0, 0.0),
+            },
+            Wall {
+                a: pt(4.0, 0.0),
+                b: pt(4.0, 4.0),
+            },
+            Wall {
+                a: pt(4.0, 4.0),
+                b: pt(0.0, 4.0),
+            },
+            Wall {
+                a: pt(0.0, 4.0),
+                b: o,
+            },
+        ];
+        let region = BBox::new(pt(-1.0, -1.0), pt(5.0, 5.0));
+        let quads = bands_ideal_quads(&ws, 0.4, &region);
+        assert_eq!(quads.len(), 4, "one rung quad per loop edge (wrap included)");
+        for q in &quads {
+            assert!(quad_signed_area2(q) > 0.0, "the loop quads are CCW");
+        }
+        // The loop's four edge midpoints are covered.
+        let split = split_walls_at_crossings(&ws, region);
+        let m = build_map_with(&split, OddMode::Pair);
+        let (strands, _at) = walk_strands(&m);
+        let closed: Vec<_> = strands.iter().filter(|s| s.closed).collect();
+        assert_eq!(closed.len(), 1, "the loop walks as ONE closed strand");
+        let s = closed[0];
+        let n = s.pts.len();
+        assert_eq!(n, 4, "the loop has four vertices");
+        for i in 0..n {
+            let a = m.pts[s.pts[i]];
+            let b = m.pts[s.pts[(i + 1) % n]];
+            let mid = Vec2::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+            assert!(
+                quads.iter().any(|q| pip_crossing(mid, &q.to_vec())),
+                "loop edge midpoint ({:.4}, {:.4}) is covered",
+                mid.x,
+                mid.y
+            );
+        }
+        // The annulus area invariant: the rung quads tile the loop band
+        // exactly — their areas sum to |outer| − |hole| of the plan's fill.
+        let plan = plan_decoration_bands(&ws, 0.4, &region).expect("bands on the loop");
+        let (outer, hole) = &plan.band_fills[0];
+        let hole = hole.as_ref().expect("the closed loop carries a hole");
+        let q_area: f64 = quads.iter().map(|q| quad_signed_area2(q) / 2.0).sum();
+        let want = (poly_area(outer) - poly_area(hole)).abs();
+        assert!(
+            (q_area - want).abs() <= 1e-9 * want.max(1.0),
+            "annulus area {want} vs quad strip {q_area}"
+        );
     }
 
     /// The generic-δ square host (δ = 30°: rays end at non-midpoint
