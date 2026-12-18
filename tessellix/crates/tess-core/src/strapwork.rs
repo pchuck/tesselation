@@ -2134,7 +2134,74 @@ enum Join {
     Bevel(Vec2, Vec2, Vec2, Vec2),
 }
 
+/// The mitre law applied while offsetting a strand's centerline.
+///
+/// [`JoinLaw::Classic`] is the historical law, byte-pinned by the strict
+/// `--decoration` battery: every corner mitres unless the spike exceeds
+/// [`MITRE_CLAMP`]·d, in which case it clamps to a bevel through the
+/// offset feet.
+///
+/// [`JoinLaw::CollisionBevel`] adds one local collision check (threaded
+/// through [`offset_pts_at`] for the strapwork-bands path, but kept
+/// UNWIRED there on the census evidence below): along each strand
+/// edge (v_i → v_{i+1}) of length L, a mitre corner's spike point projects
+/// onto the edge line at
+///
+/// `reach = l·cos(θ/2) = d / tan(θ/2)`   (θ = interior angle at the corner)
+///
+/// from the vertex (the mitre point sits at `l = d/sin(θ/2)` on the
+/// bisector, and the bisector meets each leg under θ/2 — the same
+/// derivation as [`MITRE_CLAMP`]'s clamp). When the two endpoint corners'
+/// reaches overlap the edge —
+///
+/// `reach_i + reach_{i+1} > L`  ⇒  bevel BOTH corners,
+///
+/// because the mitre points then cross along the edge. Noop corners
+/// (θ ≈ π, reach ≈ 0) and clamped-bevel corners (already feet, no spike)
+/// contribute reach 0, so they never trigger — and never change — the law.
+///
+/// Honest scope (bandsimple job, 2026-12-17 census, all 294 cards): the
+/// mitre-collision hypothesis is REFUTED as a fix for the registry's
+/// non-simple band rings. The non-simple defect cards (hexagram,
+/// star-cross, star-cross-8-2, khatam-girih, girih-rhombus) fire ZERO
+/// edges under this law — their ring crossings are topological (strand
+/// orbits pass through self-coincident centerline vertices twice, so
+/// both passes' offset feet cross; every join at those vertices is a
+/// [`Join::Noop`], there is no mitre to bevel), which no corner-local
+/// law can reach. And wiring the law registry-wide REGRESSES: it fires
+/// on 48 032 edges across ~90 other cards and proper self-crossings go
+/// 38 526 → 142 152 (+269%), 67 cards worse / 0 better, nine
+/// perfectly-simple cards broken (mechanism: bevel foot-foldback — the
+/// bevel chord of a beveled long mitre spike crosses the adjacent
+/// offset segment; pinned by the golden-triangle 0 → 1 probe). So the
+/// law ships as tested, unit-test-pinned machinery, unwired:
+/// [`plan_decoration_bands`] keeps [`JoinLaw::Classic`] and the bands
+/// path stays byte-identical to the pre-job tip registry-wide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum JoinLaw {
+    /// Historical law — every strict decoration path pins it, and the
+    /// bands path keeps it (census evidence above).
+    Classic,
+    /// Bevel both corners of every strand edge whose endpoint mitre
+    /// reaches collide along the edge. Constructed only by the unit
+    /// tests below — wiring it into [`plan_decoration_bands`] is the
+    /// one-word change at that call site, deliberately not taken on
+    /// the 2026-12-17 census evidence.
+    #[allow(dead_code)]
+    CollisionBevel,
+}
+
+/// The classic single-corner join law (Noop / Mitre / clamp-Bevel), kept
+/// as the pinned entry point for the strict-decoration unit tests. The
+/// production offsetters all go through [`join_geometry_at`]; with
+/// `force_bevel == false` that is exactly this function, so the strict
+/// paths stay byte-identical by construction.
+#[cfg(test)]
 fn join_geometry(prev: Vec2, v: Vec2, next: Vec2, d: f64) -> Join {
+    join_geometry_at(prev, v, next, d, false)
+}
+
+fn join_geometry_at(prev: Vec2, v: Vec2, next: Vec2, d: f64, force_bevel: bool) -> Join {
     let u = unit(prev - v);
     let x = unit(next - v);
     let cos_t = u.dot(x).clamp(-1.0, 1.0);
@@ -2153,7 +2220,7 @@ fn join_geometry(prev: Vec2, v: Vec2, next: Vec2, d: f64) -> Join {
     let n1 = Vec2::new(u.y, -u.x);
     let n2 = Vec2::new(-x.y, x.x);
     let s = (theta / 2.0).sin();
-    if d / s > MITRE_CLAMP * d {
+    if d / s > MITRE_CLAMP * d || force_bevel {
         return Join::Bevel(
             v + n1 * d,
             v - n1 * d,
@@ -2180,18 +2247,99 @@ fn feet(p: Vec2, dir: Vec2, d: f64) -> (Vec2, Vec2) {
     (p + n * d, p - n * d)
 }
 
+/// Per-corner bevel flags for [`JoinLaw::CollisionBevel`]: `flags[k]` is
+/// true when the mitre spike of corner `k` (or of the edge's other
+/// endpoint corner) reaches past the opposite endpoint along the strand
+/// edge, i.e. when
+///
+/// `reach_i + reach_j > L`,  reach = d / tan(θ/2),  L = |v_j − v_i|
+///
+/// for the edge (v_i → v_j) — the two mitre points then cross along the
+/// edge, so BOTH corners bevel through their offset feet instead. Corners
+/// that the classic law already resolves without a spike contribute
+/// reach 0 and can never fire: straight-through vertices (Noop: the two
+/// offset parallels coincide, no mitre exists) and near-hairpins (clamped
+/// to a bevel — feet, not a spike). Endpoints of open strands likewise
+/// carry no join and contribute reach 0.
+///
+/// `pts` is the strand's resolved centerline (same order as the emitted
+/// ring), `d` the half band width, `closed` mirrors [`Strand::closed`].
+fn collision_bevel_flags(pts: &[Vec2], d: f64, closed: bool) -> Vec<bool> {
+    let n = pts.len();
+    let mut flags = vec![false; n];
+    if n < 3 {
+        return flags;
+    }
+    // Spike reach per corner (0 = no spike: Noop, clamped bevel, or an
+    // open-strand endpoint).
+    let mut reach = vec![0.0f64; n];
+    let interior = if closed { 0..n } else { 1..n - 1 };
+    for i in interior {
+        let (prev, v, next) = (
+            pts[(i + n - 1) % n],
+            pts[i],
+            pts[(i + 1) % n],
+        );
+        let u = unit(prev - v);
+        let x = unit(next - v);
+        let cos_t = u.dot(x).clamp(-1.0, 1.0);
+        // Same Noop test as [`join_geometry_at`]: straight-through.
+        if u.cross(x).abs() < 1e-6 && cos_t < 0.0 {
+            continue;
+        }
+        let theta = cos_t.acos();
+        // Same clamp test as [`join_geometry_at`]: a clamped corner is
+        // already a bevel (feet, no spike) — reach 0.
+        if (theta / 2.0).sin() < 1.0 / MITRE_CLAMP {
+            continue;
+        }
+        // reach = l·cos(θ/2) = d / tan(θ/2) (θ = interior angle at the
+        // corner); tan(θ/2) → ∞ as θ → π, so reach → 0 there naturally.
+        reach[i] = d / (theta / 2.0).tan();
+    }
+    // Flag both endpoint corners of every colliding edge.
+    let edges = if closed { 0..n } else { 0..n - 1 };
+    for i in edges {
+        let j = (i + 1) % n;
+        let l = (pts[j] - pts[i]).length();
+        if l <= 1e-12 {
+            continue; // degenerate edge: nothing to collide along
+        }
+        if reach[i] + reach[j] > l {
+            flags[i] = true;
+            flags[j] = true;
+        }
+    }
+    flags
+}
+
 /// Offset polylines (left, right) of a strand's centerline. Open strands
 /// get butt feet at both ends; closed strands offset as rings. The mitre
 /// law and clamp behaviour mirror the spike exactly (both pinned at 1e-9).
 fn offset_pts(m: &WallMap, s: &Strand, d: f64) -> (Vec<Vec2>, Vec<Vec2>) {
+    offset_pts_at(m, s, d, JoinLaw::Classic)
+}
+
+/// [`offset_pts`] under an explicit [`JoinLaw`]. The bands path threads
+/// the law but keeps [`JoinLaw::Classic`] (see [`JoinLaw`]'s census
+/// note); every strict decoration path also keeps
+/// [`JoinLaw::Classic`] (byte-identical by construction).
+fn offset_pts_at(m: &WallMap, s: &Strand, d: f64, law: JoinLaw) -> (Vec<Vec2>, Vec<Vec2>) {
     let p = &s.pts;
     let n = p.len();
     let mut left: Vec<Vec2> = Vec::new();
     let mut right: Vec<Vec2> = Vec::new();
+    let bevel: Vec<bool> = match law {
+        JoinLaw::Classic => vec![false; n],
+        JoinLaw::CollisionBevel => {
+            let coords: Vec<Vec2> = p.iter().map(|&k| m.pts[k]).collect();
+            collision_bevel_flags(&coords, d, s.closed)
+        }
+    };
     if s.closed {
         for i in 0..n {
             let (a, v, b) = (m.pts[p[(i + n - 1) % n]], m.pts[p[i]], m.pts[p[(i + 1) % n]]);
-            match join_geometry(a, v, b, d) {
+            match join_geometry_at(a, v, b, d, bevel[i]) {
                 Join::Noop => {
                     let dir = unit(b - v);
                     let nrm = Vec2::new(-dir.y, dir.x);
@@ -2219,7 +2367,7 @@ fn offset_pts(m: &WallMap, s: &Strand, d: f64) -> (Vec<Vec2>, Vec<Vec2>) {
         right.push(fr);
         for i in 1..n - 1 {
             let (a, v, b) = (m.pts[p[i - 1]], m.pts[p[i]], m.pts[p[i + 1]]);
-            match join_geometry(a, v, b, d) {
+            match join_geometry_at(a, v, b, d, bevel[i]) {
                 Join::Noop => {}
                 Join::Mitre(cl, cr) => {
                     left.push(cl);
@@ -2892,11 +3040,22 @@ pub fn plan_decoration_bands(
     }
 
     // Phase 1 — the ribbon plumbing: two side lines + one band fill per
-    // strand (the strict paths' offset law, unchanged).
+    // strand. Join law: [`JoinLaw::Classic`] — the mitre/clamp law the
+    // strict decoration paths pin. [`JoinLaw::CollisionBevel`] is
+    // threaded through [`offset_pts_at`] but deliberately NOT wired
+    // here: the bandsimple census (2026-12-17, all 294 cards) measured
+    // it firing on ZERO edges of the non-simple defect cards (their
+    // ring crossings are topological — strand orbits pass through
+    // self-coincident centerline vertices where every join is a Noop,
+    // so no mitre exists to bevel) while wiring it registry-wide
+    // REGRESSES 67 cards (proper crossings 38 526 → 142 152, nine
+    // perfectly-simple cards broken by bevel foot-foldback). Wiring it
+    // is the one-word change at this call site; the evidence lives in
+    // the job's REPORT.
     let mut sides: Vec<(Vec<Vec2>, bool)> = Vec::with_capacity(2 * strands.len());
     let mut fills: Vec<(Vec<Vec2>, Option<Vec<Vec2>>)> = Vec::with_capacity(strands.len());
     for s in &strands {
-        let (l, r) = offset_pts(&m, s, d);
+        let (l, r) = offset_pts_at(&m, s, d, JoinLaw::Classic);
         sides.push((l.clone(), s.closed));
         sides.push((r.clone(), s.closed));
         if s.closed {
@@ -4146,6 +4305,119 @@ mod tests {
                 .min(dseg(*p, pt(3.0, 0.0), pt(2.999, 1e-6)));
             assert!(dist <= d + 1e-12, "outline vertex {p} escapes to {dist}");
         }
+    }
+
+    // ------------------------------------------------- collision join law ----
+
+    /// The classic law is the byte-pinned default: `offset_pts` and
+    /// `offset_pts_at(.., Classic)` agree exactly, and a configuration
+    /// where no strand edge collides is left untouched by
+    /// [`JoinLaw::CollisionBevel`] too. That inertness is what keeps
+    /// every non-firing card byte-identical under the law — the
+    /// 2026-12-17 census measured the defect cards firing ZERO edges
+    /// (their ring crossings are topological Noop-vertex contacts),
+    /// while the firing cards regressed (see [`JoinLaw`]'s note).
+    #[test]
+    fn collision_bevel_is_inert_when_no_edge_collides() {
+        // Open "⊓" strand: two right-angle corners (reach = d each) across a
+        // LONG edge. rsum = 2d = 1.0 < L = 4 ⇒ no edge fires, so the
+        // collision law must be a bit-identical no-op.
+        let d = 0.5;
+        let (m, s) = chain(&[(0.0, 0.0), (0.0, 1.0), (4.0, 1.0), (4.0, 0.0)]);
+        let classic = offset_pts(&m, &s, d);
+        let collision = offset_pts_at(&m, &s, d, JoinLaw::CollisionBevel);
+        assert_eq!(classic, collision, "no collision ⇒ law must be a no-op");
+        let coords: Vec<Vec2> = s.pts.iter().map(|&k| m.pts[k]).collect();
+        assert!(
+            !collision_bevel_flags(&coords, d, s.closed).iter().any(|&b| b),
+            "long-edge corner must not flag"
+        );
+    }
+
+    /// The firing condition, pinned well on both sides of the threshold: for
+    /// a strand edge with endpoint-corner reaches r_i, r_j and length L, both
+    /// corners bevel iff r_i + r_j > L (strict). Right-angle corners have
+    /// reach = d, so the two interior corners of the "⊓" below (reach d each,
+    /// rsum = 2d = 1.0) fire iff 1.0 > L. Open-strand endpoints carry no join
+    /// (reach 0), so only the interior pair can ever flag.
+    #[test]
+    fn collision_bevel_flags_pin_the_reach_condition() {
+        let d = 0.5;
+        let u = |l: f64| -> Vec<Vec2> {
+            vec![pt(0.0, 0.0), pt(0.0, 1.0), pt(l, 1.0), pt(l, 0.0)]
+        };
+        // L = 1.5 > rsum = 1.0 ⇒ inert.
+        assert!(!collision_bevel_flags(&u(1.5), d, false).iter().any(|&b| b));
+        // L = 0.5 < rsum = 1.0 ⇒ the two interior corners (indices 1, 2) bevel.
+        assert_eq!(
+            collision_bevel_flags(&u(0.5), d, false),
+            vec![false, true, true, false]
+        );
+    }
+
+    /// A flagged corner emits the bevel feet — each at distance exactly d from
+    /// the vertex — where the classic law emits the mitre point at
+    /// l = d/sin(θ/2) (= d√2 for a right angle). Pins the join-law switch
+    /// itself, independent of the flag census.
+    #[test]
+    fn collision_bevel_switches_mitre_to_feet() {
+        let d = 0.5;
+        // Right-angle corner at the origin: legs along +y (prev) and +x (next).
+        let (prev, v, next) = (pt(0.0, 1.0), pt(0.0, 0.0), pt(1.0, 0.0));
+        match join_geometry_at(prev, v, next, d, false) {
+            Join::Mitre(cl, cr) => {
+                let l = d * std::f64::consts::SQRT_2;
+                assert!((cl.length() - l).abs() < 1e-12, "mitre |cl| = {}", cl.length());
+                assert!((cr.length() - l).abs() < 1e-12, "mitre |cr| = {}", cr.length());
+            }
+            other => {
+                let _ = other;
+                panic!("classic right-angle corner must mitre");
+            }
+        }
+        match join_geometry_at(prev, v, next, d, true) {
+            Join::Bevel(f1l, f1r, f2l, f2r) => {
+                for f in [f1l, f1r, f2l, f2r] {
+                    assert!((f.length() - d).abs() < 1e-12, "bevel foot {f} not at d");
+                }
+            }
+            other => {
+                let _ = other;
+                panic!("forced corner must bevel");
+            }
+        }
+    }
+
+    /// Closed-ring wiring: under [`JoinLaw::CollisionBevel`] a colliding edge
+    /// bevels BOTH endpoint corners (the ring gains the two extra feet per
+    /// side that a bevel emits), whereas the same ring under Classic keeps the
+    /// mitre. A thin rectangle (short vertical edges ε, right-angle corners,
+    /// reach = d) fires on every corner once 2d > ε.
+    #[test]
+    fn collision_bevel_fires_on_both_corners_of_a_colliding_edge() {
+        let d = 0.5;
+        // Thin rectangle 10 × 0.1: every corner is a right angle (reach d);
+        // each short edge has rsum = 2d = 1.0 > ε = 0.1 ⇒ all four flag.
+        let rect = [(0.0, 0.0), (10.0, 0.0), (10.0, 0.1), (0.0, 0.1)];
+        let (m, mut s) = chain(&rect);
+        s.closed = true;
+        let coords: Vec<Vec2> = s.pts.iter().map(|&k| m.pts[k]).collect();
+        assert_eq!(
+            collision_bevel_flags(&coords, d, true),
+            vec![true, true, true, true]
+        );
+        // The collision ring therefore has strictly more points than the
+        // classic ring: each of the 4 flagged corners emits 2 feet per side
+        // instead of 1 mitre per side, so the LEFT ring grows 4 → 8 (+4).
+        let classic = offset_pts(&m, &s, d);
+        let collision = offset_pts_at(&m, &s, d, JoinLaw::CollisionBevel);
+        assert_eq!(classic.0.len(), 4, "classic closed ring: 1 mitre/side");
+        assert_eq!(
+            collision.0.len() - classic.0.len(),
+            4,
+            "closed ring must gain 1 extra foot/side per flagged corner"
+        );
+        assert_eq!(collision.1.len(), collision.0.len(), "sides stay paired");
     }
 
     // ------------------------------------------------------------- styles ----
