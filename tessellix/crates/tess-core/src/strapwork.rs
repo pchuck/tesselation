@@ -725,6 +725,18 @@ pub const MITRE_CLAMP: f64 = 10.0;
 /// so the visible gap between the over band edge and the under strand's
 /// break edge is exactly `BREAK_GAP·d` on both sides.
 pub const BREAK_GAP: f64 = 0.3;
+/// Round-7 weave fix (k-point displaced-break splitting): at a Joint
+/// vertex carrying k≥3 strand passes, the canonical angular pairing
+/// emits ⌊k/2⌋ synthetic binary crossings (collapsed to the distinct
+/// geometric X's by the collinear dedupe), and a joint whose pairing
+/// yields ≥2 DISTINCT crossings displaces each break point along its
+/// UNDER strand by `JOINT_BREAK_SHIFT·d` so the break quads do not
+/// coincide near the vertex. Single-crossing joints — every registry
+/// card after the dedupe — keep the break vertex-centred: displacement
+/// would misregister the patch by δ·sinθ ⊥ the over band with no
+/// separation benefit. See [`joint_synthetic_crossings`] and the
+/// round7-weave-fix REPORT for the measured trade-off.
+pub const JOINT_BREAK_SHIFT: f64 = 2.0;
 
 /// A Kaplan §3.7 rendering style over the wall network.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -3098,7 +3110,7 @@ pub fn plan_decoration_medallion(
                 };
                 let vu = u.visits.iter().find(|vi| vi.vtx == v).unwrap();
                 let vo = o.visits.iter().find(|vi| vi.vtx == v).unwrap();
-                if let Some((quad, patch, lines)) = break_at(&m, v, vu, vo, d, lh) {
+                if let Some((quad, patch, lines)) = break_at(m.pts[v], vu, vo, d, lh) {
                     plan.break_quads.push(quad);
                     plan.break_patch.push(patch);
                     plan.over_lines.push(lines);
@@ -3433,10 +3445,183 @@ fn split_walls_at_crossings(walls: &[Wall], region: BBox) -> Vec<Wall> {
     out
 }
 
+/// Distance between two line angles on the circle mod π — always in
+/// [0, π/2]. The [0, π) representative has a fold seam at 0/π (a direction
+/// at −ε folds to ≈ π, its collinear twin at +ε to ≈ 0), so line-identity
+/// comparisons must use this wrap-aware distance, never a raw difference.
+fn line_angle_dist(a: f64, b: f64) -> f64 {
+    let d = (a - b).abs() % std::f64::consts::PI;
+    d.min(std::f64::consts::PI - d)
+}
+
+/// Round-7 weave fix — synthetic binary crossings at Joint vertices with
+/// k≥3 strand passes. The bands census weaves only 2-strand X pass-throughs
+/// (the `==2` rule); a Joint vertex crossed by k≥3 passes records k visits
+/// and no crossing, so the never-weave Hankin cards (hankin-3-6-3-6's 450
+/// quadruple points, the 3-3-4-3-4 / 4-6-12 / 3-12-12 triple points) render
+/// FLAT. This helper splits each k≥3 joint into ⌊k/2⌋ canonical binary
+/// crossings the existing census+break+parity machinery weaves.
+///
+/// **Pairing rule (canonical, deterministic):** the k visit travel directions
+/// are sorted by polar angle (tie-break: strand index, then visit position),
+/// then paired greedily — each pass takes the NEXT unpaired, non-self,
+/// non-tangential (`|cross| ≥ 1e-3`) pass; a leftover stays unpaired
+/// (continuous). Strict consecutive pairing (1,2),(3,4),… FAILS on the
+/// double-wall joints (e.g. 3-6-3-6's `[0°,0°,120°,300°]`: consecutive pairs
+/// (0°,0°) and (120°,300°) are both tangential → 230/900 crossable); the
+/// greedy skip-tangential rule weaves all 900/900 (probe-verified, s=1.0).
+/// Self-pairs (two visits of the SAME strand) are skipped, mirroring the
+/// census's `s1 == s2` rule. The pairing is a pure function of the visit
+/// directions (sorted), independent of the `at[v]` enumeration order.
+///
+/// **Collinear dedupe:** pairs sharing BOTH geometric lines (the
+/// double-wall joints pair the same X twice — 3-6-3-6's `[0°,0°,120°,300°]`
+/// yields (0°,120°) and (0°,300°), the same line-pair because 300° ≡ 120°
+/// mod 180°) collapse to ONE crossing — the keeper is the pair with the
+/// greatest strand-index sum. Emitting both would draw two identical break
+/// constructions and the second patch would stomp the first in another
+/// class colour (probe §I, s=1.0: all 450 of 3-6-3-6's joints are this
+/// shape; 900 pairs → 450 geometric crossings). The line-angle fold is
+/// discontinuous at the 0/π seam (a direction at −ε folds to ≈ π, at +ε to
+/// ≈ 0), so the comparison is SWAP-AWARE: a pair's members may sit in
+/// opposite slots of two signatures describing the same X (measured on
+/// hankin-3-6-3-6: 28 of 450 joints, swap-matched component deltas
+/// ≤ 9e-16 rad — float noise, not distinct lines).
+///
+/// Returns crossing tuples `(v, s1, p1, s2, p2)` — the SAME shape the J2
+/// census emits — so they flow through [`solve_component_parity`] and the
+/// break emitter unchanged. The break POINT is displaced along the under
+/// strand at emission time (see [`JOINT_BREAK_SHIFT`]); the pairing itself
+/// is displacement-free.
+fn joint_synthetic_crossings(
+    m: &WallMap,
+    strands: &[Strand],
+    at: &[Vec<(usize, usize)>],
+) -> Vec<(usize, usize, usize, usize, usize)> {
+    let mut out = Vec::new();
+    for v in 0..m.pts.len() {
+        let visits = &at[v];
+        if visits.len() < 3 {
+            continue;
+        }
+        // Travel dir of one visit (strand, pos) at v — exact (vtx, pos)
+        // lookup (a strand can pass through v more than once).
+        let dir_of = |s: usize, p: usize| -> Vec2 {
+            strands[s]
+                .visits
+                .iter()
+                .find(|vi| vi.vtx == v && vi.pos == p)
+                .map(|vi| vi.dir)
+                .unwrap_or(Vec2::new(1.0, 0.0))
+        };
+        // Canonical angular order: polar angle of the travel dir, tie-break
+        // (strand, pos) — total, independent of the at[v] enumeration order.
+        let mut ord: Vec<(f64, usize, usize)> = visits
+            .iter()
+            .map(|&(s, p)| {
+                let dir = dir_of(s, p);
+                (fa(dir.y, dir.x), s, p)
+            })
+            .collect();
+        ord.sort_by(|a, b| {
+            a.0.partial_cmp(&b.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(a.1.cmp(&b.1))
+                .then(a.2.cmp(&b.2))
+        });
+        // Greedy skip-tangential pairing.
+        let mut taken = vec![false; ord.len()];
+        // Each pair carries its UNORDERED line-pair signature (the two line
+        // angles in [0, π), min-first) for the collinear dedupe below.
+        let line_of = |t: Vec2| -> f64 {
+            let a = fa(t.y, t.x);
+            if a >= std::f64::consts::PI {
+                a - std::f64::consts::PI
+            } else {
+                a
+            }
+        };
+        let mut pairs: Vec<((f64, f64), (usize, usize, usize, usize, usize))> =
+            Vec::new();
+        for i in 0..ord.len() {
+            if taken[i] {
+                continue;
+            }
+            let (s1, p1) = (ord[i].1, ord[i].2);
+            let t1 = dir_of(s1, p1);
+            let mut found = None;
+            for j in (i + 1)..ord.len() {
+                if taken[j] || ord[j].1 == s1 {
+                    continue; // already paired, or a self-pair (same strand)
+                }
+                let t2 = dir_of(ord[j].1, ord[j].2);
+                if t1.cross(t2).abs() >= 1e-3 {
+                    found = Some(j);
+                    break;
+                }
+            }
+            if let Some(j) = found {
+                taken[i] = true;
+                taken[j] = true;
+                let t2 = dir_of(ord[j].1, ord[j].2);
+                let (l1, l2) = (line_of(t1), line_of(t2));
+                let sig = if l1 <= l2 { (l1, l2) } else { (l2, l1) };
+                pairs.push((sig, (v, s1, p1, ord[j].1, ord[j].2)));
+            }
+        }
+        // Round-7 weave fix — collinear double-wall dedupe. The greedy pairs
+        // at a double-wall joint (3-6-3-6's degree-8 quadruple points:
+        // `[0°,0°,120°,300°]`) can describe the SAME geometric X twice: the
+        // pairs (0°,120°) and (0°,300°) share both lines (300° ≡ 120° mod
+        // 180°). Two such crossings emit geometrically IDENTICAL break
+        // constructions — collinear under-strands displace to ONE point and
+        // the over-window `|n·p| ≤ hi` is sign-invariant — and the second
+        // patch stomps the first wherever the two pairs' over classes differ.
+        // Keep ONE crossing per distinct unordered line-pair at the vertex:
+        // the keeper is the pair with the greatest strand-index sum (ties:
+        // the lexicographically greatest tuple) — a total order, independent
+        // of the enumeration. Line identity tolerance 1e-6 rad: float noise
+        // on collinear wall directions is ~1e-16, while distinct lines at
+        // these joints sit ≥ 30° apart.
+        pairs.sort_by(|a, b| {
+            let (sa, sb) = (a.1 .1 + a.1 .3, b.1 .1 + b.1 .3);
+            sb.cmp(&sa)
+                .then(b.1 .1.cmp(&a.1 .1))
+                .then(b.1 .2.cmp(&a.1 .2))
+                .then(b.1 .3.cmp(&a.1 .3))
+                .then(b.1 .4.cmp(&a.1 .4))
+        });
+        let mut kept: Vec<(f64, f64)> = Vec::new();
+        for (sig, cross) in &pairs {
+            // SWAP-AWARE line identity: the [0, π) fold is discontinuous at
+            // the 0/π seam (a direction at −ε folds to ≈ π, its collinear
+            // twin at +ε to ≈ 0), so two pairs describing the SAME X can
+            // carry their members in opposite slots — measured on
+            // hankin-3-6-3-6, 28 of 450 joints (e.g. sigs (0°, 60°) vs
+            // (60°, ~180°); swap-matched deltas ≤ 9e-16 rad). Both slot
+            // orders are tried; the 1e-6 tolerance stays — matched
+            // components are float-noise apart, and two genuinely distinct
+            // lines at a joint sit ≥ 1e-3 rad apart (the pairing rule's own
+            // tangential scale).
+            let dup = kept.iter().any(|&k| {
+                (line_angle_dist(sig.0, k.0) < 1e-6 && line_angle_dist(sig.1, k.1) < 1e-6)
+                    || (line_angle_dist(sig.0, k.1) < 1e-6
+                        && line_angle_dist(sig.1, k.0) < 1e-6)
+            });
+            if !dup {
+                kept.push(*sig);
+                out.push(*cross);
+            }
+        }
+    }
+    out
+}
+
 /// Strand classes for the bands palette (D3): the interlocking strap
 /// systems of the wall map. Two strands sharing a genuine crossing (a
 /// vertex crossed by exactly two distinct strand passes — the same rule
-/// the break generation uses) interlock, so they share a class; a
+/// the break generation uses — OR a round-7 synthetic k≥3 joint crossing)
+/// interlock, so they share a class; a
 /// strand's class is the rank of its component's canonical (lowest
 /// strand index) member among all canonicals, ascending. Deterministic:
 /// union-find over the walk's own visit census, no geometry, no RNG.
@@ -3452,6 +3637,7 @@ fn strand_classes(
     strands: &[Strand],
     at: &[Vec<(usize, usize)>],
     groups: &[Vec<usize>],
+    synthetic: &[(usize, usize, usize, usize, usize)],
 ) -> Vec<u8> {
     let mut uf = FaceUf::new(strands.len());
     // Bandsplit stage 2: pre-union every split parent's pieces — one
@@ -3472,6 +3658,15 @@ fn strand_classes(
         if s1 != s2 {
             uf.union(s1, s2);
         }
+    }
+    // Round-7 weave fix: the synthetic k≥3 joint crossings interlock their
+    // two strands exactly like a J2 X — union them too, or the woven joint
+    // shows a class-colour seam (the two paired halves landing in different
+    // palette classes). Unpaired k≥3 leftovers carry no crossing and union
+    // nothing here (they interlock through their own J2/synthetic crossings
+    // elsewhere, or stay their own class if genuinely disjoint).
+    for &(_, s1, _, s2, _) in synthetic {
+        uf.union(s1, s2);
     }
     // Canonical = the component's lowest strand index; every component
     // has a distinct canonical, so the sort below is total.
@@ -3752,7 +3947,11 @@ pub fn plan_decoration_bands(
     let at = split.at;
     let d = band_w / 2.0;
     let lh = line_w / 2.0;
-    let classes = strand_classes(&m, &strands, &at, &split.groups);
+    // Round-7 weave fix: synthetic binary crossings at the k≥3 Joint
+    // vertices (the never-weave Hankin cards). Computed once, before the
+    // classes, so the class union and the census agree on the same pairs.
+    let synthetic = joint_synthetic_crossings(&m, &strands, &at);
+    let classes = strand_classes(&m, &strands, &at, &split.groups, &synthetic);
     // TEMPORARY bandv7 instrumentation (removed before commit)
     if std::env::var_os("BANDV7_TRACE").is_some() {
         eprintln!("[b7] strands={}", strands.len());
@@ -3830,6 +4029,24 @@ pub fn plan_decoration_bands(
         }
         crossings.push((v, s1, p1, s2, p2));
     }
+    // Round-7 weave fix: append the synthetic k≥3 joint crossings. They flow
+    // through the SAME parity solve and break emitter as the J2 X's.
+    let n_j2 = crossings.len();
+    // Per-crossing count of SURVIVING synthetic crossings at each vertex —
+    // the displacement gate: ≥2 distinct geometric X's at one joint means
+    // the break quads overlap near v and must separate; a single-crossing
+    // joint keeps its break VERTEX-CENTRED (displacement there has no
+    // separation benefit and misregisters the patch by δ·sinθ ⊥ the over
+    // band — every registry card is single-crossing after the collinear
+    // dedupe: k=3 joints and 3-6-3-6's double-wall k=4 joints).
+    let mut syn_counts: std::collections::BTreeMap<usize, usize> =
+        std::collections::BTreeMap::new();
+    for &(vv, _, _, _, _) in &synthetic {
+        *syn_counts.entry(vv).or_insert(0) += 1;
+    }
+    let syn_at_v: Vec<usize> =
+        synthetic.iter().map(|&(vv, _, _, _, _)| syn_counts[&vv]).collect();
+    crossings.extend_from_slice(&synthetic);
     plan.bands_crossings = crossings.len();
     // The constraint graph over strands: at a crossing exactly one pass
     // is over ⇒ x[s1] ^ x[s2] = w with w = ((p1 ^ p2) & 1) == 0 (the
@@ -3843,9 +4060,20 @@ pub fn plan_decoration_bands(
     // fallback where the component contradicts (the greater polar angle
     // over, exact ties to the lower strand index; the same normalisation
     // as the odd-pairing tie-break).
-    for &(v, s1, p1, s2, _p2) in &crossings {
-        let vi1 = strands[s1].visits.iter().find(|vi| vi.vtx == v).unwrap();
-        let vi2 = strands[s2].visits.iter().find(|vi| vi.vtx == v).unwrap();
+    for (ci, &(v, s1, p1, s2, p2)) in crossings.iter().enumerate() {
+        // Exact (vtx, pos) visit lookup — identical to the J2 vtx-only find
+        // (a J2 strand visits v exactly once) and correct for synthetic pairs
+        // where a strand can pass through v more than once.
+        let vi1 = strands[s1]
+            .visits
+            .iter()
+            .find(|vi| vi.vtx == v && vi.pos == p1)
+            .unwrap();
+        let vi2 = strands[s2]
+            .visits
+            .iter()
+            .find(|vi| vi.vtx == v && vi.pos == p2)
+            .unwrap();
         let over1 = if fallback[s1] {
             let (f1, f2) = (fa(vi1.dir.y, vi1.dir.x), fa(vi2.dir.y, vi2.dir.x));
             f1 > f2 || (f1 == f2 && s1 < s2)
@@ -3857,7 +4085,19 @@ pub fn plan_decoration_bands(
         } else {
             (vi1, vi2, s1)
         };
-        if let Some((quad, patch, lines)) = break_at(&m, v, vu, vo, d, lh) {
+        // Round-7 weave fix: displace the synthetic break point along the
+        // UNDER strand ONLY at a joint carrying ≥2 surviving synthetic
+        // crossings (distinct geometric X's — their break quads overlap near
+        // v and must separate; the spec's displaced-break splitting). A
+        // single-crossing joint keeps the break vertex-centred: the patch
+        // and over lines register exactly on the over band. J2 crossings
+        // stay vertex-centred (byte-identical).
+        let center = if ci >= n_j2 && syn_at_v[ci - n_j2] >= 2 {
+            m.pts[v] + vu.dir * (JOINT_BREAK_SHIFT * d)
+        } else {
+            m.pts[v]
+        };
+        if let Some((quad, patch, lines)) = break_at(center, vu, vo, d, lh) {
             plan.break_quads.push(quad);
             plan.break_patch.push(patch);
             plan.over_lines.push(lines);
@@ -4913,12 +5153,13 @@ fn parity_seeds(
 }
 
 /// The break at one crossing: under-strand direction `vu`, over-strand
-/// direction `vo`. Erase quad = under strip ∩ (over footprint inset by the
+/// direction `vo`, centred at `center` (the crossing point — `m.pts[v]` for
+/// a J2 X, or the displaced point for a round-7 synthetic k≥3 joint
+/// crossing). Erase quad = under strip ∩ (over footprint inset by the
 /// break gap); patch = the over band segment covering it; over lines =
 /// the over strand's side lines redrawn through the patch.
 fn break_at(
-    m: &WallMap,
-    v: usize,
+    center: Vec2,
     vu: &Visit,
     vo: &Visit,
     d: f64,
@@ -4941,7 +5182,7 @@ fn break_at(
         return None;
     }
     let solve = |a: f64, b: f64| Vec2::new((a * n_o.y - b * n_u.y) / det, (b * n_u.x - a * n_o.x) / det);
-    let q = m.pts[v];
+    let q = center;
     let quad = vec![
         q + solve(hu, hi),
         q + solve(hu, -hi),
@@ -7062,6 +7303,327 @@ mod tests {
         assert_ne!(seed[0], seed[1]);
         assert_eq!(seed[0], seed[2]);
         assert_ne!(seed[0], seed[3]);
+    }
+
+    // ─────────────────── round-7 weave fix: k≥3 joint surgery ───────────────
+
+    /// A synthetic visit at `vtx` travelling at polar angle `deg`.
+    fn synth_visit(vtx: usize, pos: usize, deg: f64) -> Visit {
+        let r = deg.to_radians();
+        Visit {
+            vtx,
+            pos,
+            dir: pt(r.cos(), r.sin()),
+            dprev: 10.0,
+            dnext: 10.0,
+        }
+    }
+
+    /// A minimal wall map of `n_pts` dummy points — the pairing helper only
+    /// reads `pts.len()` and the (strand, visit) census, never the adjacency.
+    fn synth_map(n_pts: usize) -> WallMap {
+        WallMap {
+            pts: (0..n_pts).map(|i| pt(i as f64, 0.0)).collect(),
+            adj: vec![Vec::new(); n_pts],
+            pairs: vec![Vec::new(); n_pts],
+            kind: vec![VKind::Exit; n_pts],
+        }
+    }
+
+    fn synth_strand(visits: Vec<Visit>) -> Strand {
+        Strand {
+            pts: vec![visits[0].vtx],
+            closed: false,
+            visits,
+        }
+    }
+
+    /// The greedy skip-tangential pairing rule on the shapes the real cards
+    /// carry: the double-wall joints (consecutive pairing fails there), the
+    /// self-pair skip, the k<3 gate, and the enumeration-order independence
+    /// (the pairing is a function of the visit directions alone).
+    #[test]
+    fn joint_synthetic_crossings_greedy_rule() {
+        // (a) The 3-6-3-6 double-wall shape [0°, 0°, 120°, 300°]: the two
+        //     parallel passes are tangential to EACH OTHER, so consecutive
+        //     pairing (0°,0°)+(120°,300°) yields nothing crossable; greedy
+        //     skips the tangent first pass and weaves — and the collinear
+        //     dedupe collapses the two pairs (which share BOTH lines: 300° ≡
+        //     120° mod 180°, the same geometric X) to ONE crossing, the
+        //     keeper being the greatest strand-index sum (1+3 > 0+2).
+        let m = synth_map(1);
+        let strands = vec![
+            synth_strand(vec![synth_visit(0, 0, 0.0)]),
+            synth_strand(vec![synth_visit(0, 0, 0.0)]),
+            synth_strand(vec![synth_visit(0, 0, 120.0)]),
+            synth_strand(vec![synth_visit(0, 0, 300.0)]),
+        ];
+        let at = vec![vec![(0, 0), (1, 0), (2, 0), (3, 0)]];
+        let out = joint_synthetic_crossings(&m, &strands, &at);
+        assert_eq!(out, vec![(0, 1, 0, 3, 0)]);
+        // The same joints with the census enumerated in reverse order: the
+        // canonical angular sort makes the pairing order-independent.
+        let at_rev = vec![vec![(3, 0), (2, 0), (1, 0), (0, 0)]];
+        assert_eq!(
+            joint_synthetic_crossings(&m, &strands, &at_rev),
+            out,
+            "the pairing is independent of the at[v] enumeration order"
+        );
+
+        // (b) The self-pair skip: a strand visiting the joint twice (the
+        //     at0_same self-contact shape). The first pass's only non-tangent
+        //     candidates are its OWN second visit (skipped) and a near-parallel
+        //     pass (tangential, skipped) — it stays unpaired, and the parallel
+        //     pass pairs with the self-contact strand's OTHER visit.
+        let m = synth_map(1);
+        let strands = vec![
+            synth_strand(vec![synth_visit(0, 0, 0.0), synth_visit(0, 1, 90.0)]),
+            synth_strand(vec![synth_visit(0, 0, 0.0005)]),
+        ];
+        let at = vec![vec![(0, 0), (1, 0), (0, 1)]];
+        let out = joint_synthetic_crossings(&m, &strands, &at);
+        assert_eq!(out, vec![(0, 1, 0, 0, 1)]);
+        assert!(
+            !out.iter().any(|&(_, s1, _, s2, _)| s1 == s2),
+            "no self-pairs: {out:?}"
+        );
+
+        // (c) k < 3 gates out (J2 vertices keep their census crossing);
+        //     a k=5 joint leaves exactly one unpaired pass (⌊5/2⌋ = 2 pairs).
+        let m = synth_map(2);
+        let strands = vec![
+            synth_strand(vec![synth_visit(0, 0, 0.0)]),
+            synth_strand(vec![synth_visit(0, 0, 90.0)]),
+            synth_strand(vec![synth_visit(1, 0, 0.0)]),
+            synth_strand(vec![synth_visit(1, 0, 90.0)]),
+        ];
+        let at = vec![vec![(0, 0), (1, 0)], vec![(2, 0), (3, 0)]];
+        assert!(joint_synthetic_crossings(&m, &strands, &at).is_empty());
+        let strands5 = vec![
+            synth_strand(vec![synth_visit(0, 0, 0.0)]),
+            synth_strand(vec![synth_visit(0, 0, 72.0)]),
+            synth_strand(vec![synth_visit(0, 0, 144.0)]),
+            synth_strand(vec![synth_visit(0, 0, 216.0)]),
+            synth_strand(vec![synth_visit(0, 0, 288.0)]),
+        ];
+        let at5 = vec![vec![(0, 0), (1, 0), (2, 0), (3, 0), (4, 0)], Vec::new()];
+        let out5 = joint_synthetic_crossings(&m, &strands5, &at5);
+        assert_eq!(out5.len(), 2, "⌊5/2⌋ pairs: {out5:?}");
+        let paired: std::collections::BTreeSet<usize> =
+            out5.iter().flat_map(|&(_, s1, _, s2, _)| [s1, s2]).collect();
+        assert_eq!(paired.len(), 4, "four distinct strands paired");
+        assert!(!paired.contains(&4), "the leftover pass stays unpaired");
+    }
+
+    /// The collinear dedupe is seam- and swap-aware: the [0, π) line-angle
+    /// fold is discontinuous at 0/π — a travel direction an epsilon below
+    /// the +x axis (fa = 2π) folds to π while its collinear twin at +ε
+    /// folds to 0 — so two pairs describing the SAME X can carry their line
+    /// members in OPPOSITE slots. Measured on hankin-3-6-3-6 (28 of 450
+    /// joints, e.g. sigs (0°, 60°) vs (60°, ~180°); swap-matched component
+    /// deltas ≤ 9e-16 rad). Both slot orders must be tried; genuinely
+    /// distinct line pairs at one joint stay distinct.
+    #[test]
+    fn joint_synthetic_crossings_dedupe_is_seam_and_swap_aware() {
+        let m = synth_map(1);
+        // The joint-v92 shape: visits at 60°, 180°, 240°, ~360°(−). The
+        // 180° direction (−1, −0.0) has fa = π exactly and folds to 0; the
+        // (1, −1e-300) direction has fa = 2π exactly and folds to π — the
+        // two horizontal passes land on OPPOSITE sides of the fold seam.
+        let strands = vec![
+            synth_strand(vec![synth_visit(0, 0, 60.0)]),
+            synth_strand(vec![Visit {
+                vtx: 0,
+                pos: 0,
+                dir: pt(-1.0, -0.0),
+                dprev: 10.0,
+                dnext: 10.0,
+            }]),
+            synth_strand(vec![synth_visit(0, 0, 240.0)]),
+            synth_strand(vec![Visit {
+                vtx: 0,
+                pos: 0,
+                dir: pt(1.0, -1e-300),
+                dprev: 10.0,
+                dnext: 10.0,
+            }]),
+        ];
+        let at = vec![vec![(0, 0), (1, 0), (2, 0), (3, 0)]];
+        let out = joint_synthetic_crossings(&m, &strands, &at);
+        // Greedy pairs (60°,180°) [lines {60°,0°}, sig (0°,60°), sum 1] and
+        // (240°,360°−) [lines {60°,π}, sig (60°,π), sum 5] — the SAME
+        // geometric X; the greater-strand-sum pair (2,3) is the keeper.
+        assert_eq!(
+            out,
+            vec![(0, 2, 0, 3, 0)],
+            "the seam-split pairs dedupe to ONE crossing"
+        );
+        let at_rev = vec![vec![(3, 0), (2, 0), (1, 0), (0, 0)]];
+        assert_eq!(
+            joint_synthetic_crossings(&m, &strands, &at_rev),
+            out,
+            "enumeration-order independence survives the seam fix"
+        );
+        // Genuinely distinct line pairs at one joint are BOTH kept (the
+        // swap-aware match must not over-merge): {0°,45°} vs {90°,135°}.
+        let strands2 = vec![
+            synth_strand(vec![synth_visit(0, 0, 0.0)]),
+            synth_strand(vec![synth_visit(0, 0, 45.0)]),
+            synth_strand(vec![synth_visit(0, 0, 90.0)]),
+            synth_strand(vec![synth_visit(0, 0, 135.0)]),
+        ];
+        let out2 = joint_synthetic_crossings(&m, &strands2, &at);
+        assert_eq!(
+            out2,
+            vec![(0, 2, 0, 3, 0), (0, 0, 0, 1, 0)],
+            "distinct line pairs both weave (greater strand sum first)"
+        );
+    }
+
+    /// The displaced break centre translates the whole break construction
+    /// rigidly along the under strand: quad, patch and over lines all shift
+    /// by exactly the displacement (the J2 path passes the vertex itself and
+    /// is untouched).
+    #[test]
+    fn break_at_centre_displacement_is_rigid() {
+        let vu = synth_visit(0, 0, 0.0); // under: +x
+        let vo = synth_visit(1, 0, 90.0); // over: +y
+        let (q0, p0, l0) = break_at(pt(3.0, -2.0), &vu, &vo, 0.5, 0.04).expect("a 90° break");
+        let delta = pt(JOINT_BREAK_SHIFT * 0.5, 0.0); // δ·d along the under direction
+        let (q1, p1, l1) =
+            break_at(pt(3.0, -2.0) + delta, &vu, &vo, 0.5, 0.04).expect("the displaced break");
+        for i in 0..4 {
+            assert!(
+                (q1[i] - q0[i] - delta).length() < 1e-12,
+                "quad corner {i} translates rigidly"
+            );
+            assert!(
+                (p1[i] - p0[i] - delta).length() < 1e-12,
+                "patch corner {i} translates rigidly"
+            );
+        }
+        for (a, b) in l0.iter().zip(&l1) {
+            assert!((b.0 - a.0 - delta).length() < 1e-12);
+            assert!((b.1 - a.1 - delta).length() < 1e-12);
+        }
+        // The quad centroid IS the centre (the corners pair q ± v), so the
+        // displacement moves the erase footprint by exactly δ along the under
+        // strand — the two k≥3 break quads can no longer coincide.
+        let cen = |q: &[Vec2]| q.iter().fold(Vec2::ZERO, |acc, p| acc + *p) * 0.25;
+        assert!((cen(&q1) - cen(&q0) - delta).length() < 1e-12);
+    }
+
+    /// The k=4 joint through the full bands pipeline: four walls crossing at
+    /// one point become FOUR passes (a Joint, k=4), the surgery emits TWO
+    /// synthetic binary crossings, both weave (every pair of distinct lines
+    /// through the origin is non-tangential), both breaks are displaced
+    /// apart, and the plan is deterministic.
+    #[test]
+    fn bands_k4_joint_weaves_two_displaced_breaks() {
+        let r = 2.0 * std::f64::consts::FRAC_1_SQRT_2;
+        let ws = vec![
+            Wall { a: pt(-2.0, 0.0), b: pt(2.0, 0.0) },
+            Wall { a: pt(-r, -r), b: pt(r, r) },
+            Wall { a: pt(0.0, -2.0), b: pt(0.0, 2.0) },
+            Wall { a: pt(-r, r), b: pt(r, -r) },
+        ];
+        let region = BBox::new(pt(-3.0, -3.0), pt(3.0, 3.0));
+        let d = 0.06; // band_w/2
+        let plan = plan_decoration_bands(&ws, 2.0 * d, &region).expect("bands on the k4 cross");
+        assert_eq!(plan.bands_crossings, 2, "the k=4 joint yields two synthetic crossings");
+        assert_eq!(plan.break_quads.len(), 2, "both cross at non-tangent angles: both weave");
+        assert_eq!(plan.bands_fallback, 0, "each component is a single edge: consistent");
+        // The erase-quad centroids sit exactly at the displaced centres:
+        // |centre − vertex| = δ = JOINT_BREAK_SHIFT·d along each under strand,
+        // and the two centres differ (the break quads no longer coincide).
+        let cen = |q: &Vec<Vec2>| q.iter().fold(Vec2::ZERO, |acc, p| acc + *p) * 0.25;
+        let (c1, c2) = (cen(&plan.break_quads[0]), cen(&plan.break_quads[1]));
+        let delta = JOINT_BREAK_SHIFT * d;
+        assert!(
+            ((c1 - Vec2::ZERO).length() - delta).abs() < 1e-9,
+            "break 1 displaced by δ along its under strand: {c1:?}"
+        );
+        assert!(
+            ((c2 - Vec2::ZERO).length() - delta).abs() < 1e-9,
+            "break 2 displaced by δ along its under strand: {c2:?}"
+        );
+        assert!(
+            (c1 - c2).length() > 1e-9,
+            "the two break quads are displaced apart: {c1:?} vs {c2:?}"
+        );
+        // The verdict counts the woven crossings; determinism holds.
+        let note = bands_annotation(&plan).expect("the interlace verdict");
+        assert!(note.contains("2 woven crossings"), "verdict: {note:?}");
+        let again = plan_decoration_bands(&ws, 2.0 * d, &region).expect("determinism");
+        assert_eq!(plan, again, "the bands plan is deterministic");
+    }
+
+    /// The k=3 joint: only ONE pair breaks (⌊3/2⌋ = 1 synthetic crossing);
+    /// the leftover pass stays continuous — no break is emitted for it.
+    #[test]
+    fn bands_k3_joint_weaves_one_break_leftover_continuous() {
+        let h = 2.0 * (3.0f64.sqrt() / 2.0);
+        let ws = vec![
+            Wall { a: pt(-2.0, 0.0), b: pt(2.0, 0.0) },
+            Wall { a: pt(-1.0, -h), b: pt(1.0, h) },
+            Wall { a: pt(-1.0, h), b: pt(1.0, -h) },
+        ];
+        let region = BBox::new(pt(-3.0, -3.0), pt(3.0, 3.0));
+        let plan = plan_decoration_bands(&ws, 0.12, &region).expect("bands on the k3 cross");
+        assert_eq!(plan.bands_crossings, 1, "one synthetic crossing at the k=3 joint");
+        assert_eq!(plan.break_quads.len(), 1, "the paired passes weave");
+        assert_eq!(plan.bands_fallback, 0);
+        // The leftover pass stays continuous: 1 crossing in, 1 break out —
+        // no break geometry exists for the unpaired pass.
+        // Single-crossing joint → the break stays VERTEX-CENTRED (the
+        // displacement gates on ≥2 distinct X's at the joint): the erase
+        // centroid sits exactly at the origin, and the patch registers on
+        // the over band.
+        let cen = |q: &Vec<Vec2>| q.iter().fold(Vec2::ZERO, |acc, p| acc + *p) * 0.25;
+        assert!(
+            cen(&plan.break_quads[0]).length() < 1e-9,
+            "the single break is vertex-centred, not displaced: {:?}",
+            plan.break_quads[0]
+        );
+        let note = bands_annotation(&plan).expect("the interlace verdict");
+        assert!(
+            !note.contains("drawn continuous"),
+            "every crossing broke: {note:?}"
+        );
+        let again = plan_decoration_bands(&ws, 0.12, &region).expect("determinism");
+        assert_eq!(plan, again, "the bands plan is deterministic");
+    }
+
+    /// The synthetic crossing SHAPE feeds the parity solver the alternation
+    /// law: a strand visiting the joint region twice (the self-contact
+    /// shape the surgery pairs around) comes back over at one crossing and
+    /// under at the other — the basketweave alternation the k≥3 cards need.
+    #[test]
+    fn synthetic_shape_feeds_parity_alternation() {
+        // The self-contact shape: s0 visits v7 at positions 0 and 1, paired
+        // with s1 and s2 (exactly what joint_synthetic_crossings emits for
+        // the at0_same joints).
+        let crossings = [(7, 0, 0, 1, 0), (7, 0, 1, 2, 0)];
+        let (seed, fallback) = solve_component_parity(&crossings, 3);
+        assert!(
+            !fallback.iter().any(|&f| f),
+            "the star is a tree: consistent ({fallback:?})"
+        );
+        let over_at_p0 = seed[0] ^ ((0usize & 1) == 1);
+        let over_at_p1 = seed[0] ^ ((1usize & 1) == 1);
+        assert_ne!(
+            over_at_p0, over_at_p1,
+            "s0 alternates over/under along its own visits"
+        );
+        // The k=4 joint shape: two crossings over four disjoint strand pairs
+        // — two independent single-edge components, both consistent.
+        let (seed, fallback) = solve_component_parity(
+            &[(3, 0, 0, 1, 0), (3, 2, 0, 3, 0)],
+            4,
+        );
+        assert!(!fallback.iter().any(|&f| f), "no contradiction: {fallback:?}");
+        assert_ne!(seed[0], seed[1], "crossing 1 alternates its pair");
+        assert_ne!(seed[2], seed[3], "crossing 2 alternates its pair");
     }
 
     /// The v5 contradiction fallback at PLAN level: three strands in one
