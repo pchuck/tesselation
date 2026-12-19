@@ -3110,7 +3110,10 @@ pub fn plan_decoration_medallion(
                 };
                 let vu = u.visits.iter().find(|vi| vi.vtx == v).unwrap();
                 let vo = o.visits.iter().find(|vi| vi.vtx == v).unwrap();
-                if let Some((quad, patch, lines)) = break_at(m.pts[v], vu, vo, d, lh) {
+                // Strict interlace: the crossing is always vertex-centred —
+                // the over anchor IS the centre, so the patch/over-line
+                // projection is the identity (path semantics unchanged).
+                if let Some((quad, patch, lines)) = break_at(m.pts[v], m.pts[v], vu, vo, d, lh) {
                     plan.break_quads.push(quad);
                     plan.break_patch.push(patch);
                     plan.over_lines.push(lines);
@@ -4089,15 +4092,18 @@ pub fn plan_decoration_bands(
         // UNDER strand ONLY at a joint carrying ≥2 surviving synthetic
         // crossings (distinct geometric X's — their break quads overlap near
         // v and must separate; the spec's displaced-break splitting). A
-        // single-crossing joint keeps the break vertex-centred: the patch
-        // and over lines register exactly on the over band. J2 crossings
-        // stay vertex-centred (byte-identical).
+        // single-crossing joint keeps the break vertex-centred. J2 crossings
+        // stay vertex-centred (byte-identical). Round-8 cover fix: the erase
+        // quad keeps the displaced centre (it rides the under strand), but
+        // break_at re-registers the patch + over lines about the projection
+        // of `center` onto the TRUE over axis (through m.pts[v] along vo.dir),
+        // so the over band is painted exactly where it actually runs.
         let center = if ci >= n_j2 && syn_at_v[ci - n_j2] >= 2 {
             m.pts[v] + vu.dir * (JOINT_BREAK_SHIFT * d)
         } else {
             m.pts[v]
         };
-        if let Some((quad, patch, lines)) = break_at(center, vu, vo, d, lh) {
+        if let Some((quad, patch, lines)) = break_at(center, m.pts[v], vu, vo, d, lh) {
             plan.break_quads.push(quad);
             plan.break_patch.push(patch);
             plan.over_lines.push(lines);
@@ -5153,13 +5159,23 @@ fn parity_seeds(
 }
 
 /// The break at one crossing: under-strand direction `vu`, over-strand
-/// direction `vo`, centred at `center` (the crossing point — `m.pts[v]` for
-/// a J2 X, or the displaced point for a round-7 synthetic k≥3 joint
-/// crossing). Erase quad = under strip ∩ (over footprint inset by the
-/// break gap); patch = the over band segment covering it; over lines =
-/// the over strand's side lines redrawn through the patch.
+/// direction `vo`, the erase quad centred at `center` (the crossing point —
+/// `m.pts[v]` for a J2 X, or the displaced point for a round-7 synthetic k≥3
+/// joint crossing), and `over_anchor` a point on the TRUE over-axis (the over
+/// band's centre line through the crossing vertex, `m.pts[v]`).
+///
+/// Round-8 cover fix: the patch and the over lines are built about the
+/// projection of `center` onto the over axis (`over_anchor + t_o·((center −
+/// over_anchor)·t_o)`), so a displaced break — whose erase quad rides the
+/// under strand — still paints the over band exactly on the true over band;
+/// for a vertex-centred break (`center == over_anchor`) the projection is the
+/// identity and the construction is unchanged. Erase quad = under strip ∩
+/// (over footprint inset by the break gap); patch = the over band segment
+/// covering it at the cover-law length; over lines = the over strand's side
+/// lines redrawn through the patch.
 fn break_at(
     center: Vec2,
+    over_anchor: Vec2,
     vu: &Visit,
     vo: &Visit,
     d: f64,
@@ -5189,25 +5205,45 @@ fn break_at(
         q + solve(-hu, -hi),
         q + solve(-hu, hi),
     ];
-    // Over patch: cover the erase quad plus half a gap, clamped well
-    // inside the neighbouring crossings along the over strand.
-    let mut t = (hi + hu * cos.abs()) / sin + 0.5 * gap;
+    // Over patch: the GOVERNING COVER LAW. The patch must reach far enough
+    // along the over strand to cover the under side-line ink that falls
+    // inside the over-band footprint |n_o·(p−q)| ≤ d; the obligation is
+    // maximised at the outer ink edge u = ±(d + lh) = ±hu:
+    //
+    //     t_cover = (hu + d·|cos θ|)/sin θ,   hu = d + lh.
+    //
+    // (Round-8 fix: the shipped law (hi + hu·|cos|)/sin + ½·gap swapped hu/hi
+    // against both obligations — patch ⊇ erase quad needs (hu + hi·|cos|)/sin,
+    // ink ⊆ patch needs (hu + d·|cos|)/sin, and hi ≤ d makes the latter govern
+    // — and ran short of t_cover at EVERY crossing angle θ ∈ (0°, 90°].)
+    let t_cover = (hu + d * cos.abs()) / sin;
+    // Clamp policy (round-8, option (a)): the cap keeps the patch well inside
+    // the neighbouring crossings along the over strand, but a patch clamped
+    // BELOW the cover law re-opens the very artifact it guards against (a
+    // break that cannot cover is worse than no break). When the cap would
+    // bite below t_cover, SKIP the break — draw that crossing continuous, the
+    // same degenerate treatment as a tangential crossing.
     let cap = vo.dprev.min(vo.dnext);
-    if cap.is_finite() && cap > 0.0 {
-        t = t.min(0.45 * cap);
+    if cap.is_finite() && cap > 0.0 && 0.45 * cap < t_cover {
+        return None;
     }
+    let t = t_cover;
     if t <= 0.0 {
         return None;
     }
+    // Re-register the patch + over lines about the projection of `center`
+    // onto the true over axis (a displaced break's quad rides the under
+    // strand; the over band it covers does not move).
+    let pc = over_anchor + t_o * (center - over_anchor).dot(t_o);
     let patch = vec![
-        q + t_o * (-t) + n_o * (-hu),
-        q + t_o * t + n_o * (-hu),
-        q + t_o * t + n_o * hu,
-        q + t_o * (-t) + n_o * hu,
+        pc + t_o * (-t) + n_o * (-hu),
+        pc + t_o * t + n_o * (-hu),
+        pc + t_o * t + n_o * hu,
+        pc + t_o * (-t) + n_o * hu,
     ];
     let lines = [
-        (q + t_o * (-t) + n_o * d, q + t_o * t + n_o * d),
-        (q + t_o * (-t) - n_o * d, q + t_o * t - n_o * d),
+        (pc + t_o * (-t) + n_o * d, pc + t_o * t + n_o * d),
+        (pc + t_o * (-t) - n_o * d, pc + t_o * t - n_o * d),
     ];
     Some((quad, patch, lines))
 }
@@ -7480,37 +7516,96 @@ mod tests {
         );
     }
 
-    /// The displaced break centre translates the whole break construction
-    /// rigidly along the under strand: quad, patch and over lines all shift
-    /// by exactly the displacement (the J2 path passes the vertex itself and
-    /// is untouched).
+    /// Round-8 cover fix — DELIBERATE UPDATE of the round-7
+    /// `break_at_centre_displacement_is_rigid` (kept, not deleted; renamed to
+    /// match the new contract). Round-7 translated quad + patch + over lines
+    /// rigidly by the displacement, which floated the patch/over lines off the
+    /// true over band by δ·sinθ ⊥ (the class-D misregistration). Round-8: the
+    /// ERASE QUAD still rides the displaced centre (M403's separation intent —
+    /// the two k≥3 quads stay apart), but the PATCH and OVER LINES are
+    /// re-registered onto the projection of the centre onto the TRUE over
+    /// axis, so the over band is painted exactly where it runs.
     #[test]
-    fn break_at_centre_displacement_is_rigid() {
+    fn break_at_displaced_centre_rides_quad_and_re_registers_patch() {
+        let d = 0.5;
+        let lh = 0.04;
+        let cen = |q: &[Vec2]| q.iter().fold(Vec2::ZERO, |acc, p| acc + *p) * 0.25;
+        // --- 90° crossing: under +x, over +y. The displacement along +x is
+        // PERPENDICULAR to the over axis, so the over-axis projection of the
+        // displaced centre is the centre itself: the patch/over lines do not
+        // move at all, only the quad rides the displacement.
         let vu = synth_visit(0, 0, 0.0); // under: +x
         let vo = synth_visit(1, 0, 90.0); // over: +y
-        let (q0, p0, l0) = break_at(pt(3.0, -2.0), &vu, &vo, 0.5, 0.04).expect("a 90° break");
-        let delta = pt(JOINT_BREAK_SHIFT * 0.5, 0.0); // δ·d along the under direction
+        let anchor = pt(3.0, -2.0);
+        let (q0, p0, l0) = break_at(anchor, anchor, &vu, &vo, d, lh).expect("a 90° break");
+        let delta = pt(JOINT_BREAK_SHIFT * d, 0.0); // δ·d along the under direction
         let (q1, p1, l1) =
-            break_at(pt(3.0, -2.0) + delta, &vu, &vo, 0.5, 0.04).expect("the displaced break");
+            break_at(anchor + delta, anchor, &vu, &vo, d, lh).expect("the displaced break");
         for i in 0..4 {
             assert!(
                 (q1[i] - q0[i] - delta).length() < 1e-12,
-                "quad corner {i} translates rigidly"
+                "quad corner {i} rides the displaced centre"
             );
             assert!(
-                (p1[i] - p0[i] - delta).length() < 1e-12,
-                "patch corner {i} translates rigidly"
+                (p1[i] - p0[i]).length() < 1e-12,
+                "patch corner {i} re-registers onto the over axis (δ ⊥ t_o ⇒ no shift at 90°)"
             );
         }
         for (a, b) in l0.iter().zip(&l1) {
-            assert!((b.0 - a.0 - delta).length() < 1e-12);
-            assert!((b.1 - a.1 - delta).length() < 1e-12);
+            assert!((b.0 - a.0).length() < 1e-12, "over line re-registers (90°)");
+            assert!((b.1 - a.1).length() < 1e-12, "over line re-registers (90°)");
         }
-        // The quad centroid IS the centre (the corners pair q ± v), so the
-        // displacement moves the erase footprint by exactly δ along the under
-        // strand — the two k≥3 break quads can no longer coincide.
-        let cen = |q: &[Vec2]| q.iter().fold(Vec2::ZERO, |acc, p| acc + *p) * 0.25;
-        assert!((cen(&q1) - cen(&q0) - delta).length() < 1e-12);
+        // The quad centroid IS the centre, so the displacement moves the erase
+        // footprint by exactly δ along the under strand — the two k≥3 break
+        // quads can no longer coincide (M403 separation intent intact).
+        assert!(
+            (cen(&q1) - cen(&q0) - delta).length() < 1e-12,
+            "the erase footprint moves by exactly δ along the under strand"
+        );
+
+        // --- Oblique 45° crossing: the displacement has a component along
+        // the over axis. The patch/over lines shift by exactly the projected
+        // component δ·cosθ along t_o; the quad still rides the full δ.
+        let r = std::f64::consts::FRAC_1_SQRT_2;
+        let vu2 = synth_visit(0, 0, 0.0); // under: +x
+        let vo2 = synth_visit(1, 0, 45.0); // over: (r, r)
+        let anchor2 = pt(1.0, 1.0);
+        let (qa, pa, _) = break_at(anchor2, anchor2, &vu2, &vo2, d, lh).expect("a 45° break");
+        let delta2 = pt(JOINT_BREAK_SHIFT * d, 0.0);
+        let (qb, pb, _) = break_at(anchor2 + delta2, anchor2, &vu2, &vo2, d, lh)
+            .expect("the displaced 45° break");
+        let t_o = pt(r, r);
+        let proj = delta2.dot(t_o); // δ·cos45° — the over-axis shift
+        for i in 0..4 {
+            assert!(
+                (qb[i] - qa[i] - delta2).length() < 1e-12,
+                "quad corner {i} rides the full displacement"
+            );
+            assert!(
+                (pb[i] - pa[i] - t_o * proj).length() < 1e-12,
+                "patch corner {i} shifts by the over-axis projection δ·cosθ"
+            );
+        }
+        // The re-registered patch centre is the projection of the displaced
+        // centre onto the over axis — NOT the displaced centre itself.
+        let pc_disp = cen(&pb);
+        let expect_pc = anchor2 + t_o * proj;
+        assert!(
+            (pc_disp - expect_pc).length() < 1e-12,
+            "patch centroid = over-axis projection of the displaced centre"
+        );
+        // …and the quad centroid is the displaced centre (it rides the under
+        // strand), distinct from the patch centroid by the float the
+        // re-registration removes.
+        let qc_disp = cen(&qb);
+        assert!(
+            (qc_disp - (anchor2 + delta2)).length() < 1e-12,
+            "quad centroid = displaced centre"
+        );
+        assert!(
+            (qc_disp - pc_disp).length() > 1e-9,
+            "quad and patch centroids differ (the re-registration offset)"
+        );
     }
 
     /// The k=4 joint through the full bands pipeline: four walls crossing at
