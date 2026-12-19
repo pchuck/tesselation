@@ -3470,15 +3470,31 @@ fn line_angle_dist(a: f64, b: f64) -> f64 {
 ///
 /// **Pairing rule (canonical, deterministic):** the k visit travel directions
 /// are sorted by polar angle (tie-break: strand index, then visit position),
-/// then paired greedily — each pass takes the NEXT unpaired, non-self,
-/// non-tangential (`|cross| ≥ 1e-3`) pass; a leftover stays unpaired
-/// (continuous). Strict consecutive pairing (1,2),(3,4),… FAILS on the
-/// double-wall joints (e.g. 3-6-3-6's `[0°,0°,120°,300°]`: consecutive pairs
-/// (0°,0°) and (120°,300°) are both tangential → 230/900 crossable); the
-/// greedy skip-tangential rule weaves all 900/900 (probe-verified, s=1.0).
-/// Self-pairs (two visits of the SAME strand) are skipped, mirroring the
-/// census's `s1 == s2` rule. The pairing is a pure function of the visit
-/// directions (sorted), independent of the `at[v]` enumeration order.
+/// then paired greedily in that canonical order — each pass takes the MOST
+/// PERPENDICULAR available partner (round-8 max-|cross| preference; see
+/// below) among the unpaired, non-self, non-tangential (`|cross| ≥ 1e-3`)
+/// passes; a leftover stays unpaired (continuous). Strict consecutive
+/// pairing (1,2),(3,4),… FAILS on the double-wall joints (e.g. 3-6-3-6's
+/// `[0°,0°,120°,300°]`: consecutive pairs (0°,0°) and (120°,300°) are both
+/// tangential → 230/900 crossable); the greedy skip-tangential rule weaves
+/// all 900/900 (probe-verified, s=1.0). Self-pairs (two visits of the SAME
+/// strand) are skipped, mirroring the census's `s1 == s2` rule. The pairing
+/// is a pure function of the visit directions (sorted), independent of the
+/// `at[v]` enumeration order.
+///
+/// **Round-8 max-perpendicular preference (user-approved):** the round-7
+/// greedy bound each pass to the FIRST non-tangential candidate, which on
+/// dense joints paired passes at near-tangential angles while far more
+/// perpendicular partners sat unpaired — the §2(v) sub-optimal frames
+/// (chosen crossing < max-available − 1°): motifs 178/200 (89%),
+/// hankin-3-12-12 274/382 (72%), rosette 242/596 (41%), hex-motifs
+/// 98/188 (52%); control 4-6-12 0/488 (already optimal everywhere). Round-8:
+/// each pass now prefers the MAX-|cross| (most perpendicular) available
+/// partner among the canonical candidates; canonical-earliest wins ties
+/// (1e-9 tolerance absorbs float noise on genuinely equal angles), so the
+/// total order — and the enumeration-order independence — is intact. Where
+/// greedy was already optimal the preference is a no-op (4-6-12 unchanged);
+/// where it was sub-optimal the pairing moves to the perpendicular extreme.
 ///
 /// **Collinear dedupe:** pairs sharing BOTH geometric lines (the
 /// double-wall joints pair the same X twice — 3-6-3-6's `[0°,0°,120°,300°]`
@@ -3555,18 +3571,30 @@ fn joint_synthetic_crossings(
             }
             let (s1, p1) = (ord[i].1, ord[i].2);
             let t1 = dir_of(s1, p1);
-            let mut found = None;
+            // Round-8 max-perpendicular preference: among the unpaired,
+            // non-self, non-tangential candidates take the MAX-|cross|
+            // partner, not the canonical-first one (see the fn doc). Ties
+            // keep the canonical-earliest j (1e-9 tolerance: float noise on
+            // genuinely equal angles must not flip a choice); the scan
+            // order is the canonical angular order, so the result is a pure
+            // function of the visit directions.
+            let mut found: Option<(usize, f64)> = None;
             for j in (i + 1)..ord.len() {
                 if taken[j] || ord[j].1 == s1 {
                     continue; // already paired, or a self-pair (same strand)
                 }
                 let t2 = dir_of(ord[j].1, ord[j].2);
-                if t1.cross(t2).abs() >= 1e-3 {
-                    found = Some(j);
-                    break;
+                let c = t1.cross(t2).abs();
+                if c < 1e-3 {
+                    continue; // tangential: skip
+                }
+                match found {
+                    None => found = Some((j, c)),
+                    Some((_, bc)) if c > bc + 1e-9 => found = Some((j, c)),
+                    _ => {}
                 }
             }
-            if let Some(j) = found {
+            if let Some((j, _)) = found {
                 taken[i] = true;
                 taken[j] = true;
                 let t2 = dir_of(ord[j].1, ord[j].2);
@@ -7593,7 +7621,13 @@ mod tests {
     /// The greedy skip-tangential pairing rule on the shapes the real cards
     /// carry: the double-wall joints (consecutive pairing fails there), the
     /// self-pair skip, the k<3 gate, and the enumeration-order independence
-    /// (the pairing is a function of the visit directions alone).
+    /// (the pairing is a function of the visit directions alone). Round-8:
+    /// every pinned output here is UNCHANGED by the max-perpendicular
+    /// preference — (a)'s two candidate partners tie at |cross| = sin 120°
+    /// (canonical-earliest wins), (b)'s only non-tangential partner is the
+    /// unique candidate, (c)'s k=5 pairs tie at sin 72° per step — so the
+    /// test doubles as the regression pin that the preference only moves
+    /// genuinely SUB-OPTIMAL pairings (see the max-perp test below).
     #[test]
     fn joint_synthetic_crossings_greedy_rule() {
         // (a) The 3-6-3-6 double-wall shape [0°, 0°, 120°, 300°]: the two
@@ -7667,6 +7701,84 @@ mod tests {
         assert!(!paired.contains(&4), "the leftover pass stays unpaired");
     }
 
+    /// Round-8 max-perpendicular pairing preference (user-approved §3(v)
+    /// change): where the round-7 canonical greedy bound a pass to its FIRST
+    /// non-tangential candidate — a near-tangential partner while far more
+    /// perpendicular passes sat unpaired — the pairing now prefers the
+    /// MAX-|cross| (most perpendicular) available partner. Fixture: four
+    /// passes at [0°, 10°, 90°, 100°] through one vertex. Greedy would pair
+    /// {0°,10°} + {90°,100°} (both crossings at 10° — sin ≈ 0.17, the
+    /// sub-optimal class the §2(v) audit counted); max-sin pairs
+    /// {0°,90°} + {10°,100°} (both at the 90° maximum). MUTATION-CHECKED:
+    /// reverting the preference makes the exact-output assertion fail.
+    #[test]
+    fn joint_synthetic_crossings_prefers_max_perpendicular_pair() {
+        let m = synth_map(1);
+        let strands = vec![
+            synth_strand(vec![synth_visit(0, 0, 0.0)]),
+            synth_strand(vec![synth_visit(0, 0, 10.0)]),
+            synth_strand(vec![synth_visit(0, 0, 90.0)]),
+            synth_strand(vec![synth_visit(0, 0, 100.0)]),
+        ];
+        let at = vec![vec![(0, 0), (1, 0), (2, 0), (3, 0)]];
+        let out = joint_synthetic_crossings(&m, &strands, &at);
+        // The max-sin pairing: {s1@10°, s3@100°} (strand sum 4, first after
+        // the dedupe sort) and {s0@0°, s2@90°} (sum 2). The round-7 greedy
+        // would have emitted [(0, 2, 0, 3, 0), (0, 0, 0, 1, 0)] instead.
+        assert_eq!(
+            out,
+            vec![(0, 1, 0, 3, 0), (0, 0, 0, 2, 0)],
+            "each pass takes its most perpendicular partner"
+        );
+        // Mirror the §2(v) audit's sub-optimality definition on the emitted
+        // pairings: the chosen crossing angle of every emitted crossing must
+        // equal the max available over all C(4,2) line pairs (within float
+        // noise — the audit's 1° threshold is orders of magnitude wider).
+        let ang_of = |s: usize, p: usize| -> f64 {
+            let dir = strands[s].visits.iter().find(|vi| vi.pos == p).unwrap().dir;
+            let a = dir.y.atan2(dir.x);
+            if a < 0.0 {
+                a + std::f64::consts::PI
+            } else {
+                a
+            }
+        };
+        let cross_angle = |a: f64, b: f64| -> f64 {
+            let mut c = (a - b).abs() % std::f64::consts::PI;
+            if c > std::f64::consts::PI / 2.0 {
+                c = std::f64::consts::PI - c;
+            }
+            c
+        };
+        let lines = [0usize, 1, 2, 3]
+            .iter()
+            .map(|&s| ang_of(s, 0))
+            .collect::<Vec<_>>();
+        let mut mx = 0.0f64;
+        for i in 0..lines.len() {
+            for j in (i + 1)..lines.len() {
+                mx = mx.max(cross_angle(lines[i], lines[j]));
+            }
+        }
+        for &(_, s1, p1, s2, p2) in &out {
+            let chosen = cross_angle(ang_of(s1, p1), ang_of(s2, p2));
+            assert!(
+                chosen >= mx - 1e-9,
+                "chosen crossing {chosen:.6} rad is sub-optimal vs max {mx:.6} rad"
+            );
+        }
+        // Determinism + reversal-invariance: the preference keeps the total
+        // canonical order, so the enumeration order of at[v] cannot move it.
+        let at_rev = vec![vec![(3, 0), (2, 0), (1, 0), (0, 0)]];
+        assert_eq!(
+            joint_synthetic_crossings(&m, &strands, &at_rev),
+            out,
+            "the max-sin pairing is independent of the at[v] enumeration order"
+        );
+        let out_again = joint_synthetic_crossings(&m, &strands, &at);
+        assert_eq!(out_again, out, "the max-sin pairing is deterministic");
+    }
+
     /// The collinear dedupe is seam- and swap-aware: the [0, π) line-angle
     /// fold is discontinuous at 0/π — a travel direction an epsilon below
     /// the +x axis (fa = 2π) folds to π while its collinear twin at +ε
@@ -7717,7 +7829,12 @@ mod tests {
             "enumeration-order independence survives the seam fix"
         );
         // Genuinely distinct line pairs at one joint are BOTH kept (the
-        // swap-aware match must not over-merge): {0°,45°} vs {90°,135°}.
+        // swap-aware match must not over-merge). Round-8 DELIBERATE UPDATE:
+        // under the max-perpendicular preference the pairs are {45°,135°}
+        // and {0°,90°} (each pass takes its most perpendicular partner),
+        // not the round-7 greedy {0°,45°}+{90°,135°} — the dedupe behaviour
+        // under test (distinct pairs both kept, greater strand sum first)
+        // is unchanged; sums 1+3=4 > 0+2=2 order the output.
         let strands2 = vec![
             synth_strand(vec![synth_visit(0, 0, 0.0)]),
             synth_strand(vec![synth_visit(0, 0, 45.0)]),
@@ -7727,7 +7844,7 @@ mod tests {
         let out2 = joint_synthetic_crossings(&m, &strands2, &at);
         assert_eq!(
             out2,
-            vec![(0, 2, 0, 3, 0), (0, 0, 0, 1, 0)],
+            vec![(0, 1, 0, 3, 0), (0, 0, 0, 2, 0)],
             "distinct line pairs both weave (greater strand sum first)"
         );
     }
