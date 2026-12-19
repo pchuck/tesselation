@@ -6144,14 +6144,22 @@ mod tests {
                 1845369,
             ),
             (
+                // RE-DERIVED at the round-8 cover-fix tip: strict interlace
+                // shares break_at, so the governing cover law lengthens every
+                // patch and the cap-skip policy drops breaks whose neighbour
+                // cap cannot cover them (registry-wide: 2,816 skips; this card
+                // 4.13MB -> 1.46MB, 2,691 patches remain). The five
+                // fill/walls cases above are byte-identical (verified) — the
+                // off-state contract holds for every structurally invariant
+                // style; only the break-carrying interlace case re-bases.
                 "sc_interlace_2",
                 &[
                     "--tiling", "girih-star-cross", "--scale", "2.0",
                     "--strapwork", "60", "--decoration", "interlace",
                     "--width", "1200", "--height", "1200",
                 ],
-                7103177644315813102,
-                4130604,
+                6506746587390450070,
+                1461160,
             ),
         ];
         for (tag, base, want_hash, want_len) in cases {
@@ -6461,11 +6469,17 @@ mod tests {
         // CLI refuses the mode on it.)
         let base = ["--tiling", "zellij-vcvc-filler-patch", "--strapwork-bands"];
         let classic = export_svg("palette_bands_absent", &base, &[]);
-        assert_eq!(classic.len(), 18232, "classic byte length (the v7 regime comment + layering facts; the vertex-split + trim-patch layers re-measured at the M401 tip)");
+        // RE-DERIVED at the round-8 cover-fix tip: the bands pipeline moved
+        // (cover law + displaced re-registration + max-perp pairing) — the
+        // card's 19 patches/overs change geometry while the element count and
+        // coordinate widths hold, so the byte length stays 18232 and only the
+        // content hash moves. The shesh-band census below (329 fills, tone
+        // split, zero paper breaks) and the strict c1/c5 pins are unchanged.
+        assert_eq!(classic.len(), 18232, "classic byte length (the v7 regime comment + layering facts; the vertex-split + trim-patch layers re-measured at the M401 tip; length re-confirmed at the round-8 tip)");
         assert_eq!(
             fnv1a64(classic.as_bytes()),
-            14948285257705470844,
-            "classic band-capture pin (bands v7 edge bands, re-derived at this tip)"
+            5417184309589722180,
+            "classic band-capture pin (bands edge bands, re-derived at the round-8 cover-fix tip)"
         );
         let classic_x = export_svg("palette_bands_classic", &base, &["--palette", "classic"]);
         assert_eq!(classic_x, classic, "--palette classic == flag absent, byte-for-byte");
