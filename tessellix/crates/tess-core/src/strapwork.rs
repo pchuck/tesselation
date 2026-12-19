@@ -988,9 +988,10 @@ pub struct DecorationPlan {
     /// stderr note.
     pub bands: Option<BandsMode>,
     /// Per-band-fill strand class (parallel to [`band_fills`]; empty on
-    /// every strict plan): the interlocking strap system the band
-    /// belongs to — strands united by a genuine crossing share a class,
-    /// classes rank by first appearance (see [`strand_classes`]). The
+    /// every strict plan): the direction arm (0..2) of the band's
+    /// strap — the arm of its dominant travel direction on the fixed
+    /// absolute angle grid (see [`strand_classes`]; on periodic cards
+    /// the canonical torus census's arms, [`torus_classes`]). The
     /// shared palette law [`crate::svg::band_paint_rgb`] reads it; the
     /// strict renders keep their fixed [`crate::svg::DECOR_BAND`] ochre
     /// (they never carry classes).
@@ -1652,12 +1653,18 @@ fn walk_one(
 /// evenodd lens hole. `at` is the census rebuilt from the pieces'
 /// visits — cut ends carry SYNTHESISED visits (the parent's position and
 /// chord direction) so the crossing network keeps weaving the contact —
-/// and `groups` lists each split parent's piece indices (in order) for
-/// [`strand_classes`]' pre-union: one physical strand can never land in
-/// two colour classes.
+/// and `groups` lists each split parent's piece indices (in order).
+/// The direction-arm class law (round-7 defect 5) reads each piece's
+/// OWN centreline — a straight strap's pieces stay collinear (same arm,
+/// no seam) and a bent strap's pieces legitimately differ at the bend —
+/// so groups has no class-law consumer left; it remains as the
+/// splitter's piece-provenance output, pinned by the split tests.
 struct SplitSet {
     strands: Vec<Strand>,
     at: Vec<Vec<(usize, usize)>>,
+    /// Piece provenance only (struct doc): the rank law's class
+    /// pre-union — its only reader — is retired.
+    #[allow(dead_code)]
     groups: Vec<Vec<usize>>,
 }
 
@@ -4313,37 +4320,30 @@ fn torus_parity_consistent(strands: &[CStrand], crossings: &[(usize, usize, usiz
     (comp, ok)
 }
 
-/// Canonical strand classes on the torus: union-find over the copy-aware
-/// crossing network (J2 X's + synthetic k≥3 crossings), ranked by each
-/// component's lowest torus-strand index among the canonicals — the same
-/// rank law as [`strand_classes_n`].
-fn torus_classes(strands: &[CStrand], crossings: &[(usize, usize, usize, usize, usize)]) -> (Vec<usize>, Vec<u8>) {
-    let n = strands.len();
-    let mut uf = FaceUf::new(n);
-    for &(_, s1, _, s2, _) in crossings {
-        if s1 != s2 {
-            uf.union(s1, s2);
-        }
-    }
-    let mut canon: BTreeMap<usize, usize> = BTreeMap::new();
-    for s in 0..n {
-        let r = uf.find(s);
-        match canon.get(&r) {
-            Some(&m0) if m0 <= s => {}
-            _ => {
-                canon.insert(r, s);
-            }
-        }
-    }
-    let mut order: Vec<(usize, usize)> = canon.iter().map(|(&r, &s)| (s, r)).collect();
-    order.sort_unstable();
-    let mut rank: BTreeMap<usize, u8> = BTreeMap::new();
-    for (_, r) in &order {
-        rank.insert(*r, rank.len().min(u8::MAX as usize) as u8);
-    }
-    let comp: Vec<usize> = (0..n).map(|s| uf.find(s)).collect();
-    let classes: Vec<u8> = (0..n).map(|s| rank[&comp[s]]).collect();
-    (comp, classes)
+/// Canonical strand classes on the torus (round-7 defect 5): the
+/// direction-arm law ([`class_from_centreline`]) read off each torus
+/// strand's OWN untrimmed centreline — the plane-lift polyline
+/// [`CStrand::lifts`] the walk accumulated (a closed strand's seam edge
+/// closes across its lattice [`CStrand::net_disp`], the one-period
+/// strip). The SAME fixed absolute angle grid as the local path
+/// ([`class_bin_arm`]), so a strap's arm is a property of its
+/// direction alone: the canonical ring is itself view-independent, and
+/// the local render inherits the class through
+/// [`map_local_classes_canon`]'s edge votes — view-invariant by
+/// construction on both sides.
+///
+/// The rank law this replaces (union-find over the copy-aware crossing
+/// network, ranked by each component's lowest torus-strand index) was
+/// window-dependent when re-run over clipped local walks — panning
+/// re-ranked components and flipped band colours mid-pan (measured:
+/// 72–100% rim flip rates, `.scratch/round7-colors/REPORT.md` §2.2).
+/// The crossing network still drives parity/woven/flush ([`torus_parity_consistent`],
+/// [`torus_crossings`]); only the class channel moved to geometry.
+fn torus_classes(strands: &[CStrand]) -> Vec<u8> {
+    strands
+        .iter()
+        .map(|s| class_from_centreline(&s.lifts, s.closed, s.net_disp))
+        .collect()
 }
 
 /// Join geometry points for a canonical offset side: one `(left, right)`
@@ -4624,7 +4624,7 @@ fn build_canonical_census(
     }
     let (crossings, _syn_counts, _n_j2) = torus_crossings(&tor, &tor_strands, &at);
     let (comp, ok) = torus_parity_consistent(&tor_strands, &crossings);
-    let (_comp_c, classes) = torus_classes(&tor_strands, &crossings);
+    let classes = torus_classes(&tor_strands);
     // W85 anchor: apply the documented `bands_default_band_w` law
     // (`BAND_SPINE_RATIO_W85` × `mean_strap_spine`, same function as the
     // window-local path) to the canonical RAW ring wall set instead of
@@ -5256,89 +5256,294 @@ fn joint_synthetic_crossings_n(
     out
 }
 
-/// Strand classes for the bands palette (D3): the interlocking strap
-/// systems of the wall map. Two strands sharing a genuine crossing (a
-/// vertex crossed by exactly two distinct strand passes — the same rule
-/// the break generation uses — OR a round-7 synthetic k≥3 joint crossing)
-/// interlock, so they share a class; a
-/// strand's class is the rank of its component's canonical (lowest
-/// strand index) member among all canonicals, ascending. Deterministic:
-/// union-find over the walk's own visit census, no geometry, no RNG.
-///
-/// A single-weave map — the common case, every strand interlocking with
-/// the rest through the crossing network — yields ONE class: the whole
-/// weave paints the palette's first arm, the W85 strap reading.
-/// Multi-system maps (a fused medallion layer that never crosses the
-/// ground weave, disjoint strap families) separate into ranked classes
-/// the palette law ([`crate::svg::band_paint_rgb`]) colours distinctly.
-fn strand_classes(
-    m: &WallMap,
-    strands: &[Strand],
-    at: &[Vec<(usize, usize)>],
-    groups: &[Vec<usize>],
-    synthetic: &[(usize, usize, usize, usize, usize)],
-) -> Vec<u8> {
-    let degs: Vec<usize> = (0..m.pts.len()).map(|v| m.deg(v)).collect();
-    strand_classes_n(&degs, strands, at, groups, synthetic)
+// ── The strand-class law (round-7 defect 5): direction arms ───────────
+//
+// The class law the bands palette reads. The rank law it replaces (both
+// the local union-find form and the torus census form) derived a
+// strand's class from the crossing census — which component it interlocked
+// with, ranked by first appearance. The census is a function of the
+// view's CLIPPED wall map: panning re-clipped the walls, re-connected
+// strands, and re-ranked every component, so band colours flipped
+// mid-pan (measured: 72–100% rim flip rates, the round-7 research
+// report `.scratch/round7-colors/REPORT.md` §2.2).
+//
+// The shipped law reads only each strand's OWN untrimmed centreline:
+// its dominant travel direction (mod π) binned on a FIXED absolute
+// angle grid — no census, no crossings, no neighbours, nothing the
+// window can perturb. Arm = bin mod 3 feeds the unchanged palette law
+// ([`crate::svg::band_paint_rgb`]: 0 ochre, 1 lapis, ≥2 bone).
+//
+// Grid choice (probe-measured, `.scratch/round7-colors-fix/fams/`):
+// bin boundaries sit at ODD multiples of 11.25° (bin width 22.5°).
+// Every wall-family angle of the strap cards' full-period censuses
+// (rosette: multiples of 22.5°; 4612: multiples of 30°; khatam:
+// multiples of 22.5°) lands ≥3.75° from any boundary — orders of
+// magnitude beyond the float noise of a collinear family (~1e-4°) —
+// so a strap's arm is a property of its direction alone, identical in
+// every window, under every pan, trim and cut.
+//
+// TWO SURFACES, ONE LAW. Periodic cards ride the canonical torus
+// census ([`torus_classes`]): the law reads each torus strand's
+// UNTRIMMED plane-lift centreline ([`CStrand::lifts`], the walk's own
+// accumulated displacements — the canonical ring is view-independent,
+// so the class is too), and the local render inherits it through
+// [`map_local_classes_canon`]'s edge votes. Non-periodic cards (and
+// periodic cards whose census refused) ride the LOCAL surface
+// ([`strand_classes`]): the same law over the clipped, split strands'
+// centrelines — cut-tolerant because a direction is read off the
+// strand's LONGEST straight run, so a rim stub's arm is its
+// continuation's arm. The rank law's crossing unions are gone from
+// BOTH surfaces; the crossing network still drives parity, breaks and
+// the woven/flush census unchanged ([`solve_component_parity`],
+// [`torus_parity_consistent`] take no class input).
+//
+// Split pieces (bandsplit stage 2) each read their OWN centreline: a
+// straight strap's pieces stay collinear (same arm, no seam), while a
+// bent strap's pieces legitimately differ at the bend — the direction
+// reading IS the variety the research measured. The rank law's
+// [`SplitSet::groups`] pre-union is retired with it.
+const CLASS_BIN_W: f64 = std::f64::consts::PI / 8.0; // 22.5° bins
+const CLASS_BIN_OFF: f64 = std::f64::consts::PI / 16.0; // boundaries at odd multiples of 11.25°
+const CLASS_N_BINS: usize = 8;
+
+/// Run-grouping tolerance (radians, physical): consecutive centreline
+/// edges whose directions (mod π) differ from the run's anchor by at
+/// most this belong to the same straight run — the dominant-direction
+/// rule for bent strands. The strap cards' families are ≥15° apart, so
+/// any tolerance well under that gives identical grouping; 2° keeps the
+/// run's own jitter (offset-curve wobble ~1e-3°) comfortably inside.
+const CLASS_RUN_TOL: f64 = 2.0 * std::f64::consts::PI / 180.0;
+
+/// Minority floor: the dominant run must carry at least this fraction
+/// of the strand's total centreline length; below it no direction
+/// dominates (a near-isotropic strand) and the class is 0.
+const CLASS_MIXED_FRAC: f64 = 0.25;
+
+/// Length-tie tolerance (fraction of the strand's total centreline
+/// length). Equal-length runs are the norm on symmetric cards (a
+/// parallelogram loop's four sides, a star point's spikes), and the
+/// same physical length computed through two windows' tile arithmetic
+/// differs by ~1e-16 relative — strict float comparison then decides
+/// the winner by NOISE, window-dependently. Runs within this tolerance
+/// of the maximal length count as tied; the tie resolves GEOMETRICALLY
+/// (smallest physical angle), never by walk order. Distinct physical
+/// run lengths on these cards differ by orders of magnitude more than
+/// the tolerance (pattern scales ~1 vs noise ~1e-16); 1e-9 sits
+/// comfortably between.
+const CLASS_TIE_EPS: f64 = 1e-9;
+
+/// Wrap tolerance (radians) for the tie-break angle canonicalisation.
+/// The 0°/180° family straddles the mod-π cut: a run traversed as −x
+/// reports an anchor ~π−1e-16 where its twin reports ~+1e-16, and
+/// `rem_euclid(π)` keeps π−ε at π−ε — the geometric tie-break would
+/// then flip on noise (measured: rosette pieces 6/13 under the y-slide
+/// with the raw angle). Angles within this of π map to 0 first. Real
+/// families sit ≥15° (0.26 rad) from the cut; 1e-6 rad keeps the
+/// smoothing far below any real family separation and far above the
+/// ~1e-15 anchor noise.
+const CLASS_WRAP_EPS: f64 = 1e-6;
+
+/// The arm of a physical direction θ (radians, any range) on the fixed
+/// bin grid: reduce mod π (band directions are unoriented), floor onto
+/// the bin grid, arm = bin mod 3.
+fn class_bin_arm(theta: f64) -> u8 {
+    let theta = theta.rem_euclid(std::f64::consts::PI);
+    // theta ∈ [0, π) ⇒ (theta + off)/w ∈ [0.5, 8.5): the cast is safe.
+    let bin = ((theta + CLASS_BIN_OFF) / CLASS_BIN_W).floor() as usize % CLASS_N_BINS;
+    (bin % 3) as u8
 }
 
-/// [`strand_classes`] over explicit per-vertex degrees (canonical torus
-/// census reuses the exact same class law).
-fn strand_classes_n(
-    degs: &[usize],
-    strands: &[Strand],
-    at: &[Vec<(usize, usize)>],
-    groups: &[Vec<usize>],
-    synthetic: &[(usize, usize, usize, usize, usize)],
-) -> Vec<u8> {
-    let mut uf = FaceUf::new(strands.len());
-    // Bandsplit stage 2: pre-union every split parent's pieces — one
-    // physical strand can never land in two classes (colour seams where
-    // the census skips a vertex, the at3/at4p self-contacts). Zero-repeat
-    // cards carry no groups: classes are byte-identical.
-    for g in groups {
-        for &p in g.iter().skip(1) {
-            uf.union(g[0], p);
-        }
+/// Circular distance between two physical directions (radians, any
+/// range), mod π: the smallest angle between them as UNORIENTED lines.
+fn phys_dir_dist(a: f64, b: f64) -> f64 {
+    let mut d = (a - b).abs() % std::f64::consts::PI;
+    if d > 0.5 * std::f64::consts::PI {
+        d = std::f64::consts::PI - d;
     }
-    for v in 0..degs.len() {
-        if degs[v] < 4 || at[v].len() != 2 {
-            continue;
-        }
-        let (s1, _) = at[v][0];
-        let (s2, _) = at[v][1];
-        if s1 != s2 {
-            uf.union(s1, s2);
-        }
+    d
+}
+
+/// One centreline edge's length-weighted double-angle contribution:
+/// |e|·(cos 2θ, sin 2θ) = ((dx²−dy²), 2dx·dy)/|e|, plus the edge's
+/// physical direction atan2(dy, dx). The double angle makes every
+/// contribution invariant to edge reversal — directions are mod π.
+/// None for a degenerate (zero-length) edge.
+fn edge_dir2(dx: f64, dy: f64) -> Option<(f64, f64, f64, f64)> {
+    let len = (dx * dx + dy * dy).sqrt();
+    if !(len > 0.0) {
+        return None;
     }
-    // Round-7 weave fix: the synthetic k≥3 joint crossings interlock their
-    // two strands exactly like a J2 X — union them too, or the woven joint
-    // shows a class-colour seam (the two paired halves landing in different
-    // palette classes). Unpaired k≥3 leftovers carry no crossing and union
-    // nothing here (they interlock through their own J2/synthetic crossings
-    // elsewhere, or stay their own class if genuinely disjoint).
-    for &(_, s1, _, s2, _) in synthetic {
-        uf.union(s1, s2);
+    Some(((dx * dx - dy * dy) / len, 2.0 * dx * dy / len, len, dy.atan2(dx)))
+}
+
+/// The dominant travel direction of one strand centreline: the
+/// length-weighted double-angle resultant of the strand's LONGEST
+/// straight run ([`CLASS_RUN_TOL`]-grouped, mod-π circular; a closed
+/// strand's head and tail runs merge when compatible). Length ties
+/// (within [`CLASS_TIE_EPS`]) resolve GEOMETRICALLY — smallest physical
+/// angle — so the result never depends on the walk's start vertex or
+/// direction (both window-dependent).
+///
+/// `net_disp` is the closed strand's seam displacement (a torus
+/// strand's lattice net displacement; [`Vec2::ZERO`] for planar loops
+/// and open strands, whose last edge simply ends).
+///
+/// Returns (double-angle resultant, dominant run length, total
+/// centreline length). Straight strands: the run is the whole strand,
+/// so trimming/cutting shortens the run but never turns it — the
+/// cut-tolerance the old rank law lacked. Bent strands: the longest
+/// run names the arm.
+fn strand_dominant_run(pts: &[Vec2], closed: bool, net_disp: Vec2) -> ((f64, f64), f64, f64) {
+    if pts.len() < 2 {
+        return ((0.0, 0.0), 0.0, 0.0);
     }
-    // Canonical = the component's lowest strand index; every component
-    // has a distinct canonical, so the sort below is total.
-    let mut canon: BTreeMap<usize, usize> = BTreeMap::new(); // root -> min index
-    for s in 0..strands.len() {
-        let r = uf.find(s);
-        match canon.get(&r) {
-            Some(&m0) if m0 <= s => {}
-            _ => {
-                canon.insert(r, s);
+    let (runs, total) = centreline_runs(pts, closed, net_disp);
+    if runs.is_empty() {
+        return ((0.0, 0.0), 0.0, 0.0);
+    }
+    // Longest run; ties within CLASS_TIE_EPS·total resolve GEOMETRICALLY
+    // — the tied run with the smallest canonical physical angle. The walk
+    // start (and direction) is window-dependent — the tile enumeration
+    // moves it — so an order-based tiebreak flips classes on float noise
+    // among equal-length runs (measured: khatam parallelogram loops,
+    // rosette three-way run ties). The run SET is window-invariant
+    // (grouping tolerance ≫ noise; the closed-strand seam merge only
+    // rotates the run cycle), so the smallest-angle choice is too — with
+    // the comparison key the run's REVERSAL-INVARIANT resultant direction
+    // (not the first edge's anchor, which flips with walk direction),
+    // canonicalised across the mod-π cut by CLASS_WRAP_EPS.
+    let lmax = runs.iter().map(|r| r.3).fold(f64::NEG_INFINITY, f64::max);
+    let mut best = 0usize;
+    let mut best_ang = f64::MAX;
+    for (j, r) in runs.iter().enumerate() {
+        if r.3 >= lmax - CLASS_TIE_EPS * total {
+            let a = canon_tie_angle(r.1, r.2);
+            if a < best_ang {
+                best_ang = a;
+                best = j;
             }
         }
     }
-    let mut order: Vec<(usize, usize)> = canon.iter().map(|(&r, &s)| (s, r)).collect();
-    order.sort_unstable(); // by canonical strand index (first appearance)
-    let mut rank: BTreeMap<usize, u8> = BTreeMap::new();
-    for (_, r) in &order {
-        rank.insert(*r, rank.len().min(u8::MAX as usize) as u8);
+    // best is always set: lmax is attained by some run.
+    ((runs[best].1, runs[best].2), runs[best].3, total)
+}
+
+/// Canonical tie-break angle of a run direction: the physical angle of
+/// the run's double-angle resultant (reversal-invariant), mod π, with
+/// the mod-π cut smoothed by [`CLASS_WRAP_EPS`].
+fn canon_tie_angle(sx: f64, sy: f64) -> f64 {
+    let a = (sy.atan2(sx) * 0.5).rem_euclid(std::f64::consts::PI);
+    if a > std::f64::consts::PI - CLASS_WRAP_EPS {
+        a - std::f64::consts::PI
+    } else {
+        a
     }
-    (0..strands.len()).map(|s| rank[&uf.find(s)]).collect()
+}
+
+/// The centreline's run table: (anchor physical angle, resultant sx,
+/// resultant sy, run length, start edge index) + total length. Edges
+/// group into maximal runs of consecutive edges whose directions (mod π)
+/// stay within [`CLASS_RUN_TOL`] of the run's FIRST edge (anchor-relative
+/// — drift never accumulates); a closed strand's head and tail runs merge
+/// when compatible (the walk start may sit mid-straight-section). The
+/// closed strand's seam edge runs from the last point to the first PLUS
+/// `net_disp` (a torus strand's one-period strip closes across its
+/// lattice net displacement; [`Vec2::ZERO`] for planar loops).
+fn centreline_runs(
+    pts: &[Vec2],
+    closed: bool,
+    net_disp: Vec2,
+) -> (Vec<(f64, f64, f64, f64, usize)>, f64) {
+    let n = pts.len();
+    let n_edges = if closed { n } else { n - 1 };
+    let mut edges: Vec<(f64, f64, f64, f64)> = Vec::with_capacity(n_edges);
+    for i in 0..n_edges {
+        let p = pts[i];
+        let q = if i + 1 == n {
+            pts[0] + net_disp
+        } else {
+            pts[i + 1]
+        };
+        if let Some(e) = edge_dir2(q.x - p.x, q.y - p.y) {
+            edges.push(e);
+        }
+    }
+    if edges.is_empty() {
+        return (Vec::new(), 0.0);
+    }
+    // Runs: (anchor physical angle, sx, sy, run length, start index).
+    let mut runs: Vec<(f64, f64, f64, f64, usize)> = Vec::new();
+    let mut k = 0;
+    while k < edges.len() {
+        let (sx0, sy0, len0, a0) = edges[k];
+        let (mut sx, mut sy, mut rl) = (sx0, sy0, len0);
+        let mut k2 = k + 1;
+        while k2 < edges.len() && phys_dir_dist(edges[k2].3, a0) <= CLASS_RUN_TOL {
+            let (ex, ey, el, _) = edges[k2];
+            sx += ex;
+            sy += ey;
+            rl += el;
+            k2 += 1;
+        }
+        runs.push((a0, sx, sy, rl, k));
+        k = k2;
+    }
+    // Cyclic merge of the head and tail runs when compatible (closed
+    // strands wrap: one straight ring edge may straddle the walk start).
+    if closed && runs.len() >= 2 {
+        let last = runs.len() - 1;
+        if phys_dir_dist(runs[last].0, runs[0].0) <= CLASS_RUN_TOL {
+            let (_, sx, sy, rl, _) = runs.remove(0);
+            let r = &mut runs[last - 1];
+            r.1 += sx;
+            r.2 += sy;
+            r.3 += rl;
+        }
+    }
+    let total: f64 = runs.iter().map(|r| r.3).sum();
+    (runs, total)
+}
+
+/// The shared class kernel (BOTH surfaces): one strand centreline → its
+/// palette arm via [`strand_dominant_run`] + [`class_bin_arm`].
+/// Degenerate centreline, or no direction dominating the strand
+/// (mixed): class 0 — the palette's first arm. The floor carries the
+/// tie tolerance too: a dominant run that sits EXACTLY on the fraction
+/// (a 4-side parallelogram loop — each side 25%) must not flip to class
+/// 0 on 1e-16 noise.
+fn class_from_centreline(pts: &[Vec2], closed: bool, net_disp: Vec2) -> u8 {
+    let (dir2, run_len, total) = strand_dominant_run(pts, closed, net_disp);
+    if !(run_len > 0.0)
+        || run_len + CLASS_TIE_EPS * total < CLASS_MIXED_FRAC * total
+    {
+        return 0;
+    }
+    // dir2 = |run|·(cos 2θ, sin 2θ) ⇒ θ = atan2(sy, sx)/2.
+    class_bin_arm(dir2.1.atan2(dir2.0) * 0.5)
+}
+
+/// Strand classes for the bands palette (D3; round-7 defect 5 law) —
+/// the LOCAL/FALLBACK surface of the shared direction-arm law: each
+/// strand's class is the arm of its dominant travel direction on the
+/// fixed absolute angle grid ([`class_from_centreline`]), read off the
+/// strand's own CLIPPED, split centreline over the view's wall map.
+/// Pattern-global and cut-tolerant: the class is a function of the
+/// strand's own geometry, so panning the view, trimming ends, or
+/// cutting at the window edge never flips it (the rim-stub case: a
+/// stub's direction IS its continuation's direction). Periodic cards
+/// ride the canonical torus surface ([`torus_classes`]) instead — same
+/// law, view-independent centreline; this path serves non-periodic
+/// cards and periodic cards whose census refused. Deterministic: pure
+/// geometry over the walk's own points, no census, no RNG, no window
+/// input.
+fn strand_classes(m: &WallMap, strands: &[Strand]) -> Vec<u8> {
+    strands
+        .iter()
+        .map(|s| {
+            let pts: Vec<Vec2> = s.pts.iter().map(|&v| m.pts[v]).collect();
+            class_from_centreline(&pts, s.closed, Vec2::ZERO)
+        })
+        .collect()
 }
 
 /// Signed shoelace area (2·area) of a quad given as four corners in
@@ -5619,20 +5824,22 @@ fn plan_decoration_bands_with_canon(
     // repeated vertex — the self-contact lenses are evenodd artefacts of
     // one ring through a vertex twice. The pieces' rings are simple where
     // the parent's carved a hole; the synthesised cut-end visits keep the
-    // census weaving the contact; [`SplitSet::groups`] pre-unions the
-    // pieces' classes. Zero-repeat cards: identity (byte-identical).
+    // census weaving the contact; each piece reads its OWN centreline
+    // under the direction-arm class law ([`SplitSet::groups`]' rank-law
+    // pre-union is retired with the law). Zero-repeat cards: identity
+    // (byte-identical).
     let split = split_repeated_vertices(&m, &walked);
     let strands = split.strands;
     let at = split.at;
     let d = band_w / 2.0;
     let lh = line_w / 2.0;
     // Round-7 weave fix: synthetic binary crossings at the k≥3 Joint
-    // vertices (the never-weave Hankin cards). Computed once, before the
-    // classes, so the class union and the census agree on the same pairs.
+    // vertices (the never-weave Hankin cards). Computed once, so the
+    // census and the break emitter agree on the same pairs.
     let synthetic = joint_synthetic_crossings(&m, &strands, &at);
     let classes = match canon {
         Some(c) => map_local_classes_canon(&m, &strands, c),
-        None => strand_classes(&m, &strands, &at, &split.groups, &synthetic),
+        None => strand_classes(&m, &strands),
     };
     // TEMPORARY bandv7 instrumentation (removed before commit)
     if std::env::var_os("BANDV7_TRACE").is_some() {
@@ -7844,13 +8051,155 @@ mod tests {
     }
     // ─────────────────────────────────────────────────── bands v2 (D1–D4) ──
 
+    /// The class law (round-7 defect 5): the law reads only the strand's own untrimmed
+    /// centreline, never the window, the census, or the neighbours
+    /// (pattern-global by construction). Two runs of one plan agree.
+    #[test]
+    fn class_law_direction_arms_and_translation_invariance() {
+        let s2 = 3.0 * std::f64::consts::FRAC_1_SQRT_2;
+        let cases: &[((f64, f64), (f64, f64), u8)] = &[
+            ((0.0, 0.0), (3.0, 0.0), 0), //   0° → bin 0 → arm 0
+            ((0.0, 0.0), (s2, s2), 2),   //  45° → bin 2 → arm 2
+            ((0.0, 0.0), (0.0, 3.0), 1), //  90° → bin 4 → arm 1
+        ];
+        for &((ax, ay), (bx, by), want) in cases {
+            let ws = vec![wall((ax, ay), (bx, by))];
+            let region = BBox::new(pt(-1.0, -1.0), pt(5.0, 5.0));
+            let plan = plan_decoration_bands(&ws, 0.12, &region).expect("a straight strap bands");
+            assert_eq!(
+                plan.band_classes,
+                vec![want],
+                "the {want} arm for direction ({ax},{ay})→({bx},{by})"
+            );
+            // Determinism: the same plan twice.
+            let again = plan_decoration_bands(&ws, 0.12, &region).expect("the rerun bands");
+            assert_eq!(again.band_classes, plan.band_classes, "determinism");
+            // Translation invariance: the same strap 7.3/-2.9 away.
+            let ws2 = vec![wall((ax + 7.3, ay - 2.9), (bx + 7.3, by - 2.9))];
+            let region2 = BBox::new(pt(6.0, -4.0), pt(13.0, 2.0));
+            let plan2 =
+                plan_decoration_bands(&ws2, 0.12, &region2).expect("the translated strap bands");
+            assert_eq!(
+                plan2.band_classes,
+                vec![want],
+                "translation invariance at ({ax},{ay})→({bx},{by})"
+            );
+        }
+    }
+
+    /// Bent strands: the LONGEST run names the arm. The horizontal L
+    /// (long leg 4, short leg 1) carries the 0° arm (0); the rotated L
+    /// carries the 90° arm (1) — strictly ordered runs, no tie.
+    #[test]
+    fn class_law_bent_strand_longest_run() {
+        let region = BBox::new(pt(-1.0, -1.0), pt(6.0, 6.0));
+        let ws = vec![wall((0.0, 0.0), (4.0, 0.0)), wall((4.0, 0.0), (4.0, 1.0))];
+        let plan = plan_decoration_bands(&ws, 0.12, &region).expect("the L bands");
+        assert_eq!(plan.band_classes, vec![0], "the long leg's arm dominates");
+        let ws = vec![wall((0.0, 0.0), (0.0, 4.0)), wall((0.0, 4.0), (1.0, 4.0))];
+        let plan = plan_decoration_bands(&ws, 0.12, &region).expect("the rotated L bands");
+        assert_eq!(plan.band_classes, vec![1], "the long leg's arm dominates");
+    }
+
+    /// Directionally mixed strands take class 0: the 6-step staircase
+    /// alternates 0°/90° every edge — six runs of 1/6 of the length
+    /// each, below the 25% minority floor. No arm dominates; the
+    /// palette's first arm is the honest reading.
+    #[test]
+    fn class_law_mixed_strand_class_zero() {
+        let ws = vec![
+            wall((0.0, 0.0), (1.0, 0.0)),
+            wall((1.0, 0.0), (1.0, 1.0)),
+            wall((1.0, 1.0), (2.0, 1.0)),
+            wall((2.0, 1.0), (2.0, 2.0)),
+            wall((2.0, 2.0), (3.0, 2.0)),
+            wall((3.0, 2.0), (3.0, 3.0)),
+        ];
+        let region = BBox::new(pt(-1.0, -1.0), pt(5.0, 5.0));
+        let plan = plan_decoration_bands(&ws, 0.12, &region).expect("the staircase bands");
+        assert_eq!(plan.band_classes, vec![0], "no run carries 25% of the length");
+        let again = plan_decoration_bands(&ws, 0.12, &region).expect("the rerun bands");
+        assert_eq!(again.band_classes, plan.band_classes, "determinism");
+    }
+
+    /// Length ties resolve GEOMETRICALLY (smallest angle), never by walk
+    /// order — the walk's start vertex/direction is window-dependent, and
+    /// strict float comparison of equal-length runs decided by 1e-16 noise
+    /// (the lattice-slide flip the fix removes). Two tied runs (45° and 0°,
+    /// 50% each): the 0° arm wins — forward AND reversed traversal alike.
+    #[test]
+    fn class_law_length_ties_resolve_geometrically() {
+        let s2 = std::f64::consts::FRAC_1_SQRT_2;
+        let region = BBox::new(pt(-1.0, -1.0), pt(3.0, 2.0));
+        let ws = vec![wall((0.0, 0.0), (s2, s2)), wall((s2, s2), (s2 + 1.0, s2))];
+        let plan = plan_decoration_bands(&ws, 0.12, &region).expect("the L bands");
+        assert_eq!(plan.band_classes, vec![0], "tied runs: smallest angle (0°) wins");
+        let rev = vec![wall((s2 + 1.0, s2), (s2, s2)), wall((s2, s2), (0.0, 0.0))];
+        let plan = plan_decoration_bands(&rev, 0.12, &region).expect("the reversed L bands");
+        assert_eq!(plan.band_classes, vec![0], "reversal invariance");
+        // The parallelogram loop (khatam's exact shape): four equal runs
+        // alternating 112.5°/157.5°, each EXACTLY 25% of the centreline —
+        // the mixed floor carries the tie tolerance (an exactly-25% run is
+        // NOT mixed), the tie resolves to 112.5° -> bin 5 -> arm 2.
+        let a = 112.5_f64.to_radians().cos();
+        let b = 112.5_f64.to_radians().sin();
+        let c = 157.5_f64.to_radians().cos();
+        let d = 157.5_f64.to_radians().sin();
+        let v1 = (a, b);
+        let v2 = (a + c, b + d);
+        let v3 = (c, d);
+        let region = BBox::new(pt(-2.0, -1.0), pt(1.0, 2.0));
+        let ws = vec![
+            wall((0.0, 0.0), v1),
+            wall(v1, v2),
+            wall(v2, v3),
+            wall(v3, (0.0, 0.0)),
+        ];
+        let plan = plan_decoration_bands(&ws, 0.12, &region).expect("the parallelogram bands");
+        assert_eq!(
+            plan.band_classes,
+            vec![2],
+            "four-way 25% tie: 112.5° (bin 5) -> arm 2, not mixed"
+        );
+    }
+
+    /// The canonical torus surface (round-7 canonical plan): the SAME law
+    /// reads each torus strand's UNTRIMMED plane-lift centreline, closed
+    /// across its lattice net displacement ([`torus_classes`]). A straight
+    /// periodic strap reads its direction's arm however the walk entered
+    /// it — seam continuation collinear, reversed traversal, and a
+    /// mid-run walk start whose head/tail runs merge across the wrap.
+    #[test]
+    fn class_law_torus_centrelines_and_seam() {
+        let cstrand = |lifts: Vec<Vec2>, net_disp: Vec2| CStrand {
+            pts: Vec::new(),
+            lifts,
+            closed: true,
+            visits: Vec::new(),
+            edges: Vec::new(),
+            net_disp,
+            net_coeff: (0, 0),
+        };
+        // 0° strap, seam closes collinear: arm 0.
+        let s = torus_classes(&[cstrand(vec![pt(0.0, 0.0), pt(1.0, 0.0)], pt(2.0, 0.0))]);
+        assert_eq!(s, vec![0], "the 0° periodic strap reads arm 0");
+        // 90° strap: arm 1.
+        let s = torus_classes(&[cstrand(vec![pt(0.0, 0.0), pt(0.0, 1.0)], pt(0.0, 2.0))]);
+        assert_eq!(s, vec![1], "the 90° periodic strap reads arm 1");
+        // Reversed traversal + seam wrap: the −x leg and the +x seam are
+        // one physical direction (mod π) — one run, arm 0.
+        let s = torus_classes(&[cstrand(vec![pt(1.0, 0.0), pt(0.0, 0.0)], pt(2.0, 0.0))]);
+        assert_eq!(s, vec![0], "reversal invariance across the seam");
+    }
+
     /// The square@45 weave under the bands entry: FULL INTERLACE — the
     /// crossing gates AND the parity system both close (the same pair
     /// the strict Interlace arm runs), so the bands carry breaks at the
     /// crossings; faces stay EMPTY (the base tiling stays visible
-    /// between the bands); two side lines per strand; the single weave
-    /// is ONE class (the uniform ochre W85 strap reading); the verdict
-    /// counts the breaks; the plan is deterministic.
+    /// between the bands); two side lines per strand; the two ±45° wall
+    /// families weave the direction arms 2/0 (round-7 defect 5 — the
+    /// rank law's one-class reading is retired); the verdict counts the
+    /// breaks; the plan is deterministic.
     #[test]
     fn bands_square45_full_interlace() {
         let ws = walls(&square_grid(4), 45.0);
@@ -7873,10 +8222,19 @@ mod tests {
             plan.band_holes.iter().all(|h| h.is_empty()),
             "this clean weave needs no subtractive holes"
         );
-        assert!(
-            plan.band_classes.iter().all(|&c| c == 0),
-            "the single weave is one crossing component: classes {:?}",
-            plan.band_classes
+        // The direction-arm class law (round-7 defect 5): the square@45
+        // weave runs in the ±45° wall families — 45° → bin 2 → arm 2,
+        // 135° (mod π) → bin 6 → arm 0 — so the weave alternates the two
+        // arms (measured at the rebased tip; the sequence is the plan's
+        // own deterministic walk order). The rank law's "single weave =
+        // one class" premise is falsified BY DESIGN: the arms are the
+        // variety the law exists to carry.
+        assert_eq!(
+            plan.band_classes,
+            vec![2, 0, 2, 0, 2, 0, 2, 0],
+            "the ±45° families carry arms 2/0: classes {:?}, patch classes {:?}",
+            plan.band_classes,
+            plan.patch_classes
         );
         assert!(!plan.break_quads.is_empty(), "the closed parity carries over/under breaks");
         assert_eq!(plan.break_patch.len(), plan.break_quads.len());

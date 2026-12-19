@@ -1188,16 +1188,18 @@ pub fn face_paint_rgb(paint: FacePaint, cls: u8, background: (u8, u8, u8)) -> (u
 /// (tess-gui) so the two never drift on a band colour — the same contract
 /// [`face_paint_rgb`] carries for the face layer.
 ///
-/// The strand class is the crossing-component rank from
-/// `strapwork::strand_classes`: 0 = the first (canonically lowest)
-/// interlocking strap system. The common single-weave map yields
-/// ONE class, so the whole weave paints class 0 — the W85 strap reading
-/// (ochre). Multi-system maps rank their components and the palette
-/// re-combines only the existing named tones:
+/// The strand class is the direction arm from
+/// `strapwork::strand_classes`: the arm (0..2) of the strap's dominant
+/// travel direction on a FIXED absolute angle grid — pattern-global and
+/// cut-tolerant (the same direction carries the same arm in every view
+/// window; on periodic cards the arm rides the canonical torus census
+/// (`strapwork::torus_classes`), so it is view-invariant by
+/// construction). Maps whose straps run in several direction families
+/// weave the arms; the palette re-combines only the existing named tones:
 ///
 /// * **classic**: class 0 ochre, class 1 lapis, higher classes bone.
 /// * **invert**: the arm-pair swap — class 0 lapis, class 1 ochre, higher
-///   bone. (On a single-component map the swap is a no-op: there is only
+///   bone. (On a single-direction map the swap is a no-op: there is only
 ///   one arm — honest and documented, the same spirit as the untestable
 ///   face-background mode the exp-palette audit refused.)
 /// * **mono-ochre**: every class ochre — the flat-strap reading.
@@ -3494,7 +3496,9 @@ mod tests {
 
     /// The BANDS colour law (D3 — the GUI canvas twin consumes the fn,
     /// not the SVG bytes): every arm of `band_paint_rgb` pinned. The
-    /// common single-weave map is ONE class — the classic first arm, the
+    /// class is the direction arm (round-7 defect 5): maps whose straps
+    /// run in several direction families weave the arms; a
+    /// single-direction map is one class — the classic first arm, the
     /// uniform ochre W85 strap; invert swaps the two class arms (the one
     /// live arm then reads lapis); mono-ochre collapses every class to
     /// ochre; the defensive higher-class arm is bone — a named decorative
@@ -3552,32 +3556,55 @@ mod tests {
         let comment_at = svg.find("<!--").expect("verdict comment");
         let g_at = svg.find("<g ").expect("render group");
         assert!(comment_at < g_at, "the verdict comment rides before the render group");
-        // The single weave is one class: every band/patch fill is the
-        // classic first arm, ochre.
+        // The class law (round-7 defect 5) assigns each strand an arm;
+        // every band/patch fill carries ITS OWN strand's class colour
+        // (band fills: band_classes[bi]; over patches: patch_classes[pi],
+        // the OVER strand's class). Re-derived at the direction-arm law
+        // on the rebased tip: square@45 is no longer a single-class
+        // weave — the census is bands [2, 0, 2, 0, 2, 0, 2, 0], the
+        // weave's ±45° strands alternating bone/ochre (45° → bin 2,
+        // 135° mod π → bin 6; arm = bin mod 3 on the fixed 22.5° grid),
+        // plus the over patches carrying their over-strand's class. The
+        // expected fill sequence below is derived from the plan through
+        // the same band_paint_rgb law the renderer uses, so the pin
+        // covers both the class census and the class→colour mapping.
+        assert_eq!(
+            plan.band_classes,
+            vec![2, 0, 2, 0, 2, 0, 2, 0],
+            "the square@45 class census under the direction-arm law"
+        );
         let (wr, wg, wb) = rgb(DECOR_BAND);
         let ochre_fill = format!(r#"fill="rgb({wr},{wg},{wb})""#);
-        let n_fills = svg
+        let mut expected_fills: Vec<String> = Vec::new();
+        for cls in plan.band_classes.iter().chain(plan.patch_classes.iter()) {
+            let (r, g, b) = band_paint_rgb(FacePaint::ThreeTone, *cls, (wr, wg, wb));
+            expected_fills.push(format!(r#"fill="rgb({r},{g},{b})""#));
+        }
+        let fill_chunks: Vec<&str> = svg
             .split("<path ")
             .filter(|c| {
                 c.starts_with(r#"data-deco="band"#) || c.starts_with(r#"data-deco="patch"#)
             })
-            .count();
+            .collect();
         assert_eq!(
-            n_fills,
+            fill_chunks.len(),
             plan.band_fills.len() + plan.break_patch.len(),
             "one path per band fill and per over patch"
         );
-        for chunk in svg
-            .split("<path ")
-            .filter(|c| {
-                c.starts_with(r#"data-deco="band"#) || c.starts_with(r#"data-deco="patch"#)
-            })
-        {
+        assert_eq!(
+            fill_chunks.len(),
+            expected_fills.len(),
+            "bands-then-patches emission order, one expected colour each"
+        );
+        for (chunk, expected) in fill_chunks.iter().zip(&expected_fills) {
             assert!(
-                chunk.contains(&ochre_fill),
-                "a bands fill carries its class colour: {chunk:.120}"
+                chunk.contains(expected.as_str()),
+                "a bands fill carries its class colour, expected {expected}: {chunk:.120}"
             );
         }
+        // The ochre arm is still painted (the census's class-0 bands and
+        // patches) — the fixed-ochre constant stays live.
+        assert!(svg.contains(&ochre_fill));
 
         // Strict plan: no verdict comment; band/patch fills keep the
         // fixed ochre under EVERY palette mode (the gate).
