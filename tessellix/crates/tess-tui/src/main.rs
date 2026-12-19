@@ -1836,15 +1836,23 @@ fn export(args: &[String]) -> Result<(), String> {
         // None here unless --construction-lines is set — under it the
         // construction map rides the same bands path and the medallion
         // gate context is simply unused by the bands style.)
-        let edge_walls = tess_core::strapwork::edge_walls(&result.tiles);
-        let band_w = if a.band_w_explicit {
-            a.band_w
-        } else {
-            tess_core::strapwork::bands_default_band_w(&edge_walls)
+        // Round-7 canonical plan: periodic cards plan from the canonical
+        // pattern graph (torus census for verdict/width/classes) with the
+        // region's local clipped geometry; non-periodic cards fall back to
+        // the region-local plan. The explicit --band-w override wins over
+        // the canonical W85 anchor.
+        let eff_tiling: &dyn tess_core::Tiling = match &rebuilt {
+            Some(rt) => rt,
+            None => tiling,
         };
-        let plan =
-            tess_core::strapwork::plan_decoration_bands(&edge_walls, band_w, &region.padding(-1e-9))
-                .map_err(|e| e.to_string())?;
+        let plan = tess_core::strapwork::plan_decoration_bands_for_tiling(
+            eff_tiling,
+            &params,
+            &result,
+            &region,
+            if a.band_w_explicit { Some(a.band_w) } else { None },
+        )
+        .map_err(|e| e.to_string())?;
         // The honest verdict (D4, v5; riders v6): the source-tagged
         // edge-bands note — "edge bands (base polygon edges) — interlace |
         // flat (no woven crossings), S strands · W woven crossings · F
@@ -6300,14 +6308,14 @@ mod tests {
         // (3) girih-shesh-band, default view: the band card's tiles meet
         // at points with their edges continuing straight — the edge graph
         // pairs through the contact vertices, but the contacts are
-        // TANGENTIAL (no transversal X pass-through): the v5 weave census
-        // finds zero woven crossings → FLAT. Bands v7: the vertex-split
-        // turns 5 of the card's strands into 7 sub-strands at their
-        // repeated contact vertices (revisits the census machinery now
-        // sees), and the trim treats the split ends as T-ends — 648 ends
-        // all trimmed flush under the host bands (the 5 pre-split
-        // dangling caps became flush), 0 caps survive — exit 0, the
-        // honest verdict, never a silent fallback.
+        // TANGENTIAL (no transversal X pass-through): zero woven crossings
+        // → FLAT. Round-7 canonical plan: the verdict/counts are the
+        // canonical per-cell torus census (1 strand, 0 woven crossings,
+        // 2 flush joins, 0 caps), region-invariant; the rendered geometry
+        // stays the local clipped plan at the canonical W85 band width
+        // anchor (0.525 vs the window-local 0.592, ratio 0.887), whose
+        // trim fixpoint leaves 319 surviving band fills / 638 side lines.
+        // Exit 0, the honest verdict, never a silent fallback.
         let path = std::env::temp_dir()
             .join(format!("tess_tui_bands_shesh_{}.svg", std::process::id()));
         let mut argv: Vec<String> = [
@@ -6325,12 +6333,12 @@ mod tests {
         let note = svg_annotation(&svg).expect("the verdict rides as the SVG comment");
         assert_eq!(
             note,
-            "flat bands — 329 strands · 0 woven crossings · 648 flush joins · 0 caps",
-            "the band card's edge graph: 329 strands (5 split sub-strands), \
-             648 flush ends, 0 capped: {note:?}"
+            "flat bands — 1 strands · 0 woven crossings · 2 flush joins · 0 caps",
+            "the band card's canonical per-cell torus census (round-7): \
+             1 strand, 2 flush joins, 0 capped: {note:?}"
         );
-        assert_eq!(deco_count(&svg, "band"), 329, "one band fill per stub strand");
-        assert_eq!(deco_count(&svg, "side"), 658, "the stubs' two offset side lines each");
+        assert_eq!(deco_count(&svg, "band"), 319, "one band fill per surviving local clipped strand at the canonical band width");
+        assert_eq!(deco_count(&svg, "side"), 638, "the surviving strands' two offset side lines each");
         assert_eq!(deco_count(&svg, "break"), 0, "zero woven crossings");
         let _ = std::fs::remove_file(&path);
         assert!(!path.exists(), "cleanup");
@@ -6491,22 +6499,21 @@ mod tests {
             "mono-ochre == classic on a single-class map (the documented collapse)"
         );
 
-        // The multi-class arm census on the shesh band card (bands v7): 329
-        // strands (the vertex-split turned 5 strands into 7 sub-strands,
-        // two of them sharing the parent's class 0) over 328 classes —
-        // classic paints class 0 ochre (2 fills), class 1 lapis (1) with
-        // the rest bone; invert swaps the two arms EXACTLY PER FILL (the
-        // position-wise swap law); mono-ochre collapses every fill to
-        // ochre. No mode invents a tone or paints the paper arm onto a
-        // band (the bands law has none), and the break quads stay paper
-        // in every mode (zero on this card — the census is tone-exact
+        // The arm census on the shesh band card (round-7 canonical plan):
+        // the canonical torus census has ONE strand class (the single
+        // per-cell orbit), and every local clipped strand maps to it —
+        // classic paints all 319 band fills ochre (class 0); invert swaps
+        // that arm EXACTLY PER FILL to lapis; mono-ochre collapses every
+        // fill to ochre. No mode invents a tone or paints the paper arm
+        // onto a band (the bands law has none), and the break quads stay
+        // paper in every mode (zero on this card — the census is tone-exact
         // regardless).
         let sbase = ["--tiling", "girih-shesh-band", "--strapwork-bands"];
         let sc = export_svg("palette_bands_shesh_classic", &sbase, &[]);
         let si = export_svg("palette_bands_shesh_invert", &sbase, &["--palette", "invert"]);
         let sm = export_svg("palette_bands_shesh_mono", &sbase, &["--palette", "mono-ochre"]);
         let (c, i, m) = (fills(&sc), fills(&si), fills(&sm));
-        assert_eq!(c.len(), 329, "329 edge-band fills");
+        assert_eq!(c.len(), 319, "319 edge-band fills (canonical-plan trimmed local geometry)");
         assert_eq!(i.len(), c.len(), "the swap preserves the fill count");
         assert_eq!(m.len(), c.len());
         let ochre = "198,138,61";
@@ -6521,9 +6528,9 @@ mod tests {
                 _ => "226,213,186",
             }
         };
-        assert_eq!(c.iter().filter(|f| *f == &ochre).count(), 2, "classic arm 0: two ochre (the split pair shares class 0)");
-        assert_eq!(c.iter().filter(|f| *f == &lapis).count(), 1, "classic arm 1: one lapis");
-        assert_eq!(c.iter().filter(|f| *f == &bone).count(), 326, "the rest: bone");
+        assert_eq!(c.iter().filter(|f| *f == &ochre).count(), 319, "classic arm 0: all fills ochre (one canonical strand class)");
+        assert_eq!(c.iter().filter(|f| *f == &lapis).count(), 0, "no lapis fill under classic");
+        assert_eq!(c.iter().filter(|f| *f == &bone).count(), 0, "no bone fill under classic");
         for (cf, if_) in c.iter().zip(&i) {
             assert_eq!(if_, swap(cf), "invert swaps the two arms exactly per fill");
         }

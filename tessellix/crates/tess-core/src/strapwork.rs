@@ -61,7 +61,8 @@
 use std::collections::{BTreeMap, HashSet};
 
 use crate::geometry::{BBox, Vec2};
-use crate::tiling::Tile;
+use crate::params::ParamSet;
+use crate::tiling::{Query, Tile, Tiling, TilingResult};
 
 /// One strapwork wall piece: the segment from `a` to `b`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1048,6 +1049,32 @@ pub struct DecorationPlan {
     /// (tangential or degenerate patch) is drawn continuous, never silently
     /// dropped. 0 on every strict plan.
     pub bands_crossings: usize,
+    /// Canonical per-cell layering counts (round-7 canonical plan): the
+    /// pattern-graph census that makes the bands verdict/annotation
+    /// view-invariant on periodic cards. `Some` only on a canonical plan
+    /// (periodic cards); the annotation channels ([`bands_layering_facts`]
+    /// and the continuous rider) read these instead of the window's local
+    /// geometry counts. `None` on every strict plan and on the region-local
+    /// fallback (non-periodic cards) — their bytes are unchanged.
+    pub bands_canonical: Option<CanonicalCounts>,
+}
+
+/// Canonical per-cell layering counts of a periodic bands pattern
+/// (round-7 canonical plan, torus census).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CanonicalCounts {
+    /// Strands (post vertex-split pieces) per fundamental cell.
+    pub strands: usize,
+    /// Woven crossings per fundamental cell (break geometry exists).
+    pub woven: usize,
+    /// Open ends trimmed flush under a host band per fundamental cell.
+    pub flush: usize,
+    /// Open ends carrying a square butt cap per fundamental cell.
+    pub caps: usize,
+    /// The canonical pass-through crossing census per fundamental cell.
+    pub crossings: usize,
+    /// Crossings whose over/under took the polar-angle fallback.
+    pub fallback: usize,
 }
 
 // --------------------------------------------------------------- wall map --
@@ -1338,7 +1365,18 @@ fn build_map_with(walls: &[Wall], odd: OddMode) -> WallMap {
                 } else {
                     2.0
                 };
-                if err < best {
+                // Round-7 canonical plan: on the BANDS map (OddMode::Pair)
+                // bucket exact ties within ODD_TIE_EPS so 1-ulp float noise
+                // cannot flip which collinear duplicate dart pairs first
+                // (canonical adjacency order wins, keeping the earlier j).
+                // The strict map keeps the pre-v3 strict `<` rule for byte
+                // identity (OddMode::Strict is touched by no bands code).
+                let better = if odd == OddMode::Pair {
+                    err < best - ODD_TIE_EPS
+                } else {
+                    err < best
+                };
+                if better {
                     best = err;
                     bj = Some(j);
                 }
@@ -3287,10 +3325,11 @@ pub fn bands_annotation(plan: &DecorationPlan) -> Option<String> {
         mode.name(),
         bands_layering_facts(plan)
     );
-    if plan.bands_fallback > 0 {
-        s.push_str(&format!(" · {} polar-fallback crossings", plan.bands_fallback));
+    let fallback = bands_fallback_count(plan);
+    if fallback > 0 {
+        s.push_str(&format!(" · {fallback} polar-fallback crossings"));
     }
-    let continuous = plan.bands_crossings.saturating_sub(plan.break_quads.len());
+    let continuous = bands_crossings_count(plan).saturating_sub(bands_woven_count(plan));
     if continuous > 0 {
         s.push_str(&format!(
             " · {continuous} crossings drawn continuous (no break geometry)"
@@ -3306,13 +3345,40 @@ pub fn bands_annotation(plan: &DecorationPlan) -> Option<String> {
 /// annotation channels share it verbatim, so they can never disagree on
 /// the plan's layering.
 fn bands_layering_facts(plan: &DecorationPlan) -> String {
-    format!(
-        "{} strands · {} woven crossings · {} flush joins · {} caps",
-        plan.band_fills.len(),
-        plan.break_quads.len(),
-        plan.bands_flush,
-        plan.bands_caps
-    )
+    let (strands, woven, flush, caps) = match plan.bands_canonical {
+        Some(c) => (c.strands, c.woven, c.flush, c.caps),
+        None => (
+            plan.band_fills.len(),
+            plan.break_quads.len(),
+            plan.bands_flush,
+            plan.bands_caps,
+        ),
+    };
+    format!("{strands} strands · {woven} woven crossings · {flush} flush joins · {caps} caps")
+}
+
+/// The plan's woven-crossing count for annotation riders: the canonical
+/// count when the plan is canonical (periodic), else the local break quads.
+fn bands_woven_count(plan: &DecorationPlan) -> usize {
+    plan.bands_canonical
+        .map(|c| c.woven)
+        .unwrap_or(plan.break_quads.len())
+}
+
+/// The plan's crossing census for annotation riders: canonical when the
+/// plan is canonical, else the local `bands_crossings` census.
+fn bands_crossings_count(plan: &DecorationPlan) -> usize {
+    plan.bands_canonical
+        .map(|c| c.crossings)
+        .unwrap_or(plan.bands_crossings)
+}
+
+/// The plan's polar-fallback crossing count for annotation riders:
+/// canonical when the plan is canonical, else the local count.
+fn bands_fallback_count(plan: &DecorationPlan) -> usize {
+    plan.bands_canonical
+        .map(|c| c.fallback)
+        .unwrap_or(plan.bands_fallback)
 }
 
 /// The honest verdict of the EDGE bands render (strapwork-bands v4, D3;
@@ -3356,16 +3422,1545 @@ pub fn edge_bands_annotation(plan: &DecorationPlan) -> Option<String> {
         "edge bands (base polygon edges) — {tag}, {}",
         bands_layering_facts(plan)
     );
-    if plan.bands_fallback > 0 {
-        s.push_str(&format!(" · {} polar-fallback crossings", plan.bands_fallback));
+    let fallback = bands_fallback_count(plan);
+    if fallback > 0 {
+        s.push_str(&format!(" · {fallback} polar-fallback crossings"));
     }
-    let continuous = plan.bands_crossings.saturating_sub(plan.break_quads.len());
+    let continuous = bands_crossings_count(plan).saturating_sub(bands_woven_count(plan));
     if continuous > 0 {
         s.push_str(&format!(
             " · {continuous} crossings drawn continuous (no break geometry)"
         ));
     }
     Some(s)
+}
+
+/// Round-7 stray root fix: clip every wall piece to the plan region BEFORE
+/// the wall map is built. The tiles a generator emits intersect the region
+/// with a halo: at deep zoom the halo edges can run far off-canvas, so a
+/// strand's feet land off the view, its trim cuts fall inside the view,
+/// and the stage-3 slab rebuild spans multiple canvases (the round-7
+/// "long thin lines across the canvas" defect on sparse windows). Clipping
+/// the base walls to the plan region first bounds every strand, foot and
+/// slab to the region: no geometry can reach beyond the view by more than
+/// the band half-width. Axis-aligned Liang–Barsky clip; endpoints on the
+/// box boundary stay inside (inclusive, matching [`BBox::contains_point`]);
+/// degenerate/clipped-away pieces are dropped. Order follows `walls` (the
+/// edge map's deterministic order).
+fn clip_walls_to_region(walls: &[Wall], region: &BBox) -> Vec<Wall> {
+    // Round-7 rim pairing fix: clip to the region expanded by a tiny pad
+    // (CLIP_PAD world units) so pattern vertices lying exactly on the
+    // region border keep their outward darts: clipping to the exact box
+    // drops a wall whose only in-box point is its on-border endpoint
+    // (degenerate segment), lowering the vertex degree and letting the
+    // odd-pairing stitch unrelated torus strands at the rim (class flips).
+    // The pad bounds every foot/slab to region + CLIP_PAD (≤ 0.001 world
+    // units beyond the view — sub-pixel at every zoom, no stray).
+    const CLIP_PAD: f64 = 5e-4;
+    let region = &BBox::new(
+        Vec2::new(region.min.x - CLIP_PAD, region.min.y - CLIP_PAD),
+        Vec2::new(region.max.x + CLIP_PAD, region.max.y + CLIP_PAD),
+    );
+    let mut out = Vec::with_capacity(walls.len());
+    for w in walls {
+        let (a, b) = (w.a, w.b);
+        let d = b - a;
+        let mut t0 = 0.0f64;
+        let mut t1 = 1.0f64;
+        let mut ok = true;
+        let axis = |p0: f64, dp: f64, lo: f64, hi: f64, t0: &mut f64, t1: &mut f64| -> bool {
+            if dp.abs() < 1e-15 {
+                return p0 >= lo && p0 <= hi;
+            }
+            let u0 = (lo - p0) / dp;
+            let u1 = (hi - p0) / dp;
+            let (l, h) = if u0 <= u1 { (u0, u1) } else { (u1, u0) };
+            *t0 = t0.max(l);
+            *t1 = t1.min(h);
+            *t0 <= *t1
+        };
+        if !axis(a.x, d.x, region.min.x, region.max.x, &mut t0, &mut t1) {
+            ok = false;
+        }
+        if ok && !axis(a.y, d.y, region.min.y, region.max.y, &mut t0, &mut t1) {
+            ok = false;
+        }
+        if !ok || t1 - t0 <= 0.0 {
+            continue;
+        }
+        let pa = a + d * t0;
+        let pb = a + d * t1;
+        if (pb - pa).length() <= EPS_EDGE {
+            continue;
+        }
+        out.push(Wall { a: pa, b: pb });
+    }
+    out
+}
+
+/// Round-7 canonical plan: fold a world point into the fundamental
+/// parallelogram of the lattice `(l1, l2)` (coefficients in `[0, 1)²`
+/// with a boundary snap). Pure, deterministic.
+fn canon_fold(p: Vec2, l1: Vec2, l2: Vec2) -> Vec2 {
+    let det = l1.cross(l2);
+    if det.abs() < 1e-15 {
+        return p;
+    }
+    let coeff = |q: Vec2| -> (f64, f64) {
+        ((q.x * l2.y - q.y * l2.x) / det, (l1.x * q.y - l1.y * q.x) / det)
+    };
+    let (c1, c2) = coeff(p);
+    let mut r = p - l1 * c1.floor() - l2 * c2.floor();
+    let eps = 1e-7;
+    for _ in 0..3 {
+        let (a1, a2) = coeff(r);
+        let mut changed = false;
+        if a1 > 1.0 - eps {
+            r = r - l1;
+            changed = true;
+        } else if a1 < -eps {
+            r = r + l1;
+            changed = true;
+        }
+        if a2 > 1.0 - eps {
+            r = r - l2;
+            changed = true;
+        } else if a2 < -eps {
+            r = r + l2;
+            changed = true;
+        }
+        if !changed {
+            break;
+        }
+    }
+    r
+}
+
+/// Lattice coefficients of a world vector (inverse of the basis).
+fn canon_lattice_coeff(p: Vec2, l1: Vec2, l2: Vec2) -> (f64, f64) {
+    let det = l1.cross(l2);
+    if det.abs() < 1e-15 {
+        return (0.0, 0.0);
+    }
+    ((p.x * l2.y - p.y * l2.x) / det, (l1.x * p.y - l1.y * p.x) / det)
+}
+
+/// One edge class of the canonical torus graph: world displacement
+/// `dir * len = disp` between a lift of `u` and a lift of `v`.
+#[derive(Debug, Clone, Copy)]
+struct TorusEdge {
+    u: usize,
+    v: usize,
+    dir: Vec2,
+    len: f64,
+    disp: Vec2,
+}
+
+/// The quotient wall graph on the lattice torus: vertices are wall-map
+/// vertex classes folded modulo the lattice, edges are the wall classes
+/// (multi-edges keyed by endpoint classes AND world displacement), darts
+/// are the two directions of every edge, and `pair` is the straight
+/// antiparallel continuation pairing (`OddMode::Pair` rules with the
+/// same `ODD_TIE_EPS` tie bucket as [`build_map_with`]).
+#[derive(Debug)]
+struct TorusGraph {
+    l1: Vec2,
+    l2: Vec2,
+    vert_keys: Vec<(i64, i64)>,
+    vevery: BTreeMap<(i64, i64), usize>,
+    vpos: Vec<Vec2>,
+    edges: Vec<TorusEdge>,
+    adj: Vec<Vec<usize>>,
+    dart_v: Vec<usize>,
+    dart_dir: Vec<Vec2>,
+    dart_len: Vec<f64>,
+    pair: Vec<Option<usize>>,
+    kind: Vec<VKind>,
+}
+
+fn build_torus_graph(walls: &[Wall], l1: Vec2, l2: Vec2) -> TorusGraph {
+    let mut vkeys: BTreeMap<(i64, i64), Vec<Vec2>> = BTreeMap::new();
+    let mut ekeys: BTreeMap<
+        ((i64, i64), (i64, i64), (i64, i64)),
+        (Vec2, f64),
+    > = BTreeMap::new();
+    for w in walls {
+        let fa = canon_fold(w.a, l1, l2);
+        let fb = canon_fold(w.b, l1, l2);
+        let ka = key_pt(fa);
+        let kb = key_pt(fb);
+        if ka == kb {
+            continue; // folded-away / degenerate class edge
+        }
+        let (u, v, d) = if ka <= kb {
+            (ka, kb, w.b - w.a)
+        } else {
+            (kb, ka, w.a - w.b)
+        };
+        let dq = key_pt(d);
+        ekeys.entry((u, v, dq)).or_insert((d, d.length()));
+        vkeys.entry(ka).or_default().push(fa);
+        vkeys.entry(kb).or_default().push(fb);
+    }
+    let mut vert_keys: Vec<(i64, i64)> = Vec::new();
+    let mut vevery: BTreeMap<(i64, i64), usize> = BTreeMap::new();
+    let mut vpos: Vec<Vec2> = Vec::with_capacity(vkeys.len());
+    for (k, pts) in &vkeys {
+        let idx = vpos.len();
+        vevery.insert(*k, idx);
+        vert_keys.push(*k);
+        let sx: f64 = pts.iter().map(|p| p.x).sum();
+        let sy: f64 = pts.iter().map(|p| p.y).sum();
+        let n = pts.len() as f64;
+        vpos.push(Vec2::new(sx / n, sy / n));
+    }
+    let mut edges: Vec<TorusEdge> = Vec::with_capacity(ekeys.len());
+    for ((u, v, _), (d, len)) in ekeys {
+        let ui = vevery[&u];
+        let vi = vevery[&v];
+        let dir = if len > 0.0 {
+            Vec2::new(d.x / len, d.y / len)
+        } else {
+            Vec2::new(1.0, 0.0)
+        };
+        edges.push(TorusEdge {
+            u: ui,
+            v: vi,
+            dir,
+            len,
+            disp: d,
+        });
+    }
+    let nv = vpos.len();
+    let nd = 2 * edges.len();
+    let mut adj: Vec<Vec<usize>> = vec![Vec::new(); nv];
+    let mut dart_v: Vec<usize> = Vec::with_capacity(nd);
+    let mut dart_dir: Vec<Vec2> = Vec::with_capacity(nd);
+    let mut dart_len: Vec<f64> = Vec::with_capacity(nd);
+    for (ei, e) in edges.iter().enumerate() {
+        let h0 = 2 * ei;
+        let h1 = 2 * ei + 1;
+        adj[e.u].push(h0);
+        adj[e.v].push(h1);
+        // dart 2e leaves u toward v, dart 2e+1 leaves v toward u
+        dart_v.push(e.u);
+        dart_v.push(e.v);
+        dart_dir.push(e.dir);
+        dart_dir.push(Vec2::new(-e.dir.x, -e.dir.y));
+        dart_len.push(e.len);
+        dart_len.push(e.len);
+    }
+    let mut pair: Vec<Option<usize>> = vec![None; nd];
+    let mut kind: Vec<VKind> = vec![VKind::Bad; nv];
+    for v in 0..nv {
+        let darts = &adj[v];
+        let deg = darts.len();
+        if deg == 0 {
+            kind[v] = VKind::Bad;
+            continue;
+        }
+        if deg == 1 {
+            kind[v] = VKind::Exit;
+            continue;
+        }
+        let dirs: Vec<Vec2> = darts.iter().map(|&h| dart_dir[h]).collect();
+        if deg % 2 == 1 {
+            // Odd-degree Pair-mode rule (same law as build_map_with).
+            let phis: Vec<f64> = dirs
+                .iter()
+                .map(|d| d.y.atan2(d.x).rem_euclid(2.0 * std::f64::consts::PI))
+                .collect();
+            let mut used = vec![false; deg];
+            loop {
+                let mut best: Option<(f64, f64, usize, usize)> = None;
+                for i in 0..deg {
+                    if used[i] {
+                        continue;
+                    }
+                    for j in i + 1..deg {
+                        if used[j] {
+                            continue;
+                        }
+                        let dev = std::f64::consts::PI
+                            - dirs[i].dot(dirs[j]).clamp(-1.0, 1.0).acos();
+                        let cand = (dev, -phis[i].max(phis[j]), i, j);
+                        let better = match best {
+                            None => true,
+                            Some((bd, bnphi, bi, bj)) => {
+                                if (cand.0 - bd).abs() > ODD_TIE_EPS {
+                                    cand.0 < bd
+                                } else if cand.1 != bnphi {
+                                    cand.1 < bnphi
+                                } else {
+                                    (cand.2, cand.3) < (bi, bj)
+                                }
+                            }
+                        };
+                        if better {
+                            best = Some(cand);
+                        }
+                    }
+                }
+                let Some((_, _, i, j)) = best else { break };
+                used[i] = true;
+                used[j] = true;
+                pair[darts[i]] = Some(darts[j]);
+                pair[darts[j]] = Some(darts[i]);
+            }
+            kind[v] = VKind::OddPair;
+            continue;
+        }
+        if deg == 2 {
+            let a = dirs[0];
+            let b = dirs[1];
+            let err = if a.dot(b) < 0.0 { a.cross(b).abs() } else { 2.0 };
+            kind[v] = if err <= 1e-4 { VKind::Straight2 } else { VKind::Corner };
+            pair[darts[0]] = Some(darts[1]);
+            pair[darts[1]] = Some(darts[0]);
+            continue;
+        }
+        // deg >= 4: greedy antiparallel pairing (Pair eps-bucketed ties).
+        let mut used = vec![false; deg];
+        let mut ok = true;
+        for i in 0..deg {
+            if used[i] {
+                continue;
+            }
+            let (mut best, mut bj) = (f64::INFINITY, None);
+            for j in i + 1..deg {
+                if used[j] {
+                    continue;
+                }
+                let err = if dirs[i].dot(dirs[j]) < 0.0 {
+                    dirs[i].cross(dirs[j]).abs()
+                } else {
+                    2.0
+                };
+                if err < best - ODD_TIE_EPS {
+                    best = err;
+                    bj = Some(j);
+                }
+            }
+            let Some(j) = bj else {
+                ok = false;
+                break;
+            };
+            if best > 1e-4 {
+                ok = false;
+                break;
+            }
+            used[i] = true;
+            used[j] = true;
+            pair[darts[i]] = Some(darts[j]);
+            pair[darts[j]] = Some(darts[i]);
+        }
+        kind[v] = if ok { VKind::Joint } else { VKind::Bad };
+    }
+    TorusGraph {
+        l1,
+        l2,
+        vert_keys,
+        vevery,
+        vpos,
+        edges,
+        adj,
+        dart_v,
+        dart_dir,
+        dart_len,
+        pair,
+        kind,
+    }
+}
+
+/// One lifted landmark visit of a canonical torus strand: the vertex
+/// class, its position index along the strand (`pos`, the alternation
+/// parity law), travel tangent, arc lengths, the plane lift position,
+/// the lattice offset of the lift relative to the vertex representative,
+/// and the occurrence index in the strand's `pts`.
+#[derive(Debug, Clone, Copy)]
+struct CVisit {
+    vtx: usize,
+    pos: usize,
+    dir: Vec2,
+    dprev: f64,
+    dnext: f64,
+    off: (i64, i64),
+}
+
+/// A strand of the canonical torus graph, walked in the plane lift: its
+/// vertex classes (`pts`), their plane lift positions (`lifts`; for a
+/// closed torus strand this excludes the closing endpoint, which is
+/// `lifts[0] + net_disp` — a lattice translate when the strand wraps),
+/// the crossing visits, the traversed edge ids, and the closing
+/// displacement (`net_disp` / `net_coeff`).
+#[derive(Debug, Clone)]
+struct CStrand {
+    pts: Vec<usize>,
+    lifts: Vec<Vec2>,
+    closed: bool,
+    visits: Vec<CVisit>,
+    edges: Vec<usize>,
+    net_disp: Vec2,
+    net_coeff: (i64, i64),
+}
+
+/// Walk the torus graph in its plane lift, mirroring [`walk_strands`]:
+/// open strands start at unpaired darts, closed cycles cover the rest.
+/// The walk records visits only at deg ≥ 4 [`VKind::Joint`] vertices and
+/// accumulates the plane lift with the dart displacements, so every visit
+/// carries its plane lift and lattice offset — the data the copy-aware
+/// crossing/parity/class and flush laws need.
+fn walk_torus(tor: &TorusGraph) -> (Vec<CStrand>, Vec<Vec<(usize, usize)>>) {
+    let nd = tor.dart_v.len();
+    let mut seen = vec![false; nd];
+    let mut ends: Vec<usize> = Vec::new();
+    for h in 0..nd {
+        if tor.pair[h].is_none() {
+            ends.push(h);
+        }
+    }
+    let off_of = |vtx: usize, lift: Vec2| -> (i64, i64) {
+        let c = canon_lattice_coeff(lift - tor.vpos[vtx], tor.l1, tor.l2);
+        (c.0.round() as i64, c.1.round() as i64)
+    };
+    let run_one = |h_start: usize, seen: &mut Vec<bool>, out: &mut Vec<CStrand>| {
+        let v0 = tor.dart_v[h_start];
+        let mut pts = vec![v0];
+        let mut lifts: Vec<Vec2> = vec![tor.vpos[v0]];
+        let mut visits: Vec<CVisit> = Vec::new();
+        let mut edges: Vec<usize> = Vec::new();
+        let mut cur_lift = tor.vpos[v0];
+        let mut h = h_start;
+        let mut pos = 0usize;
+        let mut run = 0.0f64;
+        let mut closed = false;
+        loop {
+            seen[h] = true;
+            seen[h ^ 1] = true;
+            edges.push(h / 2);
+            let len = tor.dart_len[h];
+            let disp = tor.dart_dir[h] * len;
+            run += len;
+            let arr = h ^ 1;
+            let cur = tor.dart_v[arr];
+            let next_lift = cur_lift + disp;
+            if cur == v0 && tor.pair[arr] == Some(h_start) {
+                closed = true;
+                if tor.adj[v0].len() >= 4 && tor.kind[v0] == VKind::Joint {
+                    let disp_out = tor.dart_dir[h_start] * tor.dart_len[h_start];
+                    let dir = unit(disp + disp_out);
+                    visits.push(CVisit {
+                        vtx: v0,
+                        pos,
+                        dir,
+                        dprev: run,
+                        dnext: f64::NAN,
+                        off: off_of(v0, next_lift),
+                    });
+                }
+                cur_lift = next_lift;
+                break;
+            }
+            pts.push(cur);
+            lifts.push(next_lift);
+            let Some(nxt) = tor.pair[arr] else {
+                cur_lift = next_lift;
+                break;
+            };
+            if tor.adj[cur].len() >= 4 && tor.kind[cur] == VKind::Joint {
+                let disp_out = tor.dart_dir[nxt] * tor.dart_len[nxt];
+                let dir = unit(disp + disp_out);
+                visits.push(CVisit {
+                    vtx: cur,
+                    pos,
+                    dir,
+                    dprev: run,
+                    dnext: f64::NAN,
+                    off: off_of(cur, next_lift),
+                });
+                pos += 1;
+                run = 0.0;
+            }
+            cur_lift = next_lift;
+            h = nxt;
+            if seen[h] && h != h_start {
+                break;
+            }
+        }
+        let net_disp = cur_lift - tor.vpos[v0];
+        let nc = canon_lattice_coeff(net_disp, tor.l1, tor.l2);
+        let net_coeff = (nc.0.round() as i64, nc.1.round() as i64);
+        for i in 0..visits.len() {
+            visits[i].dnext = if i + 1 < visits.len() {
+                visits[i + 1].dprev
+            } else {
+                run
+            };
+        }
+        if closed && visits.len() > 1 {
+            let first = visits.first().map(|v| v.dprev).unwrap_or(f64::NAN);
+            visits.last_mut().unwrap().dnext = first;
+        }
+        out.push(CStrand {
+            pts,
+            lifts,
+            closed,
+            visits,
+            edges,
+            net_disp,
+            net_coeff,
+        });
+    };
+    let mut strands: Vec<CStrand> = Vec::new();
+    for &h in &ends {
+        if seen[h] || seen[h ^ 1] {
+            continue;
+        }
+        run_one(h, &mut seen, &mut strands);
+    }
+    for h in 0..nd {
+        if seen[h] || seen[h ^ 1] {
+            continue;
+        }
+        run_one(h, &mut seen, &mut strands);
+    }
+    let nv = tor.adj.len();
+    let mut at: Vec<Vec<(usize, usize)>> = vec![Vec::new(); nv];
+    for (si, s) in strands.iter().enumerate() {
+        for vi in &s.visits {
+            at[vi.vtx].push((si, vi.pos));
+        }
+    }
+    (strands, at)
+}
+
+/// Visit lookup in a canonical torus strand by alternation position `p`
+/// (positions are unique along a strand; `vtx` must match when given).
+fn tor_visit_at(strands: &[CStrand], s: usize, vtx: usize, p: usize) -> Option<CVisit> {
+    strands[s]
+        .visits
+        .iter()
+        .find(|vi| vi.pos == p && vi.vtx == vtx)
+        .copied()
+}
+
+/// Lattice-offset copy of visit `(s, p)` (the visit's own lift minus the
+/// vertex representative, rounded in lattice coefficients).
+fn tor_visit_off(strands: &[CStrand], s: usize, p: usize) -> (i64, i64) {
+    strands[s]
+        .visits
+        .iter()
+        .find(|vi| vi.pos == p)
+        .map(|vi| vi.off)
+        .unwrap_or((0, 0))
+}
+
+/// Copy-aware synthetic binary crossings at torus Joint vertices (the
+/// canonical analogue of [`joint_synthetic_crossings_n`]): at a vertex
+/// visited by ≥3 strand passes, pair angularly adjacent visits with
+/// non-tangential directions, preferring the max-|cross| (most
+/// perpendicular) partner (round-8 preference, ties to the
+/// canonical-earliest visit), skipping only a pair that is the SAME
+/// plane copy of the same torus strand (`sj == s1 && off == o1`); a
+/// torus strand visiting the vertex at ≥2 lattice offsets is ≥2 distinct
+/// planar strand copies weaving there. Collinear line-pair dedupe as in
+/// the local law (swap-aware, keeper greatest strand-index sum).
+fn joint_synthetic_crossings_copies(
+    strands: &[CStrand],
+    at: &[Vec<(usize, usize)>],
+) -> Vec<(usize, usize, usize, usize, usize)> {
+    let mut out = Vec::new();
+    for v in 0..at.len() {
+        let visits = &at[v];
+        if visits.len() < 3 {
+            continue;
+        }
+        let dir_of = |s: usize, p: usize| -> Vec2 {
+            strands[s]
+                .visits
+                .iter()
+                .find(|vi| vi.vtx == v && vi.pos == p)
+                .map(|vi| vi.dir)
+                .unwrap_or(Vec2::new(1.0, 0.0))
+        };
+        let mut ord: Vec<(f64, usize, usize)> = visits
+            .iter()
+            .map(|&(s, p)| {
+                let dir = dir_of(s, p);
+                (fa(dir.y, dir.x), s, p)
+            })
+            .collect();
+        ord.sort_by(|a, b| {
+            a.0.partial_cmp(&b.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(a.1.cmp(&b.1))
+                .then(a.2.cmp(&b.2))
+        });
+        let line_of = |t: Vec2| -> f64 {
+            let a = fa(t.y, t.x);
+            if a >= std::f64::consts::PI {
+                a - std::f64::consts::PI
+            } else {
+                a
+            }
+        };
+        let mut taken = vec![false; ord.len()];
+        let mut pairs: Vec<((f64, f64), (usize, usize, usize, usize, usize))> = Vec::new();
+        for i in 0..ord.len() {
+            if taken[i] {
+                continue;
+            }
+            let (s1, p1) = (ord[i].1, ord[i].2);
+            let o1 = tor_visit_off(strands, s1, p1);
+            let t1 = dir_of(s1, p1);
+            // Round-8 max-perpendicular preference (mirrors the local
+            // [`joint_synthetic_crossings_n`] law): among the unpaired,
+            // non-same-copy, non-tangential candidates take the MAX-|cross|
+            // partner, ties to the canonical-earliest j (1e-9 tolerance
+            // absorbs float noise on genuinely equal angles; the scan order
+            // is the canonical angular order, so the result is a pure
+            // function of the directions).
+            let mut found: Option<(usize, f64)> = None;
+            for j in (i + 1)..ord.len() {
+                if taken[j] {
+                    continue;
+                }
+                let (sj, pj) = (ord[j].1, ord[j].2);
+                if sj == s1 && tor_visit_off(strands, sj, pj) == o1 {
+                    continue; // same torus strand, same plane copy
+                }
+                let t2 = dir_of(sj, pj);
+                let c = t1.cross(t2).abs();
+                if c < 1e-3 {
+                    continue; // tangential: skip
+                }
+                match found {
+                    None => found = Some((j, c)),
+                    Some((_, bc)) if c > bc + 1e-9 => found = Some((j, c)),
+                    _ => {}
+                }
+            }
+            if let Some((j, _)) = found {
+                taken[i] = true;
+                taken[j] = true;
+                let t2 = dir_of(ord[j].1, ord[j].2);
+                let (l1, l2) = (line_of(t1), line_of(t2));
+                let sig = if l1 <= l2 { (l1, l2) } else { (l2, l1) };
+                pairs.push((sig, (v, s1, p1, ord[j].1, ord[j].2)));
+            }
+        }
+        pairs.sort_by(|a, b| {
+            let (sa, sb) = (a.1 .1 + a.1 .3, b.1 .1 + b.1 .3);
+            sb.cmp(&sa)
+                .then(b.1 .1.cmp(&a.1 .1))
+                .then(b.1 .2.cmp(&a.1 .2))
+                .then(b.1 .3.cmp(&a.1 .3))
+                .then(b.1 .4.cmp(&a.1 .4))
+        });
+        let mut kept: Vec<(f64, f64)> = Vec::new();
+        for (sig, cross) in &pairs {
+            let dup = kept.iter().any(|&k| {
+                (line_angle_dist(sig.0, k.0) < 1e-6 && line_angle_dist(sig.1, k.1) < 1e-6)
+                    || (line_angle_dist(sig.0, k.1) < 1e-6
+                        && line_angle_dist(sig.1, k.0) < 1e-6)
+            });
+            if !dup {
+                kept.push(*sig);
+                out.push(*cross);
+            }
+        }
+    }
+    out
+}
+
+/// Canonical crossing census over the torus: copy-aware J2 pass-throughs
+/// (a vertex with exactly two visits of the same torus strand at the SAME
+/// lattice offset is one planar band copy — no crossing; otherwise each
+/// visit is a distinct plane pass) plus the copy-aware synthetic k≥3
+/// crossings. Returns the crossings plus a per-vertex synthetic count
+/// (the displaced-break gate).
+fn torus_crossings(
+    tor: &TorusGraph,
+    strands: &[CStrand],
+    at: &[Vec<(usize, usize)>],
+) -> (Vec<(usize, usize, usize, usize, usize)>, Vec<usize>, usize) {
+    // J2: degree >= 4 Joint vertices visited by exactly two passes (unless
+    // the two visits are the same torus strand in the same plane copy).
+    let mut out = Vec::new();
+    for v in 0..tor.adj.len() {
+        if at[v].len() != 2 || tor.adj[v].len() < 4 || tor.kind[v] != VKind::Joint {
+            continue;
+        }
+        let (s1, p1) = at[v][0];
+        let (s2, p2) = at[v][1];
+        if s1 == s2 && tor_visit_off(strands, s1, p1) == tor_visit_off(strands, s2, p2) {
+            continue;
+        }
+        out.push((v, s1, p1, s2, p2));
+    }
+    let n_j2 = out.len();
+    let syn = joint_synthetic_crossings_copies(strands, at);
+    // Per-vertex count of synthetic crossings (displaced-break gate).
+    let mut syn_at_v: Vec<usize> = vec![0; tor.adj.len()];
+    let mut syn_counts: Vec<usize> = Vec::with_capacity(syn.len());
+    for &(v, _, _, _, _) in &syn {
+        syn_at_v[v] += 1;
+    }
+    for &(v, _, _, _, _) in &syn {
+        syn_counts.push(syn_at_v[v]);
+    }
+    out.extend_from_slice(&syn);
+    (out, syn_counts, n_j2)
+}
+
+/// Extended gcd on signed integers: returns (g, s, t) with g > 0 and
+/// `s·a + t·b = g` (for not both zero).
+fn ext_gcd_signed(a: i64, b: i64) -> (i64, i64, i64) {
+    fn eg(a: i64, b: i64) -> (i64, i64, i64) {
+        if b == 0 {
+            (a, 1, 0)
+        } else {
+            let (g, s, t) = eg(b, a % b);
+            (g, t, s - t * (a / b))
+        }
+    }
+    let (aa, bb) = (a.abs(), b.abs());
+    let (g, s, t) = eg(aa, bb);
+    let (s, t) = (
+        if a < 0 { -s } else { s },
+        if b < 0 { -t } else { t },
+    );
+    (g, s, t)
+}
+
+/// Existence of a homomorphism `Y: Z² → GF(2)` (plane-copy alternation
+/// parity bit) with `Y(t + h_i) ^ Y(t) = W_i` for every equation in a
+/// crossing component. `h_i` are full INTEGER translation vectors (not
+/// reduced mod 2 — a cycle translating by an even vector can still flip
+/// parity, e.g. Y(t + (2,0)) = Y(t) ^ 1 is a valid function), so the test
+/// builds an integer HNF basis of the subgroup H ⊂ Z² generated by the
+/// cycle vectors and checks whether the W assignment extends to a
+/// homomorphism on H (rank 1: one GF(2) unknown per basis vector; rank 2:
+/// two). Equations with h = 0 and W = 1 contradict immediately.
+fn zn2_homomorphism_exists(eqs: &[(i64, i64, i32)]) -> bool {
+    for &(hx, hy, w) in eqs {
+        if hx == 0 && hy == 0 && (w & 1) == 1 {
+            return false;
+        }
+    }
+    let vecs: Vec<(i64, i64, i32)> = eqs
+        .iter()
+        .copied()
+        .filter(|&(x, y, _)| x != 0 || y != 0)
+        .collect();
+    if vecs.is_empty() {
+        return true;
+    }
+    // Rank 1: all vectors collinear.
+    let (x0, y0, _) = vecs[0];
+    let collinear = vecs.iter().all(|&(x, y, _)| x0 * y - y0 * x == 0);
+    if collinear {
+        let g = ext_gcd_signed(x0, y0).0;
+        let (vx, vy) = (x0 / g, y0 / g);
+        let mut a_i: Vec<i64> = Vec::with_capacity(vecs.len());
+        for &(x, y, _) in &vecs {
+            let a = if vx != 0 { x / vx } else { y / vy };
+            a_i.push(a);
+        }
+        let d = a_i.iter().fold(0i64, |acc, &v| ext_gcd_signed(acc, v).0);
+        let d = d.max(1);
+        for u in 0..2i64 {
+            let ok = vecs.iter().enumerate().all(|(i, &(_, _, w))| {
+                let c = (a_i[i] / d).rem_euclid(2);
+                (c * u).rem_euclid(2) == (w & 1) as i64
+            });
+            if ok {
+                return true;
+            }
+        }
+        return false;
+    }
+    // Rank 2: HNF basis b1 = (g, y0), b2 = (0, t).
+    let g = vecs
+        .iter()
+        .map(|&(x, _, _)| x.abs())
+        .fold(0i64, |acc, v| ext_gcd_signed(acc, v).0);
+    if g == 0 {
+        return true; // defensive: all x zero would have been collinear
+    }
+    let mut w = (0i64, 0i64);
+    let mut have = false;
+    for &(x, y, _) in &vecs {
+        if !have {
+            if x != 0 {
+                w = (x, y);
+                have = true;
+            }
+        } else {
+            let (gg, s, t) = ext_gcd_signed(w.0, x);
+            let ny = s as i128 * w.1 as i128 + t as i128 * y as i128;
+            w = (gg, ny as i64);
+        }
+    }
+    if w.0 < 0 {
+        w = (-w.0, -w.1);
+    }
+    let y0 = w.1;
+    let mut yp: Vec<i64> = Vec::with_capacity(vecs.len());
+    for &(x, y, _) in &vecs {
+        let c1 = x / g;
+        let yi = y as i128 - c1 as i128 * y0 as i128;
+        yp.push(yi as i64);
+    }
+    let t = yp.iter().map(|&v| v.abs()).fold(0i64, |acc, v| ext_gcd_signed(acc, v).0);
+    if t == 0 {
+        // All vectors are multiples of w — the basis is rank 1 (w).
+        for u in 0..2i64 {
+            let ok = vecs.iter().all(|&(x, _, ww)| {
+                let c = (x / w.0).rem_euclid(2);
+                (c * u).rem_euclid(2) == (ww & 1) as i64
+            });
+            if ok {
+                return true;
+            }
+        }
+        return false;
+    }
+    for u in 0..2i64 {
+        for vq in 0..2i64 {
+            let ok = vecs.iter().zip(yp.iter()).all(|(&(x, _, ww), &yi)| {
+                let c1 = (x / g).rem_euclid(2);
+                let c2 = (yi / t).rem_euclid(2);
+                (c1 * u + c2 * vq).rem_euclid(2) == (ww & 1) as i64
+            });
+            if ok {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Canonical parity consistency: the plane parity variables are
+/// `Y(s, t)` over torus strand `s` and lattice translation `t ∈ Z²`.
+/// Crossing constraints relate `Y(s1, t)` and `Y(s2, t + Δ)` with
+/// Δ = offset(s1) − offset(s2), and closed torus strands carry the twist
+/// relation `Y(t + net_coeff) = Y(t) ^ (visits & 1)`. Solves the voltage
+/// graph per strand component (spanning-tree parity + translation
+/// potentials), then tests the component's fundamental-cycle equations
+/// for a homomorphic assignment with [`zn2_homomorphism_exists`].
+/// Returns `(comp, ok)` — `ok[c] = false` marks a contradictory
+/// component (all its crossings take the polar-angle fallback).
+fn torus_parity_consistent(strands: &[CStrand], crossings: &[(usize, usize, usize, usize, usize)]) -> (Vec<usize>, Vec<bool>) {
+    let n = strands.len();
+    let mut adj: Vec<Vec<(usize, (i64, i64), bool)>> = vec![Vec::new(); n];
+    for &(_, s1, p1, s2, p2) in crossings {
+        let o1 = tor_visit_off(strands, s1, p1);
+        let o2 = tor_visit_off(strands, s2, p2);
+        let d = (o1.0 - o2.0, o1.1 - o2.1);
+        let w = ((p1 ^ p2) & 1) == 0;
+        adj[s1].push((s2, d, w));
+        adj[s2].push((s1, (-d.0, -d.1), w));
+    }
+    let mut comp = vec![usize::MAX; n];
+    let mut pp = vec![false; n];
+    let mut vv = vec![(0i64, 0i64); n];
+    let mut ncomp = 0usize;
+    for root in 0..n {
+        if comp[root] != usize::MAX {
+            continue;
+        }
+        comp[root] = ncomp;
+        pp[root] = false;
+        vv[root] = (0, 0);
+        let mut stack = vec![root];
+        while let Some(a) = stack.pop() {
+            for &(b, d, w) in &adj[a] {
+                if comp[b] == usize::MAX {
+                    comp[b] = ncomp;
+                    pp[b] = pp[a] ^ w;
+                    vv[b] = (vv[a].0 + d.0, vv[a].1 + d.1);
+                    stack.push(b);
+                }
+            }
+        }
+        ncomp += 1;
+    }
+    let mut eqs: Vec<Vec<(i64, i64, i32)>> = vec![Vec::new(); ncomp];
+    for &(_, s1, p1, s2, p2) in crossings {
+        let o1 = tor_visit_off(strands, s1, p1);
+        let o2 = tor_visit_off(strands, s2, p2);
+        let d = (o1.0 - o2.0, o1.1 - o2.1);
+        let w = ((p1 ^ p2) & 1) == 0;
+        let c = comp[s1];
+        let hx = vv[s1].0 + d.0 + vv[s2].0;
+        let hy = vv[s1].1 + d.1 + vv[s2].1;
+        let ww = (pp[s1] ^ pp[s2] ^ w) as i32;
+        eqs[c].push((hx, hy, ww));
+    }
+    // Closed torus strands: Y(t + net_coeff) = Y(t) ^ (visits & 1).
+    for (si, s) in strands.iter().enumerate() {
+        if !s.closed {
+            continue;
+        }
+        let e = (s.visits.len() & 1) as i32;
+        eqs[comp[si]].push((s.net_coeff.0, s.net_coeff.1, e));
+    }
+    let ok: Vec<bool> = eqs
+        .iter()
+        .map(|e| zn2_homomorphism_exists(e))
+        .collect();
+    (comp, ok)
+}
+
+/// Canonical strand classes on the torus: union-find over the copy-aware
+/// crossing network (J2 X's + synthetic k≥3 crossings), ranked by each
+/// component's lowest torus-strand index among the canonicals — the same
+/// rank law as [`strand_classes_n`].
+fn torus_classes(strands: &[CStrand], crossings: &[(usize, usize, usize, usize, usize)]) -> (Vec<usize>, Vec<u8>) {
+    let n = strands.len();
+    let mut uf = FaceUf::new(n);
+    for &(_, s1, _, s2, _) in crossings {
+        if s1 != s2 {
+            uf.union(s1, s2);
+        }
+    }
+    let mut canon: BTreeMap<usize, usize> = BTreeMap::new();
+    for s in 0..n {
+        let r = uf.find(s);
+        match canon.get(&r) {
+            Some(&m0) if m0 <= s => {}
+            _ => {
+                canon.insert(r, s);
+            }
+        }
+    }
+    let mut order: Vec<(usize, usize)> = canon.iter().map(|(&r, &s)| (s, r)).collect();
+    order.sort_unstable();
+    let mut rank: BTreeMap<usize, u8> = BTreeMap::new();
+    for (_, r) in &order {
+        rank.insert(*r, rank.len().min(u8::MAX as usize) as u8);
+    }
+    let comp: Vec<usize> = (0..n).map(|s| uf.find(s)).collect();
+    let classes: Vec<u8> = (0..n).map(|s| rank[&comp[s]]).collect();
+    (comp, classes)
+}
+
+/// Join geometry points for a canonical offset side: one `(left, right)`
+/// pair for Noop/Mitre, two consecutive pairs for a clamped Bevel — the
+/// same push order as [`offset_pts_at`].
+fn canon_join_points(prev: Vec2, v: Vec2, next: Vec2, d: f64) -> Vec<(Vec2, Vec2)> {
+    match join_geometry_at(prev, v, next, d, false) {
+        Join::Noop => {
+            let dir = unit(next - v);
+            let nrm = Vec2::new(-dir.y, dir.x);
+            vec![(v + nrm * d, v - nrm * d)]
+        }
+        Join::Mitre(cl, cr) => vec![(cl, cr)],
+        Join::Bevel(f1l, f1r, f2l, f2r) => vec![(f1l, f1r), (f2l, f2r)],
+    }
+}
+
+/// Offset the two side polylines of an OPEN canonical strand from its
+/// plane-lift centerline positions (identical law to [`offset_pts_at`]).
+fn canon_offset_open(lifts: &[Vec2], d: f64) -> (Vec<Vec2>, Vec<Vec2>) {
+    let n = lifts.len();
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    if n < 2 {
+        return (left, right);
+    }
+    let (fl, fr) = feet(lifts[0], lifts[1] - lifts[0], d);
+    left.push(fl);
+    right.push(fr);
+    for i in 1..n - 1 {
+        for (l, r) in canon_join_points(lifts[i - 1], lifts[i], lifts[i + 1], d) {
+            left.push(l);
+            right.push(r);
+        }
+    }
+    let (fl, fr) = feet(lifts[n - 1], lifts[n - 1] - lifts[n - 2], d);
+    left.push(fl);
+    right.push(fr);
+    (left, right)
+}
+
+/// One canonical band fill used for the flush/caps periodic coverage test:
+/// `ring` closed polygon (and `hole` for the closed-loop left/right pair
+/// when `net_disp` vanishes), tested with the same even-odd + margin law
+/// ([`strictly_inside_fill`]) as the local trim.
+#[derive(Debug, Clone)]
+struct CanonFill {
+    ring: Vec<Vec2>,
+    hole: Option<Vec<Vec2>>,
+    bbox: (Vec2, Vec2),
+}
+
+fn canon_fill_from_pair(ring: Vec<Vec2>, hole: Option<Vec<Vec2>>) -> CanonFill {
+    let (lo, hi) = fill_bbox(&(ring.clone(), hole.clone()));
+    CanonFill { ring, hole, bbox: (lo, hi) }
+}
+
+/// Build the canonical band fill of a torus strand at half-width `d`:
+/// * open strand: the offset ring `left + reversed(right)` at its plane
+///   lift positions (its plane copies are lattice translates);
+/// * closed strand with zero net displacement: a genuine closed plane
+///   loop — the two offset rings (left/right) as an outer + hole pair;
+/// * closed strand with a lattice net displacement: a one-period strip
+///   polygon along the periodic lift (`p_0` → `p_0 + net_disp`) with the
+///   seam joins at both ends; the union of its lattice translates is the
+///   infinite periodic ribbon.
+fn canon_strand_fill(s: &CStrand, d: f64) -> Option<CanonFill> {
+    let n = s.pts.len();
+    if n < 2 {
+        return None;
+    }
+    if !s.closed {
+        let (left, right) = canon_offset_open(&s.lifts, d);
+        if left.is_empty() {
+            return None;
+        }
+        let mut ring = left;
+        ring.extend(right.into_iter().rev());
+        return Some(canon_fill_from_pair(ring, None));
+    }
+    let delta = s.net_disp;
+    if delta.length() <= 1e-9 {
+        let mut left = Vec::new();
+        let mut right = Vec::new();
+        for i in 0..n {
+            let prev = s.lifts[(i + n - 1) % n];
+            let v = s.lifts[i];
+            let next = s.lifts[(i + 1) % n];
+            for (l, r) in canon_join_points(prev, v, next, d) {
+                left.push(l);
+                right.push(r);
+            }
+        }
+        return Some(canon_fill_from_pair(left, Some(right)));
+    }
+    // One-period strip from vertex 0 to vertex 0 + delta.
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    let start_jp = canon_join_points(s.lifts[n - 1] - delta, s.lifts[0], s.lifts[1], d);
+    if let Some(&(l, r)) = start_jp.last() {
+        left.push(l);
+        right.push(r);
+    }
+    for i in 1..n {
+        let prev = s.lifts[i - 1];
+        let v = s.lifts[i];
+        let next = if i + 1 < n {
+            s.lifts[i + 1]
+        } else {
+            s.lifts[0] + delta
+        };
+        for (l, r) in canon_join_points(prev, v, next, d) {
+            left.push(l);
+            right.push(r);
+        }
+    }
+    let end_jp = canon_join_points(s.lifts[n - 1], s.lifts[0] + delta, s.lifts[1] + delta, d);
+    if let Some((l, r)) = end_jp.first().copied() {
+        left.push(l);
+        right.push(r);
+    }
+    let mut ring = left;
+    ring.extend(right.into_iter().rev());
+    Some(canon_fill_from_pair(ring, None))
+}
+
+/// Is a canonical open-strand foot `p` strictly inside ANY foreign band
+/// fill copy (lattice translated mod the torus)? The fill of the same
+/// torus strand at the same plane copy (shift 0) is excluded (it is the
+/// foot's own band); every other strand and every other lattice translate
+/// of the same strand is foreign. Candidate lattice shifts are bounded by
+/// the fill's own lattice-coefficient extent around the foot (so this is
+/// a finite, exact periodic containment test).
+fn canon_foot_covered(
+    p: Vec2,
+    own_strand: usize,
+    fills: &[Option<CanonFill>],
+    tor: &TorusGraph,
+) -> bool {
+    let l1 = tor.l1;
+    let l2 = tor.l2;
+    let det = l1.cross(l2);
+    if det.abs() < 1e-15 {
+        return false;
+    }
+    let coeff = |q: Vec2| -> (f64, f64) {
+        (
+            (q.x * l2.y - q.y * l2.x) / det,
+            (l1.x * q.y - l1.y * q.x) / det,
+        )
+    };
+    let cp = coeff(p);
+    for (j, f) in fills.iter().enumerate() {
+        let Some(fill) = f else { continue };
+        let (lo, hi) = fill.bbox;
+        let corners = [
+            Vec2::new(lo.x, lo.y),
+            Vec2::new(hi.x, lo.y),
+            Vec2::new(hi.x, hi.y),
+            Vec2::new(lo.x, hi.y),
+        ];
+        let mut c1min = f64::INFINITY;
+        let mut c1max = f64::NEG_INFINITY;
+        let mut c2min = f64::INFINITY;
+        let mut c2max = f64::NEG_INFINITY;
+        for q in corners {
+            let (c1, c2) = coeff(q);
+            c1min = c1min.min(c1);
+            c1max = c1max.max(c1);
+            c2min = c2min.min(c2);
+            c2max = c2max.max(c2);
+        }
+        let i_lo = (cp.0 - c1max).floor() as i64;
+        let i_hi = (cp.0 - c1min).ceil() as i64;
+        let j_lo = (cp.1 - c2max).floor() as i64;
+        let j_hi = (cp.1 - c2min).ceil() as i64;
+        for i in i_lo..=i_hi {
+            for k in j_lo..=j_hi {
+                if j == own_strand && i == 0 && k == 0 {
+                    continue; // the foot's own plane copy
+                }
+                let t = l1 * (i as f64) + l2 * (k as f64);
+                let q = p - t;
+                if q.x < lo.x || q.x > hi.x || q.y < lo.y || q.y > hi.y {
+                    continue;
+                }
+                if strictly_inside_fill(q, &fill.ring, fill.hole.as_ref()) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Canonical flush/caps per fundamental cell: every open torus strand has
+/// two ends in the plane; each end's two side feet (the offset side
+/// endpoints of [`canon_offset_open`]) are tested against the periodic
+/// union of all foreign band fills ([`canon_foot_covered`]). An end with
+/// at least one covered foot is a flush join (trimmed under a host band);
+/// otherwise it keeps its butt cap. Returns `(flush, caps)` summed over
+/// every torus strand copy per cell.
+fn canon_flush_caps(tor: &TorusGraph, strands: &[CStrand], band_w: f64) -> (usize, usize) {
+    let d = band_w / 2.0;
+    let fills: Vec<Option<CanonFill>> = strands
+        .iter()
+        .map(|s| canon_strand_fill(s, d))
+        .collect();
+    let mut flush = 0usize;
+    let mut caps = 0usize;
+    for (si, s) in strands.iter().enumerate() {
+        if s.closed {
+            continue;
+        }
+        let n = s.pts.len();
+        if n < 2 {
+            caps += 2;
+            continue;
+        }
+        let (left, right) = canon_offset_open(&s.lifts, d);
+        if left.is_empty() {
+            caps += 2;
+            continue;
+        }
+        let feet0 = (left[0], right[0]);
+        let feet1 = (*left.last().unwrap(), *right.last().unwrap());
+        for (f1, f2) in [feet0, feet1] {
+            let covered = canon_foot_covered(f1, si, &fills, tor)
+                || canon_foot_covered(f2, si, &fills, tor);
+            if covered {
+                flush += 1;
+            } else {
+                caps += 1;
+            }
+        }
+    }
+    (flush, caps)
+}
+
+/// The canonical census of a periodic bands pattern (built once from the
+/// torus graph of the canonical walls): counts, regime, canonical band
+/// width, torus classes, the torus graph/walk kept for the local strand →
+/// canonical class mapping.
+#[derive(Debug)]
+struct CanonCensus {
+    counts: CanonicalCounts,
+    mode: BandsMode,
+    band_w: f64,
+    tor: TorusGraph,
+    tor_strands: Vec<CStrand>,
+    at: Vec<Vec<(usize, usize)>>,
+    classes: Vec<u8>,
+}
+
+/// Build the canonical census from the canonical wall set and the world
+/// lattice `(l1, l2)`. `walls` is the crossing-split canonical wall set
+/// (the census graph); `raw_walls` is the same canonical ring's edge map
+/// BEFORE the crossing split, used ONLY for the W85 band-width anchor
+/// ([`mean_strap_spine`] × [`BAND_SPINE_RATIO_W85`], falling back to 0.1
+/// for an empty spine): the SAME documented law and wall-map quantity
+/// as the window-local path, evaluated on the fixed canonical ring so the
+/// width cannot drift with the view. `explicit_band_w`
+/// is the user's `--band-width` override (used verbatim).
+fn build_canonical_census(
+    walls: &[Wall],
+    raw_walls: &[Wall],
+    l1: Vec2,
+    l2: Vec2,
+    explicit_band_w: Option<f64>,
+) -> Option<CanonCensus> {
+    let tor = build_torus_graph(walls, l1, l2);
+    if tor.vpos.is_empty() {
+        return None;
+    }
+    let (tor_strands, at) = walk_torus(&tor);
+    if tor_strands.is_empty() {
+        return None;
+    }
+    let (crossings, _syn_counts, _n_j2) = torus_crossings(&tor, &tor_strands, &at);
+    let (comp, ok) = torus_parity_consistent(&tor_strands, &crossings);
+    let (_comp_c, classes) = torus_classes(&tor_strands, &crossings);
+    // W85 anchor: apply the documented `bands_default_band_w` law
+    // (`BAND_SPINE_RATIO_W85` × `mean_strap_spine`, same function as the
+    // window-local path) to the canonical RAW ring wall set instead of
+    // the window's edge map. The canonical ring is a fixed function of
+    // the lattice and params (never the view), so the anchor is
+    // view-invariant. The planar raw wall map is the same map the
+    // documented law was calibrated on (the torus-folded spine is a
+    // different quantity: folded vertex classes over-count Joint stops
+    // across lattice images and shrink the anchor ~40-60%, eroding the
+    // core below AA resolution at gate substrates).
+    let spine = mean_strap_spine(raw_walls);
+    let band_w = explicit_band_w.unwrap_or_else(|| {
+        match spine {
+            Some(s) if s > 0.0 => BAND_SPINE_RATIO_W85 * s,
+            _ => 0.1,
+        }
+    });
+    // Woven crossing census: a crossing counts as woven (break geometry
+    // exists) exactly when the break law would emit a break at it —
+    // non-tangential directions, and the round-8 cover-law clamp policy
+    // did not skip it: a break whose neighbouring crossing cap along the
+    // OVER strand is below `0.45 · t_cover` is drawn continuous. This
+    // mirrors [`break_at`] on the canonical torus geometry (the same
+    // band_w, the same cover law, the copies' own arc distances), so the
+    // canonical count is the pattern's own per-cell quantity.
+    let (seed, _local_fb) = solve_component_parity(&crossings, tor_strands.len());
+    let d = band_w / 2.0;
+    let lh = LINE_FRAC * band_w / 2.0;
+    let hu = d + lh;
+    let mut woven = 0usize;
+    let mut fallback = 0usize;
+    for &(v, s1, p1, s2, p2) in &crossings {
+        let Some(vi1) = tor_visit_at(&tor_strands, s1, v, p1) else { continue };
+        let Some(vi2) = tor_visit_at(&tor_strands, s2, v, p2) else { continue };
+        let sin = vi1.dir.cross(vi2.dir).abs();
+        if sin < 1e-3 {
+            continue; // tangential/degenerate break refusal: drawn continuous
+        }
+        let cos = vi1.dir.dot(vi2.dir);
+        let t_cover = (hu + d * cos.abs()) / sin;
+        let fb_comp = !ok[comp[s1]];
+        let over1 = if fb_comp {
+            let (f1, f2) = (fa(vi1.dir.y, vi1.dir.x), fa(vi2.dir.y, vi2.dir.x));
+            f1 > f2 || (f1 == f2 && s1 < s2)
+        } else {
+            seed[s1] ^ (p1 & 1 == 1)
+        };
+        let vo = if over1 { vi1 } else { vi2 };
+        let cap = vo.dprev.min(vo.dnext);
+        if cap.is_finite() && cap > 0.0 && 0.45 * cap < t_cover {
+            continue; // round-8 clamp skip: drawn continuous
+        }
+        woven += 1;
+        if fb_comp {
+            fallback += 1;
+        }
+    }
+    let (flush, caps) = canon_flush_caps(&tor, &tor_strands, band_w);
+    let counts = CanonicalCounts {
+        strands: tor_strands.len(),
+        woven,
+        flush,
+        caps,
+        crossings: crossings.len(),
+        fallback,
+    };
+    let mode = if woven > 0 {
+        BandsMode::Interlace
+    } else {
+        BandsMode::Flat
+    };
+    Some(CanonCensus {
+        counts,
+        mode,
+        band_w,
+        tor,
+        tor_strands,
+        at,
+        classes,
+    })
+}
+
+/// Map every local (clipped, split) strand to its canonical torus strand
+/// by voting over its edge segments: each segment's folded endpoint keys
+/// and oriented world displacement key lookup the torus edge it belongs
+/// to; that edge is traversed by exactly one torus strand. Majority vote
+/// (ties: lowest torus strand index); a strand with no matching segment
+/// falls back to its folded vertex classes' visit votes. Returns the
+/// local strand's canonical class (`classes[torus_strand]`), 0 if nothing
+/// matches.
+fn map_local_classes_canon(
+    m: &WallMap,
+    strands: &[Strand],
+    c: &CanonCensus,
+) -> Vec<u8> {
+    // Torus edge lookup by (u_key, v_key, quantized oriented displacement).
+    let mut edge_lookup: BTreeMap<((i64, i64), (i64, i64), (i64, i64)), usize> =
+        BTreeMap::new();
+    for (eid, e) in c.tor.edges.iter().enumerate() {
+        let ku = c.tor.vert_keys[e.u];
+        let kv = c.tor.vert_keys[e.v];
+        let dq = key_pt(e.disp);
+        edge_lookup.entry((ku, kv, dq)).or_insert(eid);
+    }
+    let mut edge_strand: Vec<Option<usize>> = vec![None; c.tor.edges.len()];
+    for (si, s) in c.tor_strands.iter().enumerate() {
+        for &eid in &s.edges {
+            if edge_strand[eid].is_none() {
+                edge_strand[eid] = Some(si);
+            }
+        }
+    }
+    let vote_best = |votes: &BTreeMap<usize, usize>| -> Option<usize> {
+        let mut best: Option<(usize, usize)> = None; // (count, strand)
+        for (&tsi, &cnt) in votes {
+            match best {
+                None => best = Some((cnt, tsi)),
+                Some((bc, btsi)) => {
+                    if cnt > bc || (cnt == bc && tsi < btsi) {
+                        best = Some((cnt, tsi));
+                    }
+                }
+            }
+        }
+        best.map(|(_, tsi)| tsi)
+    };
+    let mut out = Vec::with_capacity(strands.len());
+    for s in strands {
+        let n = s.pts.len();
+        let mut votes: BTreeMap<usize, usize> = BTreeMap::new();
+        if n >= 2 {
+            let seg_count = if s.closed { n } else { n - 1 };
+            for k in 0..seg_count {
+                let a = s.pts[k];
+                let b = s.pts[(k + 1) % n];
+                let pa = m.pts[a];
+                let pb = m.pts[b];
+                let fa = canon_fold(pa, c.tor.l1, c.tor.l2);
+                let fb = canon_fold(pb, c.tor.l1, c.tor.l2);
+                let ka = key_pt(fa);
+                let kb = key_pt(fb);
+                if ka == kb {
+                    continue;
+                }
+                let (ku, kv, d) = if ka <= kb {
+                    (ka, kb, pb - pa)
+                } else {
+                    (kb, ka, pa - pb)
+                };
+                let dq = key_pt(d);
+                let eid_opt = edge_lookup.get(&(ku, kv, dq)).copied().or_else(|| {
+                    // Round-7 rim map fallback: a wall clipped at the region
+                    // border has an endpoint that is NOT a pattern vertex, so
+                    // its folded-edge key misses the torus lookup. The segment
+                    // still lies on a canonical wall; fold its midpoint and
+                    // find the torus edge lift containing it (nearest within
+                    // MAP_TOL, direction parallel, length ≤ edge length).
+                    let mid = (pa + pb) * 0.5;
+                    let fm = canon_fold(mid, c.tor.l1, c.tor.l2);
+                    let dl = d.length();
+                    let mut best: Option<(f64, usize)> = None;
+                    const MAP_TOL: f64 = 2e-3;
+                    for (e2i, e2) in c.tor.edges.iter().enumerate() {
+                        if dl <= 0.0 || dl > e2.len * 1.25 + 1e-6 {
+                            continue;
+                        }
+                        let e2dir = e2.dir;
+                        let cross = d.x * e2dir.y - d.y * e2dir.x;
+                        if cross.abs() / dl > 1e-3 {
+                            continue;
+                        }
+                        let a0 = c.tor.vpos[e2.u];
+                        let b0 = a0 + e2.disp;
+                        let ab = b0 - a0;
+                        let l2 = ab.length();
+                        if l2 <= 0.0 {
+                            continue;
+                        }
+                        for (i, j) in [(0i64, 0i64), (-1, 0), (0, -1), (1, 0), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1)] {
+                            let p = fm + c.tor.l1 * (i as f64) + c.tor.l2 * (j as f64);
+                            let t = ((p - a0).dot(ab) / (l2 * l2)).clamp(0.0, 1.0);
+                            let q = a0 + ab * t;
+                            let dist = (p - q).length();
+                            if dist <= MAP_TOL {
+                                if best.map_or(true, |(bd, _)| dist < bd) {
+                                    best = Some((dist, e2i));
+                                }
+                                break;
+                            }
+                        }
+                    }
+                    best.map(|(_, ei)| ei)
+                });
+                if let Some(eid) = eid_opt {
+                    if let Some(tsi) = edge_strand[eid] {
+                        *votes.entry(tsi).or_insert(0) += 1;
+                    }
+                }
+            }
+        }
+        let mut tsi = vote_best(&votes);
+        if tsi.is_none() {
+            // Vertex-class membership fallback.
+            let mut vvotes: BTreeMap<usize, usize> = BTreeMap::new();
+            for &v in &s.pts {
+                let f = canon_fold(m.pts[v], c.tor.l1, c.tor.l2);
+                if let Some(&vi) = c.tor.vevery.get(&key_pt(f)) {
+                    for &(s2, _) in &c.at[vi] {
+                        *vvotes.entry(s2).or_insert(0) += 1;
+                    }
+                }
+            }
+            tsi = vote_best(&vvotes);
+        }
+        let cls = tsi.map(|t| c.classes[t]).unwrap_or(0);
+        out.push(cls);
+    }
+    out
+}
+
+/// The bounding box of the lattice combinations `i·l1 + j·l2` for
+/// `i, j ∈ [-1, 1]` — the canonical k=1 ring around the fundamental cell
+/// (convergence: the torus census over this ring equals the k=2 ring on
+/// every gate card; every interior crossing sees both strands' full local
+/// history).
+fn canonical_kring_bbox(l1: Vec2, l2: Vec2) -> BBox {
+    let mut lo = Vec2::new(f64::INFINITY, f64::INFINITY);
+    let mut hi = Vec2::new(f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for i in -1..=1 {
+        for j in -1..=1 {
+            let p = l1 * (i as f64) + l2 * (j as f64);
+            lo.x = lo.x.min(p.x);
+            lo.y = lo.y.min(p.y);
+            hi.x = hi.x.max(p.x);
+            hi.y = hi.y.max(p.y);
+        }
+    }
+    BBox::new(lo, hi)
+}
+
+/// Split every wall at EVERY interior proper crossing (the canonical
+/// wall-set split, with no region gate: the canonical ring is the whole
+/// pattern graph). The region passed to [`split_walls_at_crossings`] just
+/// covers all wall endpoints.
+fn split_all_crossings(walls: &[Wall]) -> Vec<Wall> {
+    if walls.is_empty() {
+        return Vec::new();
+    }
+    let mut lo = Vec2::new(f64::INFINITY, f64::INFINITY);
+    let mut hi = Vec2::new(f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for w in walls {
+        for p in [w.a, w.b] {
+            lo.x = lo.x.min(p.x);
+            lo.y = lo.y.min(p.y);
+            hi.x = hi.x.max(p.x);
+            hi.y = hi.y.max(p.y);
+        }
+    }
+    let region = BBox::new(lo, hi).padding(1.0);
+    split_walls_at_crossings(walls, region)
+}
+
+/// Round-7 canonical bands entry: the hybrid "canonical decisions + local
+/// clipped geometry" plan for a tiling.
+///
+/// * **Periodic cards** (`result.periodic` is `Some([l1, l2])`): the
+///   pattern graph is generated once from the canonical k=1 ring
+///   ([`canonical_kring_bbox`]), split at all crossings and folded onto
+///   the lattice torus ([`build_canonical_census`]). The torus census
+///   supplies the region-invariant design decisions: the weave regime,
+///   the per-cell layering/census counts (strands, woven crossings, flush
+///   joins, caps, crossings, polar fallback), the canonical W85 band
+///   width anchor ([`mean_strap_spine`] on the canonical raw ring ×
+///   [`BAND_SPINE_RATIO_W85`]),
+///   and the canonical strand classes (mapped onto the local clipped
+///   strands by edge/vertex voting). The rendered geometry is still the
+///   local clipped plan ([`plan_decoration_bands_with_canon`]): walls
+///   clipped to the padded region, crossings split, breaks woven, T-ends
+///   trimmed to the fixpoint.
+/// * **Non-periodic cards** fall back to the region-local plan with the
+///   same stray/trim fixes (no canonical census; verdict/counts local).
+///
+/// An explicit `--band-width` override wins over the canonical W85 anchor
+/// and is used verbatim (the canonical census still computes with that
+/// width so its counts stay the pattern's own); absent, the canonical
+/// anchor replaces the window's edge-map width.
+pub fn plan_decoration_bands_for_tiling(
+    tiling: &dyn Tiling,
+    params: &ParamSet,
+    result: &TilingResult,
+    region: &BBox,
+    explicit_band_w: Option<f64>,
+) -> Result<DecorationPlan, DecorationError> {
+    if let Some(bw) = explicit_band_w {
+        if !bw.is_finite() || bw <= 0.0 {
+            return Err(DecorationError {
+                style: "strapwork-bands",
+                reason: format!("band width must be a positive finite number, got {bw}"),
+                medallion: None,
+            });
+        }
+    }
+    let padded = region.padding(-1e-9);
+    let local_walls = edge_walls(&result.tiles);
+    if let Some([l1, l2]) = result.periodic {
+        if l1.length() > 0.0 && l2.length() > 0.0 {
+            let canon_region = canonical_kring_bbox(l1, l2);
+            let cres = tiling.generate(params, &Query { region: canon_region });
+            if cres.message.is_none() && !cres.tiles.is_empty() {
+                let canon_walls_raw = edge_walls(&cres.tiles);
+                let canon_walls = split_all_crossings(&canon_walls_raw);
+                if let Some(census) =
+                    build_canonical_census(
+                        &canon_walls,
+                        &canon_walls_raw,
+                        l1,
+                        l2,
+                        explicit_band_w,
+                    )
+                {
+                    let bw = explicit_band_w.unwrap_or(census.band_w);
+                    return plan_decoration_bands_with_canon(
+                        &local_walls,
+                        bw,
+                        &padded,
+                        Some(&census),
+                    );
+                }
+            }
+        }
+    }
+    // Region-local fallback (non-periodic cards; or a periodic generator
+    // that refused the canonical ring): current behaviour with the clip
+    // and trim fixes, no canonical channel.
+    let bw = explicit_band_w.unwrap_or_else(|| bands_default_band_w(&local_walls));
+    plan_decoration_bands_with_canon(&local_walls, bw, &padded, None)
 }
 
 /// v6 D1: split the band-centerline walls at their interior PROPER
@@ -3520,8 +5115,18 @@ fn joint_synthetic_crossings(
     strands: &[Strand],
     at: &[Vec<(usize, usize)>],
 ) -> Vec<(usize, usize, usize, usize, usize)> {
+    joint_synthetic_crossings_n(m.pts.len(), strands, at)
+}
+
+/// [`joint_synthetic_crossings`] over an explicit vertex count — the
+/// canonical torus census reuses the exact same pairing/dedupe law.
+fn joint_synthetic_crossings_n(
+    n_vertices: usize,
+    strands: &[Strand],
+    at: &[Vec<(usize, usize)>],
+) -> Vec<(usize, usize, usize, usize, usize)> {
     let mut out = Vec::new();
-    for v in 0..m.pts.len() {
+    for v in 0..n_vertices {
         let visits = &at[v];
         if visits.len() < 3 {
             continue;
@@ -3673,6 +5278,19 @@ fn strand_classes(
     groups: &[Vec<usize>],
     synthetic: &[(usize, usize, usize, usize, usize)],
 ) -> Vec<u8> {
+    let degs: Vec<usize> = (0..m.pts.len()).map(|v| m.deg(v)).collect();
+    strand_classes_n(&degs, strands, at, groups, synthetic)
+}
+
+/// [`strand_classes`] over explicit per-vertex degrees (canonical torus
+/// census reuses the exact same class law).
+fn strand_classes_n(
+    degs: &[usize],
+    strands: &[Strand],
+    at: &[Vec<(usize, usize)>],
+    groups: &[Vec<usize>],
+    synthetic: &[(usize, usize, usize, usize, usize)],
+) -> Vec<u8> {
     let mut uf = FaceUf::new(strands.len());
     // Bandsplit stage 2: pre-union every split parent's pieces — one
     // physical strand can never land in two classes (colour seams where
@@ -3683,8 +5301,8 @@ fn strand_classes(
             uf.union(g[0], p);
         }
     }
-    for v in 0..m.pts.len() {
-        if m.deg(v) < 4 || at[v].len() != 2 {
+    for v in 0..degs.len() {
+        if degs[v] < 4 || at[v].len() != 2 {
             continue;
         }
         let (s1, _) = at[v][0];
@@ -3782,7 +5400,10 @@ fn quad_signed_area2(q: &[Vec2; 4]) -> f64 {
 /// whose bounding box lies wholly outside `region` are dropped (the view
 /// clips them anyway) to bound the emitter's output on dense cards.
 pub fn bands_ideal_quads(walls: &[Wall], band_w: f64, region: &BBox) -> Vec<[Vec2; 4]> {
-    let split = split_walls_at_crossings(walls, *region);
+    // STAGE-2 COUPLING (round-7 stray root fix): clip walls exactly as
+    // [`plan_decoration_bands`] does, so ideal and render never diverge.
+    let walls = clip_walls_to_region(walls, region);
+    let split = split_walls_at_crossings(&walls, *region);
     let m = build_map_with(&split, OddMode::Pair);
     if m.pts.is_empty() {
         return Vec::new();
@@ -3948,6 +5569,22 @@ pub fn plan_decoration_bands(
     band_w: f64,
     region: &BBox,
 ) -> Result<DecorationPlan, DecorationError> {
+    plan_decoration_bands_with_canon(walls, band_w, region, None)
+}
+
+/// The canonical hybrid entry's local-geometry core: identical to
+/// [`plan_decoration_bands`] when `canon` is `None` (strict byte-identity
+/// by construction). With a canonical census the local clipped geometry
+/// is still built here (ribbons, breaks, trim fixpoint, trim patches),
+/// but the strand classes come from the canonical torus strands (mapped
+/// per local strand) and the returned plan's verdict/counts/regime carry
+/// the canonical census ([`DecorationPlan::bands_canonical`]).
+fn plan_decoration_bands_with_canon(
+    walls: &[Wall],
+    band_w: f64,
+    region: &BBox,
+    canon: Option<&CanonCensus>,
+) -> Result<DecorationPlan, DecorationError> {
     if !band_w.is_finite() || band_w <= 0.0 {
         return Err(DecorationError {
             style: "strapwork-bands",
@@ -3961,12 +5598,20 @@ pub fn plan_decoration_bands(
         line_w,
         ..Default::default()
     };
+    // Round-7 stray root fix: clip the walls to the plan region first so
+    // no strand foot / trim slab can reach far off-canvas. The crossing
+    // split then rides the clipped map (still region-gated).
+    let walls = clip_walls_to_region(walls, region);
     // v6 D1: the census rides the SPLIT map — interior proper crossings of
     // the edge map become Joint vertices, so both regimes weave them.
-    let split = split_walls_at_crossings(walls, *region);
+    let split = split_walls_at_crossings(&walls, *region);
     let m = build_map_with(&split, OddMode::Pair);
     if m.pts.is_empty() {
-        // The strict paths' empty-map contract: no strands, no verdict.
+        // The strict paths' empty-map contract: no strands, no verdict —
+        // except a canonical plan still carries its pattern verdict.
+        if let Some(c) = canon {
+            apply_canonical_verdict(&mut plan, c);
+        }
         return Ok(plan);
     }
     let (walked, _at0) = walk_strands(&m);
@@ -3985,7 +5630,10 @@ pub fn plan_decoration_bands(
     // vertices (the never-weave Hankin cards). Computed once, before the
     // classes, so the class union and the census agree on the same pairs.
     let synthetic = joint_synthetic_crossings(&m, &strands, &at);
-    let classes = strand_classes(&m, &strands, &at, &split.groups, &synthetic);
+    let classes = match canon {
+        Some(c) => map_local_classes_canon(&m, &strands, c),
+        None => strand_classes(&m, &strands, &at, &split.groups, &synthetic),
+    };
     // TEMPORARY bandv7 instrumentation (removed before commit)
     if std::env::var_os("BANDV7_TRACE").is_some() {
         eprintln!("[b7] strands={}", strands.len());
@@ -4359,7 +6007,23 @@ pub fn plan_decoration_bands(
     plan.band_fills = out_fills;
     plan.band_holes = out_holes;
     plan.band_classes = out_classes;
+    if let Some(c) = canon {
+        apply_canonical_verdict(&mut plan, c);
+    }
     Ok(plan)
+}
+
+/// Apply a canonical census as the plan's pattern verdict: the regime,
+/// the per-cell layering/census counts and the canonical channel. The
+/// local geometry counts in the plan fields are replaced by the canonical
+/// design-object counts so every field channel agrees on the verdict.
+fn apply_canonical_verdict(plan: &mut DecorationPlan, c: &CanonCensus) {
+    plan.bands = Some(c.mode);
+    plan.bands_canonical = Some(c.counts);
+    plan.bands_crossings = c.counts.crossings;
+    plan.bands_fallback = c.counts.fallback;
+    plan.bands_flush = c.counts.flush;
+    plan.bands_caps = c.counts.caps;
 }
 
 /// One TRIM PASS of the phase-3 fixpoint: every alive open strand's feet
@@ -6672,22 +8336,34 @@ mod tests {
 
     /// The generic-δ square host (δ = 30°: rays end at non-midpoint
     /// boundary points — the exit1/d2c regime the STRICT gates refuse):
-    /// the bands entry does NOT refuse. Under the v5 weave census the
-    /// map's X pass-throughs carry breaks (the parity closes on this
-    /// map) — the regime is INTERLACE, and the vertex treatment trims
-    /// the T-end stubs flush under their hosts. Open strands close
-    /// their band ring across the surviving feet; caps + flush joins
-    /// account for every end of every SURVIVING open strand (two per
-    /// strand — deleted strands contribute nothing).
+    /// the bands entry does NOT refuse. The view region is the inner
+    /// `sq_core4(3)` core; the round-7 stray clip cuts the base walls to
+    /// that region BEFORE the map/walk, so the crossing visits near the
+    /// view rim carry small arc caps along their over strands. Under the
+    /// round-8 cover law the clamp policy skips those breaks (drawn
+    /// continuous, no break geometry), so the census keeps the crossings
+    /// (8) but weaves none: regime FLAT, total = census, and the
+    /// continuous rider names every skipped crossing. The vertex
+    /// treatment still trims the T-end stubs flush and caps the dangling
+    /// ends; caps + flush joins account for every end of every SURVIVING
+    /// open strand (two per strand — deleted strands contribute nothing).
+    /// (Re-derived at the M404 rebase: before the round-8 clamp-skip the
+    /// clamped patches were emitted and the regime was Interlace; with
+    /// the clip + the skip the honest regime on this view is Flat.)
     #[test]
-    fn bands_generic_delta_weaves() {
+    fn bands_generic_delta_clamps_continuous() {
         let ws = walls(&square_grid(3), 30.0);
         let plan =
             plan_decoration_bands(&ws, 0.12, &sq_core4(3)).expect("bands render the generic δ");
-        eprintln!("bandv5 δ=30 census: {:#?}", plan_summary(&plan));
-        assert_eq!(plan.bands, Some(BandsMode::Interlace));
+        eprintln!("bandv5 δ=30 summary={:?}", plan_summary(&plan));
+        eprintln!("bandv5 δ=30 crossings={} note={:?}", plan.bands_crossings, bands_annotation(&plan));
+        assert_eq!(plan.bands, Some(BandsMode::Flat));
         assert!(plan.faces.is_empty(), "bands paint no faces");
-        assert!(!plan.break_quads.is_empty(), "the weave census found crossings");
+        assert!(
+            plan.break_quads.is_empty(),
+            "round-8 clamp skip: every crossing's patch cap is below the cover law"
+        );
+        assert_eq!(plan.bands_crossings, 8, "the census keeps the 8 X pass-throughs");
         assert!(!plan.band_fills.is_empty(), "the strands still carry band fills");
         assert_eq!(
             plan.side_lines.len(),
@@ -6711,8 +8387,15 @@ mod tests {
         );
         let note = bands_annotation(&plan).expect("the verdict");
         assert!(
-            note.starts_with("interlace bands — "),
+            note.starts_with("flat bands — "),
             "the verdict names the regime: {note:?}"
+        );
+        assert!(
+            note.contains(&format!(
+                "· {} crossings drawn continuous (no break geometry)",
+                plan.bands_crossings
+            )),
+            "the continuous rider names every skipped crossing: {note:?}"
         );
         let woven: usize = note
             .split(" woven crossings")
@@ -8168,13 +9851,17 @@ mod tests {
         assert_eq!(plan.bands_caps, 2, "the host's two dangling ends cap");
         assert_eq!(plan.bands_flush, 0, "nothing trimmed flush (the stub never touched a border from outside)");
         assert_eq!(plan.bands, Some(BandsMode::Flat), "no crossings: no weave");
-        // The survivor is the host: its sides span the full arm length.
+        // The survivor is the host: its sides span the full arm length
+        // INSIDE the plan region — the round-7 wall clip trims the host
+        // at the region edge plus the rim pairing pad (CLIP_PAD = 5e-4,
+        // so x = 2.0005; the wall originally ran to 5.0), so the clipped
+        // arm tip is the padded region boundary.
         assert!(
             plan.side_lines[0]
                 .0
                 .iter()
-                .any(|p| (p.x - 5.0).abs() < 1e-9),
-            "the host's sides reach the B arm tip"
+                .any(|p| (p.x - 2.0005).abs() < 1e-9),
+            "the host's sides reach the clipped A arm tip (padded region edge)"
         );
     }
 

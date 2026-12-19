@@ -2407,10 +2407,13 @@
 
         // The point-contact band card: girih-shesh-band's tiles meet at
         // points with their edges continuing straight — the contacts are
-        // tangential, so the v5 weave census finds zero woven crossings →
-        // FLAT; the stubs' T-ends trim flush under their hosts, the two
-        // ends no host covers keep their butt caps: band fills + side
-        // lines + the honest annotation.
+        // tangential, so the weave census finds zero woven crossings →
+        // FLAT. The round-7 canonical plan (torus census, region-invariant)
+        // supplies the design verdict/counts for this periodic card: the
+        // canonical per-cell census is 1 strand, 0 woven crossings, 2 flush
+        // joins, 0 caps (the local clipped geometry still paints the band
+        // fills + side lines; its local strand count no longer drives the
+        // annotation).
         gui.app.select_id("girih-shesh-band");
         gui.app.reset_view();
         gui.app.viewport.zoom = 120.0; // the point-contact card's own view
@@ -2436,9 +2439,8 @@
             "zero woven crossings — no breaks"
         );
         assert_eq!(
-            sc_plan.bands_flush, 50,
-            "the stubs' T-ends trimmed flush under their hosts (bands v7: \
-             the two pre-split dangling ends now trim too)"
+            sc_plan.bands_flush, 2,
+            "canonical per-cell census: 2 flush joins (round-7 torus census)"
         );
         assert_eq!(
             sc_plan.bands_caps, 0,
@@ -2461,10 +2463,9 @@
             .expect("the last appended shape is the verdict annotation");
         assert_eq!(
             sc_note,
-            "edge bands (base polygon edges) — flat (no woven crossings), 27 strands · 0 woven crossings · 50 flush joins · 0 caps",
-            "the annotation is honest: {sc_note:?} (bands v7: the vertex-split \
-             turned 2 strands into 4 sub-strands at their repeated vertices; \
-             the former 2 dangling caps trim flush)"
+            "edge bands (base polygon edges) — flat (no woven crossings), 1 strands · 0 woven crossings · 2 flush joins · 0 caps",
+            "the annotation is the canonical per-cell census (round-7 torus \
+             census; region-invariant): {sc_note:?}"
         );
 
         // Non-islamic card: the scope refusal is named, and nothing is

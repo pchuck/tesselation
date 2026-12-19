@@ -2842,6 +2842,8 @@ impl GuiApp {
         result: &tess_core::TilingResult,
         tiling_id: &str,
         region: &tess_core::BBox,
+        tiling: &dyn tess_core::Tiling,
+        params: &tess_core::params::ParamSet,
     ) -> std::result::Result<tess_core::strapwork::DecorationPlan, String> {
         let islamic = tess_tilings::families::classify_into(tiling_id)
             .map(|c| c.families.contains(&"Islamic"))
@@ -2864,18 +2866,17 @@ impl GuiApp {
                     .to_string(),
             );
         }
-        // The bands ride the base polygon edges of the CACHED rendered
-        // tiles (the v4 ruling — no derived wall map, no δ). The same
-        // hairline inset the CLI's --strapwork-bands arm feeds
-        // (main.rs): drops vertices that sit exactly on the region edge —
-        // a zero-band plan can otherwise render a blank page where the
-        // CLI draws bands.
-        let walls: Vec<tess_core::strapwork::Wall> =
-            tess_core::strapwork::edge_walls(&result.tiles);
-        tess_core::strapwork::plan_decoration_bands(
-            &walls,
-            tess_core::strapwork::bands_default_band_w(&walls),
-            &region.padding(-1e-9),
+        // Round-7 canonical plan: periodic cards plan from the canonical
+        // pattern graph (torus census for verdict/width/classes) with the
+        // view's local clipped geometry; non-periodic cards fall back to
+        // the region-local plan with the same hairline inset the CLI arm
+        // feeds (region.padding(-1e-9)).
+        tess_core::strapwork::plan_decoration_bands_for_tiling(
+            tiling,
+            params,
+            result,
+            region,
+            None,
         )
         .map_err(|e| e.to_string())
     }
@@ -3065,7 +3066,7 @@ impl GuiApp {
             // (the CLI refuses the combo), so bands is not computed when
             // the decoration arm is active.
             let strapwork = if self.strapwork_bands && self.decoration.is_none() {
-                Some(Self::compute_strapwork_plan(&result, &tiling_id, &region))
+                Some(Self::compute_strapwork_plan(&result, &tiling_id, &region, self.app.tiling(), self.app.params()))
             } else {
                 None
             };
