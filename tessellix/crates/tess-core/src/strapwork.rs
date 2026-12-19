@@ -726,6 +726,17 @@ pub const MITRE_CLAMP: f64 = 10.0;
 /// so the visible gap between the over band edge and the under strand's
 /// break edge is exactly `BREAK_GAP·d` on both sides.
 pub const BREAK_GAP: f64 = 0.3;
+/// Round-9 clamp budget: the cover patch half-length `t_cover` must stay
+/// inside `BREAK_CLAMP_BUDGET · cap` (the nearest neighbouring crossing
+/// distance along the OVER strand), or the break is skipped. The budget
+/// leaves a 4% inter-patch gap at equal ratios (two patches on adjacent
+/// crossings cannot overlap: 2 × 0.48 < 1), while admitting dense but
+/// separable crossings — e.g. `pic-3-12-12`'s 30° crossings sit at
+/// t_cover/cap ≈ 0.4715 and were previously drawn continuous (no break
+/// geometry), so the fill paint order decided the overlap colour and the
+/// under strap's colour showed on top. Raising the budget from 0.45 to
+/// 0.48 weaves those crossings with the over strand's patch class.
+pub const BREAK_CLAMP_BUDGET: f64 = 0.48;
 /// Round-7 weave fix (k-point displaced-break splitting): at a Joint
 /// vertex carrying k≥3 strand passes, the canonical angular pairing
 /// emits ⌊k/2⌋ synthetic binary crossings (collapsed to the distinct
@@ -2658,6 +2669,149 @@ fn collision_bevel_flags(pts: &[Vec2], d: f64, closed: bool) -> Vec<bool> {
         }
     }
     flags
+}
+
+/// Pure multi-wall junction test for the round-9 Bad-vertex wedge join: a
+/// `VKind::Bad` vertex of degree ≥ 3 with NO paired dart is a junction
+/// where every incident strand ends (no pass-through strand occupies the
+/// vertex neighbourhood). Endpoints at such a vertex are treated as one
+/// angularly partitioned junction: each band is clipped to the angular
+/// wedge around its wall ray, bounded by the bisector rays to its two
+/// neighbouring walls, so incident bands abut on radial seams with zero
+/// overlap and zero gap (no colour bleed, no mutilated trim slabs).
+fn is_pure_bad_junction(m: &WallMap, v: usize) -> bool {
+    m.kind[v] == VKind::Bad
+        && m.deg(v) >= 3
+        && m.pairs[v].iter().all(|p| p.is_none())
+}
+
+/// The two wedge-clip ray parameters `(t_ccw, t_cw)` for the incident wall
+/// ray `v → w_own`: cutting the band side line (offset `d` from the ray) at
+/// the bisector ray to the nearest neighbouring wall CCW / CW gives
+/// `t = d * cot(gap / 2)` along the ray. `None` when either adjacent gap is
+/// not a proper convex gap (< π) or the bisector reach is degenerate.
+fn junction_wedge_ts(m: &WallMap, v: usize, w_own: usize, d: f64) -> Option<(f64, f64)> {
+    let p = m.pts[v];
+    let own = unit(m.pts[w_own] - p);
+    let phi = own.y.atan2(own.x);
+    let mut ccw = f64::INFINITY;
+    let mut cw = f64::INFINITY;
+    for &w in &m.adj[v] {
+        if w == w_own {
+            continue;
+        }
+        let dir = unit(m.pts[w] - p);
+        // Skip a duplicate direction (degenerate collinear overlap).
+        if dir.dot(own) > 1.0 - 1e-9 && dir.cross(own).abs() < 1e-9 {
+            continue;
+        }
+        let other = dir.y.atan2(dir.x);
+        let delta = (other - phi).rem_euclid(2.0 * std::f64::consts::PI);
+        if delta > 1e-9 && delta < ccw {
+            ccw = delta;
+        }
+        let rev = 2.0 * std::f64::consts::PI - delta;
+        if rev > 1e-9 && rev < cw {
+            cw = rev;
+        }
+    }
+    let pi = std::f64::consts::PI;
+    if !ccw.is_finite() || !cw.is_finite() || ccw >= pi - 1e-6 || cw >= pi - 1e-6 {
+        return None;
+    }
+    let t_ccw = d / (ccw / 2.0).tan();
+    let t_cw = d / (cw / 2.0).tan();
+    if !t_ccw.is_finite() || !t_cw.is_finite() || t_ccw <= 0.0 || t_cw <= 0.0 {
+        return None;
+    }
+    Some((t_ccw, t_cw))
+}
+
+/// Round-9 junction wedge clip on one open strand's offset sides at a pure
+/// Bad junction end. Returns true when that end was clipped.
+fn wedge_clip_end(
+    m: &WallMap,
+    strand: &Strand,
+    d: f64,
+    start: bool,
+    left: &mut Vec<Vec2>,
+    right: &mut Vec<Vec2>,
+) -> bool {
+    if strand.closed || strand.pts.len() < 2 {
+        return false;
+    }
+    let v = if start {
+        strand.pts[0]
+    } else {
+        *strand.pts.last().unwrap()
+    };
+    if !is_pure_bad_junction(m, v) {
+        return false;
+    }
+    let w_own = if start {
+        strand.pts[1]
+    } else if strand.pts.len() >= 3 {
+        // The endpoint could be reached after a turn; use the actual
+        // centreline predecessor vertex.
+        strand.pts[strand.pts.len() - 2]
+    } else {
+        strand.pts[0]
+    };
+    let Some((t_ccw, t_cw)) = junction_wedge_ts(m, v, w_own, d) else {
+        return false;
+    };
+    let p = m.pts[v];
+    let u = unit(m.pts[w_own] - p); // outward ray from the junction into the strand
+    let ln = Vec2::new(-u.y, u.x); // CCW normal of the outward ray
+    let q_l;
+    let q_r;
+    if start {
+        // Side l starts at the left/CCW foot (+ln·d); side r at -ln·d.
+        q_l = p + u * t_ccw + ln * d;
+        q_r = p + u * t_cw - ln * d;
+        if left.len() < 2 || right.len() < 2 {
+            return false;
+        }
+        // Replace the butt feet with the radial bisector edges through v.
+        left[0] = p;
+        left.insert(1, q_l);
+        right[0] = p;
+        right.insert(1, q_r);
+    } else {
+        // At the end the travel direction is -u, so side l's foot is on
+        // the CW side of the outward ray and side r on the CCW side.
+        q_l = p + u * t_cw - ln * d;
+        q_r = p + u * t_ccw + ln * d;
+        let kl = left.len();
+        let kr = right.len();
+        if kl < 2 || kr < 2 {
+            return false;
+        }
+        left.pop();
+        left.push(q_l);
+        left.push(p);
+        right.pop();
+        right.push(q_r);
+        right.push(p);
+    }
+    true
+}
+
+/// Dedupe consecutive duplicate points and a trailing duplicate of the
+/// start (strict junction wedge ends share the junction vertex between the
+/// two sides).
+fn dedupe_ring(mut ring: Vec<Vec2>) -> Vec<Vec2> {
+    let mut out: Vec<Vec2> = Vec::with_capacity(ring.len());
+    for p in ring.drain(..) {
+        if out.last().map(|q: &Vec2| (p - *q).length() <= 1e-12).unwrap_or(false) {
+            continue;
+        }
+        out.push(p);
+    }
+    if out.len() > 1 && (out[0] - *out.last().unwrap()).length() <= 1e-12 {
+        out.pop();
+    }
+    out
 }
 
 /// Offset polylines (left, right) of a strand's centerline. Open strands
@@ -4644,9 +4798,10 @@ fn build_canonical_census(
     });
     // Woven crossing census: a crossing counts as woven (break geometry
     // exists) exactly when the break law would emit a break at it —
-    // non-tangential directions, and the round-8 cover-law clamp policy
-    // did not skip it: a break whose neighbouring crossing cap along the
-    // OVER strand is below `0.45 · t_cover` is drawn continuous. This
+    // non-tangential directions, and the cover-law clamp policy did not
+    // skip it: a break whose `t_cover` exceeds `BREAK_CLAMP_BUDGET · cap`
+    // (the nearest neighbouring crossing cap along the OVER strand) is
+    // drawn continuous. This
     // mirrors [`break_at`] on the canonical torus geometry (the same
     // band_w, the same cover law, the copies' own arc distances), so the
     // canonical count is the pattern's own per-cell quantity.
@@ -4674,8 +4829,8 @@ fn build_canonical_census(
         };
         let vo = if over1 { vi1 } else { vi2 };
         let cap = vo.dprev.min(vo.dnext);
-        if cap.is_finite() && cap > 0.0 && 0.45 * cap < t_cover {
-            continue; // round-8 clamp skip: drawn continuous
+        if cap.is_finite() && cap > 0.0 && BREAK_CLAMP_BUDGET * cap < t_cover {
+            continue; // cover-law clamp skip: drawn continuous
         }
         woven += 1;
         if fb_comp {
@@ -5894,6 +6049,27 @@ fn plan_decoration_bands_with_canon(
             fills.push((ring, None));
         }
     }
+    // Round-9 Bad-junction wedge joins: at a pure Bad multi-wall junction
+    // (all incident darts unpaired) clip every incident band to its
+    // angular wedge between neighbouring wall bisectors, so the junction
+    // is an angular partition (zero overlap, zero gap) instead of
+    // butt-capped strips that bleed and get mutilated by the trim pass.
+    for (si, s) in strands.iter().enumerate() {
+        if s.closed || s.pts.len() < 2 {
+            continue;
+        }
+        let (mut l, mut r) = (sides[2 * si].0.clone(), sides[2 * si + 1].0.clone());
+        let start_clipped = wedge_clip_end(&m, s, d, true, &mut l, &mut r);
+        let end_clipped = wedge_clip_end(&m, s, d, false, &mut l, &mut r);
+        if start_clipped || end_clipped {
+            let mut ring = l.clone();
+            ring.extend(r.iter().rev().copied());
+            let ring = dedupe_ring(ring);
+            sides[2 * si].0 = l;
+            sides[2 * si + 1].0 = r;
+            fills[si] = (ring, None);
+        }
+    }
 
     // Phase 2 — the crossings: per-component alternation parity with the
     // polar-angle fallback; a break at every 2-strand X pass-through the
@@ -5949,7 +6125,109 @@ fn plan_decoration_bands_with_canon(
     // fallback where the component contradicts (the greater polar angle
     // over, exact ties to the lower strand index; the same normalisation
     // as the odd-pairing tie-break).
+    let mut handled_multi: HashSet<usize> = HashSet::new();
     for (ci, &(v, s1, p1, s2, p2)) in crossings.iter().enumerate() {
+        // Unified multi-pass joint treatment (round-8 follow-up): a vertex
+        // carrying >=2 surviving synthetic crossings is a multi-strand
+        // crossing (e.g. the 4-pass star centres of khatam-girih) where
+        // pairwise breaks overlap: every pair's patch was centred on the
+        // same vertex, so differently coloured patch rectangles collided
+        // and both over strands' side lines crossed unwoven. Treat the
+        // whole joint as ONE top-over-all weave: pick a deterministic TOP
+        // pass (canonical line-angle order, travel-direction-independent),
+        // cut every other pass where it passes under the top footprint,
+        // and paint ONE top cover patch + ONE set of top over lines. The
+        // erase quads are vertex-centred (no displacement/overlap) and
+        // the single patch covers their union (tmax = max cover length).
+        if ci >= n_j2 && syn_at_v[ci - n_j2] >= 2 {
+            if !handled_multi.insert(v) {
+                continue;
+            }
+            let mut vis: Vec<(&Visit, usize, usize)> = Vec::new();
+            for &(ss, pp) in &at[v] {
+                if let Some(vi) = strands[ss].visits.iter().find(|vi| vi.vtx == v && vi.pos == pp) {
+                    vis.push((vi, ss, pp));
+                }
+            }
+            // Top selection: greatest LINE angle (mod pi, independent of
+            // strand traversal direction); near-collinear angles within
+            // 1e-6 rad tie-break by higher class (view-invariant canonical
+            // mapping), then direction components and local ids.
+            let line_angle = |vi: &Visit| -> f64 {
+                let a = fa(vi.dir.y, vi.dir.x);
+                if a >= std::f64::consts::PI { a - std::f64::consts::PI } else { a }
+            };
+            vis.sort_by(|a, b| {
+                let la = line_angle(a.0);
+                let lb = line_angle(b.0);
+                if (la - lb).abs() > 1e-6 {
+                    lb.partial_cmp(&la).unwrap_or(std::cmp::Ordering::Equal)
+                } else {
+                    classes[b.1].cmp(&classes[a.1])
+                        .then(b.0.dir.x.partial_cmp(&a.0.dir.x).unwrap_or(std::cmp::Ordering::Equal))
+                        .then(b.0.dir.y.partial_cmp(&a.0.dir.y).unwrap_or(std::cmp::Ordering::Equal))
+                        .then(a.1.cmp(&b.1))
+                        .then(a.2.cmp(&b.2))
+                }
+            });
+            if vis.len() < 2 {
+                continue;
+            }
+            let (vo, top_s, _top_p) = vis[0];
+            let mut quads: Vec<Vec<Vec2>> = Vec::new();
+            let mut tmax = 0.0_f64;
+            for &(vu, us, _up) in vis.iter().skip(1) {
+                if us == top_s {
+                    continue;
+                }
+                if let Some((quad, patch, _lines)) = break_at(m.pts[v], m.pts[v], vu, vo, d, lh) {
+                    let t = (patch[1] - patch[0]).length() / 2.0;
+                    if t > tmax {
+                        tmax = t;
+                    }
+                    quads.push(quad);
+                }
+            }
+            if tmax > 0.0 {
+                for q in quads {
+                    plan.break_quads.push(q);
+                }
+                let t_o = vo.dir;
+                let n_o = Vec2::new(-t_o.y, t_o.x);
+                let hu = d + lh;
+                let pc = m.pts[v];
+                let patch = vec![
+                    pc + t_o * (-tmax) + n_o * (-hu),
+                    pc + t_o * tmax + n_o * (-hu),
+                    pc + t_o * tmax + n_o * hu,
+                    pc + t_o * (-tmax) + n_o * hu,
+                ];
+                let lines = [
+                    (pc + t_o * (-tmax) + n_o * d, pc + t_o * tmax + n_o * d),
+                    (pc + t_o * (-tmax) - n_o * d, pc + t_o * tmax - n_o * d),
+                ];
+                let mut clipped = lines;
+                for (li, sign) in [(0usize, 1.0f64), (1, -1.0)] {
+                    let side_idx = 2 * top_s + if sign > 0.0 { 0 } else { 1 };
+                    if let Some(seg) = clipped_over_line_to_side(
+                        pc, t_o, n_o, &sides[side_idx].0, d, sign, tmax,
+                    ) {
+                        clipped[li] = seg;
+                    }
+                }
+                plan.break_patch.push(patch);
+                plan.over_lines.push(clipped);
+                plan.patch_classes.push(classes[top_s]);
+                // Fallback provenance: count the group's synthetic crossing
+                // records whose component is in the polar-angle fallback.
+                for &(vv, ss1, _, _, _) in &synthetic {
+                    if vv == v && fallback[ss1] {
+                        plan.bands_fallback += 1;
+                    }
+                }
+            }
+            continue;
+        }
         // Exact (vtx, pos) visit lookup — identical to the J2 vtx-only find
         // (a J2 strand visits v exactly once) and correct for synthetic pairs
         // where a strand can pass through v more than once.
@@ -5970,9 +6248,9 @@ fn plan_decoration_bands_with_canon(
             seed[s1] ^ (p1 & 1 == 1)
         };
         let (vu, vo, over_idx) = if over1 {
-            (vi2, vi1, s2)
+            (vi2, vi1, s1)
         } else {
-            (vi1, vi2, s1)
+            (vi1, vi2, s2)
         };
         // Round-7 weave fix: displace the synthetic break point along the
         // UNDER strand ONLY at a joint carrying ≥2 surviving synthetic
@@ -5992,7 +6270,22 @@ fn plan_decoration_bands_with_canon(
         if let Some((quad, patch, lines)) = break_at(center, m.pts[v], vu, vo, d, lh) {
             plan.break_quads.push(quad);
             plan.break_patch.push(patch);
-            plan.over_lines.push(lines);
+            // Round-9 stray-over-line fix: clip each over line to the over
+            // strand's true side-polyline reach through the crossing.
+            let pc = m.pts[v];
+            let t_o = vo.dir;
+            let n_o = Vec2::new(-t_o.y, t_o.x);
+            let half_t = (lines[0].1 - lines[0].0).length() / 2.0;
+            let mut clipped = lines;
+            for (li, sign) in [(0usize, 1.0f64), (1, -1.0)] {
+                let side_idx = 2 * over_idx + if sign > 0.0 { 0 } else { 1 };
+                if let Some(seg) = clipped_over_line_to_side(
+                    pc, t_o, n_o, &sides[side_idx].0, d, sign, half_t,
+                ) {
+                    clipped[li] = seg;
+                }
+            }
+            plan.over_lines.push(clipped);
             plan.patch_classes.push(classes[over_idx]);
             if fallback[s1] {
                 plan.bands_fallback += 1;
@@ -6414,7 +6707,7 @@ fn trim_pass_once(
         let ring = {
             let mut ring = l_new.clone();
             ring.extend(r_new.iter().rev().copied());
-            (ring, None)
+            (dedupe_ring(ring), None)
         };
         out_sides.push((l_new, false));
         out_sides.push((r_new, false));
@@ -7060,6 +7353,89 @@ fn parity_seeds(
     Ok(seeds)
 }
 
+/// Round-9 stray-over-line fix: clip one over-line segment of half-length
+/// `half_t` along `t_o` starting at `pc + n_o·(sign·d)` to the actual
+/// over-band side polyline reach through the crossing. The side line is
+/// the contiguous collinear run of `side_poly` containing the crossing
+/// (projection 0); a corner mitre vertex caps the straight run, so the
+/// over line can never protrude past a near corner into the face/band
+/// interior as a butt-capped stray stroke. Returns `None` when no
+/// collinear side run is found (caller keeps the original segment).
+fn clipped_over_line_to_side(
+    pc: Vec2,
+    t_o: Vec2,
+    n_o: Vec2,
+    side_poly: &[Vec2],
+    d: f64,
+    sign: f64,
+    half_t: f64,
+) -> Option<(Vec2, Vec2)> {
+    let n = side_poly.len();
+    if n < 2 {
+        return None;
+    }
+    let line_lat = sign * d;
+    // Collinearity tolerance in world units: offset arithmetic keeps the
+    // straight side run machine-precision collinear; 1e-5 absorbs any
+    // float noise on long runs without admitting a real corner turn.
+    let tol = 1e-5;
+    let mut on = vec![false; n];
+    let mut ts = vec![0.0f64; n];
+    for i in 0..n {
+        let rel = side_poly[i] - pc;
+        let lat = rel.dot(n_o);
+        let t = rel.dot(t_o);
+        if (lat - line_lat).abs() <= tol {
+            on[i] = true;
+            ts[i] = t;
+        }
+    }
+    // Open side polylines have n-1 segments; collect those whose both
+    // endpoints lie on the line and whose projection interval covers or
+    // touches the crossing (t = 0).
+    let eps0 = 1e-6;
+    let mut covering: Vec<usize> = Vec::new();
+    let m_segs = n - 1;
+    for i in 0..m_segs {
+        let (ta, tb) = (ts[i], ts[i + 1]);
+        if on[i] && on[i + 1] && ta.min(tb) <= eps0 && ta.max(tb) >= -eps0 {
+            covering.push(i);
+        }
+    }
+    if covering.is_empty() {
+        return None;
+    }
+    // Walk outward from every covering segment along contiguous collinear
+    // segments, keeping the union of their vertex projections.
+    let mut tmin = f64::INFINITY;
+    let mut tmax = f64::NEG_INFINITY;
+    for &si in &covering {
+        let mut lo = si;
+        while lo > 0 && on[lo - 1] && on[lo] {
+            lo -= 1;
+        }
+        let mut hi = si;
+        while hi + 1 < m_segs && on[hi + 1] && on[hi + 2] {
+            hi += 1;
+        }
+        for k in lo..=hi + 1 {
+            tmin = tmin.min(ts[k]);
+            tmax = tmax.max(ts[k]);
+        }
+    }
+    if !tmin.is_finite() || !tmax.is_finite() {
+        return None;
+    }
+    let a_t = (-half_t).max(tmin);
+    let b_t = half_t.min(tmax);
+    if a_t > b_t + 1e-9 {
+        return None;
+    }
+    let a = pc + t_o * a_t + n_o * line_lat;
+    let b = pc + t_o * b_t + n_o * line_lat;
+    Some((a, b))
+}
+
 /// The break at one crossing: under-strand direction `vu`, over-strand
 /// direction `vo`, the erase quad centred at `center` (the crossing point —
 /// `m.pts[v]` for a J2 X, or the displaced point for a round-7 synthetic k≥3
@@ -7119,14 +7495,14 @@ fn break_at(
     // ink ⊆ patch needs (hu + d·|cos|)/sin, and hi ≤ d makes the latter govern
     // — and ran short of t_cover at EVERY crossing angle θ ∈ (0°, 90°].)
     let t_cover = (hu + d * cos.abs()) / sin;
-    // Clamp policy (round-8, option (a)): the cap keeps the patch well inside
-    // the neighbouring crossings along the over strand, but a patch clamped
-    // BELOW the cover law re-opens the very artifact it guards against (a
-    // break that cannot cover is worse than no break). When the cap would
-    // bite below t_cover, SKIP the break — draw that crossing continuous, the
-    // same degenerate treatment as a tangential crossing.
+    // Clamp policy (round-8, option (a); round-9 budget 0.48): the cap keeps
+    // the patch well inside the neighbouring crossings along the over strand,
+    // but a patch clamped BELOW the cover law re-opens the very artifact it
+    // guards against (a break that cannot cover is worse than no break). When
+    // `t_cover > BREAK_CLAMP_BUDGET · cap`, SKIP the break — draw that crossing
+    // continuous, the same degenerate treatment as a tangential crossing.
     let cap = vo.dprev.min(vo.dnext);
-    if cap.is_finite() && cap > 0.0 && 0.45 * cap < t_cover {
+    if cap.is_finite() && cap > 0.0 && BREAK_CLAMP_BUDGET * cap < t_cover {
         return None;
     }
     let t = t_cover;
@@ -9567,13 +9943,13 @@ mod tests {
         let hu = d + lh;
         let vu = Visit { vtx: 0, pos: 0, dir: pt(1.0, 0.0), dprev: 0.1, dnext: 0.1 };
         // 90°: t_cover = hu/sin = 0.54. A dense neighbour (cap = 0.1) gives
-        // 0.45·cap = 0.045 < 0.54 ⇒ the break is skipped.
+        // 0.48·cap = 0.048 < 0.54 ⇒ the break is skipped.
         let vo_dense = Visit { vtx: 1, pos: 0, dir: pt(0.0, 1.0), dprev: 0.1, dnext: 0.1 };
         assert!(
             break_at(Vec2::ZERO, Vec2::ZERO, &vu, &vo_dense, d, lh).is_none(),
             "dense cap below the cover law skips the break (continuous)"
         );
-        // The same crossing with a generous cap (0.45·cap = 4.5 > 0.54) emits.
+        // The same crossing with a generous cap (0.48·cap = 4.8 > 0.54) emits.
         let vo_open = Visit { vtx: 1, pos: 0, dir: pt(0.0, 1.0), dprev: 10.0, dnext: 10.0 };
         assert!(
             break_at(Vec2::ZERO, Vec2::ZERO, &vu, &vo_open, d, lh).is_some(),
@@ -9593,12 +9969,14 @@ mod tests {
         assert!(t_emit >= hu - 1e-9, "the emitted patch meets the cover law: {t_emit} ≥ {hu}");
     }
 
-    /// Round-8 re-registration at the PLAN level: the displaced breaks of a
-    /// k≥2 joint keep their erase quads displaced (M403 separation) but their
-    /// over lines register ON the true over-band walls — residual ≤ 0.05·d
-    /// (the round-7 displaced break floated off by 2d·sinθ ⊥).
+    /// Round-8 follow-up (multi-pass joint unification) at the PLAN level:
+    /// a k=4 joint is ONE top-over-all weave — the deterministic TOP pass
+    /// (greatest line angle mod pi: the 135° diagonal, arm 0) cuts the other
+    /// three passes at vertex-centred erase quads, ONE patch covers their
+    /// union in the TOP strand's class, and the top over lines register ON
+    /// the true over axis (residual ≤ 0.05·d; no displaced/floated patch).
     #[test]
-    fn bands_displaced_breaks_register_on_the_true_over_axis() {
+    fn bands_k4_joint_top_over_all_patches_register() {
         let r = 2.0 * std::f64::consts::FRAC_1_SQRT_2;
         let ws = vec![
             Wall { a: pt(-2.0, 0.0), b: pt(2.0, 0.0) },
@@ -9609,27 +9987,62 @@ mod tests {
         let region = BBox::new(pt(-3.0, -3.0), pt(3.0, 3.0));
         let d = 0.06;
         let plan = plan_decoration_bands(&ws, 2.0 * d, &region).expect("bands on the k4 cross");
-        assert_eq!(plan.break_quads.len(), 2, "both k=4 breaks weave");
-        // Both breaks are displaced (the joint carries ≥2 synthetic crossings),
-        // so both erase-quad centroids sit δ from the vertex …
+        assert_eq!(plan.break_quads.len(), 3, "the top pass cuts all three other passes");
+        assert_eq!(plan.break_patch.len(), 1, "ONE unified top patch (no overlapping patches)");
+        assert_eq!(plan.over_lines.len(), 1, "ONE set of top over lines");
+        assert_eq!(plan.patch_classes.len(), 1, "one patch class, parallel to patches");
         let cen = |q: &Vec<Vec2>| q.iter().fold(Vec2::ZERO, |acc, p| acc + *p) * 0.25;
-        let delta = JOINT_BREAK_SHIFT * d;
+        // All erase quads are vertex-centred (no M403/M404 displacement needed
+        // once the joint is rendered as one top-over-all weave).
         for q in &plan.break_quads {
-            let c = cen(q);
-            assert!(
-                ((c.length()) - delta).abs() < 1e-9,
-                "the erase quad stays displaced by δ: {c:?}"
-            );
+            assert!(cen(q).length() < 1e-9, "vertex-centred erase quad: {:?}", cen(q));
         }
-        // … while BOTH over-line sets register on the true over-band walls.
-        for (i, lines) in plan.over_lines.iter().enumerate() {
+        assert!(cen(&plan.break_patch[0]).length() < 1e-9, "patch centred on the joint vertex");
+        // Top selection = greatest line angle mod pi: the 135° diagonal is
+        // arm 0 (ochre); the patch class must continue the TOP strap, not the
+        // under passes (the round-8 over_idx inversion bug pinned here).
+        assert_eq!(plan.patch_classes, vec![0], "patch continues the top strand's class");
+        for lines in &plan.over_lines {
             let worst = over_line_registration(&plan, lines, d);
             assert!(
                 worst <= 0.05 * d,
-                "break {i}: over lines register on the over axis (residual {worst:.6} > 0.05·d = {:.6})",
+                "top over lines register on the over axis (residual {worst:.6} > 0.05·d = {:.6})",
                 0.05 * d
             );
         }
+    }
+
+    /// Regression pin for the round-8 over_idx inversion: at a single
+    /// 2-strand crossing the break patch must carry the OVER strand's class
+    /// (so the short cover stretch continues the color of the top strap, not
+    /// the strap underneath). Horizontal = arm 0, vertical = arm 1; the
+    /// patch's long edge is the over axis, so its class must match that axis.
+    #[test]
+    fn bands_patch_class_continues_the_over_strand() {
+        let ws = vec![
+            Wall { a: pt(-2.0, 0.0), b: pt(2.0, 0.0) },
+            Wall { a: pt(0.0, -2.0), b: pt(0.0, 2.0) },
+        ];
+        let region = BBox::new(pt(-3.0, -3.0), pt(3.0, 3.0));
+        let d = 0.05;
+        let plan = plan_decoration_bands(&ws, 2.0 * d, &region).expect("bands on the X");
+        assert_eq!(plan.break_patch.len(), 1, "single crossing carries one patch");
+        assert_eq!(plan.patch_classes.len(), 1, "one class per patch");
+        let e = plan.break_patch[0][1] - plan.break_patch[0][0]; // edge along over axis
+        let line_angle = {
+            let a = fa(e.y, e.x);
+            if a >= std::f64::consts::PI { a - std::f64::consts::PI } else { a }
+        };
+        let over_is_horizontal = line_angle < 0.01 || (std::f64::consts::PI - line_angle).abs() < 0.01;
+        let expected = if over_is_horizontal { 0u8 } else { 1u8 };
+        assert!(
+            over_is_horizontal || (line_angle - std::f64::consts::FRAC_PI_2).abs() < 0.01,
+            "the patch long axis is an over-band axis (angle {line_angle})"
+        );
+        assert_eq!(
+            plan.patch_classes[0], expected,
+            "the patch class is the OVER strand's class, never the under strand's"
+        );
     }
 
     /// Determinism under the round-8 fix: `break_at` is a pure function of its
@@ -9982,15 +10395,16 @@ mod tests {
         );
     }
 
-    /// The k=4 joint through the full bands pipeline: four walls crossing at
-    /// one point become FOUR passes (a Joint, k=4), the surgery emits TWO
-    /// synthetic binary crossings, both weave (every pair of distinct lines
-    /// through the origin is non-tangential), both breaks are displaced
-    /// apart, and the plan is deterministic. Round-8: the displaced breaks'
-    /// patches are re-registered onto the true over axis (see below and
-    /// `bands_displaced_breaks_register_on_the_true_over_axis`).
+    /// The k=4 joint through the full bands pipeline (round-8 follow-up):
+    /// four walls crossing at one point become FOUR passes (a Joint, k=4);
+    /// the synthetic census still records two unordered line-pairs, but the
+    /// RENDER is ONE unified top-over-all weave: the deterministic top pass
+    /// (greatest line angle mod pi, 135°) cuts the other three passes at
+    /// vertex-centred erase quads, with ONE patch and ONE top over-line set
+    /// (no overlapping patches, no unwoven over/over crossing, no multiple
+    /// outlines). Deterministic.
     #[test]
-    fn bands_k4_joint_weaves_two_displaced_breaks() {
+    fn bands_k4_joint_top_over_all_weave() {
         let r = 2.0 * std::f64::consts::FRAC_1_SQRT_2;
         let ws = vec![
             Wall { a: pt(-2.0, 0.0), b: pt(2.0, 0.0) },
@@ -10001,53 +10415,35 @@ mod tests {
         let region = BBox::new(pt(-3.0, -3.0), pt(3.0, 3.0));
         let d = 0.06; // band_w/2
         let plan = plan_decoration_bands(&ws, 2.0 * d, &region).expect("bands on the k4 cross");
-        assert_eq!(plan.bands_crossings, 2, "the k=4 joint yields two synthetic crossings");
-        assert_eq!(plan.break_quads.len(), 2, "both cross at non-tangent angles: both weave");
+        assert_eq!(plan.bands_crossings, 2, "the k=4 joint yields two synthetic pair records");
+        assert_eq!(plan.break_quads.len(), 3, "the top pass cuts the three under passes");
+        assert_eq!(plan.break_patch.len(), 1, "one unified top patch");
+        assert_eq!(plan.over_lines.len(), 1, "one set of top over lines");
         assert_eq!(plan.bands_fallback, 0, "each component is a single edge: consistent");
-        // The erase-quad centroids sit exactly at the displaced centres:
-        // |centre − vertex| = δ = JOINT_BREAK_SHIFT·d along each under strand,
-        // and the two centres differ (the break quads no longer coincide).
         let cen = |q: &Vec<Vec2>| q.iter().fold(Vec2::ZERO, |acc, p| acc + *p) * 0.25;
-        let (c1, c2) = (cen(&plan.break_quads[0]), cen(&plan.break_quads[1]));
-        let delta = JOINT_BREAK_SHIFT * d;
-        assert!(
-            ((c1 - Vec2::ZERO).length() - delta).abs() < 1e-9,
-            "break 1 displaced by δ along its under strand: {c1:?}"
-        );
-        assert!(
-            ((c2 - Vec2::ZERO).length() - delta).abs() < 1e-9,
-            "break 2 displaced by δ along its under strand: {c2:?}"
-        );
-        assert!(
-            (c1 - c2).length() > 1e-9,
-            "the two break quads are displaced apart: {c1:?} vs {c2:?}"
-        );
-        // Round-8 re-registration (deliberate update — the round-7 version of
-        // this test pinned quad+patch+over-lines riding the displaced centre
-        // rigidly): each break's PATCH is centred on the projection of its
-        // displaced quad centre onto the true over axis, so the re-registration
-        // offset (quad centre − patch centre) is PERPENDICULAR to the over axis
-        // and non-zero (the break is displaced AND re-registered, not rigid).
-        for i in 0..2 {
-            let patch = &plan.break_patch[i];
-            let e = patch[1] - patch[0]; // the patch edge along t_o
-            let t_o = pt(e.x / e.length(), e.y / e.length());
-            let qc = cen(&plan.break_quads[i]);
-            let pc = cen(patch);
-            let off = qc - pc;
-            assert!(
-                off.dot(t_o).abs() < 1e-9,
-                "break {i}: the re-registration offset is ⊥ the over axis (got {})",
-                off.dot(t_o)
-            );
-            assert!(
-                off.length() > 1e-9,
-                "break {i}: the displaced break carries a re-registration offset"
-            );
+        for q in &plan.break_quads {
+            assert!(cen(q).length() < 1e-9, "vertex-centred erase quad: {:?}", cen(q));
         }
-        // The verdict counts the woven crossings; determinism holds.
+        // The unified patch's long axis is the top over axis (135° line), its
+        // class is the top strand's arm (0 ochre), and no displaced patch
+        // floats off the over band.
+        let patch = &plan.break_patch[0];
+        let e = patch[1] - patch[0];
+        let la = {
+            let a = fa(e.y, e.x);
+            if a >= std::f64::consts::PI { a - std::f64::consts::PI } else { a }
+        };
+        assert!(
+            (la - 3.0 * std::f64::consts::FRAC_PI_4).abs() < 0.01,
+            "patch long axis is the top 135° line (got {:.3} rad)",
+            la
+        );
+        assert_eq!(plan.patch_classes, vec![0], "patch continues the top strand's class");
         let note = bands_annotation(&plan).expect("the interlace verdict");
-        assert!(note.contains("2 woven crossings"), "verdict: {note:?}");
+        assert!(
+            note.contains("4 strands · 3 woven crossings"),
+            "verdict reflects the unified top-over-all breaks: {note:?}"
+        );
         let again = plan_decoration_bands(&ws, 2.0 * d, &region).expect("determinism");
         assert_eq!(plan, again, "the bands plan is deterministic");
     }
@@ -10907,5 +11303,167 @@ mod tests {
         // byte-identical): the regularizer returns None.
         let simple = vec![pt(0.0, 0.0), pt(1.0, 0.0), pt(1.0, 1.0), pt(0.0, 1.0)];
         assert!(regularize_open_ring(&simple).is_none());
+    }
+
+    /// Round-9 pic-3-12-12 solid colour fix: the clamp budget is 0.48·cap,
+    /// so dense but separable shallow crossings (t_cover/cap ≈ 0.4715)
+    /// weave instead of drawing continuous with paint-order colour bleed.
+    #[test]
+    fn break_at_dense_but_separable_crossing_weaves() {
+        let d = 0.5;
+        let lh = 0.04;
+        let hu = d + lh;
+        // 30°: sin = 0.5, cos = 0.866 ⇒ t_cover = (hu + d·cos)/sin.
+        let th = 30.0f64.to_radians();
+        let t_cover = (hu + d * th.cos().abs()) / th.sin();
+        let vu = Visit { vtx: 0, pos: 0, dir: pt(1.0, 0.0), dprev: 1e6, dnext: 1e6 };
+        // cap just above the budget (ratio = 0.4715 < 0.48): emits.
+        let cap_ok = t_cover / 0.4715;
+        let vo_ok = Visit {
+            vtx: 1,
+            pos: 0,
+            dir: pt(th.cos(), th.sin()),
+            dprev: cap_ok,
+            dnext: cap_ok,
+        };
+        let (_, patch, _) =
+            break_at(Vec2::ZERO, Vec2::ZERO, &vu, &vo_ok, d, lh)
+                .expect("dense separable crossing must weave");
+        let t_emit = (patch[1] - patch[0]).length() / 2.0;
+        assert!(t_emit >= t_cover - 1e-9, "cover law kept at dense crossing");
+        // cap just below the budget ratio (> 0.48): skips (continuous).
+        let cap_bad = t_cover / 0.50;
+        let vo_bad = Visit {
+            vtx: 1,
+            pos: 0,
+            dir: pt(th.cos(), th.sin()),
+            dprev: cap_bad,
+            dnext: cap_bad,
+        };
+        assert!(
+            break_at(Vec2::ZERO, Vec2::ZERO, &vu, &vo_bad, d, lh).is_none(),
+            "cap beyond the budget skips the break"
+        );
+        // Pin the budget at 0.48 exactly: both conditions share the law.
+        let cap_exact = (t_cover + 1e-9) / BREAK_CLAMP_BUDGET;
+        let vo_exact = Visit {
+            vtx: 1,
+            pos: 0,
+            dir: pt(th.cos(), th.sin()),
+            dprev: cap_exact,
+            dnext: cap_exact,
+        };
+        assert!(
+            break_at(Vec2::ZERO, Vec2::ZERO, &vu, &vo_exact, d, lh).is_some(),
+            "budget boundary admits the break"
+        );
+        assert!((BREAK_CLAMP_BUDGET - 0.48).abs() < 1e-12);
+    }
+
+    /// Round-9 star-cross stray-stub fix: an over-line segment is clipped to
+    /// the over strand's actual side polyline reach through the crossing, so
+    /// a corner mitre vertex caps it instead of a butt-capped stub protruding
+    /// past the corner into the band/face interior.
+    #[test]
+    fn clipped_over_line_stops_at_side_polyline_corner() {
+        let pc = pt(0.0, 0.0);
+        let t_o = pt(1.0, 0.0);
+        let n_o = pt(0.0, 1.0);
+        let d = 0.3;
+        // Side line on +n_o·d through the crossing (t=0), corner at t=0.6
+        // on both sides; next segment turns away at angle 90°.
+        let side = vec![pt(-2.0, d), pt(0.6, d), pt(0.6, 1.7)];
+        let clipped =
+            clipped_over_line_to_side(pc, t_o, n_o, &side, d, 1.0, 1.2)
+                .expect("collinear side run found");
+        // Positive end clips at the corner (0.6, d), not the stub 1.2.
+        assert!((clipped.1 - pt(0.6, d)).length() < 1e-12, "positive end at corner");
+        // Negative end extends to the side polyline's far vertex (-2.0, d)
+        // capped by the requested half length 1.2 (not past -1.2).
+        assert!((clipped.0 - pt(-1.2, d)).length() < 1e-12, "negative end capped at half_t");
+        // Without a nearby corner the segment keeps its full half-length.
+        let straight = vec![pt(-3.0, d), pt(3.0, d)];
+        let full = clipped_over_line_to_side(pc, t_o, n_o, &straight, d, 1.0, 1.2)
+            .expect("straight side run");
+        assert!((full.0 - pt(-1.2, d)).length() < 1e-12);
+        assert!((full.1 - pt(1.2, d)).length() < 1e-12);
+        // Wrong side (no collinear run) returns None → caller keeps original.
+        assert!(clipped_over_line_to_side(pt(0.0, 0.0), t_o, n_o, &side, d, -1.0, 1.2).is_none());
+    }
+
+    /// Round-9 khatam-girih / dodecagon junction fix: at a pure Bad 4-wall
+    /// junction (no antiparallel pair — e.g. square + rhomb corner rays
+    /// 0°/90°/202.5°/247.5°) the four incident band ends are clipped to
+    /// angular wedges between neighbouring wall bisectors: every fill tapers
+    /// to the common vertex, the side polylines end at the vertex, fills have
+    /// no duplicate points, and no mutual trim patches are generated.
+    #[test]
+    fn bad_junction_wedges_meet_cleanly_without_trim_bleed() {
+        let p0 = pt(0.0, 0.0);
+        let angles = [0.0f64, 90.0, 202.5, 247.5];
+        let walls: Vec<Wall> = angles
+            .iter()
+            .map(|&a| {
+                let r = a.to_radians();
+                Wall { a: p0, b: pt(r.cos(), r.sin()) }
+            })
+            .collect();
+        let region = BBox::new(pt(-1.1, -1.1), pt(1.1, 1.1));
+        let plan = plan_decoration_bands(&walls, 0.2, &region).expect("4-arm junction bands");
+        let d = 0.1;
+        let m = build_map_with(&walls, OddMode::Pair);
+        let cv = m
+            .pts
+            .iter()
+            .position(|p| (*p - p0).length() < 1e-9)
+            .expect("junction vertex");
+        assert_eq!(m.kind[cv], VKind::Bad, "non-antiparallel 4-wall vertex stays Bad");
+        assert_eq!(m.deg(cv), 4);
+        assert!(is_pure_bad_junction(&m, cv));
+        // Four open strands (one per arm) with wedge-clipped junction ends.
+        assert_eq!(plan.band_fills.len(), 4, "one band per arm");
+        assert_eq!(plan.side_lines.len(), 8, "two side polylines per arm");
+        assert!(plan.trim_patches.is_empty(), "no trim slabs at the clean junction");
+        for chunk in plan.side_lines.chunks(2) {
+            // Each bare arm's junction end side endpoint is the shared vertex
+            // (the exit end is the far butt foot).
+            for (idx, side) in [(0usize, &chunk[0].0), (1, &chunk[1].0)] {
+                let at_v: Vec<usize> = side
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, p)| (**p - p0).length() < 1e-9)
+                    .map(|(i, _)| i)
+                    .collect();
+                assert_eq!(at_v.len(), 1, "side {idx} reaches the junction vertex once");
+                let vi = at_v[0];
+                assert!(
+                    vi == 0 || vi == side.len() - 1,
+                    "junction vertex is a side endpoint, not an interior point"
+                );
+                // Adjacent polyline point is the bisector intersection Q;
+                // its radial reach from the vertex is d/sin(gap/2) ≥ d.
+                let qi = if vi == 0 { 1 } else { side.len() - 2 };
+                assert!(
+                    side[qi].length() >= d - 1e-9,
+                    "bisector foot lies at or beyond the band half-width"
+                );
+            }
+        }
+        for (outer, _) in &plan.band_fills {
+            assert!(outer.iter().any(|p| (*p - p0).length() < 1e-9), "fill tapers to vertex");
+            assert!(
+                outer.windows(2).all(|w| (w[0] - w[1]).length() > 1e-12),
+                "fill ring has no consecutive duplicate vertices"
+            );
+        }
+        // The wedge parameters for the 0° ray: neighbouring gaps 90° (CCW)
+        // and 112.5° (CW) ⇒ t = d·cot(gap/2).
+        let own = m.adj[cv].iter().copied().find(|&w| {
+            let u = unit(m.pts[w] - m.pts[cv]);
+            (u - pt(1.0, 0.0)).length() < 1e-9
+        }).expect("0° arm");
+        let (t_ccw, t_cw) = junction_wedge_ts(&m, cv, own, d).expect("wedge ts");
+        assert!((t_ccw - d / (45.0f64.to_radians()).tan()).abs() < 1e-9);
+        assert!((t_cw - d / (56.25f64.to_radians()).tan()).abs() < 1e-9);
     }
 }

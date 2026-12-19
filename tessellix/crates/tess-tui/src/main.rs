@@ -6152,22 +6152,23 @@ mod tests {
                 1845369,
             ),
             (
-                // RE-DERIVED at the round-8 cover-fix tip: strict interlace
-                // shares break_at, so the governing cover law lengthens every
-                // patch and the cap-skip policy drops breaks whose neighbour
-                // cap cannot cover them (registry-wide: 2,816 skips; this card
-                // 4.13MB -> 1.46MB, 2,691 patches remain). The five
-                // fill/walls cases above are byte-identical (verified) — the
-                // off-state contract holds for every structurally invariant
-                // style; only the break-carrying interlace case re-bases.
+                // RE-DERIVED at the round-8 cover-fix tip, then AGAIN at the
+                // round-9 clamp-budget tip: strict interlace shares break_at;
+                // the round-9 budget raise (0.45 -> 0.48·cap) admits dense but
+                // separable crossings on this scale-2 star-cross render
+                // (1.46MB -> 1.53MB; the 22 interlace-family cells of the
+                // 160-cell strict battery stay md5-identical). The five
+                // fill/walls cases above remain byte-identical — the off-state
+                // contract holds for every structurally invariant style; only
+                // the break-carrying interlace case re-bases.
                 "sc_interlace_2",
                 &[
                     "--tiling", "girih-star-cross", "--scale", "2.0",
                     "--strapwork", "60", "--decoration", "interlace",
                     "--width", "1200", "--height", "1200",
                 ],
-                6506746587390450070,
-                1461160,
+                16343352867540220392,
+                1534736,
             ),
         ];
         for (tag, base, want_hash, want_len) in cases {
@@ -6477,17 +6478,19 @@ mod tests {
         // CLI refuses the mode on it.)
         let base = ["--tiling", "zellij-vcvc-filler-patch", "--strapwork-bands"];
         let classic = export_svg("palette_bands_absent", &base, &[]);
-        // RE-DERIVED at the round-8 cover-fix tip: the bands pipeline moved
-        // (cover law + displaced re-registration + max-perp pairing) — the
-        // card's 19 patches/overs change geometry while the element count and
-        // coordinate widths hold, so the byte length stays 18232 and only the
-        // content hash moves. The shesh-band census below (329 fills, tone
-        // split, zero paper breaks) and the strict c1/c5 pins are unchanged.
-        assert_eq!(classic.len(), 18232, "classic byte length (the v7 regime comment + layering facts; the vertex-split + trim-patch layers re-measured at the M401 tip; length re-confirmed at the round-8 tip)");
+        // RE-DERIVED at the round-8 cover-fix tip, then AGAIN at the round-9
+        // Bad-junction wedge tip: the bands pipeline moved (cover law +
+        // displaced re-registration + max-perp pairing + angular wedge joins)
+        // — the card's patch/junction geometry changes while the element count
+        // and coordinate widths hold (the wedge join drops one duplicate vertex
+        // byte: 18232 -> 18231) and only the content hash moves. The shesh-band
+        // census below (329 fills, tone split, zero paper breaks) and the
+        // strict c1/c5 pins are unchanged.
+        assert_eq!(classic.len(), 18231, "classic byte length (the v7 regime comment + layering facts; re-derived at the round-9 junction-wedge tip)");
         assert_eq!(
             fnv1a64(classic.as_bytes()),
-            5417184309589722180,
-            "classic band-capture pin (bands edge bands, re-derived at the round-8 cover-fix tip)"
+            13957041462785766301,
+            "classic band-capture pin (bands edge bands, re-derived at the round-9 junction-wedge tip)"
         );
         let classic_x = export_svg("palette_bands_classic", &base, &["--palette", "classic"]);
         assert_eq!(classic_x, classic, "--palette classic == flag absent, byte-for-byte");
