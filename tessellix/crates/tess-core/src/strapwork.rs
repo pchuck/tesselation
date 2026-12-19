@@ -731,11 +731,14 @@ pub const BREAK_GAP: f64 = 0.3;
 /// geometric X's by the collinear dedupe), and a joint whose pairing
 /// yields ≥2 DISTINCT crossings displaces each break point along its
 /// UNDER strand by `JOINT_BREAK_SHIFT·d` so the break quads do not
-/// coincide near the vertex. Single-crossing joints — every registry
-/// card after the dedupe — keep the break vertex-centred: displacement
-/// would misregister the patch by δ·sinθ ⊥ the over band with no
-/// separation benefit. See [`joint_synthetic_crossings`] and the
-/// round7-weave-fix REPORT for the measured trade-off.
+/// coincide near the vertex. Single-crossing joints keep the break
+/// vertex-centred (no separation benefit). Round-8 cover fix: the erase
+/// quad rides the displaced centre, but [`break_at`] re-registers the
+/// patch and over lines onto the projection of the centre onto the TRUE
+/// over axis, so the displacement no longer floats the over band off by
+/// δ·sinθ ⊥ (the round-7 class-D misregistration). See
+/// [`joint_synthetic_crossings`] and the round7-weave-fix / round8-fix
+/// REPORTs for the measured trade-off.
 pub const JOINT_BREAK_SHIFT: f64 = 2.0;
 
 /// A Kaplan §3.7 rendering style over the wall network.
@@ -7374,6 +7377,219 @@ mod tests {
         }
     }
 
+    /// A visit at polar angle `deg` with a huge arc distance, so the
+    /// cap-clamp never fires — the cover-law tests isolate the law itself.
+    fn law_visit(vtx: usize, deg: f64) -> Visit {
+        let r = deg.to_radians();
+        Visit {
+            vtx,
+            pos: 0,
+            dir: pt(r.cos(), r.sin()),
+            dprev: 1e6,
+            dnext: 1e6,
+        }
+    }
+
+    /// Distance from point `p` to the segment `a..b`.
+    fn dist_seg(p: Vec2, a: Vec2, b: Vec2) -> f64 {
+        let ab = b - a;
+        let l2 = ab.dot(ab);
+        if l2 <= 0.0 {
+            return (p - a).length();
+        }
+        let t = ((p - a).dot(ab) / l2).clamp(0.0, 1.0);
+        (p - (a + ab * t)).length()
+    }
+
+    /// The worst registration residual of one break's over lines: sample the
+    /// middle half of each segment and measure the distance to the NEAREST
+    /// side-line polyline segment; the residual is the worst (max) such
+    /// nearest-distance over all samples. A registered break sits ≈0 on the
+    /// over band's walls; the round-7 displaced break floated off by 2d·sinθ ⊥.
+    fn over_line_registration(plan: &DecorationPlan, lines: &[(Vec2, Vec2)], d: f64) -> f64 {
+        let mut worst = 0.0f64;
+        for (a, b) in lines {
+            for i in 0..33u32 {
+                let t = 0.25 + 0.5 * (i as f64) / 32.0;
+                let p = *a + (*b - *a) * t;
+                let mut nearest = f64::INFINITY;
+                for (ring, closed) in &plan.side_lines {
+                    let n = ring.len();
+                    if n < 2 {
+                        continue;
+                    }
+                    let mut j = 1;
+                    while j < n {
+                        nearest = nearest.min(dist_seg(p, ring[j - 1], ring[j]));
+                        j += 1;
+                    }
+                    if *closed {
+                        nearest = nearest.min(dist_seg(p, ring[n - 1], ring[0]));
+                    }
+                }
+                worst = worst.max(nearest);
+            }
+        }
+        let _ = d;
+        worst
+    }
+
+    /// Round-8 cover-law gate (mutation-checked, §6.4.1): for every angle in
+    /// the set the emitted patch half-length must MEET the governing cover law
+    ///
+    ///     t_cover = (hu + d·|cos θ|)/sin θ,   hu = d + lh,
+    ///
+    /// and the patch must contain the whole erase quad (obligation (a),
+    /// t_need_A = (hu + hi·|cos|)/sin ≤ t_cover). Reverting the round-7
+    /// hu/hi swap (t = (hi + hu·|cos|)/sin + ½·gap) makes the length assertion
+    /// fail at EVERY row — the shipped law runs short of t_cover for all
+    /// θ ∈ (0°, 90°].
+    #[test]
+    fn break_at_patch_length_meets_the_cover_law() {
+        let d = 0.5;
+        let lh = 0.04;
+        let hu = d + lh;
+        let hi = d - BREAK_GAP * d;
+        for &deg in &[15.0f64, 30.0, 45.0, 60.0, 75.0, 90.0] {
+            let th = deg.to_radians();
+            let sin = th.sin().abs();
+            let cos = th.cos().abs();
+            let t_cover = (hu + d * cos) / sin;
+            let vu = law_visit(0, 0.0); // under: +x
+            let vo = law_visit(1, deg); // over: at θ
+            let (quad, patch, _lines) =
+                break_at(Vec2::ZERO, Vec2::ZERO, &vu, &vo, d, lh)
+                    .expect("a non-tangential break at every test angle");
+            // t_emit = the patch half-length along t_o (edge patch[0]→[1]).
+            let t_emit = (patch[1] - patch[0]).length() / 2.0;
+            assert!(
+                t_emit >= t_cover - 1e-9,
+                "θ={deg}°: t_emit={t_emit:.6} < t_cover={t_cover:.6} — cover law violated"
+            );
+            // The patch is exactly the cover law (no margin, no clamp bite at
+            // law_visit's huge cap).
+            assert!(
+                (t_emit - t_cover).abs() < 1e-9,
+                "θ={deg}°: t_emit={t_emit:.6} != t_cover={t_cover:.6}"
+            );
+            // Obligation (a): every erase-quad corner lies inside the patch.
+            let v01 = patch[1] - patch[0];
+            let v12 = patch[2] - patch[1];
+            let t_o = pt(v01.x / v01.length(), v01.y / v01.length());
+            let n_o = pt(v12.x / v12.length(), v12.y / v12.length());
+            let hu_emit = v12.length() / 2.0;
+            for c in &quad {
+                assert!(
+                    c.dot(n_o).abs() <= hu_emit + 1e-9 && c.dot(t_o).abs() <= t_emit + 1e-9,
+                    "θ={deg}°: erase-quad corner {c:?} escapes the patch (t_need_A={:.6})",
+                    (hu + hi * cos) / sin
+                );
+            }
+        }
+    }
+
+    /// Round-8 clamp policy option (a): when the cap would clamp the patch
+    /// BELOW the cover law, the break is SKIPPED (drawn continuous) rather
+    /// than emitted short — a break that cannot cover is worse than no break.
+    #[test]
+    fn break_at_dense_cap_skips_the_break() {
+        let d = 0.5;
+        let lh = 0.04;
+        let hu = d + lh;
+        let vu = Visit { vtx: 0, pos: 0, dir: pt(1.0, 0.0), dprev: 0.1, dnext: 0.1 };
+        // 90°: t_cover = hu/sin = 0.54. A dense neighbour (cap = 0.1) gives
+        // 0.45·cap = 0.045 < 0.54 ⇒ the break is skipped.
+        let vo_dense = Visit { vtx: 1, pos: 0, dir: pt(0.0, 1.0), dprev: 0.1, dnext: 0.1 };
+        assert!(
+            break_at(Vec2::ZERO, Vec2::ZERO, &vu, &vo_dense, d, lh).is_none(),
+            "dense cap below the cover law skips the break (continuous)"
+        );
+        // The same crossing with a generous cap (0.45·cap = 4.5 > 0.54) emits.
+        let vo_open = Visit { vtx: 1, pos: 0, dir: pt(0.0, 1.0), dprev: 10.0, dnext: 10.0 };
+        assert!(
+            break_at(Vec2::ZERO, Vec2::ZERO, &vu, &vo_open, d, lh).is_some(),
+            "generous cap emits the break"
+        );
+        // An open strand (dnext = NaN) never clamps: cap = dprev = 10 ⇒ emit.
+        let vo_nan = Visit { vtx: 1, pos: 0, dir: pt(0.0, 1.0), dprev: 10.0, dnext: f64::NAN };
+        assert!(
+            break_at(Vec2::ZERO, Vec2::ZERO, &vu, &vo_nan, d, lh).is_some(),
+            "open strand (NaN dnext) emits"
+        );
+        // The emitted patch meets the cover law (the skip is the ONLY clamp
+        // effect; there is never a short patch).
+        let (_, patch, _) =
+            break_at(Vec2::ZERO, Vec2::ZERO, &vu, &vo_open, d, lh).expect("emits");
+        let t_emit = (patch[1] - patch[0]).length() / 2.0;
+        assert!(t_emit >= hu - 1e-9, "the emitted patch meets the cover law: {t_emit} ≥ {hu}");
+    }
+
+    /// Round-8 re-registration at the PLAN level: the displaced breaks of a
+    /// k≥2 joint keep their erase quads displaced (M403 separation) but their
+    /// over lines register ON the true over-band walls — residual ≤ 0.05·d
+    /// (the round-7 displaced break floated off by 2d·sinθ ⊥).
+    #[test]
+    fn bands_displaced_breaks_register_on_the_true_over_axis() {
+        let r = 2.0 * std::f64::consts::FRAC_1_SQRT_2;
+        let ws = vec![
+            Wall { a: pt(-2.0, 0.0), b: pt(2.0, 0.0) },
+            Wall { a: pt(-r, -r), b: pt(r, r) },
+            Wall { a: pt(0.0, -2.0), b: pt(0.0, 2.0) },
+            Wall { a: pt(-r, r), b: pt(r, -r) },
+        ];
+        let region = BBox::new(pt(-3.0, -3.0), pt(3.0, 3.0));
+        let d = 0.06;
+        let plan = plan_decoration_bands(&ws, 2.0 * d, &region).expect("bands on the k4 cross");
+        assert_eq!(plan.break_quads.len(), 2, "both k=4 breaks weave");
+        // Both breaks are displaced (the joint carries ≥2 synthetic crossings),
+        // so both erase-quad centroids sit δ from the vertex …
+        let cen = |q: &Vec<Vec2>| q.iter().fold(Vec2::ZERO, |acc, p| acc + *p) * 0.25;
+        let delta = JOINT_BREAK_SHIFT * d;
+        for q in &plan.break_quads {
+            let c = cen(q);
+            assert!(
+                ((c.length()) - delta).abs() < 1e-9,
+                "the erase quad stays displaced by δ: {c:?}"
+            );
+        }
+        // … while BOTH over-line sets register on the true over-band walls.
+        for (i, lines) in plan.over_lines.iter().enumerate() {
+            let worst = over_line_registration(&plan, lines, d);
+            assert!(
+                worst <= 0.05 * d,
+                "break {i}: over lines register on the over axis (residual {worst:.6} > 0.05·d = {:.6})",
+                0.05 * d
+            );
+        }
+    }
+
+    /// Determinism under the round-8 fix: `break_at` is a pure function of its
+    /// inputs (the cover law, the clamp skip and the re-registration introduce
+    /// no hidden state), and the bands pipeline over a displaced k≥2 joint is
+    /// byte-identical across three consecutive runs.
+    #[test]
+    fn break_at_and_bands_plan_are_deterministic_under_the_round8_fix() {
+        let vu = law_visit(0, 0.0);
+        let vo = law_visit(1, 45.0);
+        let a = break_at(pt(1.0, 2.0), pt(1.0, 2.0), &vu, &vo, 0.5, 0.04);
+        let b = break_at(pt(1.0, 2.0), pt(1.0, 2.0), &vu, &vo, 0.5, 0.04);
+        assert_eq!(a, b, "break_at is deterministic (same inputs ⇒ same geometry)");
+        // A displaced joint through the full pipeline, three runs.
+        let r = 2.0 * std::f64::consts::FRAC_1_SQRT_2;
+        let ws = vec![
+            Wall { a: pt(-2.0, 0.0), b: pt(2.0, 0.0) },
+            Wall { a: pt(-r, -r), b: pt(r, r) },
+            Wall { a: pt(0.0, -2.0), b: pt(0.0, 2.0) },
+            Wall { a: pt(-r, r), b: pt(r, -r) },
+        ];
+        let region = BBox::new(pt(-3.0, -3.0), pt(3.0, 3.0));
+        let p1 = plan_decoration_bands(&ws, 0.12, &region).expect("run 1");
+        let p2 = plan_decoration_bands(&ws, 0.12, &region).expect("run 2");
+        let p3 = plan_decoration_bands(&ws, 0.12, &region).expect("run 3");
+        assert_eq!(p1, p2, "the bands plan is deterministic (runs 1–2)");
+        assert_eq!(p2, p3, "the bands plan is deterministic (runs 2–3)");
+    }
+
     /// The greedy skip-tangential pairing rule on the shapes the real cards
     /// carry: the double-wall joints (consecutive pairing fails there), the
     /// self-pair skip, the k<3 gate, and the enumeration-order independence
@@ -7612,7 +7828,9 @@ mod tests {
     /// one point become FOUR passes (a Joint, k=4), the surgery emits TWO
     /// synthetic binary crossings, both weave (every pair of distinct lines
     /// through the origin is non-tangential), both breaks are displaced
-    /// apart, and the plan is deterministic.
+    /// apart, and the plan is deterministic. Round-8: the displaced breaks'
+    /// patches are re-registered onto the true over axis (see below and
+    /// `bands_displaced_breaks_register_on_the_true_over_axis`).
     #[test]
     fn bands_k4_joint_weaves_two_displaced_breaks() {
         let r = 2.0 * std::f64::consts::FRAC_1_SQRT_2;
@@ -7646,6 +7864,29 @@ mod tests {
             (c1 - c2).length() > 1e-9,
             "the two break quads are displaced apart: {c1:?} vs {c2:?}"
         );
+        // Round-8 re-registration (deliberate update — the round-7 version of
+        // this test pinned quad+patch+over-lines riding the displaced centre
+        // rigidly): each break's PATCH is centred on the projection of its
+        // displaced quad centre onto the true over axis, so the re-registration
+        // offset (quad centre − patch centre) is PERPENDICULAR to the over axis
+        // and non-zero (the break is displaced AND re-registered, not rigid).
+        for i in 0..2 {
+            let patch = &plan.break_patch[i];
+            let e = patch[1] - patch[0]; // the patch edge along t_o
+            let t_o = pt(e.x / e.length(), e.y / e.length());
+            let qc = cen(&plan.break_quads[i]);
+            let pc = cen(patch);
+            let off = qc - pc;
+            assert!(
+                off.dot(t_o).abs() < 1e-9,
+                "break {i}: the re-registration offset is ⊥ the over axis (got {})",
+                off.dot(t_o)
+            );
+            assert!(
+                off.length() > 1e-9,
+                "break {i}: the displaced break carries a re-registration offset"
+            );
+        }
         // The verdict counts the woven crossings; determinism holds.
         let note = bands_annotation(&plan).expect("the interlace verdict");
         assert!(note.contains("2 woven crossings"), "verdict: {note:?}");
