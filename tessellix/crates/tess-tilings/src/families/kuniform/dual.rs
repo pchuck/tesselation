@@ -201,33 +201,30 @@ pub enum DualPrimal {
 
 /// Polygon area centroid (shoelace), deterministic in `pts` order —
 /// the ih construction's face anchor (ih faces are not regular in
-/// general; on a regular face this equals the vertex average).
+/// general; on a regular face this equals the vertex average). Delegates
+/// to the canonical [`tess_core::geometry::centroid`], bit-for-bit on
+/// every non-degenerate ring — the only rings this path sees (aspect-tile
+/// faces of the 81 shipped cards, pinned by the area-identity census
+/// test `isohedral_duals_cover_all_81_cards_at_default_params`). On a
+/// degenerate ring the canonical helper falls back to the vertex mean
+/// where this body's raw division would yield inf/NaN: a difference that
+/// cannot arise on real inputs and is strictly more robust there — the
+/// downstream simple/CCW guards in [`isohedral_dual_cells`] still apply.
 #[cfg(feature = "isohedral")]
 fn area_centroid(pts: &[Vec2]) -> Vec2 {
-    let n = pts.len();
-    let (mut a2, mut cx, mut cy) = (0.0f64, 0.0f64, 0.0f64);
-    for i in 0..n {
-        let (x1, y1) = (pts[i].x, pts[i].y);
-        let (x2, y2) = (pts[(i + 1) % n].x, pts[(i + 1) % n].y);
-        let cr = x1 * y2 - x2 * y1;
-        a2 += cr;
-        cx += (x1 + x2) * cr;
-        cy += (y1 + y2) * cr;
-    }
-    Vec2::new(cx / (3.0 * a2), cy / (3.0 * a2))
+    tess_core::geometry::centroid(pts)
 }
 
-/// Doubled signed area of a polygon (CCW positive, y-up).
+/// Doubled signed area of a polygon (CCW positive, y-up) — the canonical
+/// [`tess_core::geometry::signed_area`] law scaled by 2. The ×0.5/×2
+/// round-trip through the canonical helper is exact for the O(1) ring
+/// coordinates here (and both bodies give +0.0 for n<3), so every
+/// consumer — the sign checks and the area-identity sums — is
+/// bit-for-bit unchanged; pinned by
+/// `area_centroid_and_shoelace_area2_match_legacy_bodies` below.
 #[cfg(feature = "isohedral")]
 fn shoelace_area2(pts: &[Vec2]) -> f64 {
-    let n = pts.len();
-    let mut s = 0.0f64;
-    for i in 0..n {
-        let a = pts[i];
-        let b = pts[(i + 1) % n];
-        s += a.x * b.y - b.x * a.y;
-    }
-    s
+    tess_core::geometry::signed_area(pts) * 2.0
 }
 
 /// Cross product of (a−o, b−o).
@@ -1873,13 +1870,15 @@ fn dual_primal_for_stays_in_sync_with_the_registry() {
         ]
     }
 
+    /// Test-local signed area — delegates to the canonical
+    /// `tess_core::geometry::signed_area` (the old body's trailing
+    /// `s / 2.0` is bit-identical to the canonical `a * 0.5` for every
+    /// finite sum, and the canonical n<3 → 0.0 guard is outside this
+    /// helper's caller domain: the census rings below are lattice-dual
+    /// cells with n ≥ 4). Pinned bit-for-bit against the old body by
+    /// `test_local_signed_area_matches_canonical`.
     fn signed_area(pts: &[Vec2]) -> f64 {
-        let mut s = 0.0;
-        for i in 0..pts.len() {
-            let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
-            s += a.x * b.y - b.x * a.y;
-        }
-        s / 2.0
+        tess_core::geometry::signed_area(pts)
     }
 
     /// Undirected edge key on the 1e-6 grid (AGENTS.md edge-parity
@@ -3452,6 +3451,152 @@ fn dual_primal_for_stays_in_sync_with_the_registry() {
                 archimedean::snub_trihexagonal(),
                 &laves::floret_pentagonal(),
                 "3.3.3.3.6 -> floret-pentagonal (chiral, reversal allowed)",
+            );
+        }
+    }
+
+    // ── R6-follow-up delegation pins ──────────────────────────────────
+
+    /// Non-degenerate representative rings for the delegation pins: ih
+    /// dual faces are O(1)-coordinate quads/quints; CCW, CW, concave and
+    /// translated variants all appear across the 81 cards.
+    fn pin_rings() -> Vec<Vec<Vec2>> {
+        vec![
+            vec![v2(0.0, 0.0), v2(1.0, 0.0), v2(1.0, 1.0), v2(0.0, 1.0)],
+            vec![v2(0.0, 0.0), v2(0.0, 1.0), v2(1.0, 0.0)],
+            vec![
+                v2(0.0, 0.0),
+                v2(2.0, 0.0),
+                v2(2.0, 1.0),
+                v2(1.0, 1.0),
+                v2(1.0, 2.0),
+                v2(0.0, 2.0),
+            ],
+            vec![v2(3.0, -4.0), v2(5.5, -4.0), v2(5.5, -2.0), v2(3.0, -1.0)],
+            vec![v2(0.25, 0.25), v2(-1.75, 0.5), v2(0.5, 2.25)],
+        ]
+    }
+
+    /// The pre-follow-up `area_centroid` / `shoelace_area2` bodies,
+    /// inlined verbatim for the bit-identity pins.
+    #[cfg(feature = "isohedral")]
+    fn legacy_area_centroid(pts: &[Vec2]) -> Vec2 {
+        let n = pts.len();
+        let (mut a2, mut cx, mut cy) = (0.0f64, 0.0f64, 0.0f64);
+        for i in 0..n {
+            let (x1, y1) = (pts[i].x, pts[i].y);
+            let (x2, y2) = (pts[(i + 1) % n].x, pts[(i + 1) % n].y);
+            let cr = x1 * y2 - x2 * y1;
+            a2 += cr;
+            cx += (x1 + x2) * cr;
+            cy += (y1 + y2) * cr;
+        }
+        Vec2::new(cx / (3.0 * a2), cy / (3.0 * a2))
+    }
+
+    /// The pre-follow-up `shoelace_area2` body, inlined verbatim.
+    #[cfg(feature = "isohedral")]
+    fn legacy_shoelace_area2(pts: &[Vec2]) -> f64 {
+        let n = pts.len();
+        let mut s = 0.0f64;
+        for i in 0..n {
+            let a = pts[i];
+            let b = pts[(i + 1) % n];
+            s += a.x * b.y - b.x * a.y;
+        }
+        s
+    }
+
+    /// `area_centroid` / `shoelace_area2` delegate to the canonical
+    /// geometry helpers bit-for-bit on every non-degenerate ring (the
+    /// only rings the ih path emits) — against both the inlined legacy
+    /// bodies and `tess_core::geometry`. Degenerate rings are
+    /// deliberately NOT pinned for `area_centroid`: the legacy body
+    /// yields inf/NaN there while the canonical helper falls back to the
+    /// vertex mean — a difference that cannot arise on real inputs (see
+    /// the function docs). The ×0.5/×2 round-trip of `shoelace_area2`
+    /// does agree on the n<3 short rings (both bodies give +0.0), so
+    /// those are pinned.
+    #[cfg(feature = "isohedral")]
+    #[test]
+    fn area_centroid_and_shoelace_area2_match_legacy_bodies() {
+        for pts in pin_rings() {
+            let ac = area_centroid(&pts);
+            let la = legacy_area_centroid(&pts);
+            let ca = tess_core::geometry::centroid(&pts);
+            assert_eq!(
+                (ac.x.to_bits(), ac.y.to_bits()),
+                (la.x.to_bits(), la.y.to_bits()),
+                "area_centroid != legacy body"
+            );
+            assert_eq!(
+                (ac.x.to_bits(), ac.y.to_bits()),
+                (ca.x.to_bits(), ca.y.to_bits()),
+                "area_centroid != canonical centroid"
+            );
+
+            let sa = shoelace_area2(&pts);
+            let ls = legacy_shoelace_area2(&pts);
+            let cs = tess_core::geometry::signed_area(&pts) * 2.0;
+            assert_eq!(sa.to_bits(), ls.to_bits(), "shoelace_area2 != legacy body");
+            assert_eq!(sa.to_bits(), cs.to_bits(), "shoelace_area2 != canonical ×2");
+        }
+        for pts in [
+            vec![],
+            vec![v2(1.0, 2.0)],
+            vec![v2(0.0, 0.0), v2(1.0, 1.0)],
+            vec![v2(0.0, 0.0), v2(1.0, 0.0), v2(2.0, 0.0)],
+        ] {
+            assert_eq!(
+                shoelace_area2(&pts).to_bits(),
+                legacy_shoelace_area2(&pts).to_bits(),
+                "shoelace_area2 short ring (len {})",
+                pts.len()
+            );
+            assert_eq!(
+                shoelace_area2(&pts).to_bits(),
+                (tess_core::geometry::signed_area(&pts) * 2.0).to_bits(),
+                "shoelace_area2 short ring vs canonical (len {})",
+                pts.len()
+            );
+        }
+    }
+
+    /// The test-local `signed_area` (`s / 2.0`) is bit-identical to the
+    /// canonical `geometry::signed_area` (`a * 0.5`) — power-of-two
+    /// scalings agree for every finite sum, and both bodies give +0.0 on
+    /// the n<3 short rings (the census cells it serves are n ≥ 4
+    /// regardless).
+    #[test]
+    fn test_local_signed_area_matches_canonical() {
+        /// The pre-follow-up body, inlined verbatim.
+        fn legacy(pts: &[Vec2]) -> f64 {
+            let mut s = 0.0;
+            for i in 0..pts.len() {
+                let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+                s += a.x * b.y - b.x * a.y;
+            }
+            s / 2.0
+        }
+        let mut rings = pin_rings();
+        rings.extend([
+            vec![],
+            vec![v2(1.0, 2.0)],
+            vec![v2(0.0, 0.0), v2(1.0, 1.0)],
+            vec![v2(0.0, 0.0), v2(1.0, 0.0), v2(2.0, 0.0)],
+        ]);
+        for pts in rings {
+            assert_eq!(
+                signed_area(&pts).to_bits(),
+                legacy(&pts).to_bits(),
+                "test-local signed_area != legacy body (len {})",
+                pts.len()
+            );
+            assert_eq!(
+                signed_area(&pts).to_bits(),
+                tess_core::geometry::signed_area(&pts).to_bits(),
+                "test-local signed_area != canonical (len {})",
+                pts.len()
             );
         }
     }

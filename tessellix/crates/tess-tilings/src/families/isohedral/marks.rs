@@ -90,32 +90,15 @@ const BARB_ANGLE: f64 = 150.0 * std::f64::consts::PI / 180.0;
 
 /// Signed-area centroid of a closed polygon (affine-equivariant, which is
 /// what makes the neighbour offsets below exact); falls back to the vertex
-/// mean when the polygon is degenerate (zero area).
+/// mean when the polygon is degenerate (zero area). Delegates to the
+/// canonical [`tess_core::geometry::centroid`] — the same law bit-for-bit
+/// on every ring, degenerate included (the canonical helper's guards were
+/// lifted from this body). The helper name is kept so call sites compile
+/// unchanged; bit-identity is pinned by the unit test
+/// `centroid_matches_canonical_geometry_bit_for_bit` in this module's
+/// test module.
 fn centroid(pts: &[Vec2]) -> Vec2 {
-    let n = pts.len();
-    if n == 0 {
-        return Vec2::ZERO;
-    }
-    let mut a2 = 0.0;
-    let mut sx = 0.0;
-    let mut sy = 0.0;
-    for i in 0..n {
-        let p = pts[i];
-        let q = pts[(i + 1) % n];
-        let cr = p.x * q.y - p.y * q.x;
-        a2 += cr;
-        sx += (p.x + q.x) * cr;
-        sy += (p.y + q.y) * cr;
-    }
-    if !a2.is_finite() || a2.abs() < 1e-12 {
-        let (mut mx, mut my) = (0.0, 0.0);
-        for p in pts {
-            mx += p.x;
-            my += p.y;
-        }
-        return Vec2::new(mx / n as f64, my / n as f64);
-    }
-    Vec2::new(sx / (3.0 * a2), sy / (3.0 * a2))
+    tess_core::geometry::centroid(pts)
 }
 
 /// Mean distance from `c` to the polygon's vertices — the tile's radius,
@@ -1260,6 +1243,75 @@ mod tests {
         assert_eq!(engine::aspect_of(&mk(FamilyTag::Hat, 0)), None);
         assert_eq!(engine::aspect_of(&mk(FamilyTag::Andritz, 9)), None);
         assert_eq!(engine::aspect_of(&mk(FamilyTag::TwoUniform, 9)), None);
+    }
+
+    /// The pre-follow-up local `centroid` body, inlined verbatim for the
+    /// bit-identity pin.
+    fn legacy_centroid(pts: &[Vec2]) -> Vec2 {
+        let n = pts.len();
+        if n == 0 {
+            return Vec2::ZERO;
+        }
+        let mut a2 = 0.0;
+        let mut sx = 0.0;
+        let mut sy = 0.0;
+        for i in 0..n {
+            let p = pts[i];
+            let q = pts[(i + 1) % n];
+            let cr = p.x * q.y - p.y * q.x;
+            a2 += cr;
+            sx += (p.x + q.x) * cr;
+            sy += (p.y + q.y) * cr;
+        }
+        if !a2.is_finite() || a2.abs() < 1e-12 {
+            let (mut mx, mut my) = (0.0, 0.0);
+            for p in pts {
+                mx += p.x;
+                my += p.y;
+            }
+            return Vec2::new(mx / n as f64, my / n as f64);
+        }
+        Vec2::new(sx / (3.0 * a2), sy / (3.0 * a2))
+    }
+
+    /// `centroid` delegates to the canonical `tess_core::geometry::centroid`
+    /// bit-for-bit — degenerate rings included (the old body carried the
+    /// same guards) — over CCW/CW/concave/translated rings and the
+    /// degenerate corner cases.
+    #[test]
+    fn centroid_matches_canonical_geometry_bit_for_bit() {
+        let rings: Vec<Vec<[f64; 2]>> = vec![
+            vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]], // CCW square
+            vec![[0.0, 0.0], [0.0, 1.0], [1.0, 0.0]],              // CW triangle
+            vec![
+                [0.0, 0.0],
+                [2.0, 0.0],
+                [2.0, 1.0],
+                [1.0, 1.0],
+                [1.0, 2.0],
+                [0.0, 2.0],
+            ], // concave L
+            vec![[3.0, -4.0], [5.5, -4.0], [4.25, -1.5]], // translated triangle
+            vec![[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]],     // degenerate: collinear
+            vec![[2.5, -1.5]],                            // one point
+            vec![],                                       // empty
+        ];
+        for ring in rings {
+            let pts: Vec<Vec2> = ring.iter().map(|[x, y]| Vec2::new(*x, *y)).collect();
+            let got = centroid(&pts);
+            let legacy = legacy_centroid(&pts);
+            let canon = tess_core::geometry::centroid(&pts);
+            assert_eq!(
+                (got.x.to_bits(), got.y.to_bits()),
+                (legacy.x.to_bits(), legacy.y.to_bits()),
+                "centroid != legacy body on ring {ring:?}"
+            );
+            assert_eq!(
+                (got.x.to_bits(), got.y.to_bits()),
+                (canon.x.to_bits(), canon.y.to_bits()),
+                "centroid != canonical geometry::centroid on ring {ring:?}"
+            );
+        }
     }
 }
 

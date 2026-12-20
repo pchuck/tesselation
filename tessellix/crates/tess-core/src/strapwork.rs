@@ -60,7 +60,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use crate::geometry::{BBox, Vec2};
+use crate::geometry::{signed_area, BBox, Vec2};
 use crate::params::ParamSet;
 use crate::tiling::{Query, Tile, Tiling, TilingResult};
 
@@ -2945,16 +2945,13 @@ fn ring_winding(p: Vec2, ring: &[Vec2]) -> i32 {
     w
 }
 
-/// Signed (shoelace) area of a closed ring (no abs).
+/// Signed (shoelace) area of a closed ring (no abs) — delegates to the
+/// canonical [`crate::geometry::signed_area`], bit-for-bit (same term
+/// order and accumulation; for n<3 the old loop body also summed to
+/// +0.0 — the single-vertex cross is zero and a two-vertex ring sums
+/// `c + (-c)` — matching the canonical guard's +0.0).
 fn signed_area_ring(ring: &[Vec2]) -> f64 {
-    let mut a = 0.0;
-    let n = ring.len();
-    for i in 0..n {
-        let q = ring[i];
-        let r = ring[(i + 1) % n];
-        a += q.x * r.y - r.x * q.y;
-    }
-    a * 0.5
+    signed_area(ring)
 }
 
 /// True when the ring's non-adjacent segments never properly cross.
@@ -11465,5 +11462,58 @@ mod tests {
         let (t_ccw, t_cw) = junction_wedge_ts(&m, cv, own, d).expect("wedge ts");
         assert!((t_ccw - d / (45.0f64.to_radians()).tan()).abs() < 1e-9);
         assert!((t_cw - d / (56.25f64.to_radians()).tan()).abs() < 1e-9);
+    }
+
+    /// The pre-follow-up local `signed_area_ring` body, inlined verbatim
+    /// for the bit-identity pin.
+    fn legacy_signed_area_ring(ring: &[Vec2]) -> f64 {
+        let mut a = 0.0;
+        let n = ring.len();
+        for i in 0..n {
+            let q = ring[i];
+            let r = ring[(i + 1) % n];
+            a += q.x * r.y - r.x * q.y;
+        }
+        a * 0.5
+    }
+
+    /// `signed_area_ring` delegates to the canonical
+    /// `crate::geometry::signed_area` bit-for-bit — including the n<3
+    /// short rings, where the old loop body also summed to +0.0 (the
+    /// single-vertex cross is zero; a two-vertex ring sums `c + (-c)`),
+    /// matching the canonical guard's +0.0.
+    #[test]
+    fn signed_area_ring_is_the_canonical_signed_area() {
+        let rings: Vec<Vec<Vec2>> = vec![
+            vec![pt(0.0, 0.0), pt(1.0, 0.0), pt(0.0, 1.0)], // CCW triangle
+            vec![pt(0.0, 0.0), pt(0.0, 1.0), pt(1.0, 0.0)], // CW triangle
+            vec![
+                pt(0.0, 0.0),
+                pt(2.0, 0.0),
+                pt(2.0, 1.0),
+                pt(1.0, 1.0),
+                pt(1.0, 2.0),
+                pt(0.0, 2.0),
+            ], // concave L
+            vec![pt(3.0, -4.0), pt(5.5, -4.0), pt(5.5, -2.0), pt(3.0, -1.0)], // translated quad
+            vec![pt(0.0, 0.0), pt(1.0, 0.0), pt(2.0, 0.0)],                   // collinear
+            vec![],                                                           // empty
+            vec![pt(1.0, 2.0)],                                               // one point
+            vec![pt(0.0, 0.0), pt(1.0, 1.0)],                                 // two points
+        ];
+        for ring in rings {
+            assert_eq!(
+                signed_area_ring(&ring).to_bits(),
+                legacy_signed_area_ring(&ring).to_bits(),
+                "signed_area_ring != legacy body (len {})",
+                ring.len()
+            );
+            assert_eq!(
+                signed_area_ring(&ring).to_bits(),
+                crate::geometry::signed_area(&ring).to_bits(),
+                "signed_area_ring != canonical (len {})",
+                ring.len()
+            );
+        }
     }
 }
