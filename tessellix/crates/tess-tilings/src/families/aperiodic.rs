@@ -23,66 +23,53 @@ pub mod taylor_socolar;
 pub mod thue_morse;
 pub mod turtle;
 
-/// The family's constructor-result type — the [`TILINGS`] table stores
-/// constructor fn pointers, and every member of this family implements
-/// `Tiling` directly (aperiodic — no lattice table anywhere in the
-/// family). Each of the eleven members is its own unit-struct type and
-/// `Registry::register` takes `impl Tiling + 'static` by value, so the
-/// enum carries one variant per direct implementor (the pentagons/
-/// arrangements `Built` pattern: one variant per concrete type). Unlike
-/// those families there is no `Lattice` variant and no
-/// `LATTICE_EXCLUDED` counterpart — the family contributes nothing to
-/// the global lattice-culling cross-check.
-pub(crate) enum Built {
-    Hat(hat::HatTiling),
-    Cap(cap::CapTiling),
-    Turtle(turtle::TurtleTiling),
-    Spectre(spectre::SpectreTiling),
-    TaylorSocolar(taylor_socolar::TaylorSocolarTiling),
-    JeandelRao(jr_aperiodic::JeandelRaoTiling),
-    HalfHex(half_hex::HalfHexTiling),
-    Domino(domino::DominoTiling),
-    PeriodDoubling(period_doubling::PeriodDoublingTiling),
-    ThueMorse(thue_morse::ThueMorseTiling),
-    PeriodTripling(period_tripling::PeriodTriplingTiling),
-}
+// The family's constructor-result type, its table constructors and
+// its registry dispatch — generated from one declaration by
+// `family_built!` (review R7).
+family_built! {
+    /// The family's constructor-result type — the [`TILINGS`] table stores
+    /// constructor fn pointers, and every member of this family implements
+    /// `Tiling` directly (aperiodic — no lattice table anywhere in the
+    /// family). Each of the eleven members is its own unit-struct type and
+    /// `Registry::register` takes `impl Tiling + 'static` by value, so the
+    /// enum carries one variant per direct implementor (the pentagons/
+    /// arrangements `Built` pattern: one variant per concrete type). Unlike
+    /// those families there is no `Lattice` variant and no
+    /// `LATTICE_EXCLUDED` counterpart — the family contributes nothing to
+    /// the global lattice-culling cross-check.
+    pub(crate) enum Built {
+        Hat(hat::HatTiling),
+        Cap(cap::CapTiling),
+        Turtle(turtle::TurtleTiling),
+        Spectre(spectre::SpectreTiling),
+        TaylorSocolar(taylor_socolar::TaylorSocolarTiling),
+        JeandelRao(jr_aperiodic::JeandelRaoTiling),
+        HalfHex(half_hex::HalfHexTiling),
+        Domino(domino::DominoTiling),
+        PeriodDoubling(period_doubling::PeriodDoublingTiling),
+        ThueMorse(thue_morse::ThueMorseTiling),
+        PeriodTripling(period_tripling::PeriodTriplingTiling),
+    }
 
-/// The table constructors — one per entry, each wrapping its module's
-/// unit struct into the [`Built`] shape (the table itself holds no ids
-/// or order beyond [`TILINGS`]: adding a tiling means adding one
-/// wrapper and one [`TILINGS`] row).
-fn built_hat() -> Built {
-    Built::Hat(hat::HatTiling)
-}
-fn built_cap() -> Built {
-    Built::Cap(cap::CapTiling)
-}
-fn built_turtle() -> Built {
-    Built::Turtle(turtle::TurtleTiling)
-}
-fn built_spectre() -> Built {
-    Built::Spectre(spectre::SpectreTiling)
-}
-fn built_taylor_socolar() -> Built {
-    Built::TaylorSocolar(taylor_socolar::TaylorSocolarTiling)
-}
-fn built_jeandel_rao() -> Built {
-    Built::JeandelRao(jr_aperiodic::JeandelRaoTiling)
-}
-fn built_half_hex() -> Built {
-    Built::HalfHex(half_hex::HalfHexTiling)
-}
-fn built_domino() -> Built {
-    Built::Domino(domino::DominoTiling)
-}
-fn built_period_doubling() -> Built {
-    Built::PeriodDoubling(period_doubling::PeriodDoublingTiling)
-}
-fn built_thue_morse() -> Built {
-    Built::ThueMorse(thue_morse::ThueMorseTiling)
-}
-fn built_period_tripling() -> Built {
-    Built::PeriodTripling(period_tripling::PeriodTriplingTiling)
+    // The table constructors — one per entry, each wrapping its
+    // module's unit struct into the `Built` shape (the table itself
+    // holds no ids or order beyond `TILINGS`: adding a tiling means
+    // adding one variant, one wrapper and one `TILINGS` row).
+    wrappers: {
+        fn built_hat() = Hat(hat::HatTiling);
+        fn built_cap() = Cap(cap::CapTiling);
+        fn built_turtle() = Turtle(turtle::TurtleTiling);
+        fn built_spectre() = Spectre(spectre::SpectreTiling);
+        fn built_taylor_socolar() = TaylorSocolar(taylor_socolar::TaylorSocolarTiling);
+        fn built_jeandel_rao() = JeandelRao(jr_aperiodic::JeandelRaoTiling);
+        fn built_half_hex() = HalfHex(half_hex::HalfHexTiling);
+        fn built_domino() = Domino(domino::DominoTiling);
+        fn built_period_doubling() = PeriodDoubling(period_doubling::PeriodDoublingTiling);
+        fn built_thue_morse() = ThueMorse(thue_morse::ThueMorseTiling);
+        fn built_period_tripling() = PeriodTripling(period_tripling::PeriodTriplingTiling);
+    }
+
+    register: for (_, make) in TILINGS binding make;
 }
 
 /// The family's tilings — the single source of truth for the family.
@@ -121,27 +108,6 @@ pub(crate) const TILINGS: &[(&str, fn() -> Built)] = &[
     ("thue-morse", built_thue_morse),
     ("period-tripling", built_period_tripling),
 ];
-
-/// The family's registry slice, in within-tab order (a by-value loop
-/// over [`TILINGS`] — one source of truth).
-pub fn register(mut r: Registry) -> Registry {
-    for (_, make) in TILINGS {
-        match make() {
-            Built::Hat(t) => r = r.register(t),
-            Built::Cap(t) => r = r.register(t),
-            Built::Turtle(t) => r = r.register(t),
-            Built::Spectre(t) => r = r.register(t),
-            Built::TaylorSocolar(t) => r = r.register(t),
-            Built::JeandelRao(t) => r = r.register(t),
-            Built::HalfHex(t) => r = r.register(t),
-            Built::Domino(t) => r = r.register(t),
-            Built::PeriodDoubling(t) => r = r.register(t),
-            Built::ThueMorse(t) => r = r.register(t),
-            Built::PeriodTripling(t) => r = r.register(t),
-        }
-    }
-    r
-}
 
 /// The family's classification arms (see `crate::classify` for the
 /// composer and the shared constructor helpers).

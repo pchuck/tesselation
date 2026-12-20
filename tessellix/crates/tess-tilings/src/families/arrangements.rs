@@ -14,35 +14,39 @@ pub mod pinwheel;
 pub mod pythagorean;
 pub mod windmill;
 
-/// The family's constructor-result type — the [`TILINGS`] table stores
-/// constructor fn pointers, and this family mixes two constructor
-/// shapes: windmill is a [`LatticeTiling`] data table, while pinwheel
-/// and pythagorean implement `Tiling` directly as unit structs
-/// (aperiodic — no lattice table). The enum lets one table carry both
-/// without changing either constructor's semantics.
-pub(crate) enum Built {
-    /// A periodic lattice data table (windmill).
-    Lattice(LatticeTiling),
-    /// A direct `Tiling` implementor with no lattice table (pinwheel):
-    /// one of the family's [`LATTICE_EXCLUDED`] members.
-    Pinwheel(pinwheel::PinwheelTiling),
-    /// A direct `Tiling` implementor with no lattice table (pythagorean):
-    /// the family's other [`LATTICE_EXCLUDED`] member.
-    Pythagorean(pythagorean::PythagoreanTiling),
-}
+// The family's constructor-result type, its table constructors and
+// its registry dispatch — generated from one declaration by
+// `family_built!` (review R7): the enum lets one table carry both
+// constructor shapes without changing either constructor's semantics.
+family_built! {
+    /// The family's constructor-result type — the [`TILINGS`] table stores
+    /// constructor fn pointers, and this family mixes two constructor
+    /// shapes: windmill is a [`LatticeTiling`] data table, while pinwheel
+    /// and pythagorean implement `Tiling` directly as unit structs
+    /// (aperiodic — no lattice table). The enum lets one table carry both
+    /// without changing either constructor's semantics.
+    pub(crate) enum Built {
+        /// A periodic lattice data table (windmill).
+        Lattice(LatticeTiling),
+        /// A direct `Tiling` implementor with no lattice table (pinwheel):
+        /// one of the family's [`LATTICE_EXCLUDED`] members.
+        Pinwheel(pinwheel::PinwheelTiling),
+        /// A direct `Tiling` implementor with no lattice table (pythagorean):
+        /// the family's other [`LATTICE_EXCLUDED`] member.
+        Pythagorean(pythagorean::PythagoreanTiling),
+    }
 
-/// The table constructors — one per entry, each wrapping its module's
-/// constructor into the [`Built`] shape (the table itself holds no ids
-/// or order beyond [`TILINGS`]: adding a tiling means adding one
-/// wrapper and one [`TILINGS`] row).
-fn built_pinwheel() -> Built {
-    Built::Pinwheel(pinwheel::PinwheelTiling)
-}
-fn built_pythagorean() -> Built {
-    Built::Pythagorean(pythagorean::PythagoreanTiling)
-}
-fn built_windmill() -> Built {
-    Built::Lattice(windmill::spec())
+    // The table constructors — one per entry, each wrapping its
+    // module's constructor into the `Built` shape (the table itself
+    // holds no ids or order beyond `TILINGS`: adding a tiling means
+    // adding one variant, one wrapper and one `TILINGS` row).
+    wrappers: {
+        fn built_pinwheel() = Pinwheel(pinwheel::PinwheelTiling);
+        fn built_pythagorean() = Pythagorean(pythagorean::PythagoreanTiling);
+        fn built_windmill() = Lattice(windmill::spec());
+    }
+
+    register: for (_, _, make) in TILINGS binding make;
 }
 
 /// The family's tilings — the single source of truth for the family.
@@ -84,19 +88,6 @@ pub(crate) const TILINGS: &[(&str, &str, fn() -> Built)] = &[
 /// the 0-warning bar outside `cfg(test)` (the pentagons precedent).
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const LATTICE_EXCLUDED: &[&str] = &["pinwheel", "pythagorean"];
-
-/// The family's registry slice, in within-tab order (a by-value loop
-/// over [`TILINGS`] — one source of truth).
-pub fn register(mut r: Registry) -> Registry {
-    for (_, _, make) in TILINGS {
-        match make() {
-            Built::Lattice(t) => r = r.register(t),
-            Built::Pinwheel(t) => r = r.register(t),
-            Built::Pythagorean(t) => r = r.register(t),
-        }
-    }
-    r
-}
 
 /// The family's classification arms (see `crate::classify` for the
 /// composer and the shared constructor helpers).

@@ -92,130 +92,142 @@ pub mod rosette_transform_ammann_beenker;
 // rosette_transform precedent for engine-only rosette cards).
 pub mod rosette_transform_trihexagonal;
 
-/// The family's constructor-result type — the [`TILINGS`] table stores
-/// constructor fn pointers, and this family mixes three constructor
-/// shapes: the 40 lattice cards are [`LatticeTiling`] data tables; the
-/// 14 direct unit-struct cards and the fifteen [`ah_param`] θ-field cards
-/// implement `Tiling` directly (no lattice table). The enum lets one
-/// table carry all of them without changing any constructor's
-/// semantics: one variant per concrete payload type, exactly as each
-/// constructor produces it — no `Box<dyn Tiling>`, no tess-core API
-/// change (the pentagons/arrangements precedent, extended to this
-/// family's three-shape mix).
-pub(crate) enum Built {
-    /// A periodic lattice data table (the 40 lattice cards).
-    Lattice(LatticeTiling),
-    /// The zellige star-and-cross card (unit struct, {8/3}).
-    StarCross(zellige::StarCrossTiling),
-    /// The {8/2} star-and-cross sibling card (unit struct).
-    StarCross82(star_cross_8_2::StarCross82Tiling),
-    /// The hexagram card (unit struct).
-    Hexagram(hexagram::HexagramTiling),
-    /// The girih quasiperiodic card (unit struct, Darb-i Imam).
-    GirihQuasiperiodic(girih_qc::GirihQuasiperiodicTiling),
-    /// The girih decagon finite-patch card (unit struct).
-    GirihDecagonPatch(girih_decagon_patch::GirihDecagonPatchTiling),
-    /// The girih Isfahan portal finite-patch card (unit struct).
-    GirihIsfahanPortal(girih_isfahan_portal::GirihIsfahanPortalTiling),
-    /// The zellij star8+saft finite-patch card (unit struct).
-    ZellijStar8SaftPatch(zellij_star8_saft_patch::ZellijStar8SaftPatchTiling),
-    /// The zellij VCVC filler finite-patch card (unit struct).
-    ZellijVcvcFillerPatch(zellij_vcvc_filler_patch::ZellijVcvcFillerPatchTiling),
-    /// A parametric θ-field card (one of the fifteen [`ah_param`] cards).
-    AhParam(ah_param::AhParamCard),
-    /// The andritz bowtie-hexagon card (unit struct).
-    AndritzBowtieHexagon(andritz_bowtie_hexagon::AndritzBowtieHexagonTiling),
-    /// The andritz bowtie-hexagon 10-gon-1 card (unit struct).
-    AndritzBowtieHexagon10gon1(andritz_bowtie_hexagon_10gon_1::AndritzBowtieHexagon10gon1Tiling),
-    /// The andritz bowtie-hexagon 10-gon-2 card (unit struct).
-    AndritzBowtieHexagon10gon2(andritz_bowtie_hexagon_10gon_2::AndritzBowtieHexagon10gon2Tiling),
-    /// The andritz bowtie-hexagon 10-gon-3 card (unit struct).
-    AndritzBowtieHexagon10gon3(andritz_bowtie_hexagon_10gon_3::AndritzBowtieHexagon10gon3Tiling),
-    /// T-9: the Penrose rosette-transform card (unit struct).
-    #[cfg(feature = "quasiperiodic")]
-    RosetteTransformPenrose(rosette_transform_penrose::RosetteTransformPenroseTiling),
-    /// Fig. 3.42d: the Ammann–Beenker rosette-transform card (unit struct).
-    #[cfg(feature = "quasiperiodic")]
-    RosetteTransformAmmannBeenker(
-        rosette_transform_ammann_beenker::RosetteTransformAmmannBeenkerTiling,
-    ),
-}
+// The family's constructor-result type, its table constructors and
+// its registry dispatch — generated from one declaration by
+// `family_built!` (review R7): the enum lets one table carry all
+// three constructor shapes without changing any constructor's
+// semantics.
+family_built! {
+    /// The family's constructor-result type — the [`TILINGS`] table stores
+    /// constructor fn pointers, and this family mixes three constructor
+    /// shapes: the 40 lattice cards are [`LatticeTiling`] data tables; the
+    /// 14 direct unit-struct cards and the fifteen [`ah_param`] θ-field cards
+    /// implement `Tiling` directly (no lattice table). The enum lets one
+    /// table carry all of them without changing any constructor's
+    /// semantics: one variant per concrete payload type, exactly as each
+    /// constructor produces it — no `Box<dyn Tiling>`, no tess-core API
+    /// change (the pentagons/arrangements precedent, extended to this
+    /// family's three-shape mix).
+    pub(crate) enum Built {
+        /// A periodic lattice data table (the 40 lattice cards).
+        Lattice(LatticeTiling),
+        /// The zellige star-and-cross card (unit struct, {8/3}).
+        StarCross(zellige::StarCrossTiling),
+        /// The {8/2} star-and-cross sibling card (unit struct).
+        StarCross82(star_cross_8_2::StarCross82Tiling),
+        /// The hexagram card (unit struct).
+        Hexagram(hexagram::HexagramTiling),
+        /// The girih quasiperiodic card (unit struct, Darb-i Imam).
+        GirihQuasiperiodic(girih_qc::GirihQuasiperiodicTiling),
+        /// The girih decagon finite-patch card (unit struct).
+        GirihDecagonPatch(girih_decagon_patch::GirihDecagonPatchTiling),
+        /// The girih Isfahan portal finite-patch card (unit struct).
+        GirihIsfahanPortal(girih_isfahan_portal::GirihIsfahanPortalTiling),
+        /// The zellij star8+saft finite-patch card (unit struct).
+        ZellijStar8SaftPatch(zellij_star8_saft_patch::ZellijStar8SaftPatchTiling),
+        /// The zellij VCVC filler finite-patch card (unit struct).
+        ZellijVcvcFillerPatch(zellij_vcvc_filler_patch::ZellijVcvcFillerPatchTiling),
+        /// A parametric θ-field card (one of the fifteen [`ah_param`] cards).
+        AhParam(ah_param::AhParamCard),
+        /// The andritz bowtie-hexagon card (unit struct).
+        AndritzBowtieHexagon(andritz_bowtie_hexagon::AndritzBowtieHexagonTiling),
+        /// The andritz bowtie-hexagon 10-gon-1 card (unit struct).
+        AndritzBowtieHexagon10gon1(andritz_bowtie_hexagon_10gon_1::AndritzBowtieHexagon10gon1Tiling),
+        /// The andritz bowtie-hexagon 10-gon-2 card (unit struct).
+        AndritzBowtieHexagon10gon2(andritz_bowtie_hexagon_10gon_2::AndritzBowtieHexagon10gon2Tiling),
+        /// The andritz bowtie-hexagon 10-gon-3 card (unit struct).
+        AndritzBowtieHexagon10gon3(andritz_bowtie_hexagon_10gon_3::AndritzBowtieHexagon10gon3Tiling),
+        /// T-9: the Penrose rosette-transform card (unit struct).
+        #[cfg(feature = "quasiperiodic")]
+        RosetteTransformPenrose(rosette_transform_penrose::RosetteTransformPenroseTiling),
+        /// Fig. 3.42d: the Ammann–Beenker rosette-transform card (unit struct).
+        #[cfg(feature = "quasiperiodic")]
+        RosetteTransformAmmannBeenker(
+            rosette_transform_ammann_beenker::RosetteTransformAmmannBeenkerTiling,
+        ),
+    }
 
-/// The table constructors — one per entry, one line each, wrapping the
-/// module's constructor into the [`Built`] shape (the table itself holds no
-/// ids or order beyond [`TILINGS`]: adding a tiling means adding one wrapper
-/// and one [`TILINGS`] row).
-fn built_star_cross() -> Built { Built::StarCross(zellige::StarCrossTiling) }
-fn built_star_cross_8_2() -> Built { Built::StarCross82(star_cross_8_2::StarCross82Tiling) }
-fn built_hexagram() -> Built { Built::Hexagram(hexagram::HexagramTiling) }
-fn built_khatam_girih() -> Built { Built::Lattice(khatam_girih::khatam_girih()) }
-fn built_dodecagon_hexagram_honeycomb() -> Built { Built::Lattice(dodecagon_hexagram_honeycomb::dodecagon_hexagram_honeycomb()) }
-fn built_girih_w85() -> Built { Built::Lattice(girih_w85::girih_w85()) }
-fn built_girih_shesh_band() -> Built { Built::Lattice(girih::girih_shesh_band()) }
-fn built_girih_star_cross() -> Built { Built::Lattice(girih_sc::girih_star_cross()) }
-fn built_girih_bowtie() -> Built { Built::Lattice(girih_bowtie::girih_bowtie()) }
-fn built_girih_decagon() -> Built { Built::Lattice(girih_decagon::girih_decagon()) }
-fn built_girih_pentagon() -> Built { Built::Lattice(girih_pentagon::girih_pentagon()) }
-fn built_girih_rhombus() -> Built { Built::Lattice(girih_rhombus::girih_rhombus()) }
-fn built_girih_quasiperiodic() -> Built { Built::GirihQuasiperiodic(girih_qc::GirihQuasiperiodicTiling) }
-fn built_girih_decagon_patch() -> Built { Built::GirihDecagonPatch(girih_decagon_patch::GirihDecagonPatchTiling) }
-fn built_girih_isfahan_portal() -> Built { Built::GirihIsfahanPortal(girih_isfahan_portal::GirihIsfahanPortalTiling) }
-fn built_zellij_star8_saft_patch() -> Built { Built::ZellijStar8SaftPatch(zellij_star8_saft_patch::ZellijStar8SaftPatchTiling) }
-fn built_zellij_vcvc_filler_patch() -> Built { Built::ZellijVcvcFillerPatch(zellij_vcvc_filler_patch::ZellijVcvcFillerPatchTiling) }
-fn built_pic_4_8_8() -> Built { Built::Lattice(pic_4_8_8::pic_4_8_8()) }
-fn built_pic_3_6_3_6() -> Built { Built::Lattice(pic_3_6_3_6::pic_3_6_3_6()) }
-fn built_pic_3_12_12() -> Built { Built::Lattice(pic_3_12_12::pic_3_12_12()) }
-fn built_pic_4_8_8_90() -> Built { Built::Lattice(pic_4_8_8_90::pic_4_8_8_90()) }
-fn built_pic_3_6_3_6_90() -> Built { Built::Lattice(pic_3_6_3_6_90::pic_3_6_3_6_90()) }
-fn built_pic_square_45() -> Built { Built::Lattice(pic_square_45::pic_square_45()) }
-fn built_hankin_4_8_8_rosette() -> Built { Built::Lattice(hankin_4_8_8::hankin_4_8_8_rosette()) }
-fn built_hankin_4_6_12() -> Built { Built::Lattice(hankin_4_6_12::hankin_4_6_12()) }
-fn built_hankin_3_12_12() -> Built { Built::Lattice(hankin_3_12_12::hankin_3_12_12()) }
-fn built_hankin_3_6_3_6() -> Built { Built::Lattice(hankin_3_6_3_6::hankin_3_6_3_6()) }
-fn built_hankin_3_4_6_4() -> Built { Built::Lattice(hankin_3_4_6_4::hankin_3_4_6_4()) }
-fn built_hankin_3_3_3_4_4() -> Built { Built::Lattice(hankin_3_3_3_4_4::hankin_3_3_3_4_4()) }
-fn built_hankin_3_3_4_3_4() -> Built { Built::Lattice(hankin_3_3_4_3_4::hankin_3_3_4_3_4()) }
-fn built_hankin_hex_two_point() -> Built { Built::Lattice(hankin_hex::hankin_hex_two_point()) }
-fn built_hankin_square_two_point() -> Built { Built::Lattice(hankin_square_two_point::hankin_square_two_point()) }
-fn built_hankin_4_8_8_rosette_transform() -> Built { Built::Lattice(hankin_4_8_8_rosette_transform::hankin_4_8_8_rosette_transform()) }
-fn built_hankin_4_8_8_motifs() -> Built { Built::Lattice(hankin_4_8_8_motifs::hankin_4_8_8_motifs()) }
-fn built_hankin_hex_motifs() -> Built { Built::Lattice(hankin_hex_motifs::hankin_hex_motifs()) }
-fn built_ah_col_35_60() -> Built { Built::AhParam(ah_param::ah_col_35_60()) }
-fn built_ah_3col_45_60_67p5() -> Built { Built::AhParam(ah_param::ah_3col_45_60_67p5()) }
-fn built_ah_col_45_60() -> Built { Built::AhParam(ah_param::ah_col_45_60()) }
-fn built_ah_check_45_60() -> Built { Built::AhParam(ah_param::ah_check_45_60()) }
-fn built_ah_hsq_60_60() -> Built { Built::AhParam(ah_param::ah_hsq_60_60()) }
-fn built_ah_oct_50_70() -> Built { Built::AhParam(ah_param::ah_oct_50_70()) }
-fn built_ah_oct_k70() -> Built { Built::AhParam(ah_param::ah_oct_k70()) }
-fn built_ah_oct_25() -> Built { Built::AhParam(ah_param::ah_oct_25()) }
-fn built_ah_oct_col_50_70() -> Built { Built::AhParam(ah_param::ah_oct_col_50_70()) }
-fn built_ah_oct_sp_cb_50_70() -> Built { Built::Lattice(hankin_oct_field_sp::ah_oct_sp_cb_50_70()) }
-fn built_ah_oct_sp_tri_50_70_50p0001() -> Built { Built::Lattice(hankin_oct_field_sp::ah_oct_sp_tri_50_70_50p0001()) }
-fn built_ah_dod_5() -> Built { Built::AhParam(ah_param::ah_dod_5()) }
-fn built_ah_dod_b_5() -> Built { Built::Lattice(hankin_dod_rescue::ah_dod_b_5()) }
-fn built_ah_dod_25_45() -> Built { Built::Lattice(hankin_dod_rescue::ah_dod_25_45()) }
-fn built_ah_dod_b_25_45() -> Built { Built::Lattice(hankin_dod_rescue::ah_dod_b_25_45()) }
-fn built_ah_dod_tri_25_45_65() -> Built { Built::Lattice(hankin_dod_rescue::ah_dod_tri_25_45_65()) }
-fn built_ah_dod_b_tri_20_30_45() -> Built { Built::Lattice(hankin_dod_rescue::ah_dod_b_tri_20_30_45()) }
-fn built_ah_dod_45() -> Built { Built::AhParam(ah_param::ah_dod_45()) }
-fn built_ah_dod_b_45() -> Built { Built::AhParam(ah_param::ah_dod_b_45()) }
-fn built_ah_dec_72() -> Built { Built::AhParam(ah_param::ah_dec_72()) }
-fn built_ah_dec_20_72() -> Built { Built::AhParam(ah_param::ah_dec_20_72()) }
-fn built_ah_dec_k75() -> Built { Built::AhParam(ah_param::ah_dec_k75()) }
-fn built_najm_63_2e_0_3e_ac() -> Built { Built::Lattice(najm::najm_63_2e_0_3e_ac()) }
-fn built_najm_44_3e_0_0_a() -> Built { Built::Lattice(najm::najm_44_3e_0_0_a()) }
-fn built_najm_44_2e_0_3e_ac() -> Built { Built::Lattice(najm::najm_44_2e_0_3e_ac()) }
-fn built_najm_63_3v_0_3e_ac() -> Built { Built::Lattice(najm::najm_63_3v_0_3e_ac()) }
-fn built_najm_63_motifs() -> Built { Built::Lattice(najm_63_motifs::najm_63_motifs()) }
-fn built_andritz_bowtie_hexagon() -> Built { Built::AndritzBowtieHexagon(andritz_bowtie_hexagon::AndritzBowtieHexagonTiling) }
-fn built_andritz_bowtie_hexagon_10gon_1() -> Built { Built::AndritzBowtieHexagon10gon1(andritz_bowtie_hexagon_10gon_1::AndritzBowtieHexagon10gon1Tiling) }
-fn built_andritz_bowtie_hexagon_10gon_2() -> Built { Built::AndritzBowtieHexagon10gon2(andritz_bowtie_hexagon_10gon_2::AndritzBowtieHexagon10gon2Tiling) }
-fn built_andritz_bowtie_hexagon_10gon_3() -> Built { Built::AndritzBowtieHexagon10gon3(andritz_bowtie_hexagon_10gon_3::AndritzBowtieHexagon10gon3Tiling) }
-#[cfg(feature = "quasiperiodic")]
-fn built_rosette_transform_penrose() -> Built { Built::RosetteTransformPenrose(rosette_transform_penrose::RosetteTransformPenroseTiling) }
-#[cfg(feature = "quasiperiodic")]
-fn built_rosette_transform_ammann_beenker() -> Built { Built::RosetteTransformAmmannBeenker(rosette_transform_ammann_beenker::RosetteTransformAmmannBeenkerTiling) }
-fn built_rosette_transform_trihexagonal() -> Built { Built::Lattice(rosette_transform_trihexagonal::rosette_transform_trihexagonal()) }
+    // The table constructors — one per entry, one line each,
+    // wrapping the module's constructor into the `Built` shape
+    // (the table itself holds no ids or order beyond `TILINGS`:
+    // adding a tiling means adding one variant, one wrapper and
+    // one `TILINGS` row).
+    wrappers: {
+        fn built_star_cross() = StarCross(zellige::StarCrossTiling);
+        fn built_star_cross_8_2() = StarCross82(star_cross_8_2::StarCross82Tiling);
+        fn built_hexagram() = Hexagram(hexagram::HexagramTiling);
+        fn built_khatam_girih() = Lattice(khatam_girih::khatam_girih());
+        fn built_dodecagon_hexagram_honeycomb() = Lattice(dodecagon_hexagram_honeycomb::dodecagon_hexagram_honeycomb());
+        fn built_girih_w85() = Lattice(girih_w85::girih_w85());
+        fn built_girih_shesh_band() = Lattice(girih::girih_shesh_band());
+        fn built_girih_star_cross() = Lattice(girih_sc::girih_star_cross());
+        fn built_girih_bowtie() = Lattice(girih_bowtie::girih_bowtie());
+        fn built_girih_decagon() = Lattice(girih_decagon::girih_decagon());
+        fn built_girih_pentagon() = Lattice(girih_pentagon::girih_pentagon());
+        fn built_girih_rhombus() = Lattice(girih_rhombus::girih_rhombus());
+        fn built_girih_quasiperiodic() = GirihQuasiperiodic(girih_qc::GirihQuasiperiodicTiling);
+        fn built_girih_decagon_patch() = GirihDecagonPatch(girih_decagon_patch::GirihDecagonPatchTiling);
+        fn built_girih_isfahan_portal() = GirihIsfahanPortal(girih_isfahan_portal::GirihIsfahanPortalTiling);
+        fn built_zellij_star8_saft_patch() = ZellijStar8SaftPatch(zellij_star8_saft_patch::ZellijStar8SaftPatchTiling);
+        fn built_zellij_vcvc_filler_patch() = ZellijVcvcFillerPatch(zellij_vcvc_filler_patch::ZellijVcvcFillerPatchTiling);
+        fn built_pic_4_8_8() = Lattice(pic_4_8_8::pic_4_8_8());
+        fn built_pic_3_6_3_6() = Lattice(pic_3_6_3_6::pic_3_6_3_6());
+        fn built_pic_3_12_12() = Lattice(pic_3_12_12::pic_3_12_12());
+        fn built_pic_4_8_8_90() = Lattice(pic_4_8_8_90::pic_4_8_8_90());
+        fn built_pic_3_6_3_6_90() = Lattice(pic_3_6_3_6_90::pic_3_6_3_6_90());
+        fn built_pic_square_45() = Lattice(pic_square_45::pic_square_45());
+        fn built_hankin_4_8_8_rosette() = Lattice(hankin_4_8_8::hankin_4_8_8_rosette());
+        fn built_hankin_4_6_12() = Lattice(hankin_4_6_12::hankin_4_6_12());
+        fn built_hankin_3_12_12() = Lattice(hankin_3_12_12::hankin_3_12_12());
+        fn built_hankin_3_6_3_6() = Lattice(hankin_3_6_3_6::hankin_3_6_3_6());
+        fn built_hankin_3_4_6_4() = Lattice(hankin_3_4_6_4::hankin_3_4_6_4());
+        fn built_hankin_3_3_3_4_4() = Lattice(hankin_3_3_3_4_4::hankin_3_3_3_4_4());
+        fn built_hankin_3_3_4_3_4() = Lattice(hankin_3_3_4_3_4::hankin_3_3_4_3_4());
+        fn built_hankin_hex_two_point() = Lattice(hankin_hex::hankin_hex_two_point());
+        fn built_hankin_square_two_point() = Lattice(hankin_square_two_point::hankin_square_two_point());
+        fn built_hankin_4_8_8_rosette_transform() = Lattice(hankin_4_8_8_rosette_transform::hankin_4_8_8_rosette_transform());
+        fn built_hankin_4_8_8_motifs() = Lattice(hankin_4_8_8_motifs::hankin_4_8_8_motifs());
+        fn built_hankin_hex_motifs() = Lattice(hankin_hex_motifs::hankin_hex_motifs());
+        fn built_ah_col_35_60() = AhParam(ah_param::ah_col_35_60());
+        fn built_ah_3col_45_60_67p5() = AhParam(ah_param::ah_3col_45_60_67p5());
+        fn built_ah_col_45_60() = AhParam(ah_param::ah_col_45_60());
+        fn built_ah_check_45_60() = AhParam(ah_param::ah_check_45_60());
+        fn built_ah_hsq_60_60() = AhParam(ah_param::ah_hsq_60_60());
+        fn built_ah_oct_50_70() = AhParam(ah_param::ah_oct_50_70());
+        fn built_ah_oct_k70() = AhParam(ah_param::ah_oct_k70());
+        fn built_ah_oct_25() = AhParam(ah_param::ah_oct_25());
+        fn built_ah_oct_col_50_70() = AhParam(ah_param::ah_oct_col_50_70());
+        fn built_ah_oct_sp_cb_50_70() = Lattice(hankin_oct_field_sp::ah_oct_sp_cb_50_70());
+        fn built_ah_oct_sp_tri_50_70_50p0001() = Lattice(hankin_oct_field_sp::ah_oct_sp_tri_50_70_50p0001());
+        fn built_ah_dod_5() = AhParam(ah_param::ah_dod_5());
+        fn built_ah_dod_b_5() = Lattice(hankin_dod_rescue::ah_dod_b_5());
+        fn built_ah_dod_25_45() = Lattice(hankin_dod_rescue::ah_dod_25_45());
+        fn built_ah_dod_b_25_45() = Lattice(hankin_dod_rescue::ah_dod_b_25_45());
+        fn built_ah_dod_tri_25_45_65() = Lattice(hankin_dod_rescue::ah_dod_tri_25_45_65());
+        fn built_ah_dod_b_tri_20_30_45() = Lattice(hankin_dod_rescue::ah_dod_b_tri_20_30_45());
+        fn built_ah_dod_45() = AhParam(ah_param::ah_dod_45());
+        fn built_ah_dod_b_45() = AhParam(ah_param::ah_dod_b_45());
+        fn built_ah_dec_72() = AhParam(ah_param::ah_dec_72());
+        fn built_ah_dec_20_72() = AhParam(ah_param::ah_dec_20_72());
+        fn built_ah_dec_k75() = AhParam(ah_param::ah_dec_k75());
+        fn built_najm_63_2e_0_3e_ac() = Lattice(najm::najm_63_2e_0_3e_ac());
+        fn built_najm_44_3e_0_0_a() = Lattice(najm::najm_44_3e_0_0_a());
+        fn built_najm_44_2e_0_3e_ac() = Lattice(najm::najm_44_2e_0_3e_ac());
+        fn built_najm_63_3v_0_3e_ac() = Lattice(najm::najm_63_3v_0_3e_ac());
+        fn built_najm_63_motifs() = Lattice(najm_63_motifs::najm_63_motifs());
+        fn built_andritz_bowtie_hexagon() = AndritzBowtieHexagon(andritz_bowtie_hexagon::AndritzBowtieHexagonTiling);
+        fn built_andritz_bowtie_hexagon_10gon_1() = AndritzBowtieHexagon10gon1(andritz_bowtie_hexagon_10gon_1::AndritzBowtieHexagon10gon1Tiling);
+        fn built_andritz_bowtie_hexagon_10gon_2() = AndritzBowtieHexagon10gon2(andritz_bowtie_hexagon_10gon_2::AndritzBowtieHexagon10gon2Tiling);
+        fn built_andritz_bowtie_hexagon_10gon_3() = AndritzBowtieHexagon10gon3(andritz_bowtie_hexagon_10gon_3::AndritzBowtieHexagon10gon3Tiling);
+        #[cfg(feature = "quasiperiodic")]
+        fn built_rosette_transform_penrose() = RosetteTransformPenrose(rosette_transform_penrose::RosetteTransformPenroseTiling);
+        #[cfg(feature = "quasiperiodic")]
+        fn built_rosette_transform_ammann_beenker() = RosetteTransformAmmannBeenker(rosette_transform_ammann_beenker::RosetteTransformAmmannBeenkerTiling);
+        fn built_rosette_transform_trihexagonal() = Lattice(rosette_transform_trihexagonal::rosette_transform_trihexagonal());
+    }
+
+    register: for (_, _, make) in TILINGS binding make;
+}
 
 /// The family's tilings — the single source of truth for the family.
 ///
@@ -393,34 +405,6 @@ pub(crate) const TILINGS: &[(&str, &str, fn() -> Built)] = &[
     // staging (M371 lane): family Islamic, tab Experimental.
     ("rosette-transform-trihexagonal", "rosette-transform-trihexagonal", built_rosette_transform_trihexagonal),
 ];
-
-/// The family's registry slice, in within-tab order (a by-value loop
-/// over [`TILINGS`] — one source of truth).
-pub fn register(mut r: Registry) -> Registry {
-    for (_, _, make) in TILINGS {
-        match make() {
-            Built::StarCross(t) => r = r.register(t),
-            Built::StarCross82(t) => r = r.register(t),
-            Built::Hexagram(t) => r = r.register(t),
-            Built::Lattice(t) => r = r.register(t),
-            Built::GirihQuasiperiodic(t) => r = r.register(t),
-            Built::GirihDecagonPatch(t) => r = r.register(t),
-            Built::GirihIsfahanPortal(t) => r = r.register(t),
-            Built::ZellijStar8SaftPatch(t) => r = r.register(t),
-            Built::ZellijVcvcFillerPatch(t) => r = r.register(t),
-            Built::AhParam(t) => r = r.register(t),
-            Built::AndritzBowtieHexagon(t) => r = r.register(t),
-            Built::AndritzBowtieHexagon10gon1(t) => r = r.register(t),
-            Built::AndritzBowtieHexagon10gon2(t) => r = r.register(t),
-            Built::AndritzBowtieHexagon10gon3(t) => r = r.register(t),
-            #[cfg(feature = "quasiperiodic")]
-            Built::RosetteTransformPenrose(t) => r = r.register(t),
-            #[cfg(feature = "quasiperiodic")]
-            Built::RosetteTransformAmmannBeenker(t) => r = r.register(t),
-        }
-    }
-    r
-}
 
 /// The family's classification arms (see `crate::classify` for the
 /// composer and the shared constructor helpers).

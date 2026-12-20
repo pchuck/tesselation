@@ -29,115 +29,88 @@ pub mod girih_14_fold;
 pub mod ammann_a4;
 pub mod ammann_a3;
 
-/// The family's constructor-result type — the [`TILINGS`] table stores
-/// constructor fn pointers, and all eighteen members of this family
-/// implement `Tiling` directly as unit structs (substitution sets — no
-/// `LatticeTiling` data tables, no `lattice_tilings()` consumer). Each
-/// constructor has a distinct return type, so the enum lets one table
-/// carry all eighteen without changing any constructor's semantics
-/// (the pentagons/arrangements precedent).
-pub(crate) enum Built {
-    /// Ammann–Beenker A5 (octagonal) aperiodic tiling by substitution.
-    AmmannBeenker(ammann_beenker::AmmannBeenkerTiling),
-    /// Ammann–Beenker "rhomb-triangle" variant (Bielefeld's
-    /// "Ammann-Beenker rhomb triangle" entry).
-    AmmannBeenkerTri(ammann_beenker_tri::AmmannBeenkerTriTiling),
-    /// Gähler shield tiling (dodecagonal, 12-fold quasiperiodic substitution).
-    Shield(shield::ShieldTiling),
-    /// Stampfli's 12-fold (dodecagonal) quasiperiodic tiling by substitution.
-    Stampfli(stampfli::StampfliTiling),
-    /// Golden bee (Ammann A2 "chair") — the first irreptile substitution
-    /// tiling in this registry.
-    GoldenBee(golden_bee::GoldenBeeTiling),
-    /// Golden triangle (√−τ reptile) — the two-rate right-triangle
-    /// substitution tiling.
-    GoldenTriangle(golden_triangle::GoldenTriangleTiling),
-    /// Golden rhomboid-triangle — the Andritz φ-substitution.
-    GoldenRhomboid(golden_rhomboid::GoldenRhomboidTiling),
-    /// Fractalizing 3.12.12 — Chavey's limit-periodic dodecagon-dense fractal.
-    Fractalizing(fractalizing::FractalizingTiling),
-    /// Penrose P3 (rhombus) tiling by substitution.
-    Penrose(penrose::PenroseTiling),
-    /// Penrose P1 tiling (pentagon, star, boat, diamond) by φ² deflation.
-    PenroseP1(penrose_p1::PenroseP1Tiling),
-    /// Penrose P2 (kites & darts) tiling by half-tile substitution.
-    PenroseP2(penrose_p2::PenroseP2Tiling),
-    /// Penrose Pentagon tiling — an aperiodic φ-substitution on five
-    /// pentagons.
-    PenrosePentagon(penrose_pentagon::PenrosePentagonTiling),
-    /// Generalized GLB binary tiling, n = 7.
-    GlbBinaryN7(glb_binary_n7::GlbBinaryN7Tiling),
-    /// Fibonacci × Fibonacci — the Bielefeld product-substitution tiling.
-    FibonacciFib(fibonacci_fib::FibonacciFibTiling),
-    /// Watanabe–Ito–Soma 12-fold — the Bielefeld entry "WIS 12-fold".
-    Wis12Fold(wis_12_fold::Wis12FoldTiling),
-    /// Girih-inspired 14-fold (Pautze) — the Bielefeld entry "Girih
-    /// 14-fold".
-    Girih14Fold(girih_14_fold::Girih14FoldTiling),
-    /// Ammann A4 (quasiperiodic) — rectilinear chair set, λ = 1+√2.
-    AmmannA4(ammann_a4::AmmannA4Tiling),
-    /// Ammann A3 (quasiperiodic) — the three-tile golden set,
-    /// inflation φ = (1+√5)/2.
-    AmmannA3(ammann_a3::AmmannA3Tiling),
-}
+// The family's constructor-result type, its table constructors and
+// its registry dispatch — generated from one declaration by
+// `family_built!` (review R7).
+family_built! {
+    /// The family's constructor-result type — the [`TILINGS`] table stores
+    /// constructor fn pointers, and all eighteen members of this family
+    /// implement `Tiling` directly as unit structs (substitution sets — no
+    /// `LatticeTiling` data tables, no `lattice_tilings()` consumer). Each
+    /// constructor has a distinct return type, so the enum lets one table
+    /// carry all eighteen without changing any constructor's semantics
+    /// (the pentagons/arrangements precedent).
+    pub(crate) enum Built {
+        /// Ammann–Beenker A5 (octagonal) aperiodic tiling by substitution.
+        AmmannBeenker(ammann_beenker::AmmannBeenkerTiling),
+        /// Ammann–Beenker "rhomb-triangle" variant (Bielefeld's
+        /// "Ammann-Beenker rhomb triangle" entry).
+        AmmannBeenkerTri(ammann_beenker_tri::AmmannBeenkerTriTiling),
+        /// Gähler shield tiling (dodecagonal, 12-fold quasiperiodic substitution).
+        Shield(shield::ShieldTiling),
+        /// Stampfli's 12-fold (dodecagonal) quasiperiodic tiling by substitution.
+        Stampfli(stampfli::StampfliTiling),
+        /// Golden bee (Ammann A2 "chair") — the first irreptile substitution
+        /// tiling in this registry.
+        GoldenBee(golden_bee::GoldenBeeTiling),
+        /// Golden triangle (√−τ reptile) — the two-rate right-triangle
+        /// substitution tiling.
+        GoldenTriangle(golden_triangle::GoldenTriangleTiling),
+        /// Golden rhomboid-triangle — the Andritz φ-substitution.
+        GoldenRhomboid(golden_rhomboid::GoldenRhomboidTiling),
+        /// Fractalizing 3.12.12 — Chavey's limit-periodic dodecagon-dense fractal.
+        Fractalizing(fractalizing::FractalizingTiling),
+        /// Penrose P3 (rhombus) tiling by substitution.
+        Penrose(penrose::PenroseTiling),
+        /// Penrose P1 tiling (pentagon, star, boat, diamond) by φ² deflation.
+        PenroseP1(penrose_p1::PenroseP1Tiling),
+        /// Penrose P2 (kites & darts) tiling by half-tile substitution.
+        PenroseP2(penrose_p2::PenroseP2Tiling),
+        /// Penrose Pentagon tiling — an aperiodic φ-substitution on five
+        /// pentagons.
+        PenrosePentagon(penrose_pentagon::PenrosePentagonTiling),
+        /// Generalized GLB binary tiling, n = 7.
+        GlbBinaryN7(glb_binary_n7::GlbBinaryN7Tiling),
+        /// Fibonacci × Fibonacci — the Bielefeld product-substitution tiling.
+        FibonacciFib(fibonacci_fib::FibonacciFibTiling),
+        /// Watanabe–Ito–Soma 12-fold — the Bielefeld entry "WIS 12-fold".
+        Wis12Fold(wis_12_fold::Wis12FoldTiling),
+        /// Girih-inspired 14-fold (Pautze) — the Bielefeld entry "Girih
+        /// 14-fold".
+        Girih14Fold(girih_14_fold::Girih14FoldTiling),
+        /// Ammann A4 (quasiperiodic) — rectilinear chair set, λ = 1+√2.
+        AmmannA4(ammann_a4::AmmannA4Tiling),
+        /// Ammann A3 (quasiperiodic) — the three-tile golden set,
+        /// inflation φ = (1+√5)/2.
+        AmmannA3(ammann_a3::AmmannA3Tiling),
+    }
 
-/// The table constructors — one per entry, each wrapping its module's
-/// unit struct into the [`Built`] shape (the table itself holds no ids
-/// or order beyond [`TILINGS`]: adding a tiling means adding one
-/// wrapper and one [`TILINGS`] row).
-fn built_ammann_beenker() -> Built {
-    Built::AmmannBeenker(ammann_beenker::AmmannBeenkerTiling)
-}
-fn built_ammann_beenker_tri() -> Built {
-    Built::AmmannBeenkerTri(ammann_beenker_tri::AmmannBeenkerTriTiling)
-}
-fn built_shield() -> Built {
-    Built::Shield(shield::ShieldTiling)
-}
-fn built_stampfli() -> Built {
-    Built::Stampfli(stampfli::StampfliTiling)
-}
-fn built_golden_bee() -> Built {
-    Built::GoldenBee(golden_bee::GoldenBeeTiling)
-}
-fn built_golden_triangle() -> Built {
-    Built::GoldenTriangle(golden_triangle::GoldenTriangleTiling)
-}
-fn built_golden_rhomboid() -> Built {
-    Built::GoldenRhomboid(golden_rhomboid::GoldenRhomboidTiling)
-}
-fn built_fractalizing() -> Built {
-    Built::Fractalizing(fractalizing::FractalizingTiling)
-}
-fn built_penrose() -> Built {
-    Built::Penrose(penrose::PenroseTiling)
-}
-fn built_penrose_p1() -> Built {
-    Built::PenroseP1(penrose_p1::PenroseP1Tiling)
-}
-fn built_penrose_p2() -> Built {
-    Built::PenroseP2(penrose_p2::PenroseP2Tiling)
-}
-fn built_penrose_pentagon() -> Built {
-    Built::PenrosePentagon(penrose_pentagon::PenrosePentagonTiling)
-}
-fn built_glb_binary_n7() -> Built {
-    Built::GlbBinaryN7(glb_binary_n7::GlbBinaryN7Tiling)
-}
-fn built_fibonacci_fib() -> Built {
-    Built::FibonacciFib(fibonacci_fib::FibonacciFibTiling)
-}
-fn built_wis_12_fold() -> Built {
-    Built::Wis12Fold(wis_12_fold::Wis12FoldTiling)
-}
-fn built_girih_14_fold() -> Built {
-    Built::Girih14Fold(girih_14_fold::Girih14FoldTiling)
-}
-fn built_ammann_a4() -> Built {
-    Built::AmmannA4(ammann_a4::AmmannA4Tiling)
-}
-fn built_ammann_a3() -> Built {
-    Built::AmmannA3(ammann_a3::AmmannA3Tiling)
+    // The table constructors — one per entry, each wrapping its
+    // module's unit struct into the `Built` shape (the table itself
+    // holds no ids or order beyond `TILINGS`: adding a tiling means
+    // adding one variant, one wrapper and one `TILINGS` row).
+    wrappers: {
+        fn built_ammann_beenker() = AmmannBeenker(ammann_beenker::AmmannBeenkerTiling);
+        fn built_ammann_beenker_tri() = AmmannBeenkerTri(ammann_beenker_tri::AmmannBeenkerTriTiling);
+        fn built_shield() = Shield(shield::ShieldTiling);
+        fn built_stampfli() = Stampfli(stampfli::StampfliTiling);
+        fn built_golden_bee() = GoldenBee(golden_bee::GoldenBeeTiling);
+        fn built_golden_triangle() = GoldenTriangle(golden_triangle::GoldenTriangleTiling);
+        fn built_golden_rhomboid() = GoldenRhomboid(golden_rhomboid::GoldenRhomboidTiling);
+        fn built_fractalizing() = Fractalizing(fractalizing::FractalizingTiling);
+        fn built_penrose() = Penrose(penrose::PenroseTiling);
+        fn built_penrose_p1() = PenroseP1(penrose_p1::PenroseP1Tiling);
+        fn built_penrose_p2() = PenroseP2(penrose_p2::PenroseP2Tiling);
+        fn built_penrose_pentagon() = PenrosePentagon(penrose_pentagon::PenrosePentagonTiling);
+        fn built_glb_binary_n7() = GlbBinaryN7(glb_binary_n7::GlbBinaryN7Tiling);
+        fn built_fibonacci_fib() = FibonacciFib(fibonacci_fib::FibonacciFibTiling);
+        fn built_wis_12_fold() = Wis12Fold(wis_12_fold::Wis12FoldTiling);
+        fn built_girih_14_fold() = Girih14Fold(girih_14_fold::Girih14FoldTiling);
+        fn built_ammann_a4() = AmmannA4(ammann_a4::AmmannA4Tiling);
+        fn built_ammann_a3() = AmmannA3(ammann_a3::AmmannA3Tiling);
+    }
+
+    register: for (_, _, make) in TILINGS binding make;
 }
 
 /// The family's tilings — the single source of truth for the family.
@@ -181,34 +154,6 @@ pub(crate) const TILINGS: &[(&str, &str, fn() -> Built)] = &[
     ("ammann-a4", "", built_ammann_a4),
     ("ammann-a3", "", built_ammann_a3),
 ];
-
-/// The family's registry slice, in within-tab order (a by-value loop
-/// over [`TILINGS`] — one source of truth).
-pub fn register(mut r: Registry) -> Registry {
-    for (_, _, make) in TILINGS {
-        match make() {
-            Built::AmmannBeenker(t) => r = r.register(t),
-            Built::AmmannBeenkerTri(t) => r = r.register(t),
-            Built::Shield(t) => r = r.register(t),
-            Built::Stampfli(t) => r = r.register(t),
-            Built::GoldenBee(t) => r = r.register(t),
-            Built::GoldenTriangle(t) => r = r.register(t),
-            Built::GoldenRhomboid(t) => r = r.register(t),
-            Built::Fractalizing(t) => r = r.register(t),
-            Built::Penrose(t) => r = r.register(t),
-            Built::PenroseP1(t) => r = r.register(t),
-            Built::PenroseP2(t) => r = r.register(t),
-            Built::PenrosePentagon(t) => r = r.register(t),
-            Built::GlbBinaryN7(t) => r = r.register(t),
-            Built::FibonacciFib(t) => r = r.register(t),
-            Built::Wis12Fold(t) => r = r.register(t),
-            Built::Girih14Fold(t) => r = r.register(t),
-            Built::AmmannA4(t) => r = r.register(t),
-            Built::AmmannA3(t) => r = r.register(t),
-        }
-    }
-    r
-}
 
 /// The family's classification arms (see `crate::classify` for the
 /// composer and the shared constructor helpers).

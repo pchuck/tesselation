@@ -24,87 +24,70 @@ pub mod right_isosceles_rep_4;
 pub mod sphinx;
 pub mod tangram;
 
-/// The family's constructor-result type — the [`TILINGS`] table stores
-/// constructor fn pointers, and every member of this family is a unit
-/// struct implementing `Tiling` directly (rep-tile layouts, aperiodic —
-/// no lattice table). The thirteen unit-struct types are distinct, so the
-/// enum lets one table carry all of them without changing any
-/// constructor's semantics.
-pub(crate) enum Built {
-    /// A direct `Tiling` implementor: the L-tetromino armchair.
-    Armchair(armchair::ArmchairTiling),
-    /// A direct `Tiling` implementor: the L-tromino chair.
-    Chair(chair::ChairTiling),
-    /// A direct `Tiling` implementor: the octiamond reptile.
-    OctiamondReptile(octiamond_reptile::OctiamondReptileTiling),
-    /// A direct `Tiling` implementor: the sphinx hexiamond.
-    Sphinx(sphinx::SphinxTiling),
-    /// A direct `Tiling` implementor: the P-pentomino.
-    PPentomino(p_pentomino::PentPentominoTiling),
-    /// A direct `Tiling` implementor: pregnant chairs (large + small).
-    PregnantChair(pregnant_chair::PregnantChairTiling),
-    /// A direct `Tiling` implementor: the tangram substitution set.
-    Tangram(tangram::TangramTiling),
-    /// A direct `Tiling` implementor: pentiamonds A + C, factor 2.
-    PentiamondAc2(pentiamond_ac2::PentiamondAcFactor2Tiling),
-    /// A direct `Tiling` implementor: pentiamonds A + C, factor 3.
-    PentiamondAc3(pentiamond_ac3::PentiamondAcFactor3Tiling),
-    /// A direct `Tiling` implementor: pentiamonds A + D, factor 2.
-    PentiamondAd2(pentiamond_ad2::PentiamondAdFactor2Tiling),
-    /// A direct `Tiling` implementor: the right-isosceles-triangle rep-4
-    /// reptile (classic midpoint subdivision).
-    RightIsoscelesRep4(right_isosceles_rep_4::RightIsoscelesRep4Tiling),
-    /// A direct `Tiling` implementor: the 3×1 rhombus hexiamond rep-4
-    /// reptile (unique translation-only cover — periodic lattice).
-    RhombusHexiamondRep4(rhombus_hexiamond_rep_4::RhombusHexiamondRep4Tiling),
-    /// A direct `Tiling` implementor: the (1,1,1,2) 3-triangle
-    /// trapezoid rep-4 reptile (unique mixed-orientation cover —
-    /// limit-periodic).
-    Rep4Trapezoid(rep_4_trapezoid::Rep4TrapezoidTiling),
-}
+// The family's constructor-result type, its table constructors and
+// its registry dispatch — generated from one declaration by
+// `family_built!` (review R7).
+family_built! {
+    /// The family's constructor-result type — the [`TILINGS`] table stores
+    /// constructor fn pointers, and every member of this family is a unit
+    /// struct implementing `Tiling` directly (rep-tile layouts, aperiodic —
+    /// no lattice table). The thirteen unit-struct types are distinct, so the
+    /// enum lets one table carry all of them without changing any
+    /// constructor's semantics.
+    pub(crate) enum Built {
+        /// A direct `Tiling` implementor: the L-tetromino armchair.
+        Armchair(armchair::ArmchairTiling),
+        /// A direct `Tiling` implementor: the L-tromino chair.
+        Chair(chair::ChairTiling),
+        /// A direct `Tiling` implementor: the octiamond reptile.
+        OctiamondReptile(octiamond_reptile::OctiamondReptileTiling),
+        /// A direct `Tiling` implementor: the sphinx hexiamond.
+        Sphinx(sphinx::SphinxTiling),
+        /// A direct `Tiling` implementor: the P-pentomino.
+        PPentomino(p_pentomino::PentPentominoTiling),
+        /// A direct `Tiling` implementor: pregnant chairs (large + small).
+        PregnantChair(pregnant_chair::PregnantChairTiling),
+        /// A direct `Tiling` implementor: the tangram substitution set.
+        Tangram(tangram::TangramTiling),
+        /// A direct `Tiling` implementor: pentiamonds A + C, factor 2.
+        PentiamondAc2(pentiamond_ac2::PentiamondAcFactor2Tiling),
+        /// A direct `Tiling` implementor: pentiamonds A + C, factor 3.
+        PentiamondAc3(pentiamond_ac3::PentiamondAcFactor3Tiling),
+        /// A direct `Tiling` implementor: pentiamonds A + D, factor 2.
+        PentiamondAd2(pentiamond_ad2::PentiamondAdFactor2Tiling),
+        /// A direct `Tiling` implementor: the right-isosceles-triangle rep-4
+        /// reptile (classic midpoint subdivision).
+        RightIsoscelesRep4(right_isosceles_rep_4::RightIsoscelesRep4Tiling),
+        /// A direct `Tiling` implementor: the 3×1 rhombus hexiamond rep-4
+        /// reptile (unique translation-only cover — periodic lattice).
+        RhombusHexiamondRep4(rhombus_hexiamond_rep_4::RhombusHexiamondRep4Tiling),
+        /// A direct `Tiling` implementor: the (1,1,1,2) 3-triangle
+        /// trapezoid rep-4 reptile (unique mixed-orientation cover —
+        /// limit-periodic).
+        Rep4Trapezoid(rep_4_trapezoid::Rep4TrapezoidTiling),
+    }
 
-/// The table constructors — one per entry, each wrapping its module's
-/// unit struct into the [`Built`] shape (the table itself holds no ids
-/// or order beyond [`TILINGS`]: adding a tiling means adding one
-/// variant, one wrapper and one [`TILINGS`] row).
-fn built_armchair() -> Built {
-    Built::Armchair(armchair::ArmchairTiling)
-}
-fn built_chair() -> Built {
-    Built::Chair(chair::ChairTiling)
-}
-fn built_octiamond_reptile() -> Built {
-    Built::OctiamondReptile(octiamond_reptile::OctiamondReptileTiling)
-}
-fn built_sphinx() -> Built {
-    Built::Sphinx(sphinx::SphinxTiling)
-}
-fn built_p_pentomino() -> Built {
-    Built::PPentomino(p_pentomino::PentPentominoTiling)
-}
-fn built_pregnant_chair() -> Built {
-    Built::PregnantChair(pregnant_chair::PregnantChairTiling)
-}
-fn built_tangram() -> Built {
-    Built::Tangram(tangram::TangramTiling)
-}
-fn built_pentiamond_ac2() -> Built {
-    Built::PentiamondAc2(pentiamond_ac2::PentiamondAcFactor2Tiling)
-}
-fn built_pentiamond_ac3() -> Built {
-    Built::PentiamondAc3(pentiamond_ac3::PentiamondAcFactor3Tiling)
-}
-fn built_pentiamond_ad2() -> Built {
-    Built::PentiamondAd2(pentiamond_ad2::PentiamondAdFactor2Tiling)
-}
-fn built_right_isosceles_rep4() -> Built {
-    Built::RightIsoscelesRep4(right_isosceles_rep_4::RightIsoscelesRep4Tiling)
-}
-fn built_rhombus_hexiamond_rep4() -> Built {
-    Built::RhombusHexiamondRep4(rhombus_hexiamond_rep_4::RhombusHexiamondRep4Tiling)
-}
-fn built_rep4_trapezoid() -> Built {
-    Built::Rep4Trapezoid(rep_4_trapezoid::Rep4TrapezoidTiling)
+    // The table constructors — one per entry, each wrapping its
+    // module's unit struct into the `Built` shape (the table itself
+    // holds no ids or order beyond `TILINGS`: adding a tiling means
+    // adding one variant, one wrapper and one `TILINGS` row).
+    wrappers: {
+        fn built_armchair() = Armchair(armchair::ArmchairTiling);
+        fn built_chair() = Chair(chair::ChairTiling);
+        fn built_octiamond_reptile() = OctiamondReptile(octiamond_reptile::OctiamondReptileTiling);
+        fn built_sphinx() = Sphinx(sphinx::SphinxTiling);
+        fn built_p_pentomino() = PPentomino(p_pentomino::PentPentominoTiling);
+        fn built_pregnant_chair() = PregnantChair(pregnant_chair::PregnantChairTiling);
+        fn built_tangram() = Tangram(tangram::TangramTiling);
+        fn built_pentiamond_ac2() = PentiamondAc2(pentiamond_ac2::PentiamondAcFactor2Tiling);
+        fn built_pentiamond_ac3() = PentiamondAc3(pentiamond_ac3::PentiamondAcFactor3Tiling);
+        fn built_pentiamond_ad2() = PentiamondAd2(pentiamond_ad2::PentiamondAdFactor2Tiling);
+        fn built_right_isosceles_rep4() = RightIsoscelesRep4(right_isosceles_rep_4::RightIsoscelesRep4Tiling);
+        fn built_rhombus_hexiamond_rep4() = RhombusHexiamondRep4(rhombus_hexiamond_rep_4::RhombusHexiamondRep4Tiling);
+        fn built_rep4_trapezoid() = Rep4Trapezoid(rep_4_trapezoid::Rep4TrapezoidTiling);
+    }
+
+    register: for (_, _, make) in TILINGS binding make;
 }
 
 /// The family's tilings — the single source of truth for the family.
@@ -142,29 +125,6 @@ pub(crate) const TILINGS: &[(&str, &str, fn() -> Built)] = &[
     ("rhombus-hexiamond-rep-4", "", built_rhombus_hexiamond_rep4),
     ("rep-4-trapezoid", "", built_rep4_trapezoid),
 ];
-
-/// The family's registry slice, in within-tab order (a by-value loop
-/// over [`TILINGS`] — one source of truth).
-pub fn register(mut r: Registry) -> Registry {
-    for (_, _, make) in TILINGS {
-        match make() {
-            Built::Armchair(t) => r = r.register(t),
-            Built::Chair(t) => r = r.register(t),
-            Built::OctiamondReptile(t) => r = r.register(t),
-            Built::Sphinx(t) => r = r.register(t),
-            Built::PPentomino(t) => r = r.register(t),
-            Built::PregnantChair(t) => r = r.register(t),
-            Built::Tangram(t) => r = r.register(t),
-            Built::PentiamondAc2(t) => r = r.register(t),
-            Built::PentiamondAc3(t) => r = r.register(t),
-            Built::PentiamondAd2(t) => r = r.register(t),
-            Built::RightIsoscelesRep4(t) => r = r.register(t),
-        Built::RhombusHexiamondRep4(t) => r = r.register(t),
-        Built::Rep4Trapezoid(t) => r = r.register(t),
-        }
-    }
-    r
-}
 
 /// The family's classification arms (see `crate::classify` for the
 /// composer and the shared constructor helpers).

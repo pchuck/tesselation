@@ -28,71 +28,50 @@ pub mod pentagon15;
 pub mod hirschhorn;
 pub mod sugimoto_decagonal;
 
-/// The family's constructor-result type — the [`TILINGS`] table stores
-/// constructor fn pointers, and this family mixes two constructor
-/// shapes: the 13 pentagon types are [`LatticeTiling`] data tables,
-/// while the two nonperiodic members implement `Tiling` directly (no
-/// lattice table). The enum lets one table carry both without changing
-/// either constructor's semantics (one variant per concrete direct
-/// type, the aperiodic-family pattern).
-pub(crate) enum Built {
-    /// A periodic lattice data table (the 13 pentagon types).
-    Lattice(LatticeTiling),
-    /// A direct `Tiling` implementor with no lattice table — the
-    /// family's nonperiodic members (Hirschhorn and the Sugimoto
-    /// decagonal pentagon), the [`LATTICE_EXCLUDED`] entries.
-    Hirschhorn(hirschhorn::HirschhornTiling),
-    SugimotoDecagonal(sugimoto_decagonal::SugimotoDecagonalTiling),
-}
+// The family's constructor-result type, its table constructors and
+// its registry dispatch — generated from one declaration by
+// `family_built!` (review R7).
+family_built! {
+    /// The family's constructor-result type — the [`TILINGS`] table stores
+    /// constructor fn pointers, and this family mixes two constructor
+    /// shapes: the 13 pentagon types are [`LatticeTiling`] data tables,
+    /// while the two nonperiodic members implement `Tiling` directly (no
+    /// lattice table). The enum lets one table carry both without changing
+    /// either constructor's semantics (one variant per concrete direct
+    /// type, the aperiodic-family pattern).
+    pub(crate) enum Built {
+        /// A periodic lattice data table (the 13 pentagon types).
+        Lattice(LatticeTiling),
+        /// A direct `Tiling` implementor with no lattice table — the
+        /// family's nonperiodic members (Hirschhorn and the Sugimoto
+        /// decagonal pentagon), the [`LATTICE_EXCLUDED`] entries.
+        Hirschhorn(hirschhorn::HirschhornTiling),
+        SugimotoDecagonal(sugimoto_decagonal::SugimotoDecagonalTiling),
+    }
 
-/// The table constructors — one per entry, each wrapping its module's
-/// constructor into the [`Built`] shape (the table itself holds no ids
-/// or order beyond [`TILINGS`]: adding a tiling means adding one
-/// wrapper and one [`TILINGS`] row).
-fn built_pentagon_1() -> Built {
-    Built::Lattice(pentagon1::spec())
-}
-fn built_pentagon_2() -> Built {
-    Built::Lattice(pentagon2::spec())
-}
-fn built_pentagon_3() -> Built {
-    Built::Lattice(pentagon3::spec())
-}
-fn built_pentagon_6() -> Built {
-    Built::Lattice(pentagon6::spec())
-}
-fn built_pentagon_7() -> Built {
-    Built::Lattice(pentagon7::spec())
-}
-fn built_pentagon_8() -> Built {
-    Built::Lattice(pentagon8::spec())
-}
-fn built_pentagon_9() -> Built {
-    Built::Lattice(pentagon9::spec())
-}
-fn built_pentagon_10() -> Built {
-    Built::Lattice(pentagon10::spec())
-}
-fn built_pentagon_11() -> Built {
-    Built::Lattice(pentagon11::spec())
-}
-fn built_pentagon_12() -> Built {
-    Built::Lattice(pentagon12::spec())
-}
-fn built_pentagon_13() -> Built {
-    Built::Lattice(pentagon13::spec())
-}
-fn built_pentagon_14() -> Built {
-    Built::Lattice(pentagon14::spec())
-}
-fn built_pentagon_15() -> Built {
-    Built::Lattice(pentagon15::spec())
-}
-fn built_hirschhorn() -> Built {
-    Built::Hirschhorn(hirschhorn::HirschhornTiling::new())
-}
-fn built_sugimoto_decagonal() -> Built {
-    Built::SugimotoDecagonal(sugimoto_decagonal::SugimotoDecagonalTiling::new())
+    // The table constructors — one per entry, each wrapping its
+    // module's constructor into the `Built` shape (the table itself
+    // holds no ids or order beyond `TILINGS`: adding a tiling means
+    // adding one variant, one wrapper and one `TILINGS` row).
+    wrappers: {
+        fn built_pentagon_1() = Lattice(pentagon1::spec());
+        fn built_pentagon_2() = Lattice(pentagon2::spec());
+        fn built_pentagon_3() = Lattice(pentagon3::spec());
+        fn built_pentagon_6() = Lattice(pentagon6::spec());
+        fn built_pentagon_7() = Lattice(pentagon7::spec());
+        fn built_pentagon_8() = Lattice(pentagon8::spec());
+        fn built_pentagon_9() = Lattice(pentagon9::spec());
+        fn built_pentagon_10() = Lattice(pentagon10::spec());
+        fn built_pentagon_11() = Lattice(pentagon11::spec());
+        fn built_pentagon_12() = Lattice(pentagon12::spec());
+        fn built_pentagon_13() = Lattice(pentagon13::spec());
+        fn built_pentagon_14() = Lattice(pentagon14::spec());
+        fn built_pentagon_15() = Lattice(pentagon15::spec());
+        fn built_hirschhorn() = Hirschhorn(hirschhorn::HirschhornTiling::new());
+        fn built_sugimoto_decagonal() = SugimotoDecagonal(sugimoto_decagonal::SugimotoDecagonalTiling::new());
+    }
+
+    register: for (_, _, make) in TILINGS binding make;
 }
 
 /// The family's tilings — the single source of truth for the family.
@@ -148,19 +127,6 @@ pub(crate) const TILINGS: &[(&str, &str, fn() -> Built)] = &[
 /// tess-gui UI-1 precedent).
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const LATTICE_EXCLUDED: &[&str] = &["hirschhorn", "sugimoto-decagonal"];
-
-/// The family's registry slice, in within-tab order (a by-value loop
-/// over [`TILINGS`] — one source of truth).
-pub fn register(mut r: Registry) -> Registry {
-    for (_, _, make) in TILINGS {
-        match make() {
-            Built::Lattice(t) => r = r.register(t),
-            Built::Hirschhorn(t) => r = r.register(t),
-            Built::SugimotoDecagonal(t) => r = r.register(t),
-        }
-    }
-    r
-}
 
 /// The family's classification arms (see `crate::classify` for the
 /// composer and the shared constructor helpers).
