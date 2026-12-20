@@ -612,6 +612,192 @@ pub fn koblique_rot<const D: usize>(
 }
 
 // =====================================================================
+// Wrapper-impl macros — the seven K/L field wrappers and the three
+// oblique-frame point wrappers below each carry an identically-shaped
+// impl block delegating to the const-generic kernels above (R10 review:
+// ~660 lines of copy-paste). The two macros collapse that repetition:
+// everything field-specific (type names, constants, float converters,
+// doc strings) is passed in at the call site; the method bodies are
+// emitted once, here.
+// =====================================================================
+
+/// Collapses the nine identical delegating methods of the seven K/L
+/// field wrappers (K7, K9, K15, L10, K11, K13, K16): `is_zero`, `add`,
+/// `sub`, `neg`, `scale`, `mul`, `sign`, `norm`, `float` differ only in
+/// the wrapper type, its zero tuple, the reduction/minpoly/
+/// isolating-interval constants, the float converter, and two doc
+/// strings. The associated constants (ZERO, ONE, the generator, and any
+/// field-specific extras) are passed through verbatim, docs included.
+macro_rules! k_wrapper_impl {
+    (
+        $(#[$attr:meta])*
+        $name:ident,
+        zero = $zero:expr,
+        red = $red:ident,
+        min = $min:ident,
+        iso = $iso:ident,
+        float = $float_fn:ident,
+        mul_doc = $mul_doc:expr,
+        sign_doc = $sign_doc:expr,
+        consts {
+            $($const:tt)*
+        }
+    ) => {
+        $(#[$attr])*
+        impl $name {
+            $($const)*
+
+            /// Exact zero test — equality is never numeric (doc §5.1).
+            #[inline]
+            pub fn is_zero(&self) -> bool {
+                self.0 == $zero
+            }
+
+            /// Field addition.
+            #[inline]
+            pub fn add(self, y: $name) -> $name {
+                $name(kadd(self.0, y.0))
+            }
+
+            /// Field subtraction.
+            #[inline]
+            pub fn sub(self, y: $name) -> $name {
+                $name(ksub(self.0, y.0))
+            }
+
+            /// Field negation.
+            #[inline]
+            pub fn neg(self) -> $name {
+                $name(kneg(self.0))
+            }
+
+            /// Scaling by an integer (exact).
+            #[inline]
+            pub fn scale(self, c: i64) -> $name {
+                $name(kscale(self.0, c))
+            }
+
+            #[doc = $mul_doc]
+            #[inline]
+            pub fn mul(self, y: $name) -> $name {
+                $name(kmul(self.0, y.0, &$red))
+            }
+
+            #[doc = $sign_doc]
+            pub fn sign(&self) -> Ordering {
+                ksign(self.0, &$min, &$iso)
+            }
+
+            /// Exact norm N(x) = Res(m, x) (Sylvester/Bareiss, i128).
+            pub fn norm(&self) -> i128 {
+                knorm(&$min, &self.0)
+            }
+
+            /// Float value — cross-check and emission use only.
+            #[inline]
+            pub fn float(&self) -> f64 {
+                $float_fn(self.0)
+            }
+        }
+    };
+}
+
+/// Collapses the ten identical methods of the three oblique-frame point
+/// wrappers (P7, P9, P15): `add`, `sub`, `norm2`, `dot2`, `dot`,
+/// `cross`, `cross_sign`, `rot`, `rot_by`, `float` differ only in the
+/// point/field type names, the reduction rows, the rotation modulus n,
+/// the two float constants (cos/sin of 2π/n), and the field-specific
+/// doc strings. The shared docs (ORIGIN, add, sub) live here.
+macro_rules! p_wrapper_impl {
+    (
+        $(#[$attr:meta])*
+        $point:ident, $field:ident, $red:ident,
+        n = $n:expr,
+        b_f = $b_f:expr,
+        sin_f = $sin_f:expr,
+        norm2_doc = $norm2_doc:expr,
+        dot2_doc = $dot2_doc:expr,
+        dot_doc = $dot_doc:expr,
+        cross_doc = $cross_doc:expr,
+        cross_sign_doc = $cross_sign_doc:expr,
+        rot_doc = $rot_doc:expr,
+        rot_by_doc = $rot_by_doc:expr,
+        float_doc = $float_doc:expr
+    ) => {
+        $(#[$attr])*
+        impl $point {
+            /// The origin.
+            pub const ORIGIN: $point = $point($field::ZERO, $field::ZERO);
+
+            /// Vertex translation (running edge-walk sums).
+            #[inline]
+            pub fn add(self, q: $point) -> $point {
+                $point(self.0.add(q.0), self.1.add(q.1))
+            }
+
+            /// Difference vector.
+            #[inline]
+            pub fn sub(self, q: $point) -> $point {
+                $point(self.0.sub(q.0), self.1.sub(q.1))
+            }
+
+            #[doc = $norm2_doc]
+            #[inline]
+            pub fn norm2(&self) -> $field {
+                $field(koblique_norm2(self.0 .0, self.1 .0, &$red))
+            }
+
+            #[doc = $dot2_doc]
+            #[inline]
+            pub fn dot2(&self, q: $point) -> $field {
+                $field(koblique_dot2(self.0 .0, self.1 .0, q.0 .0, q.1 .0, &$red))
+            }
+
+            #[doc = $dot_doc]
+            #[inline]
+            pub fn dot(&self, q: $point) -> $field {
+                $field(khalf(self.dot2(q).0))
+            }
+
+            #[doc = $cross_doc]
+            #[inline]
+            pub fn cross(&self, q: $point) -> $field {
+                $field(koblique_cross(self.0 .0, self.1 .0, q.0 .0, q.1 .0, &$red))
+            }
+
+            #[doc = $cross_sign_doc]
+            #[inline]
+            pub fn cross_sign(&self, q: $point) -> Ordering {
+                self.cross(q).sign()
+            }
+
+            #[doc = $rot_doc]
+            #[inline]
+            pub fn rot(&self) -> $point {
+                let (a, b) = koblique_rot(self.0 .0, self.1 .0, &$red);
+                $point($field(a), $field(b))
+            }
+
+            #[doc = $rot_by_doc]
+            pub fn rot_by(&self, k: usize) -> $point {
+                let mut p = *self;
+                for _ in 0..k % $n {
+                    p = p.rot();
+                }
+                p
+            }
+
+            #[doc = $float_doc]
+            #[inline]
+            pub fn float(&self) -> (f64, f64) {
+                let (af, bf) = (self.0.float(), self.1.float());
+                (af + bf * ($b_f / 2.0), bf * $sin_f)
+            }
+        }
+    };
+}
+
+// =====================================================================
 // K7 — Q(b), b = 2cos(2π/7); degree 3; basis (1, b, b²), denominator 1
 // =====================================================================
 
@@ -664,66 +850,26 @@ pub fn kval7(x: [i64; 3]) -> f64 {
     x[0] as f64 + x[1] as f64 * B_F + x[2] as f64 * (B_F * B_F)
 }
 
-#[allow(dead_code)]
-impl K7 {
-    /// The zero element.
-    pub const ZERO: K7 = K7([0, 0, 0]);
-    /// The unit element.
-    pub const ONE: K7 = K7([1, 0, 0]);
-    /// The generator b = 2cos(2π/7).
-    pub const B: K7 = K7([0, 1, 0]);
-
-    /// Exact zero test — equality is never numeric (doc §5.1).
-    #[inline]
-    pub fn is_zero(&self) -> bool {
-        self.0 == [0, 0, 0]
-    }
-
-    /// Field addition.
-    #[inline]
-    pub fn add(self, y: K7) -> K7 {
-        K7(kadd(self.0, y.0))
-    }
-
-    /// Field subtraction.
-    #[inline]
-    pub fn sub(self, y: K7) -> K7 {
-        K7(ksub(self.0, y.0))
-    }
-
-    /// Field negation.
-    #[inline]
-    pub fn neg(self) -> K7 {
-        K7(kneg(self.0))
-    }
-
-    /// Scaling by an integer (exact).
-    #[inline]
-    pub fn scale(self, c: i64) -> K7 {
-        K7(kscale(self.0, c))
-    }
-
-    /// Field multiplication (convolution + [`RED7`] fold).
-    #[inline]
-    pub fn mul(self, y: K7) -> K7 {
-        K7(kmul(self.0, y.0, &RED7))
-    }
-
-    /// Exact sign — the isolating-interval engine ([`ksign`] with the
-    /// K₇ constants).
-    pub fn sign(&self) -> Ordering {
-        ksign(self.0, &M7, &ISO7)
-    }
-
-    /// Exact norm N(x) = Res(m, x) (Sylvester/Bareiss, i128).
-    pub fn norm(&self) -> i128 {
-        knorm(&M7, &self.0)
-    }
-
-    /// Float value — cross-check and emission use only.
-    #[inline]
-    pub fn float(&self) -> f64 {
-        kval7(self.0)
+k_wrapper_impl! {
+    #[allow(dead_code)]
+    K7,
+    zero = [0, 0, 0],
+    red = RED7,
+    min = M7,
+    iso = ISO7,
+    float = kval7,
+    mul_doc = "Field multiplication (convolution + [`RED7`] fold).",
+    sign_doc = concat!(
+        "Exact sign — the isolating-interval engine ([`ksign`] with the ",
+        "K₇ constants)."
+    ),
+    consts {
+        /// The zero element.
+        pub const ZERO: K7 = K7([0, 0, 0]);
+        /// The unit element.
+        pub const ONE: K7 = K7([1, 0, 0]);
+        /// The generator b = 2cos(2π/7).
+        pub const B: K7 = K7([0, 1, 0]);
     }
 }
 
@@ -741,87 +887,44 @@ impl K7 {
 #[allow(dead_code)]
 pub struct P7(pub K7, pub K7);
 
-#[allow(dead_code)]
-impl P7 {
-    /// The origin.
-    pub const ORIGIN: P7 = P7(K7::ZERO, K7::ZERO);
-
-    /// Vertex translation (running edge-walk sums).
-    #[inline]
-    pub fn add(self, q: P7) -> P7 {
-        P7(self.0.add(q.0), self.1.add(q.1))
-    }
-
-    /// Difference vector.
-    #[inline]
-    pub fn sub(self, q: P7) -> P7 {
-        P7(self.0.sub(q.0), self.1.sub(q.1))
-    }
-
-    /// |p|² = A² + B² + A·B·b — exact in K₇ (doc §4.1 [P]).
-    #[inline]
-    pub fn norm2(&self) -> K7 {
-        K7(koblique_norm2(self.0 .0, self.1 .0, &RED7))
-    }
-
-    /// 2·p·q = 2A·A′ + 2B·B′ + (A·B′ + A′·B)·b — the in-core primitive
-    /// for the oblique bilinear form: p·q itself carries a ½ on the
-    /// mixed term (U₀·U₁ = b/2), so the always-exact form carries the
-    /// factor 2 ([`P7::dot`] halves it when the result is integral).
-    #[inline]
-    pub fn dot2(&self, q: P7) -> K7 {
-        K7(koblique_dot2(self.0 .0, self.1 .0, q.0 .0, q.1 .0, &RED7))
-    }
-
-    /// p·q = A·A′ + B·B′ + (A·B′ + A′·B)·b/2 — exact when the half stays
-    /// in Z[b] (all U(k)·U(k) products do); panics otherwise, pointing
-    /// at [`P7::dot2`], which is always exact.
-    #[inline]
-    pub fn dot(&self, q: P7) -> K7 {
-        K7(khalf(self.dot2(q).0))
-    }
-
-    /// p × q up to the global positive factor sin(2π/7): the K₇ element
-    /// A·B′ − A′·B (doc §4.1 [P] — the sine-free orientation trick).
-    #[inline]
-    pub fn cross(&self, q: P7) -> K7 {
-        K7(koblique_cross(self.0 .0, self.1 .0, q.0 .0, q.1 .0, &RED7))
-    }
-
-    /// Exact orientation sign of q seen from p (sign of [`P7::cross`]):
-    /// `Greater` = counter-clockwise, `Less` = clockwise, `Equal` =
-    /// collinear (an exact zero test, doc §4.3).
-    #[inline]
-    pub fn cross_sign(&self, q: P7) -> Ordering {
-        self.cross(q).sign()
-    }
-
-    /// One companion-rotation step R(A, B) = (−B, A + b·B) — rotation of
-    /// the point by 2π/7 about the origin (doc §4.2 [P]; det R = 1,
-    /// trace R = b, and R^k is an exact K₇^{2×2} rotation for every k).
-    #[inline]
-    pub fn rot(&self) -> P7 {
-        let (a, b) = koblique_rot(self.0 .0, self.1 .0, &RED7);
-        P7(K7(a), K7(b))
-    }
-
-    /// Rotation by 2πk/7: k companion steps (k taken mod 7).
-    pub fn rot_by(&self, k: usize) -> P7 {
-        let mut p = *self;
-        for _ in 0..k % 7 {
-            p = p.rot();
-        }
-        p
-    }
-
-    /// Float coordinates (A + B·cos(2π/7), B·sin(2π/7)) — emission into
-    /// the f64 `Tiling` boundary and float cross-checks only (doc §7:
-    /// exact tuples → f64 once at emission).
-    #[inline]
-    pub fn float(&self) -> (f64, f64) {
-        let (af, bf) = (self.0.float(), self.1.float());
-        (af + bf * (B_F / 2.0), bf * SIN_F)
-    }
+p_wrapper_impl! {
+    #[allow(dead_code)]
+    P7, K7, RED7,
+    n = 7,
+    b_f = B_F,
+    sin_f = SIN_F,
+    norm2_doc = "|p|² = A² + B² + A·B·b — exact in K₇ (doc §4.1 [P]).",
+    dot2_doc = concat!(
+        "2·p·q = 2A·A′ + 2B·B′ + (A·B′ + A′·B)·b — the in-core primitive for ",
+        "the oblique bilinear form: p·q itself carries a ½ on the mixed term ",
+        "(U₀·U₁ = b/2), so the always-exact form carries the factor 2 ",
+        "([`P7::dot`] halves it when the result is integral)."
+    ),
+    dot_doc = concat!(
+        "p·q = A·A′ + B·B′ + (A·B′ + A′·B)·b/2 — exact when the half stays in ",
+        "Z[b] (all U(k)·U(k) products do); panics otherwise, pointing at ",
+        "[`P7::dot2`], which is always exact."
+    ),
+    cross_doc = concat!(
+        "p × q up to the global positive factor sin(2π/7): the K₇ element ",
+        "A·B′ − A′·B (doc §4.1 [P] — the sine-free orientation trick)."
+    ),
+    cross_sign_doc = concat!(
+        "Exact orientation sign of q seen from p (sign of [`P7::cross`]): ",
+        "`Greater` = counter-clockwise, `Less` = clockwise, `Equal` = ",
+        "collinear (an exact zero test, doc §4.3)."
+    ),
+    rot_doc = concat!(
+        "One companion-rotation step R(A, B) = (−B, A + b·B) — rotation of ",
+        "the point by 2π/7 about the origin (doc §4.2 [P]; det R = 1, ",
+        "trace R = b, and R^k is an exact K₇^{2×2} rotation for every k)."
+    ),
+    rot_by_doc = "Rotation by 2πk/7: k companion steps (k taken mod 7).",
+    float_doc = concat!(
+        "Float coordinates (A + B·cos(2π/7), B·sin(2π/7)) — emission into ",
+        "the f64 `Tiling` boundary and float cross-checks only (doc §7: ",
+        "exact tuples → f64 once at emission)."
+    )
 }
 
 // =====================================================================
@@ -882,66 +985,26 @@ pub fn kval9(x: [i64; 3]) -> f64 {
     x[0] as f64 + x[1] as f64 * B9_F + x[2] as f64 * (B9_F * B9_F)
 }
 
-#[allow(dead_code)]
-impl K9 {
-    /// The zero element.
-    pub const ZERO: K9 = K9([0, 0, 0]);
-    /// The unit element.
-    pub const ONE: K9 = K9([1, 0, 0]);
-    /// The generator b = 2cos(2π/9).
-    pub const B: K9 = K9([0, 1, 0]);
-
-    /// Exact zero test — equality is never numeric (doc §5.1).
-    #[inline]
-    pub fn is_zero(&self) -> bool {
-        self.0 == [0, 0, 0]
-    }
-
-    /// Field addition.
-    #[inline]
-    pub fn add(self, y: K9) -> K9 {
-        K9(kadd(self.0, y.0))
-    }
-
-    /// Field subtraction.
-    #[inline]
-    pub fn sub(self, y: K9) -> K9 {
-        K9(ksub(self.0, y.0))
-    }
-
-    /// Field negation.
-    #[inline]
-    pub fn neg(self) -> K9 {
-        K9(kneg(self.0))
-    }
-
-    /// Scaling by an integer (exact).
-    #[inline]
-    pub fn scale(self, c: i64) -> K9 {
-        K9(kscale(self.0, c))
-    }
-
-    /// Field multiplication (convolution + [`RED9`] fold).
-    #[inline]
-    pub fn mul(self, y: K9) -> K9 {
-        K9(kmul(self.0, y.0, &RED9))
-    }
-
-    /// Exact sign — the isolating-interval engine ([`ksign`] with the
-    /// K₉ constants).
-    pub fn sign(&self) -> Ordering {
-        ksign(self.0, &M9, &ISO9)
-    }
-
-    /// Exact norm N(x) = Res(m, x) (Sylvester/Bareiss, i128).
-    pub fn norm(&self) -> i128 {
-        knorm(&M9, &self.0)
-    }
-
-    /// Float value — cross-check and emission use only.
-    #[inline]
-    pub fn float(&self) -> f64 {
-        kval9(self.0)
+k_wrapper_impl! {
+    #[allow(dead_code)]
+    K9,
+    zero = [0, 0, 0],
+    red = RED9,
+    min = M9,
+    iso = ISO9,
+    float = kval9,
+    mul_doc = "Field multiplication (convolution + [`RED9`] fold).",
+    sign_doc = concat!(
+        "Exact sign — the isolating-interval engine ([`ksign`] with the ",
+        "K₉ constants)."
+    ),
+    consts {
+        /// The zero element.
+        pub const ZERO: K9 = K9([0, 0, 0]);
+        /// The unit element.
+        pub const ONE: K9 = K9([1, 0, 0]);
+        /// The generator b = 2cos(2π/9).
+        pub const B: K9 = K9([0, 1, 0]);
     }
 }
 
@@ -953,79 +1016,24 @@ impl K9 {
 #[allow(dead_code)]
 pub struct P9(pub K9, pub K9);
 
-#[allow(dead_code)]
-impl P9 {
-    /// The origin.
-    pub const ORIGIN: P9 = P9(K9::ZERO, K9::ZERO);
-
-    /// Vertex translation (running edge-walk sums).
-    #[inline]
-    pub fn add(self, q: P9) -> P9 {
-        P9(self.0.add(q.0), self.1.add(q.1))
-    }
-
-    /// Difference vector.
-    #[inline]
-    pub fn sub(self, q: P9) -> P9 {
-        P9(self.0.sub(q.0), self.1.sub(q.1))
-    }
-
-    /// |p|² = A² + B² + A·B·b — exact in K₉ (doc §4.1 [P]).
-    #[inline]
-    pub fn norm2(&self) -> K9 {
-        K9(koblique_norm2(self.0 .0, self.1 .0, &RED9))
-    }
-
-    /// 2·p·q = 2A·A′ + 2B·B′ + (A·B′ + A′·B)·b — the always-exact form
-    /// (see [`P7::dot2`]).
-    #[inline]
-    pub fn dot2(&self, q: P9) -> K9 {
-        K9(koblique_dot2(self.0 .0, self.1 .0, q.0 .0, q.1 .0, &RED9))
-    }
-
-    /// p·q = A·A′ + B·B′ + (A·B′ + A′·B)·b/2 — exact when the half stays
-    /// in Z[b] (all U(k)·U(k) products do); panics otherwise, pointing
-    /// at [`P9::dot2`].
-    #[inline]
-    pub fn dot(&self, q: P9) -> K9 {
-        K9(khalf(self.dot2(q).0))
-    }
-
-    /// p × q up to the global positive factor sin(2π/9) (doc §4.1 [P]).
-    #[inline]
-    pub fn cross(&self, q: P9) -> K9 {
-        K9(koblique_cross(self.0 .0, self.1 .0, q.0 .0, q.1 .0, &RED9))
-    }
-
-    /// Exact orientation sign of q seen from p (doc §4.3).
-    #[inline]
-    pub fn cross_sign(&self, q: P9) -> Ordering {
-        self.cross(q).sign()
-    }
-
-    /// One companion-rotation step — rotation by 2π/9 (doc §4.2 [P]).
-    #[inline]
-    pub fn rot(&self) -> P9 {
-        let (a, b) = koblique_rot(self.0 .0, self.1 .0, &RED9);
-        P9(K9(a), K9(b))
-    }
-
-    /// Rotation by 2πk/9: k companion steps (k taken mod 9).
-    pub fn rot_by(&self, k: usize) -> P9 {
-        let mut p = *self;
-        for _ in 0..k % 9 {
-            p = p.rot();
-        }
-        p
-    }
-
-    /// Float coordinates (A + B·cos(2π/9), B·sin(2π/9)) — emission and
-    /// float cross-checks only.
-    #[inline]
-    pub fn float(&self) -> (f64, f64) {
-        let (af, bf) = (self.0.float(), self.1.float());
-        (af + bf * (B9_F / 2.0), bf * SIN9_F)
-    }
+p_wrapper_impl! {
+    #[allow(dead_code)]
+    P9, K9, RED9,
+    n = 9,
+    b_f = B9_F,
+    sin_f = SIN9_F,
+    norm2_doc = "|p|² = A² + B² + A·B·b — exact in K₉ (doc §4.1 [P]).",
+    dot2_doc = "2·p·q = 2A·A′ + 2B·B′ + (A·B′ + A′·B)·b — the always-exact form (see [`P7::dot2`]).",
+    dot_doc = concat!(
+        "p·q = A·A′ + B·B′ + (A·B′ + A′·B)·b/2 — exact when the half stays in ",
+        "Z[b] (all U(k)·U(k) products do); panics otherwise, pointing at ",
+        "[`P9::dot2`]."
+    ),
+    cross_doc = "p × q up to the global positive factor sin(2π/9) (doc §4.1 [P]).",
+    cross_sign_doc = "Exact orientation sign of q seen from p (doc §4.3).",
+    rot_doc = "One companion-rotation step — rotation by 2π/9 (doc §4.2 [P]).",
+    rot_by_doc = "Rotation by 2πk/9: k companion steps (k taken mod 9).",
+    float_doc = "Float coordinates (A + B·cos(2π/9), B·sin(2π/9)) — emission and float cross-checks only."
 }
 
 // =====================================================================
@@ -1092,66 +1100,26 @@ pub fn kval15(x: [i64; 4]) -> f64 {
         + x[3] as f64 * (B15_F * B15_F * B15_F)
 }
 
-#[allow(dead_code)]
-impl K15 {
-    /// The zero element.
-    pub const ZERO: K15 = K15([0, 0, 0, 0]);
-    /// The unit element.
-    pub const ONE: K15 = K15([1, 0, 0, 0]);
-    /// The generator b = 2cos(2π/15).
-    pub const B: K15 = K15([0, 1, 0, 0]);
-
-    /// Exact zero test — equality is never numeric (doc §5.1).
-    #[inline]
-    pub fn is_zero(&self) -> bool {
-        self.0 == [0, 0, 0, 0]
-    }
-
-    /// Field addition.
-    #[inline]
-    pub fn add(self, y: K15) -> K15 {
-        K15(kadd(self.0, y.0))
-    }
-
-    /// Field subtraction.
-    #[inline]
-    pub fn sub(self, y: K15) -> K15 {
-        K15(ksub(self.0, y.0))
-    }
-
-    /// Field negation.
-    #[inline]
-    pub fn neg(self) -> K15 {
-        K15(kneg(self.0))
-    }
-
-    /// Scaling by an integer (exact).
-    #[inline]
-    pub fn scale(self, c: i64) -> K15 {
-        K15(kscale(self.0, c))
-    }
-
-    /// Field multiplication (convolution + [`RED15`] fold).
-    #[inline]
-    pub fn mul(self, y: K15) -> K15 {
-        K15(kmul(self.0, y.0, &RED15))
-    }
-
-    /// Exact sign — the isolating-interval engine ([`ksign`] with the
-    /// K₁₅ constants).
-    pub fn sign(&self) -> Ordering {
-        ksign(self.0, &M15, &ISO15)
-    }
-
-    /// Exact norm N(x) = Res(m, x) (Sylvester/Bareiss, i128).
-    pub fn norm(&self) -> i128 {
-        knorm(&M15, &self.0)
-    }
-
-    /// Float value — cross-check and emission use only.
-    #[inline]
-    pub fn float(&self) -> f64 {
-        kval15(self.0)
+k_wrapper_impl! {
+    #[allow(dead_code)]
+    K15,
+    zero = [0, 0, 0, 0],
+    red = RED15,
+    min = M15,
+    iso = ISO15,
+    float = kval15,
+    mul_doc = "Field multiplication (convolution + [`RED15`] fold).",
+    sign_doc = concat!(
+        "Exact sign — the isolating-interval engine ([`ksign`] with the ",
+        "K₁₅ constants)."
+    ),
+    consts {
+        /// The zero element.
+        pub const ZERO: K15 = K15([0, 0, 0, 0]);
+        /// The unit element.
+        pub const ONE: K15 = K15([1, 0, 0, 0]);
+        /// The generator b = 2cos(2π/15).
+        pub const B: K15 = K15([0, 1, 0, 0]);
     }
 }
 
@@ -1163,79 +1131,24 @@ impl K15 {
 #[allow(dead_code)]
 pub struct P15(pub K15, pub K15);
 
-#[allow(dead_code)]
-impl P15 {
-    /// The origin.
-    pub const ORIGIN: P15 = P15(K15::ZERO, K15::ZERO);
-
-    /// Vertex translation (running edge-walk sums).
-    #[inline]
-    pub fn add(self, q: P15) -> P15 {
-        P15(self.0.add(q.0), self.1.add(q.1))
-    }
-
-    /// Difference vector.
-    #[inline]
-    pub fn sub(self, q: P15) -> P15 {
-        P15(self.0.sub(q.0), self.1.sub(q.1))
-    }
-
-    /// |p|² = A² + B² + A·B·b — exact in K₁₅ (doc §4.1 [P]).
-    #[inline]
-    pub fn norm2(&self) -> K15 {
-        K15(koblique_norm2(self.0 .0, self.1 .0, &RED15))
-    }
-
-    /// 2·p·q = 2A·A′ + 2B·B′ + (A·B′ + A′·B)·b — the always-exact form
-    /// (see [`P7::dot2`]).
-    #[inline]
-    pub fn dot2(&self, q: P15) -> K15 {
-        K15(koblique_dot2(self.0 .0, self.1 .0, q.0 .0, q.1 .0, &RED15))
-    }
-
-    /// p·q = A·A′ + B·B′ + (A·B′ + A′·B)·b/2 — exact when the half stays
-    /// in Z[b] (all U(k)·U(k) products do); panics otherwise, pointing
-    /// at [`P15::dot2`].
-    #[inline]
-    pub fn dot(&self, q: P15) -> K15 {
-        K15(khalf(self.dot2(q).0))
-    }
-
-    /// p × q up to the global positive factor sin(2π/15) (doc §4.1 [P]).
-    #[inline]
-    pub fn cross(&self, q: P15) -> K15 {
-        K15(koblique_cross(self.0 .0, self.1 .0, q.0 .0, q.1 .0, &RED15))
-    }
-
-    /// Exact orientation sign of q seen from p (doc §4.3).
-    #[inline]
-    pub fn cross_sign(&self, q: P15) -> Ordering {
-        self.cross(q).sign()
-    }
-
-    /// One companion-rotation step — rotation by 2π/15 (doc §4.2 [P]).
-    #[inline]
-    pub fn rot(&self) -> P15 {
-        let (a, b) = koblique_rot(self.0 .0, self.1 .0, &RED15);
-        P15(K15(a), K15(b))
-    }
-
-    /// Rotation by 2πk/15: k companion steps (k taken mod 15).
-    pub fn rot_by(&self, k: usize) -> P15 {
-        let mut p = *self;
-        for _ in 0..k % 15 {
-            p = p.rot();
-        }
-        p
-    }
-
-    /// Float coordinates (A + B·cos(2π/15), B·sin(2π/15)) — emission and
-    /// float cross-checks only.
-    #[inline]
-    pub fn float(&self) -> (f64, f64) {
-        let (af, bf) = (self.0.float(), self.1.float());
-        (af + bf * (B15_F / 2.0), bf * SIN15_F)
-    }
+p_wrapper_impl! {
+    #[allow(dead_code)]
+    P15, K15, RED15,
+    n = 15,
+    b_f = B15_F,
+    sin_f = SIN15_F,
+    norm2_doc = "|p|² = A² + B² + A·B·b — exact in K₁₅ (doc §4.1 [P]).",
+    dot2_doc = "2·p·q = 2A·A′ + 2B·B′ + (A·B′ + A′·B)·b — the always-exact form (see [`P7::dot2`]).",
+    dot_doc = concat!(
+        "p·q = A·A′ + B·B′ + (A·B′ + A′·B)·b/2 — exact when the half stays in ",
+        "Z[b] (all U(k)·U(k) products do); panics otherwise, pointing at ",
+        "[`P15::dot2`]."
+    ),
+    cross_doc = "p × q up to the global positive factor sin(2π/15) (doc §4.1 [P]).",
+    cross_sign_doc = "Exact orientation sign of q seen from p (doc §4.3).",
+    rot_doc = "One companion-rotation step — rotation by 2π/15 (doc §4.2 [P]).",
+    rot_by_doc = "Rotation by 2πk/15: k companion steps (k taken mod 15).",
+    float_doc = "Float coordinates (A + B·cos(2π/15), B·sin(2π/15)) — emission and float cross-checks only."
 }
 
 // =====================================================================
@@ -1311,68 +1224,30 @@ pub fn kval10(x: [i64; 4]) -> f64 {
         + x[3] as f64 * (A10_F * A10_F * A10_F)
 }
 
-#[allow(dead_code)]
-impl L10 {
-    /// The zero element.
-    pub const ZERO: L10 = L10([0, 0, 0, 0]);
-    /// The unit element.
-    pub const ONE: L10 = L10([1, 0, 0, 0]);
-    /// The generator a = 2cos(π/10) (girih's cos-18° generator: cos 18°
-    /// = a/2, sin 18° = (a² − 3)/2 — doc §3).
-    pub const A: L10 = L10([0, 1, 0, 0]);
-
-    /// Exact zero test — equality is never numeric (doc §5.1).
-    #[inline]
-    pub fn is_zero(&self) -> bool {
-        self.0 == [0, 0, 0, 0]
-    }
-
-    /// Field addition.
-    #[inline]
-    pub fn add(self, y: L10) -> L10 {
-        L10(kadd(self.0, y.0))
-    }
-
-    /// Field subtraction.
-    #[inline]
-    pub fn sub(self, y: L10) -> L10 {
-        L10(ksub(self.0, y.0))
-    }
-
-    /// Field negation.
-    #[inline]
-    pub fn neg(self) -> L10 {
-        L10(kneg(self.0))
-    }
-
-    /// Scaling by an integer (exact).
-    #[inline]
-    pub fn scale(self, c: i64) -> L10 {
-        L10(kscale(self.0, c))
-    }
-
-    /// Field multiplication (convolution + [`RED_L10`] fold — the
-    /// girih_qc rule).
-    #[inline]
-    pub fn mul(self, y: L10) -> L10 {
-        L10(kmul(self.0, y.0, &RED_L10))
-    }
-
-    /// Exact sign — the isolating-interval engine ([`ksign`] with the
-    /// L₁₀ constants).
-    pub fn sign(&self) -> Ordering {
-        ksign(self.0, &ML10, &ISO_L10)
-    }
-
-    /// Exact norm N(x) = Res(m, x) (Sylvester/Bareiss, i128).
-    pub fn norm(&self) -> i128 {
-        knorm(&ML10, &self.0)
-    }
-
-    /// Float value — cross-check and emission use only.
-    #[inline]
-    pub fn float(&self) -> f64 {
-        kval10(self.0)
+k_wrapper_impl! {
+    #[allow(dead_code)]
+    L10,
+    zero = [0, 0, 0, 0],
+    red = RED_L10,
+    min = ML10,
+    iso = ISO_L10,
+    float = kval10,
+    mul_doc = concat!(
+        "Field multiplication (convolution + [`RED_L10`] fold — the ",
+        "girih_qc rule)."
+    ),
+    sign_doc = concat!(
+        "Exact sign — the isolating-interval engine ([`ksign`] with the ",
+        "L₁₀ constants)."
+    ),
+    consts {
+        /// The zero element.
+        pub const ZERO: L10 = L10([0, 0, 0, 0]);
+        /// The unit element.
+        pub const ONE: L10 = L10([1, 0, 0, 0]);
+        /// The generator a = 2cos(π/10) (girih's cos-18° generator: cos 18°
+        /// = a/2, sin 18° = (a² − 3)/2 — doc §3).
+        pub const A: L10 = L10([0, 1, 0, 0]);
     }
 }
 
@@ -1458,65 +1333,25 @@ pub fn kval11(x: [i64; 5]) -> f64 {
         + x[4] as f64 * (B11_F * B11_F * B11_F * B11_F)
 }
 
-impl K11 {
-    /// The zero element.
-    pub const ZERO: K11 = K11([0, 0, 0, 0, 0]);
-    /// The unit element.
-    pub const ONE: K11 = K11([1, 0, 0, 0, 0]);
-    /// The generator b = 2cos(2π/11).
-    pub const B: K11 = K11([0, 1, 0, 0, 0]);
-
-    /// Exact zero test — equality is never numeric (doc §5.1).
-    #[inline]
-    pub fn is_zero(&self) -> bool {
-        self.0 == [0, 0, 0, 0, 0]
-    }
-
-    /// Field addition.
-    #[inline]
-    pub fn add(self, y: K11) -> K11 {
-        K11(kadd(self.0, y.0))
-    }
-
-    /// Field subtraction.
-    #[inline]
-    pub fn sub(self, y: K11) -> K11 {
-        K11(ksub(self.0, y.0))
-    }
-
-    /// Field negation.
-    #[inline]
-    pub fn neg(self) -> K11 {
-        K11(kneg(self.0))
-    }
-
-    /// Scaling by an integer (exact).
-    #[inline]
-    pub fn scale(self, c: i64) -> K11 {
-        K11(kscale(self.0, c))
-    }
-
-    /// Field multiplication (convolution + [`RED11`] fold).
-    #[inline]
-    pub fn mul(self, y: K11) -> K11 {
-        K11(kmul(self.0, y.0, &RED11))
-    }
-
-    /// Exact sign — the isolating-interval engine ([`ksign`] with the
-    /// K₁₁ constants).
-    pub fn sign(&self) -> Ordering {
-        ksign(self.0, &MK11, &ISO11)
-    }
-
-    /// Exact norm N(x) = Res(m, x) (Sylvester/Bareiss, i128).
-    pub fn norm(&self) -> i128 {
-        knorm(&MK11, &self.0)
-    }
-
-    /// Float value — cross-check and emission use only.
-    #[inline]
-    pub fn float(&self) -> f64 {
-        kval11(self.0)
+k_wrapper_impl! {
+    K11,
+    zero = [0, 0, 0, 0, 0],
+    red = RED11,
+    min = MK11,
+    iso = ISO11,
+    float = kval11,
+    mul_doc = "Field multiplication (convolution + [`RED11`] fold).",
+    sign_doc = concat!(
+        "Exact sign — the isolating-interval engine ([`ksign`] with the ",
+        "K₁₁ constants)."
+    ),
+    consts {
+        /// The zero element.
+        pub const ZERO: K11 = K11([0, 0, 0, 0, 0]);
+        /// The unit element.
+        pub const ONE: K11 = K11([1, 0, 0, 0, 0]);
+        /// The generator b = 2cos(2π/11).
+        pub const B: K11 = K11([0, 1, 0, 0, 0]);
     }
 }
 
@@ -1613,65 +1448,25 @@ pub fn kval13(x: [i64; 6]) -> f64 {
         + x[5] as f64 * (B13_F * B13_F * B13_F * B13_F * B13_F)
 }
 
-impl K13 {
-    /// The zero element.
-    pub const ZERO: K13 = K13([0, 0, 0, 0, 0, 0]);
-    /// The unit element.
-    pub const ONE: K13 = K13([1, 0, 0, 0, 0, 0]);
-    /// The generator b = 2cos(2π/13).
-    pub const B: K13 = K13([0, 1, 0, 0, 0, 0]);
-
-    /// Exact zero test — equality is never numeric (doc §5.1).
-    #[inline]
-    pub fn is_zero(&self) -> bool {
-        self.0 == [0, 0, 0, 0, 0, 0]
-    }
-
-    /// Field addition.
-    #[inline]
-    pub fn add(self, y: K13) -> K13 {
-        K13(kadd(self.0, y.0))
-    }
-
-    /// Field subtraction.
-    #[inline]
-    pub fn sub(self, y: K13) -> K13 {
-        K13(ksub(self.0, y.0))
-    }
-
-    /// Field negation.
-    #[inline]
-    pub fn neg(self) -> K13 {
-        K13(kneg(self.0))
-    }
-
-    /// Scaling by an integer (exact).
-    #[inline]
-    pub fn scale(self, c: i64) -> K13 {
-        K13(kscale(self.0, c))
-    }
-
-    /// Field multiplication (convolution + [`RED13`] fold).
-    #[inline]
-    pub fn mul(self, y: K13) -> K13 {
-        K13(kmul(self.0, y.0, &RED13))
-    }
-
-    /// Exact sign — the isolating-interval engine ([`ksign`] with the
-    /// K₁₃ constants).
-    pub fn sign(&self) -> Ordering {
-        ksign(self.0, &MK13, &ISO13)
-    }
-
-    /// Exact norm N(x) = Res(m, x) (Sylvester/Bareiss, i128).
-    pub fn norm(&self) -> i128 {
-        knorm(&MK13, &self.0)
-    }
-
-    /// Float value — cross-check and emission use only.
-    #[inline]
-    pub fn float(&self) -> f64 {
-        kval13(self.0)
+k_wrapper_impl! {
+    K13,
+    zero = [0, 0, 0, 0, 0, 0],
+    red = RED13,
+    min = MK13,
+    iso = ISO13,
+    float = kval13,
+    mul_doc = "Field multiplication (convolution + [`RED13`] fold).",
+    sign_doc = concat!(
+        "Exact sign — the isolating-interval engine ([`ksign`] with the ",
+        "K₁₃ constants)."
+    ),
+    consts {
+        /// The zero element.
+        pub const ZERO: K13 = K13([0, 0, 0, 0, 0, 0]);
+        /// The unit element.
+        pub const ONE: K13 = K13([1, 0, 0, 0, 0, 0]);
+        /// The generator b = 2cos(2π/13).
+        pub const B: K13 = K13([0, 1, 0, 0, 0, 0]);
     }
 }
 
@@ -1746,72 +1541,32 @@ pub fn kval16(x: [i64; 4]) -> f64 {
         + x[3] as f64 * (B16_F * B16_F * B16_F)
 }
 
-#[allow(dead_code)]
-impl K16 {
-    /// The zero element.
-    pub const ZERO: K16 = K16([0, 0, 0, 0]);
-    /// The unit element.
-    pub const ONE: K16 = K16([1, 0, 0, 0]);
-    /// The generator b = 2cos(π/8).
-    pub const B: K16 = K16([0, 1, 0, 0]);
-    /// √2 = b² − 2 (the quadratic subfield generator; tests pin
-    /// (b² − 2)² = 2 and the float).
-    pub const SQRT2: K16 = K16([-2, 0, 1, 0]);
-    /// d = √(2−√2) = b³ − 3b (the companion quadratic generator,
-    /// 2·sin(π/8); tests pin d² = 4 − b² = 2 − √2 and the float).
-    pub const DD: K16 = K16([0, -3, 0, 1]);
-
-    /// Exact zero test — equality is never numeric (doc §5.1).
-    #[inline]
-    pub fn is_zero(&self) -> bool {
-        self.0 == [0, 0, 0, 0]
-    }
-
-    /// Field addition.
-    #[inline]
-    pub fn add(self, y: K16) -> K16 {
-        K16(kadd(self.0, y.0))
-    }
-
-    /// Field subtraction.
-    #[inline]
-    pub fn sub(self, y: K16) -> K16 {
-        K16(ksub(self.0, y.0))
-    }
-
-    /// Field negation.
-    #[inline]
-    pub fn neg(self) -> K16 {
-        K16(kneg(self.0))
-    }
-
-    /// Scaling by an integer (exact).
-    #[inline]
-    pub fn scale(self, c: i64) -> K16 {
-        K16(kscale(self.0, c))
-    }
-
-    /// Field multiplication (convolution + [`RED16`] fold).
-    #[inline]
-    pub fn mul(self, y: K16) -> K16 {
-        K16(kmul(self.0, y.0, &RED16))
-    }
-
-    /// Exact sign — the isolating-interval engine ([`ksign`] with the
-    /// K₁₆ constants).
-    pub fn sign(&self) -> Ordering {
-        ksign(self.0, &MK16, &ISO16)
-    }
-
-    /// Exact norm N(x) = Res(m, x) (Sylvester/Bareiss, i128).
-    pub fn norm(&self) -> i128 {
-        knorm(&MK16, &self.0)
-    }
-
-    /// Float value — cross-check and emission use only.
-    #[inline]
-    pub fn float(&self) -> f64 {
-        kval16(self.0)
+k_wrapper_impl! {
+    #[allow(dead_code)]
+    K16,
+    zero = [0, 0, 0, 0],
+    red = RED16,
+    min = MK16,
+    iso = ISO16,
+    float = kval16,
+    mul_doc = "Field multiplication (convolution + [`RED16`] fold).",
+    sign_doc = concat!(
+        "Exact sign — the isolating-interval engine ([`ksign`] with the ",
+        "K₁₆ constants)."
+    ),
+    consts {
+        /// The zero element.
+        pub const ZERO: K16 = K16([0, 0, 0, 0]);
+        /// The unit element.
+        pub const ONE: K16 = K16([1, 0, 0, 0]);
+        /// The generator b = 2cos(π/8).
+        pub const B: K16 = K16([0, 1, 0, 0]);
+        /// √2 = b² − 2 (the quadratic subfield generator; tests pin
+        /// (b² − 2)² = 2 and the float).
+        pub const SQRT2: K16 = K16([-2, 0, 1, 0]);
+        /// d = √(2−√2) = b³ − 3b (the companion quadratic generator,
+        /// 2·sin(π/8); tests pin d² = 4 − b² = 2 − √2 and the float).
+        pub const DD: K16 = K16([0, -3, 0, 1]);
     }
 }
 
