@@ -78,7 +78,6 @@ use tess_core::geometry::{Polygon, Vec2};
 use tess_core::params::{ParamSet, ParamSpec};
 use tess_core::symmetry::{LatticeKind, SymmetryMeta, WallpaperGroup};
 use tess_core::tiling::{Query, Tile, Tiling, TilingResult};
-use tess_core::view::ColorMode;
 use tess_core::TilingCategory;
 
 use crate::lattice::{similarity_map, MAX_TILES, SIMILARITY_PARAMS};
@@ -765,10 +764,6 @@ impl Tiling for Wis12FoldTiling {
 
     fn params(&self) -> &'static [ParamSpec] {
         &SIMILARITY_PARAMS
-    }
-
-    fn default_color_mode(&self) -> ColorMode {
-        ColorMode::Pattern
     }
 
     /// Patch center for the fixed 26-tile depth-1 supertile (the rules

@@ -38,7 +38,6 @@ use tess_core::params::{ParamId, ParamSet, ParamSpec};
 use tess_core::symmetry::{LatticeKind, SymmetryMeta, WallpaperGroup};
 use tess_core::TilingCategory;
 use tess_core::tiling::{Query, Tile, Tiling, TilingResult};
-use tess_core::view::ColorMode;
 
 use crate::lattice::{similarity_map, MAX_TILES, SIMILARITY_PARAMS};
 
@@ -88,10 +87,6 @@ impl Tiling for PythagoreanTiling {
 
     fn params(&self) -> &'static [ParamSpec] {
         &PYTHAGOREAN_PARAMS
-    }
-
-    fn default_color_mode(&self) -> ColorMode {
-        ColorMode::Pattern
     }
 
     fn generate(&self, params: &ParamSet, query: &Query) -> TilingResult {

@@ -707,10 +707,6 @@ impl Tiling for AhParamCard {
         self.params
     }
 
-    fn default_color_mode(&self) -> ColorMode {
-        ColorMode::Pattern
-    }
-
     fn generate(&self, params: &ParamSet, query: &Query) -> TilingResult {
         let angles = self.angles(params);
         let cells = self.cells_for(&angles);
