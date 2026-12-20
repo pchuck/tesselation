@@ -2070,7 +2070,7 @@ mod tests {
     use tess_core::tiling::Tile;
 
     fn registry_tiles(id: &str, region: &BBox) -> Vec<Tile> {
-        let reg = crate::registry();
+        let reg = crate::tests::test_registry();
         let tiling = reg.get(id).expect("registered");
         let params = params_at_default(tiling);
         tiling.generate(&params, &Query { region: *region }).tiles

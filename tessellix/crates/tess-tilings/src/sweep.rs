@@ -1754,9 +1754,10 @@ pub fn write_gallery(
 mod tests {
     use super::*;
 
-    /// Fetch the landed square substrate (the registry is cheap to build).
+    /// Fetch the landed square substrate from the shared test registry
+    /// (T-2.1 fixture; read-only lookup).
     fn with_square<F: FnOnce(&dyn Tiling)>(f: F) {
-        let reg = crate::registry();
+        let reg = crate::tests::test_registry();
         let tiling = reg.get("square").expect("square registered");
         f(tiling)
     }
@@ -2263,7 +2264,7 @@ mod tests {
         // 45° is an M165 envelope point and the weave closes there (the
         // weave it closes into is pinned against `pic-4-8-8` by
         // `delta45_wall_network_on_the_canonical_host_is_the_registered_pic_partition`).
-        let reg = crate::registry();
+        let reg = crate::tests::test_registry();
         let tiling = reg.get("truncated-square").expect("truncated-square registered");
         let rows = run_delta_axis(tiling, &REGION);
         let row = row_for(&rows, 45.0);
@@ -2304,7 +2305,7 @@ mod tests {
             vec![-15.0, -10.0, -5.0, 0.0, 5.0, 10.0, 15.0],
             "θ offset grid drifted: {actual_grid:?}"
         );
-        let reg = crate::registry();
+        let reg = crate::tests::test_registry();
         let mut gated: Vec<&str> = Vec::new();
         for tiling in reg.iter() {
             let id = tiling.id();
@@ -2368,7 +2369,7 @@ mod tests {
     #[test]
     fn delta_envelope_extras_are_exactly_the_named_three_at_90deg() {
         assert_eq!(DELTA_GRID.len(), 17, "base δ grid must be 17 points");
-        let reg = crate::registry();
+        let reg = crate::tests::test_registry();
         let mut saw_extra_ids: Vec<&str> = Vec::new();
         for tiling in reg.iter() {
             let id = tiling.id();

@@ -5600,4 +5600,202 @@ mod tests_param_surface_doc_pins {
         let line = line_region(&agents, pos);
         assert!(line.contains("adding a tiling never requires touching UI code"), "{what}: AGENTS.md:{line_no}: anchor's line must claim never-touching-UI: line: {line}");
     }
+
+    // ------------------------------------------------------------------
+    // R3 guard (review 2026-12): no fresh registry builds in test code.
+    // ------------------------------------------------------------------
+
+    /// Recursive `.rs` file collector for the source scan below.
+    fn collect_rs_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        let entries = std::fs::read_dir(dir)
+            .unwrap_or_else(|e| panic!("read_dir {}: {e}", dir.display()));
+        for entry in entries {
+            let entry = entry
+                .unwrap_or_else(|e| panic!("read_dir entry in {}: {e}", dir.display()));
+            let path = entry.path();
+            if path.is_dir() {
+                collect_rs_files(&path, out);
+            } else if let Some(ext) = path.extension() {
+                if ext == "rs" {
+                    out.push(path);
+                }
+            }
+        }
+    }
+
+    /// Strip `//` line comments and `/* */` block comments from one
+    /// source line; `in_block` carries the "inside a block comment"
+    /// state across lines. String and char literals are copied verbatim
+    /// (escape-aware) so a `//` or `/*` inside a literal never starts a
+    /// comment; the crate's sources contain no raw strings, so `r"..."`
+    /// needs no special handling. Lifetime prefixes (`'a`) are consumed
+    /// by the char-literal arm but their text is preserved verbatim, so
+    /// only comment *state* could be affected — never the scanned text.
+    fn strip_rust_comments(line: &str, in_block: &mut bool) -> String {
+        let mut out = String::with_capacity(line.len());
+        let mut chars = line.chars().peekable();
+        while let Some(c) = chars.next() {
+            if *in_block {
+                if c == '*' && chars.peek() == Some(&'/') {
+                    *in_block = false;
+                    chars.next();
+                }
+                continue;
+            }
+            match c {
+                '/' => match chars.peek() {
+                    Some('*') => {
+                        *in_block = true;
+                        chars.next();
+                    }
+                    Some('/') => break, // rest of the line is a comment
+                    _ => out.push('/'),
+                },
+                '"' => {
+                    out.push('"');
+                    while let Some(e) = chars.next() {
+                        out.push(e);
+                        if e == '\\' {
+                            if let Some(n) = chars.next() {
+                                out.push(n);
+                            }
+                        } else if e == '"' {
+                            break;
+                        }
+                    }
+                }
+                '\'' => {
+                    out.push('\'');
+                    while let Some(e) = chars.next() {
+                        out.push(e);
+                        if e == '\\' {
+                            if let Some(n) = chars.next() {
+                                out.push(n);
+                            }
+                        } else if e == '\'' {
+                            break;
+                        }
+                    }
+                }
+                _ => out.push(c),
+            }
+        }
+        out
+    }
+
+    /// Extract the function name from a line defining a function
+    /// (`[pub] fn <name>(...)` or `<...<name>...>`), else `None`. Used
+    /// only to attribute a scan hit to its enclosing function: the
+    /// nearest preceding such line is the lexical owner (no module can
+    /// be declared inside a fn body). A missed attribution fails loud
+    /// with `<module level>` as the owner — never silently passes.
+    fn fn_name_on_line(line: &str) -> Option<String> {
+        let idx = line.find("fn ")?;
+        let after = &line[idx + 3..];
+        let name: String = after
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        if name.is_empty() {
+            return None;
+        }
+        let rest = &after[name.len()..];
+        (rest.starts_with('(') || rest.starts_with('<')).then_some(name)
+    }
+
+    /// R3 guard: building the full registry is expensive (T-2: ~60 s
+    /// per debug rebuild, concurrently contending), so test code reads
+    /// the process-shared [`test_registry`] fixture instead of calling
+    /// the production builder. This guard scans every `.rs` source
+    /// under `src/` (comments stripped, so doc references never fire)
+    /// and fails on any fresh-build call outside the allowlist below.
+    /// The allowlist is (file, function) pairs — line numbers would
+    /// drift — and every entry must be a *production* code path (one
+    /// build per CLI axis run), never a test. Each entry is asserted
+    /// to match at least once, so a removed/renamed helper fails loud
+    /// instead of leaving stale allowlist capacity for a real
+    /// violation to hide in.
+    #[test]
+    fn fresh_registry_builds_are_allowlisted_production_helpers_only() {
+        // The needle is built at runtime so this guard's own source
+        // never contains the literal call text it scans for.
+        let needle = format!("crate::{}()", "registry");
+
+        // The only legitimate fresh-build call sites — production
+        // helpers resolving a substrate from a fresh registry build on
+        // a production path:
+        // - `theta_search::contact_grid` — the contact-axis entry
+        //   point behind `run_contact_axis` (one build per axis run);
+        // - `theta_search::refine_contact_axis` — the refinement leg
+        //   behind `run_refinement` (same one-build-per-run shape);
+        // - `sweep::declared_symmetry_of` — the substrate symmetry
+        //   lookup hoisted out of the per-row path (PERF note there).
+        let allowlist: &[(&str, &str)] = &[
+            ("theta_search.rs", "contact_grid"),
+            ("theta_search.rs", "refine_contact_axis"),
+            ("sweep.rs", "declared_symmetry_of"),
+        ];
+
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut rs_files = Vec::new();
+        collect_rs_files(&src, &mut rs_files);
+        rs_files.sort();
+        assert!(
+            !rs_files.is_empty(),
+            "no .rs sources found under {}",
+            src.display()
+        );
+
+        let mut allow_counts = vec![0usize; allowlist.len()];
+        let mut violations: Vec<String> = Vec::new();
+        for path in &rs_files {
+            let text = std::fs::read_to_string(path)
+                .unwrap_or_else(|e| panic!("{} readable: {e}", path.display()));
+            let rel = path.strip_prefix(&src).unwrap_or(path);
+            let file_name = rel
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let mut in_block = false;
+            let stripped: Vec<String> = text
+                .lines()
+                .map(|line| strip_rust_comments(line, &mut in_block))
+                .collect();
+            for (i, line) in stripped.iter().enumerate() {
+                if !line.contains(&needle) {
+                    continue;
+                }
+                // Attribute the hit to its enclosing function.
+                let mut owner = None;
+                for prev in stripped[..i].iter().rev() {
+                    if let Some(name) = fn_name_on_line(prev) {
+                        owner = Some(name);
+                        break;
+                    }
+                }
+                let owner = owner.unwrap_or_else(|| "<module level>".to_string());
+                match allowlist
+                    .iter()
+                    .position(|&(f, n)| f == file_name && n == owner)
+                {
+                    Some(pos) => allow_counts[pos] += 1,
+                    None => violations.push(format!(
+                        "{}:{} in fn `{owner}` (test code must use crate::tests::test_registry())",
+                        rel.display(),
+                        i + 1
+                    )),
+                }
+            }
+        }
+        assert!(
+            violations.is_empty(),
+            "fresh registry builds are forbidden outside the allowlisted production helpers: {violations:#?}"
+        );
+        for (i, &(f, n)) in allowlist.iter().enumerate() {
+            assert!(
+                allow_counts[i] > 0,
+                "allowlist entry ({f}, {n}) matched no scan hit — the helper was removed, renamed, or converted; update the allowlist"
+            );
+        }
+    }
 }
