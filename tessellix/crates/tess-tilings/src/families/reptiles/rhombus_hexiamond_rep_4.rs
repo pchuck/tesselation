@@ -8,8 +8,7 @@
 //! 3√3/2, H = √3/2). It is a rep-4 rep-tile: the 2× parent — the
 //! lattice parallelogram `[0,6]×[0,2]`, 24 unit triangles — is
 //! dissected into four side-1 rhombi. The rule is **forced**: an
-//! exhaustive enumeration (exact integer arithmetic —
-//! `.scratch/reptiles-rhombus/rhombus_census.py`, mirrored by the
+//! exhaustive enumeration (exact integer arithmetic, mirrored by the
 //! census test below) of all exact covers of the inflated parent by
 //! four side-1 rhombi in all 12 lattice orientations and all anchor
 //! positions finds 14 distinct placed rhombi — 8 right-shear forms
