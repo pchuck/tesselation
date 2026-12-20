@@ -119,11 +119,10 @@
 use std::cmp::Ordering;
 
 use tess_core::geometry::{BBox, Polygon, Vec2};
-use tess_core::params::{ParamId, ParamSet, ParamSpec};
+use tess_core::params::{ParamId, ParamSet, ParamSpec, ParamValue};
 use tess_core::symmetry::{LatticeKind, SymmetryMeta, WallpaperGroup};
 use tess_core::TilingCategory;
 use tess_core::tiling::{Query, Tile, Tiling, TilingResult};
-use tess_core::view::ColorMode;
 
 use crate::fields::K7;
 use crate::lattice::{similarity_map, MAX_TILES, ROTATION_ID, SCALE_ID};
@@ -1127,9 +1126,29 @@ fn assemble_lattice(seeds: &[TileR], depth: usize) -> Option<Vec<TileR>> {
 // The tiling proper
 // ---------------------------------------------------------------------
 
+/// Stable tiling id.
+pub const ID: &str = "glb-binary-n7";
+
 /// Stable id for the substitution-depth param (the only `Int` param
 /// on this tiling): 0 = the view-budget rule, 1..=5 = pinned depth.
 pub const DEPTH_ID: ParamId = ParamId::new("depth");
+
+/// Card-preview depth pin for this tiling (see [`preview_params`]).
+pub const PREVIEW_DEPTH: i64 = 3;
+
+/// The params a card preview actually renders with: `params` unchanged
+/// unless `tiling_id` names this tiling, in which case [`DEPTH_ID`] is
+/// pinned to [`PREVIEW_DEPTH`] (3). Probe/window derivation still runs
+/// on the original params (the callers' two-pass pipeline). This is the
+/// single source for the GUI and TUI preview-params wrappers.
+pub fn preview_params(params: &ParamSet, tiling_id: &str) -> ParamSet {
+    if tiling_id != ID {
+        return params.clone();
+    }
+    let mut p = params.clone();
+    p.set(DEPTH_ID, ParamValue::Int(PREVIEW_DEPTH));
+    p
+}
 
 const PARAMS: [ParamSpec; 3] = [
     // Plane-filling presentation: every query window is covered, so the
@@ -1148,7 +1167,7 @@ pub struct GlbBinaryN7Tiling;
 
 impl Tiling for GlbBinaryN7Tiling {
     fn id(&self) -> &'static str {
-        "glb-binary-n7"
+        ID
     }
 
     fn name(&self) -> &'static str {
@@ -1181,10 +1200,6 @@ impl Tiling for GlbBinaryN7Tiling {
 
     fn params(&self) -> &'static [ParamSpec] {
         &PARAMS
-    }
-
-    fn default_color_mode(&self) -> ColorMode {
-        ColorMode::Pattern
     }
 
     fn generate(&self, params: &ParamSet, query: &Query) -> TilingResult {
@@ -2575,5 +2590,31 @@ mod tests {
         let r_pin1 = t.generate(&pin1, &Query { region: window });
         assert!(r_pin1.message.is_none());
         assert!(r_pin1.tiles.len() < r_explicit.tiles.len(), "pinned depth 1 emits fewer tiles");
+    }
+
+    // Shared preview-params pin: depth 3 is applied only for this
+    // tiling's id, and raw depth 0/4 both pin to 3.
+    #[test]
+    fn preview_params_pins_depth_three_only_for_this_id() {
+        let t = GlbBinaryN7Tiling;
+        let specs = t.params();
+        assert_eq!(ID, "glb-binary-n7");
+        assert_eq!(PREVIEW_DEPTH, 3);
+        let defaults = ParamSet::default_for(specs);
+        let pinned = preview_params(&defaults, ID);
+        assert_eq!(pinned.get(DEPTH_ID), Some(ParamValue::Int(3)));
+        assert_eq!(pinned.get(SCALE_ID), defaults.get(SCALE_ID));
+        assert_eq!(pinned.get(ROTATION_ID), defaults.get(ROTATION_ID));
+        for raw in [0i64, 4i64] {
+            let mut p = ParamSet::default_for(specs);
+            p.set(DEPTH_ID, ParamValue::Int(raw));
+            assert_eq!(preview_params(&p, t.id()).get(DEPTH_ID), Some(ParamValue::Int(3)));
+        }
+        // Another tiling id passes its params through unchanged.
+        let mut other = ParamSet::default_for(specs);
+        other.set(DEPTH_ID, ParamValue::Int(2));
+        let untouched = preview_params(&other, "square");
+        assert_eq!(untouched.get(DEPTH_ID), Some(ParamValue::Int(2)));
+        assert_eq!(untouched.get(SCALE_ID), other.get(SCALE_ID));
     }
 }

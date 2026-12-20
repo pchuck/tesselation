@@ -216,13 +216,7 @@ impl App {
     ///
     /// `aspect` = preview pixel width / height.
     pub fn preview_region(&self, aspect: f64) -> BBox {
-        // Bounded probe: ±10 world units around the origin. Aperiodic
-        // patches grow from the origin; periodic tables return their
-        // intersecting cells; nothing here can trigger view-sized
-        // generation.
-        let probe_region = BBox::new(Vec2::new(-10.0, -10.0), Vec2::new(10.0, 10.0));
-        let probe = self.result_region(probe_region);
-        preview_window(probe.periodic, mean_tile_side(&probe.tiles), aspect)
+        preview_probe_window(self.tiling(), self.params(), aspect)
     }
 
     /// Tiles for a preview of the selected tiling over a window
@@ -230,20 +224,62 @@ impl App {
     /// retry on generation refusal as the main view. Returns the
     /// (possibly shrunken) window actually used alongside the tiles.
     pub fn preview_result(&self, aspect: f64) -> (TilingResult, BBox) {
-        let mut window = self.preview_region(aspect);
-        let mut result = self.result_region(window);
-        let mut shrink = 0.4;
-        while result.message.is_some() && shrink > 0.05 {
-            let cx = (window.min.x + window.max.x) / 2.0;
-            let cy = (window.min.y + window.max.y) / 2.0;
-            let hx = (window.max.x - window.min.x) / 2.0 * shrink;
-            let hy = (window.max.y - window.min.y) / 2.0 * shrink;
-            window = BBox::new(Vec2::new(cx - hx, cy - hy), Vec2::new(cx + hx, cy + hy));
-            result = self.result_region(window);
-            shrink *= 0.4;
-        }
-        (result, window)
+        preview_render(self.tiling(), self.params(), self.params(), aspect)
     }
+}
+
+/// Probe `tiling` over the bounded ±10-world-unit region with
+/// `probe_params` and derive the preview window for `aspect` (pixel
+/// width / height).
+///
+/// The probe is bounded: ±10 world units around the origin. Aperiodic
+/// patches grow from the origin; periodic tables return their
+/// intersecting cells; nothing here can trigger view-sized generation.
+pub fn preview_probe_window(
+    tiling: &dyn Tiling,
+    probe_params: &ParamSet,
+    aspect: f64,
+) -> BBox {
+    let probe = tiling.generate(probe_params, &Query {
+        region: BBox::new(Vec2::new(-10.0, -10.0), Vec2::new(10.0, 10.0)),
+    });
+    preview_window(probe.periodic, mean_tile_side(&probe.tiles), aspect)
+}
+
+/// Generate `tiling` over `window` with `render_params`, shrinking the
+/// window symmetrically around its center and retrying on generation
+/// refusal (start 0.4×, stop once the shrink factor is ≤ 0.05).
+pub fn generate_preview_window(
+    tiling: &dyn Tiling,
+    render_params: &ParamSet,
+    mut window: BBox,
+) -> (TilingResult, BBox) {
+    let mut result = tiling.generate(render_params, &Query { region: window });
+    let mut shrink = 0.4;
+    while result.message.is_some() && shrink > 0.05 {
+        let cx = (window.min.x + window.max.x) / 2.0;
+        let cy = (window.min.y + window.max.y) / 2.0;
+        let hx = (window.max.x - window.min.x) / 2.0 * shrink;
+        let hy = (window.max.y - window.min.y) / 2.0 * shrink;
+        window = BBox::new(Vec2::new(cx - hx, cy - hy), Vec2::new(cx + hx, cy + hy));
+        result = tiling.generate(render_params, &Query { region: window });
+        shrink *= 0.4;
+    }
+    (result, window)
+}
+
+/// The full preview-generation pipeline: probe with `probe_params`,
+/// derive the preview window at `aspect`, then generate with
+/// `render_params` and shrink-and-retry on refusal. Returns the result
+/// alongside the (possibly shrunken) window actually used.
+pub fn preview_render(
+    tiling: &dyn Tiling,
+    probe_params: &ParamSet,
+    render_params: &ParamSet,
+    aspect: f64,
+) -> (TilingResult, BBox) {
+    let window = preview_probe_window(tiling, probe_params, aspect);
+    generate_preview_window(tiling, render_params, window)
 }
 
 /// Mean tile bounding-box side over `tiles` (0 if none usable).
@@ -414,6 +450,140 @@ mod tests {
         let b = super::preview_window(None, 1.0, 0.5);
         let (hx, hy) = bbox_half(b);
         assert!((hx - 4.5).abs() < 1e-9 && (hy - 9.0).abs() < 1e-9);
+    }
+
+    /// A stub that records every query window's half-extents and refuses
+    /// generation while either half-extent exceeds `fit_half`.
+    struct ShrinkStub {
+        fit_half: f64,
+        calls: std::sync::Mutex<Vec<(f64, f64)>>,
+    }
+    impl ShrinkStub {
+        fn new(fit_half: f64) -> Self {
+            Self { fit_half, calls: std::sync::Mutex::new(Vec::new()) }
+        }
+        fn halfs(&self) -> Vec<(f64, f64)> {
+            self.calls.lock().unwrap().clone()
+        }
+    }
+    impl Tiling for ShrinkStub {
+        fn id(&self) -> &'static str { "shrink-stub" }
+        fn name(&self) -> &'static str { "Shrink stub" }
+        fn description(&self) -> &'static str { "test fixture" }
+        fn category(&self) -> TilingCategory { TilingCategory::Uniform }
+        fn params(&self) -> &'static [ParamSpec] { &[] }
+        fn generate(&self, _: &ParamSet, q: &Query) -> TilingResult {
+            let hx = (q.region.max.x - q.region.min.x) / 2.0;
+            let hy = (q.region.max.y - q.region.min.y) / 2.0;
+            self.calls.lock().unwrap().push((hx, hy));
+            let refused = hx > self.fit_half || hy > self.fit_half;
+            TilingResult {
+                tiles: vec![],
+                symmetry: SymmetryMeta::new(WallpaperGroup::P1, LatticeKind::None),
+                periodic: None,
+                message: if refused { Some("refused") } else { None },
+            }
+        }
+    }
+
+    #[test]
+    fn preview_render_shrinks_and_retries_on_refusal() {
+        // Probe ±10 refuses (10 > 2) and reports no periodic basis or
+        // tiles → fallback window half 8 at aspect 1.0. Render: half 8
+        // refused, 8·0.4=3.2 refused, 3.2·0.16=0.512 fits → stop.
+        let stub = ShrinkStub::new(2.0);
+        let (result, window) = super::preview_render(&stub, &ParamSet::EMPTY, &ParamSet::EMPTY, 1.0);
+        assert!(result.message.is_none(), "expected the shrunken window to fit");
+        let (hx, hy) = bbox_half(window);
+        assert!((hx - 0.512).abs() < 1e-12 && (hy - 0.512).abs() < 1e-12, "final half ({hx},{hy})");
+        let calls = stub.halfs();
+        let expected = [(10.0, 10.0), (8.0, 8.0), (3.2, 3.2), (0.512, 0.512)];
+        assert_eq!(calls.len(), 4, "probe + initial render + 2 retries");
+        for (got, want) in calls.iter().zip(expected.iter()) {
+            assert!(
+                (got.0 - want.0).abs() < 1e-12 && (got.1 - want.1).abs() < 1e-12,
+                "window half {got:?} != {want:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn preview_render_refusal_loop_terminates_at_shrink_floor() {
+        let stub = ShrinkStub::new(0.0);
+        let (result, window) = super::preview_render(&stub, &ParamSet::EMPTY, &ParamSet::EMPTY, 1.0);
+        assert_eq!(result.message, Some("refused"));
+        let (hx, hy) = bbox_half(window);
+        let expected_half = 8.0 * 0.4 * 0.16 * 0.064; // 0.032768
+        assert!((hx - expected_half).abs() < 1e-12 && (hy - expected_half).abs() < 1e-12, "final half ({hx},{hy})");
+        let calls = stub.halfs();
+        let expected = [
+            (10.0, 10.0),
+            (8.0, 8.0),
+            (3.2, 3.2),
+            (0.512, 0.512),
+            (0.032768, 0.032768),
+        ];
+        assert_eq!(calls.len(), 5, "probe + initial render + 3 retries");
+        for (got, want) in calls.iter().zip(expected.iter()) {
+            assert!(
+                (got.0 - want.0).abs() < 1e-12 && (got.1 - want.1).abs() < 1e-12,
+                "window half {got:?} != {want:?}"
+            );
+        }
+    }
+
+    /// Probe and render params are distinct inputs: the probe must read
+    /// `probe_params` (the original params) and the render must read
+    /// `render_params` (the effective preview params) over the window
+    /// derived from the probe.
+    struct TagStub {
+        calls: std::sync::Mutex<Vec<(i64, f64, f64)>>,
+    }
+    impl Tiling for TagStub {
+        fn id(&self) -> &'static str { "tag-stub" }
+        fn name(&self) -> &'static str { "Tag stub" }
+        fn description(&self) -> &'static str { "test fixture" }
+        fn category(&self) -> TilingCategory { TilingCategory::Uniform }
+        fn params(&self) -> &'static [ParamSpec] { &[] }
+        fn generate(&self, params: &ParamSet, q: &Query) -> TilingResult {
+            let tag = params.get(ParamId::new("tag")).and_then(|v| v.as_i64()).unwrap_or(-1);
+            self.calls.lock().unwrap().push((
+                tag,
+                (q.region.max.x - q.region.min.x) / 2.0,
+                (q.region.max.y - q.region.min.y) / 2.0,
+            ));
+            let periodic = if tag == 0 {
+                Some([Vec2::new(2.0, 0.0), Vec2::new(0.0, 2.0)])
+            } else {
+                None
+            };
+            TilingResult {
+                tiles: vec![],
+                symmetry: SymmetryMeta::new(WallpaperGroup::P1, LatticeKind::None),
+                periodic,
+                message: None,
+            }
+        }
+    }
+
+    #[test]
+    fn preview_render_uses_probe_and_render_params_separately() {
+        let stub = TagStub { calls: std::sync::Mutex::new(Vec::new()) };
+        let mut probe_p = ParamSet::EMPTY;
+        probe_p.set(ParamId::new("tag"), ParamValue::Int(0));
+        let mut render_p = ParamSet::EMPTY;
+        render_p.set(ParamId::new("tag"), ParamValue::Int(1));
+        let (result, window) = super::preview_render(&stub, &probe_p, &render_p, 1.0);
+        assert!(result.message.is_none());
+        // Probe params (tag 0) report a 2×2 basis → half = 2.6·2/2 = 2.6.
+        let (hx, hy) = bbox_half(window);
+        assert!((hx - 2.6).abs() < 1e-12 && (hy - 2.6).abs() < 1e-12);
+        let calls = stub.calls.lock().unwrap().clone();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].0, 0, "probe must use probe_params");
+        assert!((calls[0].1 - 10.0).abs() < 1e-12 && (calls[0].2 - 10.0).abs() < 1e-12);
+        assert_eq!(calls[1].0, 1, "render must use render_params");
+        assert!((calls[1].1 - 2.6).abs() < 1e-12 && (calls[1].2 - 2.6).abs() < 1e-12);
     }
 
     #[test]

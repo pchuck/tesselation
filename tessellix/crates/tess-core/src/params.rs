@@ -243,6 +243,20 @@ impl ParamSet {
     }
 }
 
+/// The canonical cache-key serialization of a tiling's effective params:
+/// `id=value` fragments in declaration order, comma-joined, with missing
+/// values falling back to the spec default and values rendered through
+/// [`ParamValue::display`]. Both UIs' preview keys and the L2 preview-store
+/// params key use this one serializer.
+pub fn params_key(specs: &[ParamSpec], params: &ParamSet) -> String {
+    let mut parts: Vec<String> = Vec::with_capacity(specs.len());
+    for spec in specs {
+        let v = params.get(spec.id).unwrap_or_else(|| spec.default_value());
+        parts.push(format!("{}={}", spec.id.as_str(), v.display()));
+    }
+    parts.join(",")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -368,6 +382,35 @@ mod tests_param_surface_pins {
         assert_eq!(f.step_by(ParamValue::Float(2.7), 1), ParamValue::Float(3.0));
         // 0.2 - 0.5 = -0.3, snapped then clamped => 0.0.
         assert_eq!(f.step_by(ParamValue::Float(0.2), -1), ParamValue::Float(0.0));
+    }
+
+    /// The params-key serializer is byte-identical to the old UI-local
+    /// copies: `id=value` fragments in declaration order, comma-joined,
+    /// missing values falling back to spec defaults, empty specs → "".
+    #[test]
+    fn params_key_serializes_in_declaration_order() {
+        let specs = [
+            ParamSpec::float(ParamId::new("scale"), "scale", 0.1, 50.0, 0.05, 1.0),
+            ParamSpec::angle(ParamId::new("rotation"), "rotation (deg)", 0.0, 360.0, 5.0, 0.0),
+            ParamSpec::float(ParamId::new("star_radius"), "star radius", 0.1, 1.0, 0.05, 0.5),
+            ParamSpec::int(ParamId::new("depth"), "depth", 0, 5, 1, 0),
+            ParamSpec::bool(ParamId::new("star"), "star", false),
+        ];
+        let defaults = ParamSet::default_for(&specs);
+        let expected = "scale=1,rotation=0°,star_radius=0.50,depth=0,star=off";
+        assert_eq!(params_key(&specs, &defaults), expected);
+        // Missing values fall back to the spec default.
+        assert_eq!(params_key(&specs, &ParamSet::EMPTY), expected);
+        // Explicit values render through ParamValue::display, in order.
+        let mut set = defaults;
+        set.set(ParamId::new("scale"), ParamValue::Float(0.30000000000000004));
+        set.set(ParamId::new("star"), ParamValue::Bool(true));
+        assert_eq!(
+            params_key(&specs, &set),
+            "scale=0.30,rotation=0°,star_radius=0.50,depth=0,star=on"
+        );
+        // A parameterless declaration yields the empty key.
+        assert_eq!(params_key(&[], &ParamSet::EMPTY), "");
     }
 
     /// The default set round-trips through the typed accessors — the

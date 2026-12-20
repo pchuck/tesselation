@@ -94,7 +94,7 @@ use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use crate::app::preview_window;
+use crate::app::{generate_preview_window, preview_probe_window};
 use crate::geometry::{BBox, Vec2};
 use crate::paint;
 use crate::raster::{self, Raster, BORDER, GAP, OUTLINE};
@@ -979,10 +979,11 @@ pub struct CanonicalRender {
 /// glb depth pin) in `mode`, over the canonical square window
 /// covering consumer aspects `[ASPECT_MIN, ASPECT_MAX]`.
 ///
-/// Window derivation mirrors the front ends' pipeline: the ±10-unit
-/// probe (on the ORIGINAL params, as the front ends do) →
-/// [`preview_window`] at aspect 1.0 → double the half to get the
-/// canonical square → generate with shrink-and-retry on refusal.
+/// Window derivation mirrors the shared preview pipeline ([`crate::app::preview_render`]):
+/// the ±10-unit probe (on the ORIGINAL params, as the front ends do) →
+/// aspect 1.0 law window → double the half to get the canonical square →
+/// generate with shrink-and-retry on refusal (origin-centered, so the
+/// shared window-centered shrink keeps the square centered).
 /// The raster uses the 9-entry identity palette (raw class-index
 /// space, sentinels intact).
 pub fn render_canonical(
@@ -991,25 +992,13 @@ pub fn render_canonical(
     original_params: &crate::params::ParamSet,
     mode: ColorMode,
 ) -> CanonicalRender {
-    let probe = tiling.generate(original_params, &crate::tiling::Query {
-        region: BBox::new(Vec2::new(-10.0, -10.0), Vec2::new(10.0, 10.0)),
-    });
-    let law = preview_window(probe.periodic, crate::app::mean_tile_side(&probe.tiles), 1.0);
+    let law = preview_probe_window(tiling, original_params, 1.0);
     let half0 = law.size().y / 2.0;
     // Canonical square: minimal square containing every consumer law
     // window in [ASPECT_MIN, ASPECT_MAX].
     let ch = half0 * (1.0 / ASPECT_MIN).max(ASPECT_MAX); // = 2*half0
-    let mut window = BBox::new(Vec2::new(-ch, -ch), Vec2::new(ch, ch));
-
-    let mut result = tiling.generate(effective_params, &crate::tiling::Query { region: window });
-    let mut shrink = 0.4;
-    while result.message.is_some() && shrink > 0.05 {
-        let hx = (window.max.x - window.min.x) / 2.0 * shrink;
-        let hy = (window.max.y - window.min.y) / 2.0 * shrink;
-        window = BBox::new(Vec2::new(-hx, -hy), Vec2::new(hx, hy));
-        result = tiling.generate(effective_params, &crate::tiling::Query { region: window });
-        shrink *= 0.4;
-    }
+    let square = BBox::new(Vec2::new(-ch, -ch), Vec2::new(ch, ch));
+    let (result, window) = generate_preview_window(tiling, effective_params, square);
 
     let identity9: Vec<u8> = (0..9).collect();
     let raster = if result.tiles.is_empty() {
@@ -1747,6 +1736,55 @@ mod tests {
     fn fnv1a64_known_vector() {
         assert_eq!(fnv1a64(b""), 0xcbf29ce484222325);
         assert_eq!(fnv1a64(b"a"), 0xaf63dc4c8601ec8c);
+    }
+
+    #[test]
+    fn canonical_render_keeps_aspect_one_square() {
+        // SquareGrid's unit basis → law half = 1.3 at aspect 1.0; the
+        // canonical window doubles it to the origin-centered ±2.6 square
+        // and half0 stores the unshrunk law half.
+        let t = SquareGrid;
+        let params = crate::params::ParamSet::default_for(t.params());
+        let render = render_canonical(&t, &params, &params, ColorMode::Pattern);
+        assert!((render.half0 - 1.3).abs() < 1e-12, "half0 = {}", render.half0);
+        assert!((render.window.min.x + 2.6).abs() < 1e-12 && (render.window.max.x - 2.6).abs() < 1e-12);
+        assert!((render.window.min.y + 2.6).abs() < 1e-12 && (render.window.max.y - 2.6).abs() < 1e-12);
+        assert!(render.tiles > 0, "square grid renders tiles");
+    }
+
+    #[test]
+    fn canonical_render_refusal_shrinks_square_and_keeps_half0() {
+        struct RefusingGrid;
+        impl crate::tiling::Tiling for RefusingGrid {
+            fn id(&self) -> &'static str { "refusing-canon" }
+            fn name(&self) -> &'static str { "Refusing fixture" }
+            fn description(&self) -> &'static str { "test fixture" }
+            fn category(&self) -> crate::TilingCategory { crate::TilingCategory::Uniform }
+            fn params(&self) -> &'static [crate::params::ParamSpec] { &[] }
+            fn generate(
+                &self,
+                _params: &crate::params::ParamSet,
+                _q: &crate::tiling::Query,
+            ) -> crate::tiling::TilingResult {
+                crate::tiling::TilingResult {
+                    tiles: vec![],
+                    symmetry: SymmetryMeta::new(WallpaperGroup::P1, LatticeKind::None),
+                    periodic: None,
+                    message: Some("refused"),
+                }
+            }
+        }
+        // No periodic basis, no tiles → fallback law half 8; canonical
+        // square ±16 shrinks three times to ±16·0.4·0.16·0.064.
+        let t = RefusingGrid;
+        let params = crate::params::ParamSet::default_for(t.params());
+        let render = render_canonical(&t, &params, &params, ColorMode::Pattern);
+        let half = 8.0 * 2.0 * 0.4 * 0.16 * 0.064;
+        assert!((render.half0 - 8.0).abs() < 1e-12, "half0 = {}", render.half0);
+        assert!((render.window.max.x - half).abs() < 1e-12, "window half = {}", render.window.max.x);
+        assert!((render.window.min.x + half).abs() < 1e-12);
+        assert_eq!(render.tiles, 0);
+        assert!(render.raster.pixels.iter().all(|&v| v == GAP), "refusal yields a gap raster");
     }
 
     #[test]

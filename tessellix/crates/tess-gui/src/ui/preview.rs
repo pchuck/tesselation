@@ -1,5 +1,5 @@
 use tess_core::paint;
-use tess_core::params::{ParamSet, ParamSpec, ParamValue};
+use tess_core::params::{ParamSet, ParamSpec};
 use tess_core::view::ColorMode;
 
 /// Card-preview cache key: (id, params-string, effective preview mode,
@@ -12,41 +12,24 @@ pub(super) fn card_key(id: &str, params: &str, mode: ColorMode, w: u32, h: u32) 
     format!("{id}|{params}|{}|{w}x{h}", mode.label())
 }
 
-/// `glb-binary-n7` id — the only tiling whose card preview changes.
-const GLB_BINARY_N7_ID: &str = "glb-binary-n7";
-/// Preview-only depth pin for `glb-binary-n7` (see `preview_params`).
-const GLB_BINARY_N7_PREVIEW_DEPTH: i64 = 3;
-
 /// The params the card preview actually renders with: the tiling
 /// defaults, except for `glb-binary-n7`, whose preview is pinned to
-/// depth 3 (the same cap the e01fc76 scale override enforced, now via
-/// the tiling's own `depth` param). Everything else (probe, window
+/// depth 3 (the single source lives on the tiling:
+/// `glb_binary_n7::preview_params`). Everything else (probe, window
 /// derivation, all other tilings) renders exactly as before.
 pub(super) fn preview_params(default_params: &ParamSet, tiling_id: &str) -> ParamSet {
-    if tiling_id != GLB_BINARY_N7_ID {
-        return default_params.clone();
-    }
-    let mut p = default_params.clone();
-    p.set(
-        tess_tilings::families::quasiperiodic::glb_binary_n7::DEPTH_ID,
-        ParamValue::Int(GLB_BINARY_N7_PREVIEW_DEPTH),
-    );
-    p
+    tess_tilings::families::quasiperiodic::glb_binary_n7::preview_params(
+        default_params,
+        tiling_id,
+    )
 }
 
 /// The params-string of the values the card preview actually renders
-/// with — the cache key's params component. Same declaration-order
-/// format as the former `default_params_str`, but carrying the
-/// overridden value for `glb-binary-n7`.
+/// with — the cache key's params component. Delegates to the shared
+/// `tess_core::params::params_key` (declaration-order `id=value`,
+/// comma-joined), carrying the overridden value for `glb-binary-n7`.
 pub(super) fn preview_params_str(specs: &[ParamSpec], params: &ParamSet) -> String {
-    specs
-        .iter()
-        .map(|s| {
-            let v = params.get(s.id).unwrap_or_else(|| s.default_value());
-            format!("{}={}", s.id.as_str(), v.display())
-        })
-        .collect::<Vec<_>>()
-        .join(",")
+    tess_core::params::params_key(specs, params)
 }
 
 /// The preview worker pool's size (F1): card previews rasterize on
@@ -114,31 +97,8 @@ pub(super) fn preview_image_with_params(
     };
     let preview_params = preview_params(&params, tiling.id());
     let aspect = f64::from(w) / f64::from(h.max(1));
-    let probe = tiling.generate(&params, &tess_core::Query {
-        region: tess_core::BBox::new(
-            tess_core::Vec2::new(-10.0, -10.0),
-            tess_core::Vec2::new(10.0, 10.0),
-        ),
-    });
-    let mut window = tess_core::app::preview_window(
-        probe.periodic,
-        tess_core::app::mean_tile_side(&probe.tiles),
-        aspect,
-    );
-    let mut result = tiling.generate(&preview_params, &tess_core::Query { region: window });
-    let mut shrink = 0.4;
-    while result.message.is_some() && shrink > 0.05 {
-        let cx = (window.min.x + window.max.x) / 2.0;
-        let cy = (window.min.y + window.max.y) / 2.0;
-        let hx = (window.max.x - window.min.x) / 2.0 * shrink;
-        let hy = (window.max.y - window.min.y) / 2.0 * shrink;
-        window = tess_core::BBox::new(
-            tess_core::Vec2::new(cx - hx, cy - hy),
-            tess_core::Vec2::new(cx + hx, cy + hy),
-        );
-        result = tiling.generate(&preview_params, &tess_core::Query { region: window });
-        shrink *= 0.4;
-    }
+    let (result, window) =
+        tess_core::app::preview_render(tiling, &params, &preview_params, aspect);
     // Ramp selection, once per mode (mirroring `paint::tile_rgb`'s
     // match): the fixed 8-entry rainbow-only map was hazard 2 —
     // every non-rainbow mode rendered rainbow. Each mode shades
@@ -330,3 +290,49 @@ pub(super) fn run_preview_job(
 /// export-only, never grid-rendered).
 pub(super) const EXP_PREVIEW_W: u32 = 480;
 pub(super) const EXP_PREVIEW_H: u32 = 360;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tess_core::params::{ParamId, ParamValue};
+    use tess_tilings::families::quasiperiodic::glb_binary_n7::{DEPTH_ID, PREVIEW_DEPTH};
+
+    /// Both wrappers delegate to the single authoritative sources in
+    /// tess-tilings / tess-core; behavior is identical to the former
+    /// local copies.
+    #[test]
+    fn preview_params_wrapper_pins_only_glb_binary_n7() {
+        let specs = [
+            ParamSpec::float(ParamId::new("scale"), "scale", 0.1, 50.0, 0.05, 2.75),
+            ParamSpec::int(DEPTH_ID, "depth", 0, 5, 1, 0),
+        ];
+        let base = ParamSet::default_for(&specs);
+        let pinned = preview_params(&base, "glb-binary-n7");
+        assert_eq!(pinned.get(DEPTH_ID), Some(ParamValue::Int(PREVIEW_DEPTH)));
+        assert_eq!(pinned.get(DEPTH_ID), Some(ParamValue::Int(3)));
+        assert_eq!(pinned.get(ParamId::new("scale")), base.get(ParamId::new("scale")));
+        // Raw depth 0 and 4 both pin to 3 for glb-binary-n7.
+        let mut raw4 = base.clone();
+        raw4.set(DEPTH_ID, ParamValue::Int(4));
+        assert_eq!(preview_params(&raw4, "glb-binary-n7").get(DEPTH_ID), Some(ParamValue::Int(3)));
+        // Any other id passes its params through unchanged.
+        assert_eq!(preview_params(&base, "square").get(DEPTH_ID), Some(ParamValue::Int(0)));
+        assert_eq!(preview_params(&raw4, "square").get(DEPTH_ID), Some(ParamValue::Int(4)));
+    }
+
+    #[test]
+    fn preview_params_str_wrapper_uses_shared_core_key() {
+        let specs = [
+            ParamSpec::float(ParamId::new("scale"), "scale", 0.1, 50.0, 0.05, 1.0),
+            ParamSpec::angle(ParamId::new("rotation"), "rotation (deg)", 0.0, 360.0, 5.0, 0.0),
+            ParamSpec::float(ParamId::new("star_radius"), "star radius", 0.1, 1.0, 0.05, 0.5),
+        ];
+        let defaults = ParamSet::default_for(&specs);
+        assert_eq!(preview_params_str(&specs, &defaults), "scale=1,rotation=0°,star_radius=0.50");
+        assert_eq!(
+            preview_params_str(&specs, &defaults),
+            tess_core::params::params_key(&specs, &defaults)
+        );
+        assert_eq!(preview_params_str(&[], &ParamSet::EMPTY), "");
+    }
+}

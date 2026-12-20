@@ -39,10 +39,10 @@
 use std::collections::HashMap;
 
 use tess_core::geometry::{BBox, Vec2};
-use tess_core::params::{ParamSet, ParamSpec, ParamValue};
+use tess_core::params::{ParamSet, ParamSpec};
 use tess_core::previews::{CanonicalPreview, PreviewStore};
 use tess_core::symmetry::SymmetryMeta;
-use tess_core::tiling::{Query, Tiling};
+use tess_core::tiling::Tiling;
 use tess_core::view::ColorMode;
 
 use crate::raster;
@@ -64,29 +64,16 @@ impl Thumb {
     }
 }
 
-/// `glb-binary-n7` id — the only tiling whose card preview changes.
-const GLB_BINARY_N7_ID: &str = "glb-binary-n7";
-/// Preview-only depth pin for `glb-binary-n7` (see `preview_params`).
-const GLB_BINARY_N7_PREVIEW_DEPTH: i64 = 3;
-
 /// The params the card preview actually renders with: the tiling's
 /// passed params, except for `glb-binary-n7`, whose preview is pinned
-/// to depth 3 via the tiling's own `depth` param (the same cap the
-/// e01fc76 scale override enforced, closed here by the param). Window
-/// derivation (the probe) always runs on the original params.
+/// to depth 3 via the tiling's own `depth` param (the single source is
+/// `glb_binary_n7::preview_params`). Window derivation (the probe)
+/// always runs on the original params.
 ///
 /// Public so `tess-tui warm` renders the store with the SAME effective
 /// params the interactive card path uses — the two-tier contract.
 pub fn preview_params(params: &ParamSet, tiling_id: &str) -> ParamSet {
-    if tiling_id != GLB_BINARY_N7_ID {
-        return params.clone();
-    }
-    let mut p = params.clone();
-    p.set(
-        tess_tilings::families::quasiperiodic::glb_binary_n7::DEPTH_ID,
-        ParamValue::Int(GLB_BINARY_N7_PREVIEW_DEPTH),
-    );
-    p
+    tess_tilings::families::quasiperiodic::glb_binary_n7::preview_params(params, tiling_id)
 }
 
 /// The per-card wall-clock cap for `tess-tui warm`: a card whose
@@ -115,29 +102,20 @@ pub struct CardPreview {
 }
 
 /// Cache key component: the effective parameter values of a tiling.
+/// Delegates to the shared `tess_core::params::params_key` (declaration-
+/// order `id=value`, comma-joined, missing values defaulting).
 pub fn params_key(specs: &[ParamSpec], params: &ParamSet) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    for spec in specs {
-        let v = params.get(spec.id).unwrap_or_else(|| spec.default_value());
-        parts.push(format!("{}={}", spec.id.as_str(), v.display()));
-    }
-    parts.join(",")
+    tess_core::params::params_key(specs, params)
 }
 
 /// Derive the preview world-window for `tiling` at `params` for a card
 /// of `aspect` (width / height) ratio: a bounded ±10-world-unit probe
 /// captures the lattice basis (or the mean tile extent for aperiodic
-/// patches), then [`tess_core::app::preview_window`] fits a window to
-/// the aspect ratio.
+/// patches), then `preview_window` fits a window to the aspect ratio
+/// (via the shared `tess_core::app::preview_probe_window`).
+#[cfg(test)]
 fn derive_window(tiling: &dyn Tiling, params: &ParamSet, aspect: f64) -> BBox {
-    let probe = tiling.generate(params, &Query {
-        region: BBox::new(Vec2::new(-10.0, -10.0), Vec2::new(10.0, 10.0)),
-    });
-    tess_core::app::preview_window(
-        probe.periodic,
-        tess_core::app::mean_tile_side(&probe.tiles),
-        aspect,
-    )
+    tess_core::app::preview_probe_window(tiling, params, aspect)
 }
 
 /// Generate the card preview for `tiling` at `params` (typically
@@ -164,21 +142,10 @@ pub fn generate_for(
     let aspect = wc as f64 / (2.0 * hc as f64);
     let effective = preview_params(params, tiling.id());
 
-    // Window derivation: the probe runs on the original params.
-    let mut window = derive_window(tiling, params, aspect);
-
-    // Pass 2: the preview itself, with shrink-and-retry on refusal.
-    let mut result = tiling.generate(&effective, &Query { region: window });
-    let mut shrink = 0.4;
-    while result.message.is_some() && shrink > 0.05 {
-        let cx = (window.min.x + window.max.x) / 2.0;
-        let cy = (window.min.y + window.max.y) / 2.0;
-        let hx = (window.max.x - window.min.x) / 2.0 * shrink;
-        let hy = (window.max.y - window.min.y) / 2.0 * shrink;
-        window = BBox::new(Vec2::new(cx - hx, cy - hy), Vec2::new(cx + hx, cy + hy));
-        result = tiling.generate(&effective, &Query { region: window });
-        shrink *= 0.4;
-    }
+    // Shared two-pass pipeline: probe on the original params, derive the
+    // window, then generate with the effective preview params and
+    // shrink-and-retry on refusal.
+    let (result, window) = tess_core::app::preview_render(tiling, params, &effective, aspect);
 
     if result.tiles.is_empty() {
         return CardPreview {
@@ -778,7 +745,8 @@ mod tests_card_cache_pins {
     //! across fills and cache hits, and shrink-retry convergence — not
     //! any per-tiling counts (the registry grows over time).
     use super::*;
-    use tess_core::tiling::TilingResult;
+    use tess_core::params::{ParamId, ParamValue};
+    use tess_core::tiling::{Query, TilingResult};
     use tess_core::{LatticeKind, TilingCategory, WallpaperGroup};
     // PERF (M312, test-only): point the `registry` handle at the M304
     // process-level shared cache (`export_registry`) — one immutable
@@ -1039,6 +1007,54 @@ mod tests_card_cache_pins {
             .filter(|(a, b)| *a != raster::GAP || *b != raster::GAP)
             .count();
         assert!(filled > 0, "depth-3 card must render content");
+    }
+
+    /// The glb-binary-n7 preview-params wrapper delegates to the shared
+    /// single source: depth 3 for that id only, raw depth 0/4 pin to 3,
+    /// other params and other ids pass through unchanged.
+    #[test]
+    fn preview_params_wrapper_pins_only_glb_binary_n7() {
+        let reg = registry();
+        let glb = reg.get("glb-binary-n7").unwrap();
+        let square = reg.get("square").unwrap();
+        let depth_id = tess_tilings::families::quasiperiodic::glb_binary_n7::DEPTH_ID;
+        let mut base = ParamSet::default_for(glb.params());
+        base.set(depth_id, ParamValue::Int(0));
+        let pinned = preview_params(&base, glb.id());
+        assert_eq!(pinned.get(depth_id), Some(ParamValue::Int(3)));
+        for s in glb.params() {
+            if s.id != depth_id {
+                assert_eq!(pinned.get(s.id), base.get(s.id), "non-depth param preserved");
+            }
+        }
+        let mut raw4 = ParamSet::default_for(glb.params());
+        raw4.set(depth_id, ParamValue::Int(4));
+        assert_eq!(preview_params(&raw4, "glb-binary-n7").get(depth_id), Some(ParamValue::Int(3)));
+        // Another tiling's params pass through untouched.
+        let mut sq = ParamSet::default_for(square.params());
+        sq.set(depth_id, ParamValue::Int(1));
+        assert_eq!(preview_params(&sq, square.id()).get(depth_id), Some(ParamValue::Int(1)));
+    }
+
+    /// The params_key wrapper delegates to the shared core serializer:
+    /// identical declaration-order `id=value` format, empty specs → "".
+    #[test]
+    fn params_key_wrapper_matches_shared_core_format() {
+        let specs = [
+            ParamSpec::float(ParamId::new("scale"), "scale", 0.1, 50.0, 0.05, 1.0),
+            ParamSpec::angle(ParamId::new("rotation"), "rotation (deg)", 0.0, 360.0, 5.0, 0.0),
+            ParamSpec::float(ParamId::new("star_radius"), "star radius", 0.1, 1.0, 0.05, 0.5),
+        ];
+        let params = ParamSet::default_for(&specs);
+        assert_eq!(
+            params_key(&specs, &params),
+            "scale=1,rotation=0°,star_radius=0.50"
+        );
+        assert_eq!(
+            params_key(&specs, &params),
+            tess_core::params::params_key(&specs, &params)
+        );
+        assert_eq!(params_key(&[], &ParamSet::EMPTY), "");
     }
 
     /// Shrink-retry convergence on refusal: a tiling that always refuses
