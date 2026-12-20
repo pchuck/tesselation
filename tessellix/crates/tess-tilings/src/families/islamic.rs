@@ -7,7 +7,7 @@
 //! `docs/families/islamic.md`.
 
 use tess_core::Registry;
-use tess_core::classify::TilingClass;
+use tess_core::classify::{TilingClass, FAMILY_ISLAMIC, FAMILY_NONPERIODIC, FAMILY_QUASIPERIODIC};
 
 use crate::classify::{hankin_pic, hankin_greedy};
 use crate::lattice::LatticeTiling;
@@ -414,7 +414,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
     // fall through to later families.
     Some(match id {
         "star-cross" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("star-and-cross"),
             star_type: Some("{8/3}"),
             tile_set: Some("octagram stars + concave crosses"),
@@ -426,60 +426,60 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
         // exception. This card is the classical {8/2} two-square
         // compound: exact Q(√2) geometry, rigid (no shape parameter).
         "star-cross-8-2" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("star-and-cross"),
             star_type: Some("{8/2}"),
             tile_set: Some("two-square octagram stars + 90°-pointed concave crosses"),
             ..TilingClass::EMPTY
         },
         "girih-shesh-band" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("girih strapwork"),
             tile_set: Some("shesh-band hexagon"),
             vertex_config: Some("6.6.6"),
             ..TilingClass::EMPTY
         },
         "girih-bowtie" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("girih prototile tiling"),
             tile_set: Some("girih bowtie (concave hexagon)"),
             ..TilingClass::EMPTY
         },
         "girih-decagon" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("girih prototile tiling"),
             tile_set: Some("girih decagon + bowtie infill"),
             vertex_config: Some("10.6.10"),
             ..TilingClass::EMPTY
         },
         "girih-pentagon" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("girih prototile tiling"),
             tile_set: Some("girih pentagon + hexagon + rhombus infill"),
             vertex_config: Some("5.5.4.4"),
             ..TilingClass::EMPTY
         },
         "girih-rhombus" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("girih prototile tiling"),
             tile_set: Some("girih rhombus"),
             ..TilingClass::EMPTY
         },
         "girih-star-cross" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("girih strapwork"),
             tile_set: Some("10-pointed star and cross"),
             star_type: Some("{10/3}"),
             ..TilingClass::EMPTY
         },
         "girih-w85" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Wichmann panel data"),
             tile_set: Some("12-pointed star interlace"),
             ..TilingClass::EMPTY
         },
         "girih-quasiperiodic" => TilingClass {
-            families: &["Islamic", "Quasiperiodic"],
+            families: &[FAMILY_ISLAMIC, FAMILY_QUASIPERIODIC],
             method: Some("Darb-i Imam"),
             inflation: Some("2φ³"),
             point_order: Some(10),
@@ -488,7 +488,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "girih-decagon-patch" => TilingClass {
-            families: &["Islamic", "Nonperiodic"],
+            families: &[FAMILY_ISLAMIC, FAMILY_NONPERIODIC],
             method: Some("Darb-i Imam substitution (finite patch)"),
             inflation: Some("2φ³"),
             point_order: Some(10),
@@ -504,7 +504,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "girih-isfahan-portal" => TilingClass {
-            families: &["Islamic", "Nonperiodic"],
+            families: &[FAMILY_ISLAMIC, FAMILY_NONPERIODIC],
             // Same certified two-level girih (Darb-i Imam) machinery as
             // the decagon-patch precedent — the §2 section key maps on
             // this exact method string — with the panel layout taken
@@ -525,7 +525,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "zellij-star8-saft-patch" => TilingClass {
-            families: &["Islamic", "Nonperiodic"],
+            families: &[FAMILY_ISLAMIC, FAMILY_NONPERIODIC],
             method: Some("8-point star + saft piece assembly (finite patch)"),
             prototiles: Some(2),
             tile_set: Some("8-point star + saft hexagons"),
@@ -539,7 +539,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "zellij-vcvc-filler-patch" => TilingClass {
-            families: &["Islamic", "Nonperiodic"],
+            families: &[FAMILY_ISLAMIC, FAMILY_NONPERIODIC],
             method: Some("GenerativeZellij VCVC filler assembly (finite patch)"),
             prototiles: Some(5),
             tile_set: Some("8-point stars + hexagon/kite/dart fillers"),
@@ -553,7 +553,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "andritz-bowtie-hexagon" => TilingClass {
-            families: &["Islamic", "Quasiperiodic"],
+            families: &[FAMILY_ISLAMIC, FAMILY_QUASIPERIODIC],
             method: Some("σ-frame walk"),
             inflation: Some("φ²"),
             point_order: Some(10),
@@ -562,7 +562,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "andritz-bowtie-hexagon-10gon-1" => TilingClass {
-            families: &["Islamic", "Quasiperiodic"],
+            families: &[FAMILY_ISLAMIC, FAMILY_QUASIPERIODIC],
             method: Some("σ-frame walk"),
             inflation: Some("φ²"),
             point_order: Some(10),
@@ -571,7 +571,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "andritz-bowtie-hexagon-10gon-2" => TilingClass {
-            families: &["Islamic", "Quasiperiodic"],
+            families: &[FAMILY_ISLAMIC, FAMILY_QUASIPERIODIC],
             method: Some("σ-frame walk"),
             inflation: Some("3 + 2φ"),
             point_order: Some(10),
@@ -580,7 +580,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "andritz-bowtie-hexagon-10gon-3" => TilingClass {
-            families: &["Islamic", "Quasiperiodic"],
+            families: &[FAMILY_ISLAMIC, FAMILY_QUASIPERIODIC],
             method: Some("σ-frame walk"),
             inflation: Some("φ⁴"),
             point_order: Some(10),
@@ -606,21 +606,21 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
         "hankin-4-8-8-rosette" => hankin_greedy("4.8.8", "θK 67.5°", &[]),
         "hankin-4-6-12" => hankin_greedy("4.6.12", "θK 60°", &[]),
         "hankin-hex-two-point" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Kaplan two-point"),
             base_tiling: Some("6.6.6"),
             contact_angle: Some("θK 45°, δ = 1/2"),
             ..TilingClass::EMPTY
         },
         "hankin-square-two-point" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Kaplan two-point"),
             base_tiling: Some("4.4.4.4"),
             contact_angle: Some("θK 45°, δ = 1/2"),
             ..TilingClass::EMPTY
         },
         "hankin-4-8-8-rosette-transform" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("rosette transform + Hankin inference"),
             base_tiling: Some("4.8.8"),
             contact_angle: Some("θK 45°"),
@@ -645,168 +645,168 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             &["{6/2}"],
         ),
         "hankin-4-8-8-motifs" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Kaplan §3.5 motif library"),
             base_tiling: Some("4.8.8"),
             contact_angle: Some("θE 22.5° s 3; extended 67.5° s 2"),
             ..TilingClass::EMPTY
         },
         "hankin-hex-motifs" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Kaplan §3.5 motif library"),
             base_tiling: Some("6.6.6"),
             contact_angle: Some("θE 30° s 2; extended 60° s 1"),
             ..TilingClass::EMPTY
         },
         "ah-col-35-60" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Hankin θ-field (two-angle column alternation)"),
             base_tiling: Some("6.6.6"),
             contact_angle: Some("θK pair editable 0..90 (5° grid), defaults 35°/60°, δ = 0"),
             ..TilingClass::EMPTY
         },
         "ah-check-45-60" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Hankin θ-field (tricolor two-tone checkerboard)"),
             base_tiling: Some("6.6.6"),
             contact_angle: Some("θK island/ring editable 0..90 (5° grid), defaults 45°/60°, δ = 0 (tricolor two-tone)"),
             ..TilingClass::EMPTY
         },
         "ah-hsq-60-60" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Hankin θ-field (hexagon + complementary square)"),
             base_tiling: Some("6.6.6"),
             contact_angle: Some("θK hexagon/square editable 0..90 (5° grid), defaults 60°/60°, δ = 0"),
             ..TilingClass::EMPTY
         },
         "ah-oct-50-70" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Hankin θ-field (octagon checkerboard, extended rays)"),
             base_tiling: Some("4.8.8"),
             contact_angle: Some("θa/θb editable 48..57 / 68..72 (1° grid, measured closing corridor, narrowed 2026-12-16), defaults 50°/70° by class, δ = 0 (extended rays)"),
             ..TilingClass::EMPTY
         },
         "ah-oct-k70" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Hankin θ-field (orthogonal octagon grid, extended rays)"),
             base_tiling: Some("4.8.8"),
             contact_angle: Some("θK editable 70..80 (θe = 90° − θK), default θK 70° = θe 20°, δ = 0 (extended rays, Kaplan register)"),
             ..TilingClass::EMPTY
         },
         "ah-oct-25" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Hankin θ-field (orthogonal octagon grid, extended rays)"),
             base_tiling: Some("4.8.8"),
             contact_angle: Some("θ editable 25..85 (5° grid), default θ 25°, δ = 0 (extended rays)"),
             ..TilingClass::EMPTY
         },
         "ah-oct-col-50-70" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Hankin θ-field (octagon column pairs, extended rays)"),
             base_tiling: Some("4.8.8"),
             contact_angle: Some("θe_a/θe_b editable 48..57 / 68..72 (1° grid, measured closing corridor, narrowed 2026-12-16), defaults 50°/70° (θK = 90° − θe); δ = 0 (extended rays)"),
             ..TilingClass::EMPTY
         },
         "ah-oct-sp-cb-50-70" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Hankin θ-field (spaced octagon checkerboard, extended rays)"),
             base_tiling: Some("4.8.8"),
             contact_angle: Some("θe 50°/70° by class (θK 40°/20° = 90° − θe); δ = 0 (extended rays)"),
             ..TilingClass::EMPTY
         },
         "ah-oct-sp-tri-50-70-50p0001" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Hankin θ-field (spaced octagon tricolor kernel, extended rays)"),
             base_tiling: Some("4.8.8"),
             contact_angle: Some("θe 50°/70°/50.0001° by class (θK 40°/20°/39.9999° = 90° − θe); δ = 0 (extended rays)"),
             ..TilingClass::EMPTY
         },
         "ah-dod-5" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Hankin θ-field (dodecagon substrate, interior-gated extended rays)"),
             base_tiling: Some("3.12.12"),
             contact_angle: Some("θ editable 0.5..90 (0.5° grid, measured interior-gate corridor; sole refusal at 60.0), default 5°, δ = 0 (extended rays, interior gate; θK = 85°)"),
             ..TilingClass::EMPTY
         },
         "ah-dod-b-5" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Hankin θ-field (dodecagon substrate, interior-gated extended rays)"),
             base_tiling: Some("4.6.12"),
             contact_angle: Some("θe 5°, δ = 0 (extended rays, interior gate; θK = 85°)"),
             ..TilingClass::EMPTY
         },
         "ah-dod-25-45" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Hankin θ-field (dodecagon parity supercell, two classes)"),
             base_tiling: Some("3.12.12"),
             contact_angle: Some("θe 25°/45° by parity class, δ = 0 (extended rays, interior gate; θK = 65°/45°)"),
             ..TilingClass::EMPTY
         },
         "ah-dod-b-25-45" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Hankin θ-field (dodecagon parity supercell, two classes)"),
             base_tiling: Some("4.6.12"),
             contact_angle: Some("θe 25°/45° by parity class, δ = 0 (extended rays, interior gate; θK = 65°/45°)"),
             ..TilingClass::EMPTY
         },
         "ah-dod-tri-25-45-65" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Hankin θ-field (dodecagon tricolor supercell, three classes)"),
             base_tiling: Some("3.12.12"),
             contact_angle: Some("θe 25°/45°/65° by tricolor class, δ = 0 (extended rays, interior gate; θK = 65°/45°/25°)"),
             ..TilingClass::EMPTY
         },
         "ah-dod-b-tri-20-30-45" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Hankin θ-field (dodecagon tricolor supercell, three classes)"),
             base_tiling: Some("4.6.12"),
             contact_angle: Some("θe 20°/30°/45° by tricolor class, δ = 0 (extended rays, interior gate; θK = 70°/60°/45°)"),
             ..TilingClass::EMPTY
         },
         "ah-dod-45" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Hankin θ-field (truncated-hexagonal 3.12.12 dodecagon substrate, extended rays)"),
             base_tiling: Some("3.12.12"),
             contact_angle: Some("θ editable 16..85 (1° grid, sole refusal at 60.0), default 45°, δ = 0 (extended rays; θK = 45°)"),
             ..TilingClass::EMPTY
         },
         "ah-dod-b-45" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Hankin θ-field (great-rhombitrihexagonal 4.6.12 dodecagon substrate, extended rays)"),
             base_tiling: Some("4.6.12"),
             contact_angle: Some("θ editable 16..50 (1° grid), default 45°, δ = 0 (extended rays; θK = 45°)"),
             ..TilingClass::EMPTY
         },
         "ah-dec-72" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Hankin θ-field (girih decagon 10.6.10 substrate, extended rays)"),
             base_tiling: Some("10.6.10"),
             contact_angle: Some("θ editable 20..85 (1° grid, sole refusal at 36.0), default 72°, δ = 0 (extended rays)"),
             ..TilingClass::EMPTY
         },
         "ah-dec-20-72" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Hankin θ-field (girih decagon checkerboard, extended rays)"),
             base_tiling: Some("10.6.10"),
             contact_angle: Some("θe pair editable 20..85 (1° grid, asymmetric closing corridor), defaults 20°/72° by class (θK 70°/18°), δ = 0 (extended rays)"),
             ..TilingClass::EMPTY
         },
         "ah-dec-k75" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Hankin θ-field (girih decagon grid, extended rays)"),
             base_tiling: Some("10.6.10"),
             contact_angle: Some("θK editable 75..85 (2.5° grid), default θK 75° = θe 15°, δ = 0 (extended rays, Kaplan register)"),
             ..TilingClass::EMPTY
         },
         "khatam-girih" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("girih decomposition"),
             star_type: Some("{8/3}"),
             tile_set: Some("kissing khatam star-and-cross"),
             ..TilingClass::EMPTY
         },
         "dodecagon-hexagram-honeycomb" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("medallion composition on a periodic net (24d)"),
             base_tiling: Some("6.6.6"),
             star_type: Some("{6/2}"),
@@ -814,14 +814,14 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "najm-63-2e-0-3e-ac" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Najm template"),
             base_tiling: Some("[6,3]; 2e, 0, 3e (AC)"),
             tile_set: Some("dodecagon + enneagon substrate"),
             ..TilingClass::EMPTY
         },
         "najm-63-motifs" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Kaplan §3.5 motif library"),
             base_tiling: Some("[6,3]; 2e, 0, 3e (AC)"),
             contact_angle: Some("rosette θE 15° s 3; star θE 35° s 2"),
@@ -829,21 +829,21 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "najm-44-3e-0-0-a" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Najm template"),
             base_tiling: Some("[4,4]; 3e, 0, 0 (A)"),
             tile_set: Some("dodecagon + concave 4-point stars"),
             ..TilingClass::EMPTY
         },
         "najm-44-2e-0-3e-ac" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Najm template"),
             base_tiling: Some("[4,4]; 2e, 0, 3e (AC)"),
             tile_set: Some("octagon + dodecagon + concave hexagon fillers"),
             ..TilingClass::EMPTY
         },
         "najm-63-3v-0-3e-ac" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("Najm template"),
             base_tiling: Some("[6,3]; 3v, 0, 3e (AC)"),
             tile_set: Some("18-gon + enneagon + concave octagon fillers"),
@@ -853,7 +853,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             // The name and description already carry "{6/2}"; the
             // schema adds nothing here and the card falls back to its
             // description fragment.
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             ..TilingClass::EMPTY
         },
         // SURVEY §22 residual, Fig. 3.42b — the rosette transform of the
@@ -864,7 +864,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
         // names its translational character is satisfied by naming it
         // "quasiperiodic" (the girih-quasiperiodic precedent).
         "rosette-transform-penrose" => TilingClass {
-            families: &["Islamic", "Quasiperiodic"],
+            families: &[FAMILY_ISLAMIC, FAMILY_QUASIPERIODIC],
             method: Some("rosette transform (Kaplan §3.8, rule 2)"),
             point_order: Some(5),
             translational: Some("quasiperiodic"),
@@ -881,7 +881,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
         // `method` string so the tess-gui `islamic_section_key` routes it
         // to the same section as its sibling.
         "rosette-transform-ammann-beenker" => TilingClass {
-            families: &["Islamic", "Quasiperiodic"],
+            families: &[FAMILY_ISLAMIC, FAMILY_QUASIPERIODIC],
             method: Some("rosette transform (Kaplan §3.8, rule 2)"),
             point_order: Some(8),
             translational: Some("quasiperiodic"),
@@ -900,7 +900,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
         // Experimental-primary staging (M371 lane): the Islamic family
         // claim is unchanged.
         "rosette-transform-trihexagonal" => TilingClass {
-            families: &["Islamic"],
+            families: &[FAMILY_ISLAMIC],
             method: Some("rosette transform (Kaplan §3.8)"),
             base_tiling: Some("3.6.3.6"),
             ..TilingClass::EMPTY

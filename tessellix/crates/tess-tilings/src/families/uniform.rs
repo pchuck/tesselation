@@ -15,7 +15,7 @@
 //! `docs/families/uniform.md`.
 
 use tess_core::Registry;
-use tess_core::classify::TilingClass;
+use tess_core::classify::{TilingClass, FAMILY_LAVES, FAMILY_UNIFORM, FAMILY_WALLPAPER};
 
 use crate::lattice::LatticeTiling;
 
@@ -105,7 +105,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
     // fall through to later families.
     Some(match id {
         "square" => TilingClass {
-            families: &["Uniform", "Laves"],
+            families: &[FAMILY_UNIFORM, FAMILY_LAVES],
             vertex_config: Some("4⁴"),
             schlafli: Some("{4,4}"),
             uniformity: Some("regular"),
@@ -115,7 +115,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "triangle" => TilingClass {
-            families: &["Uniform", "Laves"],
+            families: &[FAMILY_UNIFORM, FAMILY_LAVES],
             vertex_config: Some("3⁶"),
             schlafli: Some("{3,6}"),
             uniformity: Some("regular"),
@@ -125,7 +125,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "hexagon" => TilingClass {
-            families: &["Uniform", "Laves", "Wallpaper"],
+            families: &[FAMILY_UNIFORM, FAMILY_LAVES, FAMILY_WALLPAPER],
             vertex_config: Some("6³"),
             schlafli: Some("{6,3}"),
             uniformity: Some("regular"),
@@ -135,7 +135,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "truncated-square" => TilingClass {
-            families: &["Uniform", "Wallpaper"],
+            families: &[FAMILY_UNIFORM, FAMILY_WALLPAPER],
             vertex_config: Some("4.8²"),
             schlafli: Some("t{4,4}"),
             uniformity: Some("semiregular"),
@@ -144,7 +144,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "truncated-hexagonal" => TilingClass {
-            families: &["Uniform"],
+            families: &[FAMILY_UNIFORM],
             vertex_config: Some("3.12²"),
             schlafli: Some("t{6,3}"),
             uniformity: Some("semiregular"),
@@ -153,7 +153,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "truncated-trihexagonal" => TilingClass {
-            families: &["Uniform"],
+            families: &[FAMILY_UNIFORM],
             vertex_config: Some("4.6.12"),
             schlafli: Some("tr{3,6}"),
             uniformity: Some("semiregular"),
@@ -162,7 +162,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "rhombitrihexagonal" => TilingClass {
-            families: &["Uniform"],
+            families: &[FAMILY_UNIFORM],
             vertex_config: Some("3.4.6.4"),
             schlafli: Some("rr{3,6}"),
             uniformity: Some("semiregular"),
@@ -171,7 +171,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "trihexagonal" => TilingClass {
-            families: &["Uniform"],
+            families: &[FAMILY_UNIFORM],
             vertex_config: Some("3.6.3.6"),
             schlafli: Some("r{3,6}"),
             uniformity: Some("semiregular"),
@@ -180,7 +180,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "elongated-triangular" => TilingClass {
-            families: &["Uniform", "Wallpaper"],
+            families: &[FAMILY_UNIFORM, FAMILY_WALLPAPER],
             vertex_config: Some("3³.4²"),
             uniformity: Some("semiregular"),
             dual_of: Some("prismatic pentagonal"),
@@ -188,7 +188,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "snub-square" => TilingClass {
-            families: &["Uniform", "Wallpaper"],
+            families: &[FAMILY_UNIFORM, FAMILY_WALLPAPER],
             vertex_config: Some("3.3.4.3.4"),
             schlafli: Some("s{4,4}"),
             uniformity: Some("semiregular"),
@@ -197,7 +197,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "snub-trihexagonal" => TilingClass {
-            families: &["Uniform", "Wallpaper"],
+            families: &[FAMILY_UNIFORM, FAMILY_WALLPAPER],
             vertex_config: Some("3⁴.6"),
             schlafli: Some("sr{3,6}"),
             uniformity: Some("semiregular"),
@@ -210,7 +210,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "snub-trihexagonal-mirror" => TilingClass {
-            families: &["Uniform"],
+            families: &[FAMILY_UNIFORM],
             vertex_config: Some("3⁴.6"),
             schlafli: Some("sr{3,6}"),
             uniformity: Some("semiregular"),
@@ -235,70 +235,70 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
         // notation (*π/n = star polygon of order n with notch angle π/n...
         // see the per-module docs for the exact reading).
         "star-dodecagonal" => TilingClass {
-            families: &["Uniform"],
+            families: &[FAMILY_UNIFORM],
             method: Some("G&S Table 12.3.1 uniform star tiling; exact Q(√3) closed forms"),
             base_tiling: Some("4*π/3 (12.12.4)"),
             source: Some("McNeill 22-form catalogue (uniform star tilings)"),
             ..TilingClass::EMPTY
         },
         "star-octagonal" => TilingClass {
-            families: &["Uniform"],
+            families: &[FAMILY_UNIFORM],
             method: Some("G&S Table 12.3.1 uniform star tiling; exact Q(√2) closed forms"),
             base_tiling: Some("4*π/4 (8.4)"),
             source: Some("McNeill 22-form catalogue (uniform star tilings)"),
             ..TilingClass::EMPTY
         },
         "hexagram-hexagon-triangle" => TilingClass {
-            families: &["Uniform"],
+            families: &[FAMILY_UNIFORM],
             method: Some("G&S Table 12.3.1 uniform star tiling; exact Q(√3) closed forms"),
             base_tiling: Some("3.6.6*π/3.6"),
             source: Some("McNeill 22-form catalogue (uniform star tilings)"),
             ..TilingClass::EMPTY
         },
         "star-square-hexagon" => TilingClass {
-            families: &["Uniform"],
+            families: &[FAMILY_UNIFORM],
             method: Some("G&S Table 12.3.1 uniform star tiling; exact Q(√3) closed forms"),
             base_tiling: Some("4.6.4*π/6.6"),
             source: Some("McNeill 22-form catalogue (uniform star tilings)"),
             ..TilingClass::EMPTY
         },
         "tristar-dodecagonal" => TilingClass {
-            families: &["Uniform"],
+            families: &[FAMILY_UNIFORM],
             method: Some("G&S Table 12.3.1 uniform star tiling; exact Q(√2,√3) closed forms"),
             base_tiling: Some("(12.3*π/6)²"),
             source: Some("McNeill 22-form catalogue (uniform star tilings)"),
             ..TilingClass::EMPTY
         },
         "dodecagram-triangle" => TilingClass {
-            families: &["Uniform"],
+            families: &[FAMILY_UNIFORM],
             method: Some("G&S Table 12.3.1 uniform star tiling; exact Q(√3) closed forms"),
             base_tiling: Some("3.3.3.12*π/6.3.3.12*π/6"),
             source: Some("McNeill 22-form catalogue (uniform star tilings)"),
             ..TilingClass::EMPTY
         },
         "dodecagram-triangle-square-hexagon" => TilingClass {
-            families: &["Uniform"],
+            families: &[FAMILY_UNIFORM],
             method: Some("G&S Table 12.3.1 uniform star tiling; exact Q(√3) closed forms"),
             base_tiling: Some("3.4.6.3.12*π/6"),
             source: Some("McNeill 22-form catalogue (uniform star tilings)"),
             ..TilingClass::EMPTY
         },
         "heavy-star-square-triangle" => TilingClass {
-            families: &["Uniform"],
+            families: &[FAMILY_UNIFORM],
             method: Some("G&S Table 12.3.1 uniform star tiling; exact Q(√2,√3) closed forms"),
             base_tiling: Some("3.3.8*π/12.3.4.3.8*π/12"),
             source: Some("McNeill 22-form catalogue (uniform star tilings)"),
             ..TilingClass::EMPTY
         },
         "heavy-star-tetrastar-triangle" => TilingClass {
-            families: &["Uniform"],
+            families: &[FAMILY_UNIFORM],
             method: Some("G&S Table 12.3.1 uniform star tiling; exact Q(√2,√3,√6) closed forms"),
             base_tiling: Some("3.3.8*π/12.4*π/3.8*π/12"),
             source: Some("McNeill 22-form catalogue (uniform star tilings)"),
             ..TilingClass::EMPTY
         },
         "heavy-star-octagon-square-triangle" => TilingClass {
-            families: &["Uniform"],
+            families: &[FAMILY_UNIFORM],
             method: Some("G&S Table 12.3.1 uniform star tiling; exact Q(√2,√3) closed forms, Σ areas over Q(√2)"),
             base_tiling: Some("3.4.8.3.8*π/12"),
             source: Some("McNeill 22-form catalogue (uniform star tilings)"),

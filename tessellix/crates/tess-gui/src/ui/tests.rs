@@ -3784,7 +3784,7 @@
         let islamic: Vec<&'static str> = ids
             .iter()
             .copied()
-            .filter(|id| tess_tilings::classification(id).families.contains(&"Islamic"))
+            .filter(|id| tess_tilings::islamic_scope(id))
             .collect();
         assert_eq!(islamic.len(), 69, "expected 69 islamic-family tilings");
 
@@ -3799,7 +3799,7 @@
         let islamic_cards: Vec<&tess_core::CardMeta> = tabs
             .iter()
             .flat_map(|t| t.cards.iter())
-            .filter(|c| c.class.families.contains(&"Islamic"))
+            .filter(|c| c.class.in_family(tess_core::classify::FAMILY_ISLAMIC))
             .collect();
         assert_eq!(islamic_cards.len(), 69, "the browse model carries all 69 islamic cards");
         let mut browse_ids: Vec<&'static str> = islamic_cards.iter().map(|c| c.id).collect();

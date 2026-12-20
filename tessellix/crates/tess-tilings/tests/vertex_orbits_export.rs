@@ -41,6 +41,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use tess_core::classify::FAMILY_TWO_UNIFORM;
 use tess_core::geometry::Vec2;
 use tess_core::params::{ParamSet, ParamValue};
 use tess_core::tiling::{Query, Tile};
@@ -56,9 +57,7 @@ fn two_uniform_ids() -> Vec<&'static str> {
     let mut ids: Vec<&'static str> = registry
         .iter()
         .filter(|t| {
-            tess_tilings::classification(t.id())
-                .families
-                .contains(&"Two-Uniform")
+            tess_tilings::classification(t.id()).in_family(FAMILY_TWO_UNIFORM)
         })
         .map(|t| t.id())
         .collect();

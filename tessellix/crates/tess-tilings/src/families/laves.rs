@@ -7,7 +7,7 @@
 //! `docs/families/laves.md`.
 
 use tess_core::Registry;
-use tess_core::classify::TilingClass;
+use tess_core::classify::{TilingClass, FAMILY_LAVES, FAMILY_PENTAGON};
 
 use crate::classify::{laves};
 use crate::lattice::LatticeTiling;
@@ -61,21 +61,21 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
     // `TilingClass`); an unknown id returns None so the composer can
     // fall through to later families.
     Some(match id {
-        "tetrakis-square" => laves(&["Laves"], "V4.8.8", "truncated square"),
-        "rhombille" => laves(&["Laves"], "V3.6.3.6", "trihexagonal"),
-        "triakis-triangular" => laves(&["Laves"], "V3.12.12", "truncated hexagonal"),
-        "deltoidal-trihexagonal" => laves(&["Laves"], "V3.4.6.4", "rhombitrihexagonal"),
-        "kisrhombille" => laves(&["Laves"], "V4.6.12", "truncated trihexagonal"),
-        "prismatic-pentagonal" => laves(&["Laves"], "V3.3.3.4.4", "elongated triangular"),
+        "tetrakis-square" => laves(&[FAMILY_LAVES], "V4.8.8", "truncated square"),
+        "rhombille" => laves(&[FAMILY_LAVES], "V3.6.3.6", "trihexagonal"),
+        "triakis-triangular" => laves(&[FAMILY_LAVES], "V3.12.12", "truncated hexagonal"),
+        "deltoidal-trihexagonal" => laves(&[FAMILY_LAVES], "V3.4.6.4", "rhombitrihexagonal"),
+        "kisrhombille" => laves(&[FAMILY_LAVES], "V4.6.12", "truncated trihexagonal"),
+        "prismatic-pentagonal" => laves(&[FAMILY_LAVES], "V3.3.3.4.4", "elongated triangular"),
         "floret-pentagonal" => TilingClass {
             pentagon_type: Some(5),
             isohedral: Some(1),
-            ..laves(&["Laves", "Pentagon"], "V3.3.3.3.6", "snub trihexagonal")
+            ..laves(&[FAMILY_LAVES, FAMILY_PENTAGON], "V3.3.3.3.6", "snub trihexagonal")
         },
         "cairo-pentagonal" => TilingClass {
             pentagon_type: Some(4),
             isohedral: Some(1),
-            ..laves(&["Laves", "Pentagon"], "V3.3.4.3.4", "snub square")
+            ..laves(&[FAMILY_LAVES, FAMILY_PENTAGON], "V3.3.4.3.4", "snub square")
         },
         _ => return None,
     })

@@ -30,7 +30,7 @@
 //! - `pentagon_type` orders the Pentagon tab (types 1–15; cairo = 4
 //!   and floret = 5 join as secondary members).
 
-use tess_core::classify::TilingClass;
+use tess_core::classify::{TilingClass, FAMILY_ISLAMIC, FAMILY_LAVES, FAMILY_NONPERIODIC};
 
 use crate::families;
 
@@ -39,6 +39,17 @@ use crate::families;
 /// fails on any registered tiling missing from the family tables).
 pub fn classification(id: &str) -> TilingClass {
     families::classify_into(id).unwrap_or(TilingClass::EMPTY)
+}
+
+/// The islamic scope gate: the ONE authoritative predicate every UI
+/// and CLI scope check runs — a tiling is in islamic scope iff its
+/// classification declares the [`FAMILY_ISLAMIC`] tag (unknown ids are
+/// out of scope). Routes through the same `classify_into` the family
+/// tables feed, so the gate can never drift from the arms.
+pub fn islamic_scope(id: &str) -> bool {
+    families::classify_into(id)
+        .map(|c| c.in_family(FAMILY_ISLAMIC))
+        .unwrap_or(false)
 }
 
 /// A 2-uniform tiling class: `k = 2` and the pair of vertex
@@ -78,7 +89,7 @@ pub(crate) fn laves(
 #[allow(dead_code)]
 pub(crate) fn kuniform_dual(face_config: &'static str, primal: &'static str) -> TilingClass {
     TilingClass {
-        families: &["Laves"],
+        families: &[FAMILY_LAVES],
         face_config: Some(face_config),
         dual_of: Some(primal),
         laves_rank: Some(2),
@@ -113,7 +124,7 @@ pub(crate) fn pentagon(
 #[allow(dead_code)]
 pub(crate) fn hankin_pic(base_tiling: &'static str, contact_angle: &'static str) -> TilingClass {
     TilingClass {
-        families: &["Islamic"],
+        families: &[FAMILY_ISLAMIC],
         method: Some("Hankin polygons-in-contact"),
         base_tiling: Some(base_tiling),
         contact_angle: Some(contact_angle),
@@ -125,7 +136,7 @@ pub(crate) fn hankin_pic(base_tiling: &'static str, contact_angle: &'static str)
 #[allow(dead_code)]
 pub(crate) fn hankin_greedy(base_tiling: &'static str, contact_angle: &'static str, star: &'static [&'static str]) -> TilingClass {
     TilingClass {
-        families: &["Islamic"],
+        families: &[FAMILY_ISLAMIC],
         method: Some("Hankin greedy inference"),
         base_tiling: Some(base_tiling),
         contact_angle: Some(contact_angle),
@@ -139,7 +150,7 @@ pub(crate) fn hankin_greedy(base_tiling: &'static str, contact_angle: &'static s
 #[allow(dead_code)]
 pub(crate) fn rep_tile(tile_set: &'static str) -> TilingClass {
     TilingClass {
-        families: &["Nonperiodic"],
+        families: &[FAMILY_NONPERIODIC],
         method: Some("substitution"),
         inflation: Some("λ = 2"),
         prototiles: Some(1),
@@ -238,5 +249,47 @@ mod tests {
             );
             assert_eq!(class.k, Some(2), "{}", t.id());
         }
+    }
+
+    /// The vocabulary guard (review R8): every `families` entry any
+    /// registered tiling declares must be a known
+    /// [`tess_core::classify::FAMILY_TAGS`] string. A misspelled tag in
+    /// a classification arm would silently drop the card from the
+    /// scope gate and UI gating while the compile checks stayed green.
+    #[test]
+    fn every_declared_family_tag_is_in_the_vocabulary() {
+        for t in crate::tests::test_registry().iter() {
+            for tag in classification(t.id()).families {
+                assert!(
+                    tess_core::classify::FAMILY_TAGS.contains(tag),
+                    "{} declares family tag {tag:?} outside FAMILY_TAGS — \
+                     fix the arm or extend the vocabulary deliberately",
+                    t.id()
+                );
+            }
+        }
+    }
+
+    /// The scope-helper agreement guard (review R8): `islamic_scope`
+    /// must return exactly what the classification predicate returns
+    /// for every registered tiling, and the islamic scope must carry
+    /// the 69-card census (the same number the lib.rs scope gate pins
+    /// against `ISLAMIC_IDS`).
+    #[test]
+    fn islamic_scope_agrees_with_the_classification_predicate() {
+        let mut count = 0;
+        for t in crate::tests::test_registry().iter() {
+            let via_helper = islamic_scope(t.id());
+            let via_class = classification(t.id()).in_family(tess_core::classify::FAMILY_ISLAMIC);
+            assert_eq!(
+                via_helper, via_class,
+                "{}: islamic_scope disagrees with in_family(FAMILY_ISLAMIC)",
+                t.id()
+            );
+            if via_helper {
+                count += 1;
+            }
+        }
+        assert_eq!(count, 69, "the islamic scope carries the 69-card census");
     }
 }

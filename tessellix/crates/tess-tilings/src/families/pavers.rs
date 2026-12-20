@@ -7,7 +7,7 @@
 //! `docs/families/pavers.md`.
 
 use tess_core::Registry;
-use tess_core::classify::TilingClass;
+use tess_core::classify::{TilingClass, FAMILY_ARRANGEMENT, FAMILY_WALLPAPER};
 
 use crate::lattice::LatticeTiling;
 
@@ -79,91 +79,91 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
     // fall through to later families.
     Some(match id {
         "stepped-hexominoes" => TilingClass {
-            families: &["Wallpaper"],
+            families: &[FAMILY_WALLPAPER],
             tile_set: Some("staircase hexomino"),
             cell_content: Some("1 hexomino per cell"),
             ..TilingClass::EMPTY
         },
         "trapezoid-courses" => TilingClass {
-            families: &["Wallpaper"],
+            families: &[FAMILY_WALLPAPER],
             tile_set: Some("two incongruent trapezoids"),
             cell_content: Some("4 trapezoids per cell"),
             ..TilingClass::EMPTY
         },
         "glide-hexagon-strips" => TilingClass {
-            families: &["Wallpaper"],
+            families: &[FAMILY_WALLPAPER],
             tile_set: Some("fat + waist hexagons"),
             cell_content: Some("2 hexagons per cell"),
             ..TilingClass::EMPTY
         },
         "shifted-trapezoid-courses" => TilingClass {
-            families: &["Wallpaper"],
+            families: &[FAMILY_WALLPAPER],
             tile_set: Some("two incongruent trapezoids"),
             cell_content: Some("8 trapezoids per cell"),
             ..TilingClass::EMPTY
         },
         "wavy-courses" => TilingClass {
-            families: &["Wallpaper"],
+            families: &[FAMILY_WALLPAPER],
             tile_set: Some("two incongruent triangles"),
             cell_content: Some("4 triangles per cell"),
             ..TilingClass::EMPTY
         },
         "split-triangle-grid" => TilingClass {
-            families: &["Wallpaper"],
+            families: &[FAMILY_WALLPAPER],
             tile_set: Some("inner triangle + 3 corner quads"),
             cell_content: Some("8 tiles per cell"),
             ..TilingClass::EMPTY
         },
         "chiral-cut-honeycomb" => TilingClass {
-            families: &["Wallpaper"],
+            families: &[FAMILY_WALLPAPER],
             tile_set: Some("chiral cut hexagon"),
             cell_content: Some("3 tiles per cell"),
             chirality: Some("homochiral"),
             ..TilingClass::EMPTY
         },
         "alcove-cut-grid" => TilingClass {
-            families: &["Wallpaper"],
+            families: &[FAMILY_WALLPAPER],
             tile_set: Some("alcove-cut triangles"),
             cell_content: Some("18 tiles per cell"),
             ..TilingClass::EMPTY
         },
         "running-bond" => TilingClass {
-            families: &["Arrangement"],
+            families: &[FAMILY_ARRANGEMENT],
             method: Some("paver bond"),
             tile_set: Some("2:1 dominoes"),
             cell_content: Some("1 domino per cell"),
             ..TilingClass::EMPTY
         },
         "stack-bond" => TilingClass {
-            families: &["Arrangement"],
+            families: &[FAMILY_ARRANGEMENT],
             method: Some("paver bond"),
             tile_set: Some("2:1 dominoes"),
             cell_content: Some("1 domino per cell"),
             ..TilingClass::EMPTY
         },
         "herringbone-45" => TilingClass {
-            families: &["Arrangement"],
+            families: &[FAMILY_ARRANGEMENT],
             method: Some("paver bond"),
             tile_set: Some("2:1 dominoes"),
             cell_content: Some("2 dominoes per cell"),
             ..TilingClass::EMPTY
         },
         "basketweave-3" => TilingClass {
-            families: &["Arrangement"],
+            families: &[FAMILY_ARRANGEMENT],
             method: Some("paver bond"),
             tile_set: Some("2:1 dominoes"),
             cell_content: Some("15 dominoes per cell"),
             ..TilingClass::EMPTY
         },
         "basketweave" => TilingClass {
-            families: &["Arrangement"],
+            families: &[FAMILY_ARRANGEMENT],
             method: Some("paver bond"),
             tile_set: Some("2:1 dominoes"),
             cell_content: Some("4 dominoes per cell"),
             ..TilingClass::EMPTY
         },
         "herringbone" => TilingClass {
-            families: &["Arrangement", "Wallpaper"],
+            families: &[FAMILY_ARRANGEMENT, FAMILY_WALLPAPER],
             method: Some("paver bond"),
             tile_set: Some("2:1 dominoes"),
             cell_content: Some("2 dominoes per cell"),

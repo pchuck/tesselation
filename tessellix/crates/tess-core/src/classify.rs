@@ -50,6 +50,54 @@
 //! Two-Uniform tab, and `laves_rank` groups the Laves tab (self-dual
 //! regulars, then the Laves proper, then the 2-uniform duals).
 
+// -- The family-tag vocabulary -------------------------------------------
+//
+// The exact strings the family classification arms declare in
+// [`TilingClass::families`] and the strings the UIs' scope gates test
+// against. One definition per tag, spelled through these constants: a
+// misspelled literal in a classification arm would silently drop a
+// card from the scope gate and UI gating while the compile checks
+// stayed green. The set is derived from the live classification arms;
+// the vocabulary guard test in `tess-tilings`'s `classify` module fails
+// on any declared tag outside [`FAMILY_TAGS`].
+
+/// The islamic family tag (the scope-gate tag: `islamic_scope`).
+pub const FAMILY_ISLAMIC: &str = "Islamic";
+/// The uniform family tag.
+pub const FAMILY_UNIFORM: &str = "Uniform";
+/// The wallpaper family tag.
+pub const FAMILY_WALLPAPER: &str = "Wallpaper";
+/// The Laves family tag.
+pub const FAMILY_LAVES: &str = "Laves";
+/// The quasiperiodic family tag.
+pub const FAMILY_QUASIPERIODIC: &str = "Quasiperiodic";
+/// The nonperiodic family tag.
+pub const FAMILY_NONPERIODIC: &str = "Nonperiodic";
+/// The aperiodic family tag.
+pub const FAMILY_APERIODIC: &str = "Aperiodic";
+/// The arrangement family tag.
+pub const FAMILY_ARRANGEMENT: &str = "Arrangement";
+/// The pentagon family tag.
+pub const FAMILY_PENTAGON: &str = "Pentagon";
+/// The two-uniform (k-uniform) family tag.
+pub const FAMILY_TWO_UNIFORM: &str = "Two-Uniform";
+
+/// Every declared family tag — the complete vocabulary (the live
+/// classification arms declare no tag outside this list; the guard
+/// test in `tess-tilings` enforces both directions).
+pub const FAMILY_TAGS: &[&str] = &[
+    FAMILY_APERIODIC,
+    FAMILY_ARRANGEMENT,
+    FAMILY_ISLAMIC,
+    FAMILY_LAVES,
+    FAMILY_NONPERIODIC,
+    FAMILY_PENTAGON,
+    FAMILY_QUASIPERIODIC,
+    FAMILY_TWO_UNIFORM,
+    FAMILY_UNIFORM,
+    FAMILY_WALLPAPER,
+];
+
 /// Classification facts a tiling can declare, all optional.
 ///
 /// [`TilingClass::EMPTY`] is the zero value: an unknown/undeclared
@@ -183,6 +231,14 @@ impl TilingClass {
     pub fn is_empty(&self) -> bool {
         *self == TilingClass::EMPTY
     }
+
+    /// True when the class declares `tag` — the scope-gate predicate
+    /// (e.g. `islamic_scope`). Spell `tag` through the [`FAMILY_TAGS`]
+    /// vocabulary constants so a tag can never drift between a
+    /// classification arm and its test site.
+    pub fn in_family(&self, tag: &str) -> bool {
+        self.families.contains(&tag)
+    }
 }
 
 #[cfg(test)]
@@ -198,5 +254,80 @@ mod tests {
             ..TilingClass::EMPTY
         }
         .is_empty());
+    }
+
+    /// The vocabulary constants pin the exact display strings the
+    /// classification arms have always declared — a casing drift here
+    /// would silently drop cards from every scope gate while the
+    /// compile checks stayed green.
+    #[test]
+    fn family_tag_constants_pin_the_declared_strings() {
+        assert_eq!(FAMILY_ISLAMIC, "Islamic");
+        assert_eq!(FAMILY_UNIFORM, "Uniform");
+        assert_eq!(FAMILY_WALLPAPER, "Wallpaper");
+        assert_eq!(FAMILY_LAVES, "Laves");
+        assert_eq!(FAMILY_QUASIPERIODIC, "Quasiperiodic");
+        assert_eq!(FAMILY_NONPERIODIC, "Nonperiodic");
+        assert_eq!(FAMILY_APERIODIC, "Aperiodic");
+        assert_eq!(FAMILY_ARRANGEMENT, "Arrangement");
+        assert_eq!(FAMILY_PENTAGON, "Pentagon");
+        assert_eq!(FAMILY_TWO_UNIFORM, "Two-Uniform");
+    }
+
+    /// [`FAMILY_TAGS`] carries every declared constant exactly once —
+    /// the completeness/uniqueness half of the vocabulary (the other
+    /// half — no registry tag outside the vocabulary — lives in
+    /// tess-tilings' classify guard test, which scans the live
+    /// registry).
+    #[test]
+    fn family_tags_list_is_complete_and_unique() {
+        let declared = [
+            FAMILY_ISLAMIC,
+            FAMILY_UNIFORM,
+            FAMILY_WALLPAPER,
+            FAMILY_LAVES,
+            FAMILY_QUASIPERIODIC,
+            FAMILY_NONPERIODIC,
+            FAMILY_APERIODIC,
+            FAMILY_ARRANGEMENT,
+            FAMILY_PENTAGON,
+            FAMILY_TWO_UNIFORM,
+        ];
+        let mut seen = std::collections::BTreeSet::new();
+        for tag in FAMILY_TAGS {
+            assert!(
+                seen.insert(*tag),
+                "duplicate family tag in FAMILY_TAGS: {tag:?}"
+            );
+            assert!(
+                declared.contains(tag),
+                "FAMILY_TAGS entry {tag:?} is not a declared constant"
+            );
+        }
+        for tag in declared {
+            assert!(
+                FAMILY_TAGS.contains(&tag),
+                "declared constant {tag:?} missing from FAMILY_TAGS"
+            );
+        }
+        assert_eq!(FAMILY_TAGS.len(), declared.len());
+    }
+
+    /// `in_family` is exactly the `families`-contains predicate (the
+    /// scope gates' spelling) over the vocabulary constants.
+    #[test]
+    fn in_family_matches_the_contains_predicate() {
+        let class = TilingClass {
+            families: &[FAMILY_ISLAMIC, FAMILY_UNIFORM],
+            ..TilingClass::EMPTY
+        };
+        assert!(class.in_family(FAMILY_ISLAMIC));
+        assert!(class.in_family(FAMILY_UNIFORM));
+        assert!(!class.in_family(FAMILY_LAVES));
+        assert!(!class.in_family("islamic")); // casing is part of the vocabulary
+        assert!(
+            class.families.iter().any(|t| class.in_family(t)),
+            "every declared tag tests true"
+        );
     }
 }

@@ -6,7 +6,7 @@
 //! `docs/families/arrangements.md`.
 
 use tess_core::Registry;
-use tess_core::classify::TilingClass;
+use tess_core::classify::{TilingClass, FAMILY_ARRANGEMENT, FAMILY_NONPERIODIC, FAMILY_WALLPAPER};
 
 use crate::lattice::LatticeTiling;
 
@@ -97,19 +97,19 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
     // fall through to later families.
     Some(match id {
         "windmill" => TilingClass {
-            families: &["Arrangement", "Wallpaper"],
+            families: &[FAMILY_ARRANGEMENT, FAMILY_WALLPAPER],
             tile_set: Some("1–2–√5 right triangles"),
             chirality: Some("homochiral"),
             ..TilingClass::EMPTY
         },
         "pythagorean" => TilingClass {
-            families: &["Arrangement"],
+            families: &[FAMILY_ARRANGEMENT],
             method: Some("Pythagorean dissection"),
             tile_set: Some("two squares per cell"),
             ..TilingClass::EMPTY
         },
         "pinwheel" => TilingClass {
-            families: &["Nonperiodic"],
+            families: &[FAMILY_NONPERIODIC],
             method: Some("substitution"),
             inflation: Some("√5"),
             source: Some("Conway & Radin"),

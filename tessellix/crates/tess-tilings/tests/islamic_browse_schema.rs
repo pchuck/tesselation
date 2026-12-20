@@ -27,6 +27,7 @@
 
 use tess_core::browse::islamic_section_key;
 use tess_core::category::TilingCategory;
+use tess_core::classify::FAMILY_ISLAMIC;
 use tess_core::{browse_tabs_with, section_key, CardMeta, Tab};
 use tess_tilings::{classification, registry};
 
@@ -36,7 +37,7 @@ use tess_tilings::{classification, registry};
 fn all_islamic_cards(tabs: &[Tab]) -> Vec<&CardMeta> {
     tabs.iter()
         .flat_map(|t| &t.cards)
-        .filter(|c| c.class.families.contains(&"Islamic"))
+        .filter(|c| c.class.in_family(FAMILY_ISLAMIC))
         .collect()
 }
 

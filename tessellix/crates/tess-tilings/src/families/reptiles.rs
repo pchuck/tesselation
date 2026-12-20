@@ -5,7 +5,7 @@
 //! lattice-culling entries and the family census pin. The family doc is
 //! `docs/families/reptiles.md`.
 
-use tess_core::classify::TilingClass;
+use tess_core::classify::{TilingClass, FAMILY_NONPERIODIC};
 use tess_core::Registry;
 
 use crate::classify::rep_tile;
@@ -139,7 +139,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
         "p-pentomino" => rep_tile("P-pentomino"),
         "pregnant-chair" => rep_tile("pregnant chairs (large + small)"),
         "tangram" => TilingClass {
-            families: &["Nonperiodic"],
+            families: &[FAMILY_NONPERIODIC],
             method: Some("substitution"),
             inflation: Some("√2"),
             prototiles: Some(5),
@@ -152,7 +152,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "octiamond-reptile" => TilingClass {
-            families: &["Nonperiodic"],
+            families: &[FAMILY_NONPERIODIC],
             method: Some("substitution"),
             inflation: Some("λ = 3"),
             prototiles: Some(1),
@@ -164,7 +164,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "pentiamond-ac-factor-2" => TilingClass {
-            families: &["Nonperiodic"],
+            families: &[FAMILY_NONPERIODIC],
             method: Some("substitution"),
             inflation: Some("λ = 2"),
             prototiles: Some(2),
@@ -178,7 +178,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "pentiamond-ac-factor-3" => TilingClass {
-            families: &["Nonperiodic"],
+            families: &[FAMILY_NONPERIODIC],
             method: Some("substitution"),
             inflation: Some("λ = 3"),
             prototiles: Some(2),
@@ -192,7 +192,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "pentiamond-ad-factor-2" => TilingClass {
-            families: &["Nonperiodic"],
+            families: &[FAMILY_NONPERIODIC],
             method: Some("substitution"),
             inflation: Some("λ = 2"),
             prototiles: Some(2),

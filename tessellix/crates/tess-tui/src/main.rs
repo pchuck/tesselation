@@ -1298,11 +1298,7 @@ fn parse_export(args: &[String]) -> Result<ExportArgs, String> {
     // bands win on the edge walls; the contact angle δ then drives only
     // the construction-line layer (`--construction-lines`, which composes
     // with bands as gate context only) and is otherwise unused here.
-    if a.strapwork_bands
-        && !tess_tilings::families::classify_into(&a.tiling)
-            .map(|c| c.families.contains(&"Islamic"))
-            .unwrap_or(false)
-    {
+    if a.strapwork_bands && !tess_tilings::islamic_scope(&a.tiling) {
         let tiling_name = a.tiling.clone();
         return Err(format!(
             "--strapwork-bands applies only to islamic-family substrates; tiling '{tiling_name}' is not an islamic substrate"

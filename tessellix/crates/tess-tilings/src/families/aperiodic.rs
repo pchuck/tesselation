@@ -8,7 +8,7 @@
 //! `Tiling` directly (aperiodic — no lattice table anywhere in the
 //! family). The family doc is `docs/families/aperiodic.md`.
 
-use tess_core::classify::TilingClass;
+use tess_core::classify::{TilingClass, FAMILY_APERIODIC, FAMILY_NONPERIODIC};
 use tess_core::Registry;
 
 pub mod cap;
@@ -117,7 +117,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
     // fall through to later families.
     Some(match id {
         "hat" => TilingClass {
-            families: &["Aperiodic"],
+            families: &[FAMILY_APERIODIC],
             method: Some("metatile substitution"),
             inflation: Some("φ²"),
             prototiles: Some(1),
@@ -130,7 +130,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "cap" => TilingClass {
-            families: &["Aperiodic"],
+            families: &[FAMILY_APERIODIC],
             method: Some("cut-and-project (deformed metatile substitution)"),
             inflation: Some("φ²"),
             prototiles: Some(4),
@@ -143,7 +143,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "turtle" => TilingClass {
-            families: &["Aperiodic"],
+            families: &[FAMILY_APERIODIC],
             method: Some("9-label substitution"),
             prototiles: Some(1),
             chirality: Some("homochiral"),
@@ -154,7 +154,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "spectre" => TilingClass {
-            families: &["Aperiodic"],
+            families: &[FAMILY_APERIODIC],
             method: Some("9-label substitution"),
             prototiles: Some(1),
             chirality: Some("homochiral"),
@@ -165,7 +165,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "taylor-socolar" => TilingClass {
-            families: &["Aperiodic"],
+            families: &[FAMILY_APERIODIC],
             method: Some("substitution"),
             prototiles: Some(1),
             source: Some("Taylor & Socolar"),
@@ -175,7 +175,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "jeandel-rao" => TilingClass {
-            families: &["Aperiodic"],
+            families: &[FAMILY_APERIODIC],
             method: Some("Wang tiles"),
             prototiles: Some(11),
             source: Some("Jeandel & Rao"),
@@ -186,7 +186,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "half-hex" => TilingClass {
-            families: &["Nonperiodic"],
+            families: &[FAMILY_NONPERIODIC],
             method: Some("substitution"),
             source: Some("Grünbaum & Shephard; Frettlöh"),
             year: Some("1987"),
@@ -194,21 +194,21 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "domino" => TilingClass {
-            families: &["Nonperiodic"],
+            families: &[FAMILY_NONPERIODIC],
             method: Some("substitution"),
             source: Some("Lançon"),
             translational: Some("non-periodic"),
             ..TilingClass::EMPTY
         },
         "period-doubling" => TilingClass {
-            families: &["Nonperiodic"],
+            families: &[FAMILY_NONPERIODIC],
             method: Some("substitution"),
             source: Some("Frettlöh & Sing"),
             translational: Some("non-periodic"),
             ..TilingClass::EMPTY
         },
         "thue-morse" => TilingClass {
-            families: &["Nonperiodic"],
+            families: &[FAMILY_NONPERIODIC],
             method: Some("substitution"),
             source: Some("Allouche & Shallit"),
             translational: Some("non-periodic"),
@@ -217,7 +217,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
         // The Bielefeld entry "Period Tripling 2D" has an EMPTY Info
         // section — no references, nothing citable: source None.
         "period-tripling" => TilingClass {
-            families: &["Nonperiodic"],
+            families: &[FAMILY_NONPERIODIC],
             method: Some("substitution"),
             source: None,
             translational: Some("non-periodic"),

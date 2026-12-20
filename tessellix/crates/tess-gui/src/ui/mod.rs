@@ -485,7 +485,7 @@ struct RenderKey {
 ///
 /// Derivation (no API change in tess-core / tess-tilings):
 /// * `strapwork_bands` — the existing islamic classification predicate
-///   (`families::classify_into(id).families.contains("Islamic")`), minus
+///   (`tess_tilings::islamic_scope(id)`), minus
 ///   the built-in strapwork cards (`families::has_builtin_strapwork(id)`
 ///   — user ruling 2026-12-17: those cards draw their own interlace as
 ///   emitted ink tiles, so the toggle must not appear on their panes);

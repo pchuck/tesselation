@@ -65,7 +65,7 @@ pub mod sweep;
 #[cfg(feature = "research")]
 pub mod theta_search;
 
-pub use classify::classification;
+pub use classify::{classification, islamic_scope};
 
 /// Shared test-only helpers (T-6): the SVG-finiteness predicate and the
 /// isometry-preservation check that were duplicated verbatim across the
@@ -4418,10 +4418,13 @@ mod strapwork_bands_on_state_census {
         (f0, f1, fother)
     }
 
-    /// The mode's islamic scope gate (the same `classify_into` check the
-    /// CLI's named refusal (c) and the GUI's plan hook run) selects
-    /// exactly the 69-card census — no other registry card claims the
-    /// "Islamic" family (the string appears only in islamic.rs's arms).
+    /// The mode's islamic scope gate — the authoritative
+    /// `islamic_scope` predicate (the same `classify_into` check the
+    /// CLI's named refusal (c) and the GUI's plan hook run, routed
+    /// through the shared helper) selects exactly the 69-card census —
+    /// no other registry card claims the "Islamic" family (the string
+    /// is declared only through `FAMILY_ISLAMIC` in islamic.rs's arms
+    /// and the classify helpers).
     #[test]
     fn scope_gate_covers_exactly_the_69_islamic_ids() {
         let registry = crate::tests::test_registry();
@@ -4434,11 +4437,7 @@ mod strapwork_bands_on_state_census {
         assert_eq!(ISLAMIC_IDS.len(), 69);
         let live: std::collections::BTreeSet<String> = registry
             .iter()
-            .filter(|t| {
-                crate::families::classify_into(t.id())
-                    .map(|c| c.families.contains(&"Islamic"))
-                    .unwrap_or(false)
-            })
+            .filter(|t| crate::classify::islamic_scope(t.id()))
             .map(|t| t.id().to_string())
             .collect();
         let census: std::collections::BTreeSet<String> =

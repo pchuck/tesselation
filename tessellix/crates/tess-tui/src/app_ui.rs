@@ -1958,9 +1958,7 @@ mod tests {
             "exactly one tab holds the card (no secondary memberships)"
         );
         assert!(
-            tess_tilings::classification("rosette-transform-penrose")
-                .families
-                .contains(&"Islamic"),
+            tess_tilings::islamic_scope("rosette-transform-penrose"),
             "the re-home is a tab move, not a family change"
         );
     }

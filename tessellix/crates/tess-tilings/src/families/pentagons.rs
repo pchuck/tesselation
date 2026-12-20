@@ -7,7 +7,7 @@
 //! `docs/families/pentagons.md`.
 
 use tess_core::Registry;
-use tess_core::classify::TilingClass;
+use tess_core::classify::{TilingClass, FAMILY_NONPERIODIC, FAMILY_PENTAGON, FAMILY_WALLPAPER};
 
 use crate::classify::{pentagon};
 use crate::lattice::LatticeTiling;
@@ -135,28 +135,28 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
     // `TilingClass`); an unknown id returns None so the composer can
     // fall through to later families.
     Some(match id {
-        "pentagon-1" => pentagon(&["Pentagon"], 1, 1, "Reinhardt", "1918", Some("achiral")),
-        "pentagon-2" => pentagon(&["Pentagon"], 2, 1, "Reinhardt", "1918", Some("mixed")),
-        "pentagon-3" => pentagon(&["Pentagon", "Wallpaper"], 3, 1, "Reinhardt", "1918", Some("homochiral")),
-        "pentagon-6" => pentagon(&["Pentagon"], 6, 2, "Kershner", "1968", Some("achiral")),
-        "pentagon-7" => pentagon(&["Pentagon"], 7, 2, "Kershner", "1968", Some("mixed")),
-        "pentagon-8" => pentagon(&["Pentagon"], 8, 2, "Kershner", "1968", Some("mixed")),
-        "pentagon-9" => pentagon(&["Pentagon"], 9, 2, "Rice", "1976", None),
-        "pentagon-10" => pentagon(&["Pentagon"], 10, 3, "James", "1975", None),
-        "pentagon-11" => pentagon(&["Pentagon"], 11, 2, "Rice", "1976", None),
-        "pentagon-12" => pentagon(&["Pentagon"], 12, 2, "Rice", "1976", None),
-        "pentagon-13" => pentagon(&["Pentagon"], 13, 2, "Rice", "1977", Some("mixed")),
-        "pentagon-14" => pentagon(&["Pentagon"], 14, 3, "Stein", "1985", None),
-        "pentagon-15" => pentagon(&["Pentagon"], 15, 3, "Mann et al.", "2015", None),
+        "pentagon-1" => pentagon(&[FAMILY_PENTAGON], 1, 1, "Reinhardt", "1918", Some("achiral")),
+        "pentagon-2" => pentagon(&[FAMILY_PENTAGON], 2, 1, "Reinhardt", "1918", Some("mixed")),
+        "pentagon-3" => pentagon(&[FAMILY_PENTAGON, FAMILY_WALLPAPER], 3, 1, "Reinhardt", "1918", Some("homochiral")),
+        "pentagon-6" => pentagon(&[FAMILY_PENTAGON], 6, 2, "Kershner", "1968", Some("achiral")),
+        "pentagon-7" => pentagon(&[FAMILY_PENTAGON], 7, 2, "Kershner", "1968", Some("mixed")),
+        "pentagon-8" => pentagon(&[FAMILY_PENTAGON], 8, 2, "Kershner", "1968", Some("mixed")),
+        "pentagon-9" => pentagon(&[FAMILY_PENTAGON], 9, 2, "Rice", "1976", None),
+        "pentagon-10" => pentagon(&[FAMILY_PENTAGON], 10, 3, "James", "1975", None),
+        "pentagon-11" => pentagon(&[FAMILY_PENTAGON], 11, 2, "Rice", "1976", None),
+        "pentagon-12" => pentagon(&[FAMILY_PENTAGON], 12, 2, "Rice", "1976", None),
+        "pentagon-13" => pentagon(&[FAMILY_PENTAGON], 13, 2, "Rice", "1977", Some("mixed")),
+        "pentagon-14" => pentagon(&[FAMILY_PENTAGON], 14, 3, "Stein", "1985", None),
+        "pentagon-15" => pentagon(&[FAMILY_PENTAGON], 15, 3, "Mann et al.", "2015", None),
         "hirschhorn" => TilingClass {
-            families: &["Pentagon", "Nonperiodic"],
+            families: &[FAMILY_PENTAGON, FAMILY_NONPERIODIC],
             source: Some("Hirschhorn & Hunt"),
             year: Some("1985"),
             translational: Some("non-periodic"),
             ..TilingClass::EMPTY
         },
         "sugimoto-decagonal" => TilingClass {
-            families: &["Pentagon", "Nonperiodic"],
+            families: &[FAMILY_PENTAGON, FAMILY_NONPERIODIC],
             source: Some("Sugimoto"),
             year: Some("2020"),
             translational: Some("non-periodic"),

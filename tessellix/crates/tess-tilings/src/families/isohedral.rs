@@ -9,7 +9,8 @@
 //! `docs/families/isohedral.md`. Design doc: `docs/isohedral-generator-design.md`.
 
 use tess_core::Registry;
-use tess_core::classify::TilingClass;
+use tess_core::classify::{TilingClass, FAMILY_LAVES};
+use crate::classify::laves;
 
 use super::isohedral::instance::IhTiling;
 
@@ -470,6 +471,23 @@ pub fn register(mut r: Registry) -> Registry {
     r
 }
 
+/// The formulaic isohedral classification arm (review R8): every
+/// shipped IH card is periodic, carries no dual of its own (the IH
+/// realizations are variants, not dual representatives), and declares
+/// its Laves face configuration with the dual partner's name. The
+/// helper fills the formulaic fields plus the Laves family tag, so
+/// the 81 arms below vary only id, method string and face
+/// configuration — the resulting [`TilingClass`] values are identical
+/// to the pre-helper arms field for field.
+fn ih(method: &'static str, face_config: &'static str, dual_of: &'static str) -> TilingClass {
+    TilingClass {
+        method: Some(method),
+        dual_of: None,
+        translational: Some("periodic"),
+        ..laves(&[FAMILY_LAVES], face_config, dual_of)
+    }
+}
+
 /// The family's classification arms (see `crate::classify` for the
 /// composer and the shared constructor helpers).
 ///
@@ -489,494 +507,88 @@ pub fn register(mut r: Registry) -> Registry {
 /// (ih27/ih29) included. The Wallpaper tab is never touched — these are
 /// realizations, not group representatives.
 pub(crate) fn classification(id: &str) -> Option<TilingClass> {
-    use crate::classify::laves;
     Some(match id {
-        "ih1-p1-hexagon" => TilingClass {
-            method: Some("IH1 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.3.3.3", "triangular")
-        },
-        "ih2-pg-hexagon" => TilingClass {
-            method: Some("IH2 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.3.3.3", "triangular")
-        },
-        "ih3-pg-hexagon" => TilingClass {
-            method: Some("IH3 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.3.3.3", "triangular")
-        },
-        "ih4-p2-hexagon" => TilingClass {
-            method: Some("IH4 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.3.3.3", "triangular")
-        },
-        "ih5-pgg-hexagon" => TilingClass {
-            method: Some("IH5 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.3.3.3", "triangular")
-        },
-        "ih6-pgg-hexagon" => TilingClass {
-            method: Some("IH6 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.3.3.3", "triangular")
-        },
-        "ih7-p3-hexagon" => TilingClass {
-            method: Some("IH7 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.3.3.3", "triangular")
-        },
-        "ih8-p2-hexagon" => TilingClass {
-            method: Some("IH8 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.3.3.3", "triangular")
-        },
-        "ih9-pgg-hexagon" => TilingClass {
-            method: Some("IH9 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.3.3.3", "triangular")
-        },
-        "ih10-p3-hexagon" => TilingClass {
-            method: Some("IH10 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.3.3.3", "triangular")
-        },
-        "ih11-p6-hexagon" => TilingClass {
-            method: Some("IH11 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.3.3.3", "triangular")
-        },
-        "ih12-cm-hexagon" => TilingClass {
-            method: Some("IH12 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.3.3.3", "triangular")
-        },
-        "ih13-pmg-hexagon" => TilingClass {
-            method: Some("IH13 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.3.3.3", "triangular")
-        },
-        "ih14-cm-hexagon" => TilingClass {
-            method: Some("IH14 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.3.3.3", "triangular")
-        },
-        "ih15-pmg-hexagon" => TilingClass {
-            method: Some("IH15 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.3.3.3", "triangular")
-        },
-        "ih16-p31m-hexagon" => TilingClass {
-            method: Some("IH16 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.3.3.3", "triangular")
-        },
-        "ih17-cmm-hexagon" => TilingClass {
-            method: Some("IH17 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.3.3.3", "triangular")
-        },
-        "ih18-p31m-hexagon" => TilingClass {
-            method: Some("IH18 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.3.3.3", "triangular")
-        },
-        "ih20-p6m-hexagon" => TilingClass {
-            method: Some("IH20 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.3.3.3", "triangular")
-        },
-        "ih21-p6-pentagon" => TilingClass {
-            method: Some("IH21 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.3.6", "snub trihexagonal")
-        },
-        "ih22-cm-pentagon" => TilingClass {
-            method: Some("IH22 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.4.4", "elongated triangular")
-        },
-        "ih23-p2-pentagon" => TilingClass {
-            method: Some("IH23 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.4.4", "elongated triangular")
-        },
-        "ih24-pmg-pentagon" => TilingClass {
-            method: Some("IH24 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.4.4", "elongated triangular")
-        },
-        "ih25-pgg-pentagon" => TilingClass {
-            method: Some("IH25 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.4.4", "elongated triangular")
-        },
-        "ih26-cmm-pentagon" => TilingClass {
-            method: Some("IH26 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.3.4.4", "elongated triangular")
-        },
-        "ih27-pgg-pentagon" => TilingClass {
-            method: Some("IH27 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.4.3.4", "snub square")
-        },
-        "ih28-p4-pentagon" => TilingClass {
-            method: Some("IH28 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.4.3.4", "snub square")
-        },
-        "ih29-p4g-pentagon" => TilingClass {
-            method: Some("IH29 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.3.4.3.4", "snub square")
-        },
-        "ih30-p31m-quadrilateral" => TilingClass {
-            method: Some("IH30 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.4.6.4", "rhombitrihexagonal")
-        },
-        "ih31-p6-quadrilateral" => TilingClass {
-            method: Some("IH31 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.4.6.4", "rhombitrihexagonal")
-        },
-        "ih32-p6m-quadrilateral" => TilingClass {
-            method: Some("IH32 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.4.6.4", "rhombitrihexagonal")
-        },
-        "ih33-p3-quadrilateral" => TilingClass {
-            method: Some("IH33 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.6.3.6", "trihexagonal")
-        },
-        "ih34-p6-quadrilateral" => TilingClass {
-            method: Some("IH34 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.6.3.6", "trihexagonal")
-        },
-        "ih36-p31m-quadrilateral" => TilingClass {
-            method: Some("IH36 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.6.3.6", "trihexagonal")
-        },
-        "ih37-p6m-quadrilateral" => TilingClass {
-            method: Some("IH37 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.6.3.6", "trihexagonal")
-        },
-        "ih38-p31m-triangle" => TilingClass {
-            method: Some("IH38 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.12.12", "truncated hexagonal")
-        },
-        "ih39-p6-triangle" => TilingClass {
-            method: Some("IH39 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.12.12", "truncated hexagonal")
-        },
-        "ih40-p6m-triangle" => TilingClass {
-            method: Some("IH40 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V3.12.12", "truncated hexagonal")
-        },
-        "ih41-p1-quadrilateral" => TilingClass {
-            method: Some("IH41 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih42-pm-quadrilateral" => TilingClass {
-            method: Some("IH42 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih43-pg-quadrilateral" => TilingClass {
-            method: Some("IH43 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih44-pg-quadrilateral" => TilingClass {
-            method: Some("IH44 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih45-cm-quadrilateral" => TilingClass {
-            method: Some("IH45 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih46-p2-quadrilateral" => TilingClass {
-            method: Some("IH46 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih47-p2-quadrilateral" => TilingClass {
-            method: Some("IH47 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih49-pmg-quadrilateral" => TilingClass {
-            method: Some("IH49 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih50-pmg-quadrilateral" => TilingClass {
-            method: Some("IH50 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih51-pgg-quadrilateral" => TilingClass {
-            method: Some("IH51 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih52-pgg-quadrilateral" => TilingClass {
-            method: Some("IH52 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih53-pgg-quadrilateral" => TilingClass {
-            method: Some("IH53 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih54-cmm-quadrilateral" => TilingClass {
-            method: Some("IH54 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih55-p4-quadrilateral" => TilingClass {
-            method: Some("IH55 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih56-p4g-quadrilateral" => TilingClass {
-            method: Some("IH56 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih57-p2-quadrilateral" => TilingClass {
-            method: Some("IH57 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih58-pmg-quadrilateral" => TilingClass {
-            method: Some("IH58 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih59-pgg-quadrilateral" => TilingClass {
-            method: Some("IH59 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih61-p4-quadrilateral" => TilingClass {
-            method: Some("IH61 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih62-p4-quadrilateral" => TilingClass {
-            method: Some("IH62 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih64-pm-quadrilateral" => TilingClass {
-            method: Some("IH64 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih66-pmg-quadrilateral" => TilingClass {
-            method: Some("IH66 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih67-cmm-quadrilateral" => TilingClass {
-            method: Some("IH67 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih68-cm-quadrilateral" => TilingClass {
-            method: Some("IH68 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih69-pmg-quadrilateral" => TilingClass {
-            method: Some("IH69 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih71-p4g-quadrilateral" => TilingClass {
-            method: Some("IH71 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih72-pmm-quadrilateral" => TilingClass {
-            method: Some("IH72 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih73-p4g-quadrilateral" => TilingClass {
-            method: Some("IH73 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih74-cmm-quadrilateral" => TilingClass {
-            method: Some("IH74 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih76-p4m-quadrilateral" => TilingClass {
-            method: Some("IH76 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.4.4.4", "square")
-        },
-        "ih77-p6m-triangle" => TilingClass {
-            method: Some("IH77 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.6.12", "truncated trihexagonal")
-        },
-        "ih78-cmm-triangle" => TilingClass {
-            method: Some("IH78 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.8.8", "truncated square")
-        },
-        "ih79-p4-triangle" => TilingClass {
-            method: Some("IH79 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.8.8", "truncated square")
-        },
-        "ih81-p4g-triangle" => TilingClass {
-            method: Some("IH81 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.8.8", "truncated square")
-        },
-        "ih82-p4m-triangle" => TilingClass {
-            method: Some("IH82 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V4.8.8", "truncated square")
-        },
-        "ih83-cm-triangle" => TilingClass {
-            method: Some("IH83 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V6.6.6", "hexagonal")
-        },
-        "ih84-p2-triangle" => TilingClass {
-            method: Some("IH84 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V6.6.6", "hexagonal")
-        },
-        "ih85-pmg-triangle" => TilingClass {
-            method: Some("IH85 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V6.6.6", "hexagonal")
-        },
-        "ih86-pgg-triangle" => TilingClass {
-            method: Some("IH86 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V6.6.6", "hexagonal")
-        },
-        "ih88-p6-triangle" => TilingClass {
-            method: Some("IH88 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V6.6.6", "hexagonal")
-        },
-        "ih90-p6-triangle" => TilingClass {
-            method: Some("IH90 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V6.6.6", "hexagonal")
-        },
-        "ih91-cmm-triangle" => TilingClass {
-            method: Some("IH91 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V6.6.6", "hexagonal")
-        },
-        "ih93-p6m-triangle" => TilingClass {
-            method: Some("IH93 incidence symbol"),
-            dual_of: None,
-            translational: Some("periodic"),
-            ..laves(&["Laves"], "V6.6.6", "hexagonal")
-        },
+        "ih1-p1-hexagon" => ih("IH1 incidence symbol", "V3.3.3.3.3.3", "triangular"),
+        "ih2-pg-hexagon" => ih("IH2 incidence symbol", "V3.3.3.3.3.3", "triangular"),
+        "ih3-pg-hexagon" => ih("IH3 incidence symbol", "V3.3.3.3.3.3", "triangular"),
+        "ih4-p2-hexagon" => ih("IH4 incidence symbol", "V3.3.3.3.3.3", "triangular"),
+        "ih5-pgg-hexagon" => ih("IH5 incidence symbol", "V3.3.3.3.3.3", "triangular"),
+        "ih6-pgg-hexagon" => ih("IH6 incidence symbol", "V3.3.3.3.3.3", "triangular"),
+        "ih7-p3-hexagon" => ih("IH7 incidence symbol", "V3.3.3.3.3.3", "triangular"),
+        "ih8-p2-hexagon" => ih("IH8 incidence symbol", "V3.3.3.3.3.3", "triangular"),
+        "ih9-pgg-hexagon" => ih("IH9 incidence symbol", "V3.3.3.3.3.3", "triangular"),
+        "ih10-p3-hexagon" => ih("IH10 incidence symbol", "V3.3.3.3.3.3", "triangular"),
+        "ih11-p6-hexagon" => ih("IH11 incidence symbol", "V3.3.3.3.3.3", "triangular"),
+        "ih12-cm-hexagon" => ih("IH12 incidence symbol", "V3.3.3.3.3.3", "triangular"),
+        "ih13-pmg-hexagon" => ih("IH13 incidence symbol", "V3.3.3.3.3.3", "triangular"),
+        "ih14-cm-hexagon" => ih("IH14 incidence symbol", "V3.3.3.3.3.3", "triangular"),
+        "ih15-pmg-hexagon" => ih("IH15 incidence symbol", "V3.3.3.3.3.3", "triangular"),
+        "ih16-p31m-hexagon" => ih("IH16 incidence symbol", "V3.3.3.3.3.3", "triangular"),
+        "ih17-cmm-hexagon" => ih("IH17 incidence symbol", "V3.3.3.3.3.3", "triangular"),
+        "ih18-p31m-hexagon" => ih("IH18 incidence symbol", "V3.3.3.3.3.3", "triangular"),
+        "ih20-p6m-hexagon" => ih("IH20 incidence symbol", "V3.3.3.3.3.3", "triangular"),
+        "ih21-p6-pentagon" => ih("IH21 incidence symbol", "V3.3.3.3.6", "snub trihexagonal"),
+        "ih22-cm-pentagon" => ih("IH22 incidence symbol", "V3.3.3.4.4", "elongated triangular"),
+        "ih23-p2-pentagon" => ih("IH23 incidence symbol", "V3.3.3.4.4", "elongated triangular"),
+        "ih24-pmg-pentagon" => ih("IH24 incidence symbol", "V3.3.3.4.4", "elongated triangular"),
+        "ih25-pgg-pentagon" => ih("IH25 incidence symbol", "V3.3.3.4.4", "elongated triangular"),
+        "ih26-cmm-pentagon" => ih("IH26 incidence symbol", "V3.3.3.4.4", "elongated triangular"),
+        "ih27-pgg-pentagon" => ih("IH27 incidence symbol", "V3.3.4.3.4", "snub square"),
+        "ih28-p4-pentagon" => ih("IH28 incidence symbol", "V3.3.4.3.4", "snub square"),
+        "ih29-p4g-pentagon" => ih("IH29 incidence symbol", "V3.3.4.3.4", "snub square"),
+        "ih30-p31m-quadrilateral" => ih("IH30 incidence symbol", "V3.4.6.4", "rhombitrihexagonal"),
+        "ih31-p6-quadrilateral" => ih("IH31 incidence symbol", "V3.4.6.4", "rhombitrihexagonal"),
+        "ih32-p6m-quadrilateral" => ih("IH32 incidence symbol", "V3.4.6.4", "rhombitrihexagonal"),
+        "ih33-p3-quadrilateral" => ih("IH33 incidence symbol", "V3.6.3.6", "trihexagonal"),
+        "ih34-p6-quadrilateral" => ih("IH34 incidence symbol", "V3.6.3.6", "trihexagonal"),
+        "ih36-p31m-quadrilateral" => ih("IH36 incidence symbol", "V3.6.3.6", "trihexagonal"),
+        "ih37-p6m-quadrilateral" => ih("IH37 incidence symbol", "V3.6.3.6", "trihexagonal"),
+        "ih38-p31m-triangle" => ih("IH38 incidence symbol", "V3.12.12", "truncated hexagonal"),
+        "ih39-p6-triangle" => ih("IH39 incidence symbol", "V3.12.12", "truncated hexagonal"),
+        "ih40-p6m-triangle" => ih("IH40 incidence symbol", "V3.12.12", "truncated hexagonal"),
+        "ih41-p1-quadrilateral" => ih("IH41 incidence symbol", "V4.4.4.4", "square"),
+        "ih42-pm-quadrilateral" => ih("IH42 incidence symbol", "V4.4.4.4", "square"),
+        "ih43-pg-quadrilateral" => ih("IH43 incidence symbol", "V4.4.4.4", "square"),
+        "ih44-pg-quadrilateral" => ih("IH44 incidence symbol", "V4.4.4.4", "square"),
+        "ih45-cm-quadrilateral" => ih("IH45 incidence symbol", "V4.4.4.4", "square"),
+        "ih46-p2-quadrilateral" => ih("IH46 incidence symbol", "V4.4.4.4", "square"),
+        "ih47-p2-quadrilateral" => ih("IH47 incidence symbol", "V4.4.4.4", "square"),
+        "ih49-pmg-quadrilateral" => ih("IH49 incidence symbol", "V4.4.4.4", "square"),
+        "ih50-pmg-quadrilateral" => ih("IH50 incidence symbol", "V4.4.4.4", "square"),
+        "ih51-pgg-quadrilateral" => ih("IH51 incidence symbol", "V4.4.4.4", "square"),
+        "ih52-pgg-quadrilateral" => ih("IH52 incidence symbol", "V4.4.4.4", "square"),
+        "ih53-pgg-quadrilateral" => ih("IH53 incidence symbol", "V4.4.4.4", "square"),
+        "ih54-cmm-quadrilateral" => ih("IH54 incidence symbol", "V4.4.4.4", "square"),
+        "ih55-p4-quadrilateral" => ih("IH55 incidence symbol", "V4.4.4.4", "square"),
+        "ih56-p4g-quadrilateral" => ih("IH56 incidence symbol", "V4.4.4.4", "square"),
+        "ih57-p2-quadrilateral" => ih("IH57 incidence symbol", "V4.4.4.4", "square"),
+        "ih58-pmg-quadrilateral" => ih("IH58 incidence symbol", "V4.4.4.4", "square"),
+        "ih59-pgg-quadrilateral" => ih("IH59 incidence symbol", "V4.4.4.4", "square"),
+        "ih61-p4-quadrilateral" => ih("IH61 incidence symbol", "V4.4.4.4", "square"),
+        "ih62-p4-quadrilateral" => ih("IH62 incidence symbol", "V4.4.4.4", "square"),
+        "ih64-pm-quadrilateral" => ih("IH64 incidence symbol", "V4.4.4.4", "square"),
+        "ih66-pmg-quadrilateral" => ih("IH66 incidence symbol", "V4.4.4.4", "square"),
+        "ih67-cmm-quadrilateral" => ih("IH67 incidence symbol", "V4.4.4.4", "square"),
+        "ih68-cm-quadrilateral" => ih("IH68 incidence symbol", "V4.4.4.4", "square"),
+        "ih69-pmg-quadrilateral" => ih("IH69 incidence symbol", "V4.4.4.4", "square"),
+        "ih71-p4g-quadrilateral" => ih("IH71 incidence symbol", "V4.4.4.4", "square"),
+        "ih72-pmm-quadrilateral" => ih("IH72 incidence symbol", "V4.4.4.4", "square"),
+        "ih73-p4g-quadrilateral" => ih("IH73 incidence symbol", "V4.4.4.4", "square"),
+        "ih74-cmm-quadrilateral" => ih("IH74 incidence symbol", "V4.4.4.4", "square"),
+        "ih76-p4m-quadrilateral" => ih("IH76 incidence symbol", "V4.4.4.4", "square"),
+        "ih77-p6m-triangle" => ih("IH77 incidence symbol", "V4.6.12", "truncated trihexagonal"),
+        "ih78-cmm-triangle" => ih("IH78 incidence symbol", "V4.8.8", "truncated square"),
+        "ih79-p4-triangle" => ih("IH79 incidence symbol", "V4.8.8", "truncated square"),
+        "ih81-p4g-triangle" => ih("IH81 incidence symbol", "V4.8.8", "truncated square"),
+        "ih82-p4m-triangle" => ih("IH82 incidence symbol", "V4.8.8", "truncated square"),
+        "ih83-cm-triangle" => ih("IH83 incidence symbol", "V6.6.6", "hexagonal"),
+        "ih84-p2-triangle" => ih("IH84 incidence symbol", "V6.6.6", "hexagonal"),
+        "ih85-pmg-triangle" => ih("IH85 incidence symbol", "V6.6.6", "hexagonal"),
+        "ih86-pgg-triangle" => ih("IH86 incidence symbol", "V6.6.6", "hexagonal"),
+        "ih88-p6-triangle" => ih("IH88 incidence symbol", "V6.6.6", "hexagonal"),
+        "ih90-p6-triangle" => ih("IH90 incidence symbol", "V6.6.6", "hexagonal"),
+        "ih91-cmm-triangle" => ih("IH91 incidence symbol", "V6.6.6", "hexagonal"),
+        "ih93-p6m-triangle" => ih("IH93 incidence symbol", "V6.6.6", "hexagonal"),
         _ => return None,
     })
 }

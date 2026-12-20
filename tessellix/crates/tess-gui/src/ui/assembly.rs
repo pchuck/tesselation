@@ -1130,7 +1130,7 @@ impl GuiApp {
         }
 
         // === F3 — Islamic parameters (Islamic family cards only). ===
-        if class.families.contains(&"Islamic") {
+        if class.in_family(tess_core::classify::FAMILY_ISLAMIC) {
             ui.separator();
             if let Some(card) = self.selected_card() {
                 let label = tess_core::browse::islamic_section_key(&card);
@@ -2845,9 +2845,7 @@ impl GuiApp {
         tiling: &dyn tess_core::Tiling,
         params: &tess_core::params::ParamSet,
     ) -> std::result::Result<tess_core::strapwork::DecorationPlan, String> {
-        let islamic = tess_tilings::families::classify_into(tiling_id)
-            .map(|c| c.families.contains(&"Islamic"))
-            .unwrap_or(false);
+        let islamic = tess_tilings::islamic_scope(tiling_id);
         if !islamic {
             return Err(
                 "strapwork-bands is scoped to islamic substrates; this tiling is not an islamic card"
@@ -2912,9 +2910,7 @@ impl GuiApp {
         tiling_id: &str,
     ) -> ToggleCaps {
         ToggleCaps {
-            strapwork_bands: tess_tilings::families::classify_into(tiling_id)
-                .map(|c| c.families.contains(&"Islamic"))
-                .unwrap_or(false)
+            strapwork_bands: tess_tilings::islamic_scope(tiling_id)
                 // The built-in strapwork cards (user ruling 2026-12-17)
                 // draw their own interlace as emitted ink tiles — the
                 // toggle must not appear on their panes at all.

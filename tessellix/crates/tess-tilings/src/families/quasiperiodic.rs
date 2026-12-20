@@ -8,7 +8,7 @@
 //! `docs/families/quasiperiodic.md`.
 
 use tess_core::Registry;
-use tess_core::classify::TilingClass;
+use tess_core::classify::{TilingClass, FAMILY_QUASIPERIODIC};
 
 pub mod ammann_beenker;
 pub mod ammann_beenker_tri;
@@ -163,7 +163,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
     // fall through to later families.
     Some(match id {
         "ammann-beenker" => TilingClass {
-            families: &["Quasiperiodic"],
+            families: &[FAMILY_QUASIPERIODIC],
             method: Some("substitution"),
             inflation: Some("1+√2"),
             point_order: Some(8),
@@ -171,7 +171,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "ammann-beenker-tri" => TilingClass {
-            families: &["Quasiperiodic"],
+            families: &[FAMILY_QUASIPERIODIC],
             method: Some("substitution"),
             inflation: Some("1+√2"),
             point_order: Some(8),
@@ -180,7 +180,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "shield" => TilingClass {
-            families: &["Quasiperiodic"],
+            families: &[FAMILY_QUASIPERIODIC],
             method: Some("substitution"),
             inflation: Some("√(2+√3)"),
             point_order: Some(12),
@@ -189,7 +189,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "stampfli" => TilingClass {
-            families: &["Quasiperiodic"],
+            families: &[FAMILY_QUASIPERIODIC],
             method: Some("substitution"),
             inflation: Some("2+√3"),
             point_order: Some(12),
@@ -198,7 +198,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "golden-bee" => TilingClass {
-            families: &["Quasiperiodic"],
+            families: &[FAMILY_QUASIPERIODIC],
             method: Some("substitution"),
             inflation: Some("√φ"),
             source: Some("Vince"),
@@ -207,14 +207,14 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "golden-triangle" => TilingClass {
-            families: &["Quasiperiodic"],
+            families: &[FAMILY_QUASIPERIODIC],
             method: Some("substitution"),
             inflation: Some("√(−τ)"),
             translational: Some("quasiperiodic"),
             ..TilingClass::EMPTY
         },
         "golden-rhomboid" => TilingClass {
-            families: &["Quasiperiodic"],
+            families: &[FAMILY_QUASIPERIODIC],
             method: Some("substitution"),
             inflation: Some("φ"),
             // No point_order: the shipped tiling is the single-seed 60°
@@ -228,7 +228,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "fractalizing-3-12-12" => TilingClass {
-            families: &["Quasiperiodic"],
+            families: &[FAMILY_QUASIPERIODIC],
             method: Some("fractalizing substitution"),
             base_tiling: Some("3.12.12"),
             inflation: Some("2+√3"),
@@ -237,7 +237,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "penrose" => TilingClass {
-            families: &["Quasiperiodic"],
+            families: &[FAMILY_QUASIPERIODIC],
             method: Some("substitution"),
             inflation: Some("φ"),
             point_order: Some(5),
@@ -247,7 +247,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "penrose-p1" => TilingClass {
-            families: &["Quasiperiodic"],
+            families: &[FAMILY_QUASIPERIODIC],
             method: Some("pentagon deflation"),
             inflation: Some("φ²"),
             point_order: Some(5),
@@ -255,7 +255,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "penrose_p2" => TilingClass {
-            families: &["Quasiperiodic"],
+            families: &[FAMILY_QUASIPERIODIC],
             method: Some("half-tile substitution"),
             inflation: Some("φ"),
             point_order: Some(5),
@@ -263,7 +263,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "penrose-pentagon" => TilingClass {
-            families: &["Quasiperiodic"],
+            families: &[FAMILY_QUASIPERIODIC],
             method: Some("substitution"),
             inflation: Some("φ"),
             point_order: Some(5),
@@ -273,7 +273,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "glb-binary-n7" => TilingClass {
-            families: &["Quasiperiodic"],
+            families: &[FAMILY_QUASIPERIODIC],
             method: Some("substitution"),
             inflation: Some("√(2+2cos(π/7))"),
             point_order: Some(7),
@@ -281,7 +281,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "fibonacci-fibonacci" => TilingClass {
-            families: &["Quasiperiodic"],
+            families: &[FAMILY_QUASIPERIODIC],
             method: Some("substitution"),
             inflation: Some("φ²"),
             point_order: Some(4),
@@ -290,7 +290,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "wis-12-fold" => TilingClass {
-            families: &["Quasiperiodic"],
+            families: &[FAMILY_QUASIPERIODIC],
             method: Some("substitution"),
             inflation: Some("2+√3"),
             point_order: Some(12),
@@ -299,7 +299,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "girih-14-fold" => TilingClass {
-            families: &["Quasiperiodic"],
+            families: &[FAMILY_QUASIPERIODIC],
             inflation: Some("2b²+3b"),
             point_order: Some(14),
             prototiles: Some(11),
@@ -307,7 +307,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "ammann-a4" => TilingClass {
-            families: &["Quasiperiodic"],
+            families: &[FAMILY_QUASIPERIODIC],
             method: Some("substitution"),
             inflation: Some("1+√2"),
             point_order: Some(8),
@@ -315,7 +315,7 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             ..TilingClass::EMPTY
         },
         "ammann-a3" => TilingClass {
-            families: &["Quasiperiodic"],
+            families: &[FAMILY_QUASIPERIODIC],
             method: Some("substitution"),
             inflation: Some("φ"),
             prototiles: Some(3),

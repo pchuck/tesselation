@@ -7,7 +7,7 @@
 //! `docs/families/kuniform.md`.
 
 use tess_core::Registry;
-use tess_core::classify::TilingClass;
+use tess_core::classify::{TilingClass, FAMILY_TWO_UNIFORM, FAMILY_WALLPAPER};
 
 use crate::classify::{two_uniform, kuniform_dual};
 use crate::lattice::LatticeTiling;
@@ -98,26 +98,26 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
     // `TilingClass`); an unknown id returns None so the composer can
     // fall through to later families.
     Some(match id {
-        "kuniform-p6m" => two_uniform(&["Two-Uniform"], "(3⁶; 3².6²)"),
-        "kuniform-pmm" => two_uniform(&["Two-Uniform", "Wallpaper"], "(3.6.3.6; 3².6²)"),
-        "kuniform-n18" => two_uniform(&["Two-Uniform"], "(3⁶; 3².4.3.4)"),
-        "kuniform-n9" => two_uniform(&["Two-Uniform"], "(3.4.6.4; 3².4.3.4)"),
-        "kuniform-n8" => two_uniform(&["Two-Uniform"], "(3.4.6.4; 3³.4²)"),
-        "kuniform-n5" => two_uniform(&["Two-Uniform"], "(3.4.6.4; 3.4².6)"),
-        "kuniform-n1" => two_uniform(&["Two-Uniform"], "(4.6.12; 3.4.6.4)"),
-        "kuniform-n13" => two_uniform(&["Two-Uniform"], "(3⁶; 3².4.12)"),
-        "kuniform-n20" => two_uniform(&["Two-Uniform"], "(3⁶; 3⁴.6)₁"),
-        "kuniform-n12" => two_uniform(&["Two-Uniform"], "(3².6²; 3⁴.6)"),
-        "kuniform-n19" => two_uniform(&["Two-Uniform"], "(3⁶; 3⁴.6)₂"),
-        "kuniform-n4" => two_uniform(&["Two-Uniform"], "(4⁴; 3³.4²)₁"),
-        "kuniform-n14" => two_uniform(&["Two-Uniform"], "(3⁶; 3³.4²)₁"),
-        "kuniform-n3" => two_uniform(&["Two-Uniform"], "(4⁴; 3³.4²)₂"),
-        "kuniform-n15" => two_uniform(&["Two-Uniform"], "(3⁶; 3³.4²)₂"),
-        "kuniform-n2" => two_uniform(&["Two-Uniform"], "(3.12.12; 3.4.3.12)"),
-        "kuniform-n16" => two_uniform(&["Two-Uniform"], "(3³.4²; 3².4.3.4)₁"),
-        "kuniform-n17" => two_uniform(&["Two-Uniform"], "(3³.4²; 3².4.3.4)₂"),
-        "kuniform-n7" => two_uniform(&["Two-Uniform"], "(3.4².6; 3.6.3.6)₁"),
-        "kuniform-n6" => two_uniform(&["Two-Uniform"], "(3.4².6; 3.6.3.6)₂"),
+        "kuniform-p6m" => two_uniform(&[FAMILY_TWO_UNIFORM], "(3⁶; 3².6²)"),
+        "kuniform-pmm" => two_uniform(&[FAMILY_TWO_UNIFORM, FAMILY_WALLPAPER], "(3.6.3.6; 3².6²)"),
+        "kuniform-n18" => two_uniform(&[FAMILY_TWO_UNIFORM], "(3⁶; 3².4.3.4)"),
+        "kuniform-n9" => two_uniform(&[FAMILY_TWO_UNIFORM], "(3.4.6.4; 3².4.3.4)"),
+        "kuniform-n8" => two_uniform(&[FAMILY_TWO_UNIFORM], "(3.4.6.4; 3³.4²)"),
+        "kuniform-n5" => two_uniform(&[FAMILY_TWO_UNIFORM], "(3.4.6.4; 3.4².6)"),
+        "kuniform-n1" => two_uniform(&[FAMILY_TWO_UNIFORM], "(4.6.12; 3.4.6.4)"),
+        "kuniform-n13" => two_uniform(&[FAMILY_TWO_UNIFORM], "(3⁶; 3².4.12)"),
+        "kuniform-n20" => two_uniform(&[FAMILY_TWO_UNIFORM], "(3⁶; 3⁴.6)₁"),
+        "kuniform-n12" => two_uniform(&[FAMILY_TWO_UNIFORM], "(3².6²; 3⁴.6)"),
+        "kuniform-n19" => two_uniform(&[FAMILY_TWO_UNIFORM], "(3⁶; 3⁴.6)₂"),
+        "kuniform-n4" => two_uniform(&[FAMILY_TWO_UNIFORM], "(4⁴; 3³.4²)₁"),
+        "kuniform-n14" => two_uniform(&[FAMILY_TWO_UNIFORM], "(3⁶; 3³.4²)₁"),
+        "kuniform-n3" => two_uniform(&[FAMILY_TWO_UNIFORM], "(4⁴; 3³.4²)₂"),
+        "kuniform-n15" => two_uniform(&[FAMILY_TWO_UNIFORM], "(3⁶; 3³.4²)₂"),
+        "kuniform-n2" => two_uniform(&[FAMILY_TWO_UNIFORM], "(3.12.12; 3.4.3.12)"),
+        "kuniform-n16" => two_uniform(&[FAMILY_TWO_UNIFORM], "(3³.4²; 3².4.3.4)₁"),
+        "kuniform-n17" => two_uniform(&[FAMILY_TWO_UNIFORM], "(3³.4²; 3².4.3.4)₂"),
+        "kuniform-n7" => two_uniform(&[FAMILY_TWO_UNIFORM], "(3.4².6; 3.6.3.6)₁"),
+        "kuniform-n6" => two_uniform(&[FAMILY_TWO_UNIFORM], "(3.4².6; 3.6.3.6)₂"),
         "kuniform-dual-p6m" => kuniform_dual("V3⁶; V3².6²", "(3⁶; 3².6²)"),
         "kuniform-dual-n18" => kuniform_dual("V3⁶; V3².4.3.4", "(3⁶; 3².4.3.4)"),
         "kuniform-dual-n9" => kuniform_dual("V3.4.6.4; V3².4.3.4", "(3.4.6.4; 3².4.3.4)"),
