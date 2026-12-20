@@ -4,10 +4,18 @@
 //!
 //! Tilings live in families (`crate::families`) — the unit of parallel
 //! work. To add a tiling to an existing family, create the tiling
-//! module, declare it in the family file, and add it to that family's
-//! `register` slice, `classification` arms, table-derived census ids (and
-//! `lattice_tilings` when it is a lattice table): only the family file
-//! and the new module change. See `families/mod.rs` and
+//! module, declare it in the family file, and add ONE `TILINGS` table
+//! row there — id, culling label, constructor: the family's single
+//! registration source. `register` iterates the table, the family
+//! census derives its expected ids from column 0, and the culling
+//! entries derive from the label column (the islamic family additionally
+//! pins its `LATTICE_ORDER` roster); plus the `classification` arm and
+//! the family census count (review X1). There is no `register` slice,
+//! no census `IDS` list and no hand-written `lattice_tilings()` body to
+//! edit. The registry-wide census sync surface is orchestrator-owned,
+//! NOT part of the family edit: the [`census`] constants, the lib.rs
+//! census/guard pins, the TUI/GUI test totals, the pinned integration
+//! tests and the README/INDEX/TAXONOMY prose. See `families/mod.rs` and
 //! `docs/briefs/` for the fleet protocol.
 //!
 //! New families are orchestrator edits: a module under `families/`, one
@@ -27,6 +35,11 @@
 //! `research` + `uniform` + `islamic`.
 
 pub mod lattice;
+
+/// The registry census — the ONE hand-pinned source for the
+/// registry-wide membership counts (built-ins, tab memberships, per-tab
+/// sizes, per-tiling doc files) that the lib.rs test pins quote.
+pub mod census;
 
 /// Phase-A δ-validity envelope (diss. §3.4.1): the closed contact angles
 /// for each registered strapwork substrate.
@@ -1426,11 +1439,19 @@ mod tests {
         let sizes: Vec<usize> = tabs.iter().map(|t| t.cards.len()).collect();
         assert_eq!(
             sizes,
-            vec![12, 20, 112, 17, 15, 81, 55, 8, 23, 6, 25, 15],
-            "per-tab census (update when adding tilings)"
+            crate::census::PER_TAB_SIZES,
+            "per-tab census (update crate::census on registry landings)"
         );
-        assert_eq!(r.len(), 294, "built-in tiling count (update when adding tilings)");
-        assert_eq!(memberships, 389, "membership census (update when adding tilings)");
+        assert_eq!(
+            r.len(),
+            crate::census::REGISTRY_SIZE,
+            "built-in tiling count (update crate::census on registry landings)"
+        );
+        assert_eq!(
+            memberships,
+            crate::census::TAB_MEMBERSHIPS,
+            "membership census (update crate::census on registry landings)"
+        );
 
         // The Wallpaper tab is the group catalog: exactly one card per
         // represented group, and the represented groups are precisely
@@ -1459,7 +1480,9 @@ mod tests {
         assert_eq!(groups, expected, "represented groups = 17 - gaps");
     }
 
-    /// Which family docs are guarded, and against which register slice.
+    /// Which family docs are guarded, and against which family
+    /// `register()` (post-X1 the family's registration source is its
+    /// `TILINGS` table, which `register()` iterates).
     /// Shared by the doc-sync guards below (cfg'd per family feature).
     fn family_cases()
     -> Vec<(&'static str, fn(tess_core::Registry) -> tess_core::Registry)> {
@@ -1855,10 +1878,12 @@ mod tests {
             "docs/INDEX.md (line {line_no}): eleven-families-with-doc-links word form"
         );
 
-        // "294 files" — the per-tiling-documents count.
+        // "<N> files" — the per-tiling-documents count, pinned from the
+        // census constants (one doc per registered tiling).
+        let doc_files_anchor = format!("{} files", crate::census::TILING_DOC_FILES);
         let anchor_pos = unique_anchor(
             &index,
-            "294 files",
+            &doc_files_anchor,
             "docs/INDEX.md: per-tiling-documents total pin",
         );
         let line_no = anchor_line(&index, anchor_pos);
@@ -2316,8 +2341,8 @@ mod tests {
     /// both tokens. Pinned against the registry, never against a
     /// hand-maintained table: a doc that loses a token, an extra token, or a
     /// stale token (or a registry symmetry change that no doc reflects)
-    /// fails here with the id and the mismatch. Covers all 294 registered
-    /// tilings.
+    /// fails here with the id and the mismatch. Covers every registered
+    /// tiling (the registry-size pin lives in [`crate::census`]).
     #[test]
     fn tiling_docs_metadata_tokens_match_registry() {
         let docs_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -2325,7 +2350,7 @@ mod tests {
         let r = test_registry();
         assert_eq!(
             r.len(),
-            294,
+            crate::census::REGISTRY_SIZE,
             "registry census (this tier covers all registered docs)"
         );
         let n_docs = std::fs::read_dir(&docs_dir)
@@ -4420,7 +4445,7 @@ mod strapwork_bands_on_state_census {
             ISLAMIC_IDS.iter().map(|s| s.to_string()).collect();
         assert_eq!(
             live, census,
-            "the islamic-scope gate drifted from the 82-card census"
+            "the islamic-scope gate drifted from the 69-card census"
         );
     }
 

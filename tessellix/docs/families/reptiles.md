@@ -4,8 +4,13 @@ Rep-tile substitutions (the chair family, sphinx, P-pentomino), each implementin
 
 Code: `crates/tess-tilings/src/families/reptiles/` — cargo feature `reptiles` (default-on).
 Adding a tiling here touches only this family: `families/reptiles.rs`
-(module decl, register slice, classification arms, census `IDS`,
-`lattice_tilings` entries) plus the new module and its doc row below.
+(module decl, one `TILINGS` table row — the family's single registration
+source — plus the classification arm and the family census count) and
+the new module with its doc row below: `register` and the census ids
+derive from the table (review X1; the family contributes nothing to
+lattice culling). The registry-wide census pins (`census.rs` + `lib.rs`,
+the UI/integration test totals, README/INDEX/TAXONOMY prose) are
+orchestrator-owned — not part of this edit.
 Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 
 ## Implemented (13 tilings)

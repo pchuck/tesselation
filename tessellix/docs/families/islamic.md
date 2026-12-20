@@ -4,8 +4,14 @@ Islamic-geometric constructions: star-and-cross, girih strapwork, the PIC/Hankin
 
 Code: `crates/tess-tilings/src/families/islamic/` — cargo feature `islamic` (default-on).
 Adding a tiling here touches only this family: `families/islamic.rs`
-(module decl, register slice, classification arms, census `IDS`,
-`lattice_tilings` entries) plus the new module and its doc row below.
+(module decl, one `TILINGS` table row — id, culling label, constructor —
+plus the classification arm, the family census count, and the
+`LATTICE_ORDER` entry for a lattice card) and the new module with its
+doc row below: `register` and the census ids derive from the table, the
+culling entries from the pinned `LATTICE_ORDER` roster (review X1). The
+registry-wide census pins (`census.rs` + `lib.rs`, the UI/integration
+test totals, README/INDEX/TAXONOMY prose) are orchestrator-owned — not
+part of this edit.
 Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 
 ## Implemented (69 tilings)

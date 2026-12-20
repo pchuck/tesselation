@@ -243,13 +243,20 @@ live in [AGENTS.md](AGENTS.md). The short version:
    never decimal literals; verify the cell numerically in Python before
    writing Rust (area sum == |det|, every interior edge shared by
    exactly 2 cells, vertex figures, grid-sample coverage).
-2. **One family** — new module `families/<family>/<name>.rs`, then only
-   the family file `families/<family>.rs`: module decl, `register`
-   slice, classification arm, table-derived census ids (+ `lattice_tilings()` for
-   lattice tables). Nothing outside the family changes; both UIs pick
-   the tiling up automatically.
+2. **One family** — new module `families/<family>/<name>.rs`, then edit
+   the family file `families/<family>.rs`: module decl, ONE `TILINGS`
+   table row (registry id, culling label, constructor fn — a `Built`
+   wrapper variant where the family mixes payload types), classification
+   arm, and the family census count (+ the islamic `LATTICE_ORDER` entry
+   for a lattice table). The table row is the single registration source:
+   `register`, census ids, and culling entries derive from it; both UIs
+   pick the tiling up automatically. The registry-wide census pins and
+   guard-checked global docs are the orchestrator-owned cross-cutting
+   sync surface listed in [AGENTS.md](AGENTS.md).
 3. **Tests** — the 3-test standard trio via `check_coverage` /
    `check_deterministic` (plus family-specific invariants).
 4. **Docs** — catalog row (+ build arc if arc-worthy) in
    `docs/families/<family>.md`, and the per-tiling document
-   `docs/tilings/<id>.md`; both are guard-checked against the registry.
+   `docs/tilings/<id>.md`; both are guard-checked against the registry,
+   and `tess_tilings::census` is the one place for registry-wide count
+   pins.

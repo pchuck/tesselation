@@ -4,8 +4,13 @@ The convex pentagonal tiling census as `LatticeTiling` data tables — 13 of the
 
 Code: `crates/tess-tilings/src/families/pentagons/` — cargo feature `pentagons` (default-on).
 Adding a tiling here touches only this family: `families/pentagons.rs`
-(module decl, register slice, classification arms, census `IDS`,
-`lattice_tilings` entries) plus the new module and its doc row below.
+(module decl, one `TILINGS` table row — id, culling label, constructor —
+plus the classification arm and the family census count) and the new
+module with its doc row below: `register`, the census ids and the
+lattice-culling entries all derive from the table (review X1). The
+registry-wide census pins (`census.rs` + `lib.rs`, the UI/integration
+test totals, README/INDEX/TAXONOMY prose) are orchestrator-owned — not
+part of this edit.
 Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 
 ## Implemented (15 tilings)

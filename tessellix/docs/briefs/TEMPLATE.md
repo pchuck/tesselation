@@ -37,9 +37,15 @@ milestone noted a numbering trap, quote it here.>
 ### Files you own
 
 - `crates/tess-tilings/src/families/<family>/<name>.rs` — the new module.
-- `crates/tess-tilings/src/families/<family>.rs` — module decl +
-  `register` slice + `classification` arm(s) + table-derived census ids
-  (+ `lattice_tilings()` entry if the tiling is a lattice table).
+- `crates/tess-tilings/src/families/<family>.rs` — module decl + ONE
+  `TILINGS` table row (registry id, lattice-culling label, constructor
+  fn — a `Built` wrapper variant where the family mixes payload types) +
+  `classification` arm(s) + family census count (+ `LATTICE_ORDER` entry
+  for islamic). The table row is the single registration source:
+  `register` iterates it, the family census derives its ids from column
+  0, the culling entries derive from the label column — there is no
+  `register` slice, census `IDS` list or hand-written `lattice_tilings()`
+  body to edit (review X1).
 - `docs/families/<family>.md` — the catalog row (guard-checked) plus
   the Per-tiling-documents link line; a numbered build arc only if the
   build introduces a new technique or hard-won lesson.
@@ -58,11 +64,17 @@ for that cross-crate change by listing the `tess-core` files above in
 "Files you own" (the orchestrator grants them explicitly); a brief that
 does not touch the palette needs none of them.
 
-**Do not touch anything else.** Not README, not `lib.rs` (census pin,
-guards, culling test), not `docs/history/CHANGELOG.md` (the M number
+**Do not touch anything else.** Not README, not `lib.rs` (census pins,
+guards), not `docs/history/CHANGELOG.md` (the M number
 and its entry are written by the orchestrator at integration), not
-other families, not the UI crates. Adding a tiling never requires UI
-code; if it seems to, stop and report.
+other families, not the UI crates. **The orchestrator owns the global
+census/doc pins** a registry-membership landing moves — the
+`crates/tess-tilings/src/census.rs` constants, the `lib.rs` census/guard
+pins, the `tess-tui`/`tess-gui` test totals, the pinned integration
+tests, and the README/INDEX/TAXONOMY census prose (full enumeration:
+`tessellix/AGENTS.md` "Worker ownership") — the brief reports the
+expected census deltas instead of editing them. Adding a tiling never
+requires UI code; if it seems to, stop and report.
 
 ### Constraints (from AGENTS.md)
 
@@ -109,12 +121,15 @@ Per the fleet protocol in `tessellix/AGENTS.md`:
 
 1. Diff-scope statement (exactly the owned files).
 2. Verification evidence with exact numbers and pass counts.
-3. Expected census deltas: family n → n+1; built-ins 150 → 151;
-   memberships 164 → 165 (`<adjust per brief>`); `LatticeTiling`?
-   → remind the orchestrator to add the culling-test line. Doc deltas
-   come with the owned files: the family-doc row + Per-tiling-documents
-   link and the new `docs/tilings/<id>.md`; the orchestrator updates
-   the README census/prose/family-table count.
+3. Expected census deltas: family n → n+1; built-ins 294 → 295;
+   memberships 389 → 390 (+1 per secondary category declared)
+   (`<adjust per brief>`); `LatticeTiling`? → the `TILINGS` row carries
+   the culling label (post-X1; islamic additionally gets its
+   `LATTICE_ORDER` entry). Doc deltas come with the owned files: the
+   family-doc row + Per-tiling-documents link and the new
+   `docs/tilings/<id>.md`; the orchestrator updates the registry-wide
+   census pins (`census.rs` + `lib.rs`), the UI/integration test totals
+   and the README/INDEX/TAXONOMY prose.
 4. Proposed commit-message body (lattice, cell contents, verification).
 
 The orchestrator assigns `M<n>` at integration — do not put an M

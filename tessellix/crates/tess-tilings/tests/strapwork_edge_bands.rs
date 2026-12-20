@@ -32,6 +32,7 @@ use tess_core::strapwork::{
     bands_spine_segments, edge_walls, DecorationPlan, Wall,
 };
 use tess_core::{BBox, ParamValue, Query, Tiling, Vec2};
+use tess_tilings::census::REGISTRY_SIZE;
 use tess_tilings::lattice::{ROTATION_ID, SCALE_ID};
 
 // ── strapwork-bands v5 — the orphan-stroke-tip metric (D1 acceptance) ──
@@ -215,10 +216,6 @@ fn spine_multiset(
     }
     m
 }
-
-/// The registry size pin (mirrors `family_tag_survival_census` and the
-/// lib.rs census) — re-pin ONLY with an explicit registry landing.
-const REGISTRY_SIZE: usize = 294;
 
 /// Every registry card: the edge graph of its default-region tiles is a
 /// faithful bands substrate — the spine multiset equals the unique-edge

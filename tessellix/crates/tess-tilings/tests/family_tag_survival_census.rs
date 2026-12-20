@@ -2,8 +2,9 @@
 //! generator, the tagged-card set is exactly pinned, and `mirror_tiles`
 //! forwards both new fields.
 //!
-//! Tagged set (123 cards, derived programmatically from the registry):
-//! 4 Penrose + 4 Andritz + 11 Uniform (archimedean) + 20 Two-Uniform
+//! Tagged set (124 cards, derived programmatically from the registry):
+//! 4 Penrose + 4 Andritz + 12 Uniform (the 3 regular + 8 Archimedean
+//! layouts + the snub-trihexagonal mirror) + 20 Two-Uniform
 //! (kuniform) + 81 Isohedral gallery cards (all Landing A) + the 3 aperiodic
 //! cards `hat`/`turtle`/`spectre` (Landing B). Kuniform
 //! *duals* register under the Duals-&-variants tab (category Laves) and
@@ -210,7 +211,11 @@ fn preview_tiles(t: &dyn Tiling) -> Vec<tess_core::tiling::Tile> {
 #[test]
 fn family_tag_survives_every_generator() {
     let r = tess_tilings::registry();
-    assert_eq!(r.len(), 294, "registry size pin (wave-2 ah consolidation, 2026-12-15)");
+    assert_eq!(
+        r.len(),
+        tess_tilings::census::REGISTRY_SIZE,
+        "registry size pin (update tess_tilings::census on registry landings)"
+    );
     let mut tagged_cards = 0;
     for t in r.iter() {
         let want = expected_family(t.id());

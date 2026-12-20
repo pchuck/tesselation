@@ -119,8 +119,10 @@ tree at 2026-12-12), so worker release builds buy nothing.
   `*_deterministic`. For the periodic tables,
   `lattice_culling_matches_brute_force` additionally re-emits every tile
   over a fixed index window and requires the exact same tile set as the
-  generator's range-based culling — add the entry to the family's
-  `lattice_tilings()` list when adding a new `LatticeTiling`.
+  generator's range-based culling — post-X1 the family's `TILINGS` table
+  row carries the culling label (the family `lattice_tilings()` derives
+  from it); the islamic family's hand-pinned `LATTICE_ORDER` roster is
+  the one exception to add an entry to when adding a `LatticeTiling`.
 - **`tess-tilings`** — the built-ins. Periodic tilings are **data tables**
   (`LatticeTiling` in `src/lattice.rs`: lattice basis, cell polygons,
   wallpaper group, seed pattern), not code. Tilings are grouped into
@@ -128,8 +130,11 @@ tree at 2026-12-12), so worker release builds buy nothing.
   arrangements, pentagons, laves, kuniform, reptiles, aperiodic, pavers,
   islamic, isohedral — the largest family) —
   each family is a cargo feature (all default-on) and owns its modules,
-  registration slice, classification arms and census pin; a tiling is
-  added by touching only its family file. The aperiodic /
+  its `TILINGS` table (the family's single registration source: ids,
+  culling labels, constructor fns), its classification arms and its
+  census pin; a tiling is added by one `TILINGS` row in its family file
+  (the registry-wide census pins are a separate, orchestrator-owned
+  surface — see the fleet protocol). The aperiodic /
   nonperiodic members (penrose, pinwheel, hirschhorn, chair, sphinx,
   hat, turtle, spectre, …) implement `Tiling` directly. `research` is
   NOT a family feature and is not default-on: the two CLI-research
@@ -217,9 +222,17 @@ inventory changes without a deliberate policy update.
    `snub-square`).
 5. Append the fn to the family's module (`families/<family>/<name>.rs`,
    e.g. `families/uniform/archimedean.rs`), then edit only the family
-   file `families/<family>.rs`: module decl + `register` slice +
-   `classification` arm + census `IDS` (+ `lattice_tilings()` for
-   lattice tables). Declare its category in the module
+   file `families/<family>.rs`: module decl + ONE `TILINGS` table row
+   (registry id, lattice-culling label, constructor fn — a `Built`
+   wrapper variant where the family mixes payload types) +
+   `classification` arm + the family census count (+ the `LATTICE_ORDER`
+   entry for islamic, whose roster is hand-pinned; every other family's
+   culling entries derive from the row's label column). There is no
+   `register` slice, no census `IDS` list and no hand-written
+   `lattice_tilings()` body to edit any more (review X1): `register`
+   iterates `TILINGS`, the family census derives its expected ids from
+   column 0, and the culling entries derive from the table. Declare its
+   category in the module
    (`TilingCategory`: Uniform / Laves / Wallpaper / Quasiperiodic /
    Aperiodic / Nonperiodic — see `tess-core/src/category.rs`; the UIs
    group their lists by it), add the 3 standard tests, add the catalog
@@ -227,7 +240,9 @@ inventory changes without a deliberate policy update.
    (guard-checked), and write the per-tiling document
    `docs/tilings/<id>.md` (guard-checked) — plus a numbered build arc
    when the build introduces a new technique or a hard-won lesson
-   (row-only is otherwise fine; M127–M129 precedent).
+   (row-only is otherwise fine; M127–M129 precedent). The registry-wide
+   census pins this landing moves are NOT part of the worker surface —
+   see the cross-cutting sync list under Worker ownership.
 
 ## Fleet protocol (parallel agents)
 
@@ -246,15 +261,48 @@ remains a proposed option, not shipped tooling.
 **Worker ownership** (for the brief's duration, exclusive):
 
 - `crates/tess-tilings/src/families/<family>/` — the new module(s).
-- `crates/tess-tilings/src/families/<family>.rs` — module decl,
-  `register` slice, `classification` arms, census `IDS`,
-  `lattice_tilings()` entries.
+- `crates/tess-tilings/src/families/<family>.rs` — module decl, ONE
+  `TILINGS` table row (id, culling label, constructor fn — a `Built`
+  wrapper variant where the family mixes payload types),
+  `classification` arm, family census count (+ the `LATTICE_ORDER`
+  entry for islamic). The table row is the family's single registration
+  source: `register` iterates it, the census derives its ids from
+  column 0, the culling entries derive from the label column.
 - `docs/families/<family>.md` — the catalog row (and arc if
   arc-worthy) plus the Per-tiling-documents link line.
 - `docs/tilings/<id>.md` — the new tiling's per-tiling document
   (`# <registry name>` H1, metadata line, specification / algorithm,
   See-also; guarded by `tiling_docs_match_registry`).
 - Scratch under `/tmp/opencode/<brief-id>/` (Python spikes, batteries).
+
+**The worker brief does NOT own the cross-cutting census/doc sync
+surface** a registry-membership landing moves — the worker's report
+states the expected census deltas and the orchestrator folds all of it
+in at integration:
+
+- `crates/tess-tilings/src/lib.rs` — the census pins/guards
+  (`registry_groups_are_complete_and_canonically_ordered`: `r.len()`,
+  memberships, per-tab sizes; the metadata-token registry-len pin; the
+  `docs/INDEX.md` anchors; the `ISLAMIC_IDS`/scope gate) and the
+  doc/README guard tests. The registry-wide expected counts themselves
+  live in `crates/tess-tilings/src/census.rs`
+  (`REGISTRY_SIZE`/`TAB_MEMBERSHIPS`/`PER_TAB_SIZES`/`TILING_DOC_FILES`)
+  — the ONE place to update on a registry-membership landing.
+- `tess-tui/src/app_ui.rs` — test totals/counts/tab-bar labels.
+- `tess-gui/src/ui/tests.rs` — sweep/family pins.
+- `tess-core/src/experimental.rs` — the pane-note census prose (when
+  applicable).
+- Integration tests carrying registry pins:
+  `family_tag_survival_census.rs` (registry-size pin — reads
+  `tess_tilings::census`) and `islamic_browse_schema.rs` (family/tab/
+  section pins).
+- The guard-checked global docs: `README.md` census prose (census
+  sentence + per-tab counts + family-table counts), `docs/INDEX.md`
+  (per-tiling-doc file count + family sizes), `docs/TAXONOMY.md`
+  (per-tab figures) — orchestrator edits; the landing guards
+  (`family_docs_match_registrations`, `tiling_docs_match_registry`)
+  then re-derive the family-doc heading/catalog counts and the
+  per-tiling doc set the worker wrote against the registry.
 
 **Palette caveat — the one cross-crate exception:** a family that carries
 a palette rule also touches `tess-core` — the closed `FamilyTag` enum in
@@ -268,12 +316,17 @@ such a rule must name those `tess-core` files in its "Files you own"
 
 - `crates/tess-tilings/src/lib.rs` — the pinned census
   (`registry_groups_are_complete_and_canonically_ordered` + the census
-  comment block), the doc/README guard tests, and the
-  `lattice_culling_tests` `lattices.extend(...)` lines. A
-  `LatticeTiling` brief therefore flags the new tiling in its report
-  instead of wiring the culling test itself.
-- `README.md` (census sentence + per-tab prose + family-table count),
-  `docs/INDEX.md` (family sizes).
+  comment block; the expected counts themselves live in
+  `crates/tess-tilings/src/census.rs`), the doc/README guard tests, and
+  the `lattice_culling_tests` wiring. Post-X1 the culling entries derive
+  from each family's `TILINGS` table, so a `LatticeTiling` brief needs
+  no culling-test wiring at all — its table row carries the label (the
+  islamic `LATTICE_ORDER` roster entry is the family-file edit noted
+  under Worker ownership).
+- The cross-cutting sync surface enumerated above: `README.md`,
+  `docs/INDEX.md`, `docs/TAXONOMY.md`, `tess-tui/src/app_ui.rs`,
+  `tess-gui/src/ui/tests.rs`, `tess-core/src/experimental.rs` (when
+  applicable), and the pinned integration tests.
 - `docs/history/CHANGELOG.md` — append-only, integrated by the
   orchestrator.
 - `docs/ROADMAP.md` (queue status flips) and `PROPOSED.md` (dossier
@@ -302,7 +355,8 @@ the commit-message body; the orchestrator writes the final
    and the Rust test list with exact pass counts. A visual look is
    recon, never evidence.
 3. Expected census deltas (family n → n+1; built-ins; memberships;
-   `LatticeTiling`? → remind the orchestrator about the culling line).
+   per-tab sizes; `LatticeTiling`? → the `TILINGS` row carries the
+   culling label, islamic additionally gets its `LATTICE_ORDER` entry).
 4. Proposed commit-message body (lattice, cell contents, verification).
 
 **Integration checklist** (orchestrator, per landing):
@@ -316,8 +370,10 @@ the commit-message body; the orchestrator writes the final
    directive 2026-12-11).
 3. Guards green (`family_docs_match_registrations`,
    `tiling_docs_match_registry`, `readme_matches_registry`,
-   `registry_groups_are_complete_and_canonically_ordered`); add the
-   culling-test line first if the tiling is a lattice table.
+   `registry_groups_are_complete_and_canonically_ordered`). No culling
+   wiring needed: the `TILINGS` row carries the culling label
+   (post-X1); the islamic `LATTICE_ORDER` entry is part of the
+   worker's family-file edit.
 4. Shared-file updates: README census + per-tab prose + family-table
    count, `docs/INDEX.md` size, ROADMAP status flip, PROPOSED
    annotation, CHANGELOG append.

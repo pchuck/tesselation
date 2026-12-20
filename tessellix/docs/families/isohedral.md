@@ -15,8 +15,13 @@ the cards; an About panel carrying the full credits is planned later.
 Code: `crates/tess-tilings/src/families/isohedral/` — cargo feature
 `isohedral` (default-on).
 Adding a tiling here touches only this family: `families/isohedral.rs`
-(module decl, register slice, classification arms, census `IDS`,
-`lattice_tilings` entries) plus the new module and its doc row below.
+(module decl, one `TILINGS` const-array entry — the family's single
+registration source — plus the classification arm and the family census
+count) and the new module with its doc row below: `register` and the
+census ids derive from the table (review X1). The registry-wide census
+pins (`census.rs` + `lib.rs`, the UI/integration test totals,
+README/INDEX/TAXONOMY prose) are orchestrator-owned — not part of this
+edit.
 Work briefs: `docs/briefs/TEMPLATE.md`; fleet protocol: `tessellix/AGENTS.md`.
 
 ## Implemented (81 tilings)

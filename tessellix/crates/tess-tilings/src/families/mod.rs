@@ -1,11 +1,15 @@
 //! The eleven tiling families — the unit of parallel work in this crate.
 //!
 //! Every tiling belongs to exactly one family; a family owns its tiling
-//! modules, its `register` slice, its classification arms, its share of
-//! the lattice-culling cross-check and its census pin (see the `census`
-//! test in each family file). Adding a tiling to an existing family
-//! touches only that family's file and the new tiling module — nothing
-//! at the crate root. Adding a family is an orchestrator edit: a module
+//! modules, its `TILINGS` table (the family's single registration
+//! source: ids, culling labels, constructors), its classification arms
+//! and its census pin (see the `census` test in each family file).
+//! Adding a tiling to an existing family touches only that family's
+//! file and the new tiling module — the registry-wide census sync
+//! surface is a separate, orchestrator-owned edit: the [`census`](crate::census)
+//! constants, the `lib.rs` census pins/guards, the TUI/GUI test totals,
+//! the pinned integration tests and the README/INDEX/TAXONOMY prose.
+//! Adding a family is an orchestrator edit: a module
 //! here, one line in the `registry()` chain in `lib.rs`, one in
 //! `classify_into` below, one feature in `Cargo.toml`.
 //!

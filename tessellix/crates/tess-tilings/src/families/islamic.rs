@@ -39,9 +39,11 @@ pub mod pic_4_8_8_90;
 pub mod pic_3_6_3_6_90;
 pub mod pic_square_45;
 pub mod hankin;
-/// Parametric θ-field cards: the five θ-field register families with
-/// their contact angles exposed as editable parameters (2026-12-06
-/// directive); the wrapper reuses the field modules' measured builders.
+/// Parametric θ-field cards: the consolidated θ-field registers
+/// (wave 1: 2026-12-06 directive; wave 2: 2026-12-15 directive — see
+/// the module doc for the full merge map) with their contact angles
+/// exposed as editable parameters; the wrapper reuses the field
+/// modules' measured builders.
 pub mod ah_param;
 pub mod hankin_motifs;
 pub mod hankin_4_8_8;
@@ -92,8 +94,8 @@ pub mod rosette_transform_trihexagonal;
 
 /// The family's constructor-result type — the [`TILINGS`] table stores
 /// constructor fn pointers, and this family mixes three constructor
-/// shapes: the 59 lattice cards are [`LatticeTiling`] data tables; the
-/// 11 direct unit-struct cards and the five [`ah_param`] θ-field cards
+/// shapes: the 40 lattice cards are [`LatticeTiling`] data tables; the
+/// 14 direct unit-struct cards and the fifteen [`ah_param`] θ-field cards
 /// implement `Tiling` directly (no lattice table). The enum lets one
 /// table carry all of them without changing any constructor's
 /// semantics: one variant per concrete payload type, exactly as each
@@ -101,7 +103,7 @@ pub mod rosette_transform_trihexagonal;
 /// change (the pentagons/arrangements precedent, extended to this
 /// family's three-shape mix).
 pub(crate) enum Built {
-    /// A periodic lattice data table (the 59 lattice cards).
+    /// A periodic lattice data table (the 40 lattice cards).
     Lattice(LatticeTiling),
     /// The zellige star-and-cross card (unit struct, {8/3}).
     StarCross(zellige::StarCrossTiling),
@@ -119,7 +121,7 @@ pub(crate) enum Built {
     ZellijStar8SaftPatch(zellij_star8_saft_patch::ZellijStar8SaftPatchTiling),
     /// The zellij VCVC filler finite-patch card (unit struct).
     ZellijVcvcFillerPatch(zellij_vcvc_filler_patch::ZellijVcvcFillerPatchTiling),
-    /// A parametric θ-field card (one of the five [`ah_param`] cards).
+    /// A parametric θ-field card (one of the fifteen [`ah_param`] cards).
     AhParam(ah_param::AhParamCard),
     /// The andritz bowtie-hexagon card (unit struct).
     AndritzBowtieHexagon(andritz_bowtie_hexagon::AndritzBowtieHexagonTiling),
@@ -224,11 +226,12 @@ fn built_rosette_transform_trihexagonal() -> Built { Built::Lattice(rosette_tran
 ///   The historical section runs are preserved verbatim (the per-row
 ///   comments carry the consolidation provenance).
 /// - the census derives its expected id set from column 0.
-/// - the label column is the lattice-culling message key for the 59
+/// - the label column is the lattice-culling message key for the 40
 ///   members that carry a `LatticeTiling` table — two labels differ from
 ///   their ids (`girih` ← girih-shesh-band, `girih-sc` ← girih-star-cross).
-///   The 16 non-lattice members carry their id as a placeholder: they
-///   are outside the lattice subset, so the label is never read. The
+///   The 29 non-lattice members (the 14 direct unit-struct cards plus the
+///   fifteen [`ah_param`] θ-field cards) carry their id as a placeholder:
+///   they are outside the lattice subset, so the label is never read. The
 ///   subset itself is pinned by `LATTICE_ORDER` (historical order,
 ///   not register order — see its doc).
 ///
@@ -924,15 +927,15 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
 
 /// The family's lattice-culling membership and order: the ids of the
 /// [`TILINGS`] rows that carry a `LatticeTiling` table (40 — the roster
-/// is feature-invariant: the gated rosette row is outside it), in the
-/// order the pre-X1 `lattice_tilings()` listed them.
+/// is feature-invariant: the two gated rosette rows are outside it), in
+/// the order the pre-X1 `lattice_tilings()` listed them.
 ///
 /// Why a hand-pinned order list rather than the pentagons/arrangements
 /// `LATTICE_EXCLUDED` or the uniform/pavers filter-over-`TILINGS`
 /// shape: this family's lattice subset is neither a simple exclusion
 /// nor in register order — the non-table members carry no lattice
-/// table: the 12 direct unit-struct cards — among them the
-/// feature-gated T-9 Penrose rosette — and the fifteen [`ah_param`]
+/// table: the 14 direct unit-struct cards — among them the
+/// two feature-gated T-9 rosette cards — and the fifteen [`ah_param`]
 /// θ-field cards (the five wave-1 cards plus the ten wave-2
 /// consolidations), whose generate delegates to a temporary
 /// `LatticeTiling` (coverage proven in the field kits); two labels
