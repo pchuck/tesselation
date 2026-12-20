@@ -15,7 +15,7 @@
 //!   [`MedallionContext`] the §4.4 named-record error fires on the
 //!   weave gate as a strict suffix of the plain message.
 
-use tess_core::geometry::{BBox, Vec2};
+use tess_core::geometry::Vec2;
 use tess_core::params::ParamSet;
 use tess_core::strapwork::{
     plan_decoration, plan_decoration_medallion, walls, walls_layered, Decoration, MedallionContext,
@@ -23,15 +23,15 @@ use tess_core::strapwork::{
 };
 use tess_core::tiling::{Query, Tile};
 
-fn region() -> BBox {
-    BBox::new(Vec2::new(-8.0, -8.0), Vec2::new(8.0, 8.0))
-}
+mod common;
+use common::*;
+
 
 fn gen(id: &str) -> Vec<Tile> {
     let reg = tess_tilings::registry();
     let t = reg.get(id).unwrap();
     let p = ParamSet::default_for(t.params());
-    let res = t.generate(&p, &Query { region: region() });
+    let res = t.generate(&p, &Query { region: region_square(8.0) });
     assert!(res.message.is_none());
     res.tiles
 }
@@ -100,7 +100,7 @@ fn a2_all_styles_pass_on_fused() {
         ("truncated-square", 45.0f64, 2usize, 565usize, 42usize),
         ("truncated-hexagonal", 60.0, 4, 867, 56),
     ] {
-        let r = region();
+        let r = region_square(8.0);
         let tiles = gen(id);
         let kept: Vec<Tile> = tiles.iter().filter(|x| x.seed != 0).cloned().collect();
         let fused = walls_layered(&kept, delta, &chords(&tiles, 0, step));
@@ -125,7 +125,7 @@ fn a2_all_styles_pass_on_fused() {
 /// a strict suffix of the byte-identical plain message.
 #[test]
 fn a2_mismatch_names_the_record() {
-    let r = region();
+    let r = region_square(8.0);
     let tiles = gen("truncated-hexagonal");
     let kept: Vec<Tile> = tiles.iter().filter(|x| x.seed != 0).cloned().collect();
     let suppressed: Vec<Tile> = tiles.iter().filter(|x| x.seed == 0).cloned().collect();

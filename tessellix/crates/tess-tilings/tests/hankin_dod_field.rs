@@ -77,13 +77,14 @@ use tess_core::params::{ParamId, ParamSet, ParamValue};
 use tess_core::previews::fnv1a64;
 use tess_core::strapwork::{Decoration, plan_decoration, walls};
 use tess_core::tiling::{Query, Tile};
-use tess_core::view::ColorMode;
-use tess_core::Tiling;
 use tess_tilings::families::islamic::ah_param::THETA_ID;
 use tess_tilings::families::islamic::hankin_dod_field::{
     cells_for_angle_a, cells_for_angle_b, LAT_A, LAT_B, THETA_16, THETA_45, THETA_72, TILE_DOD,
 };
 use tess_tilings::lattice::{Cell, ROTATION_ID, SCALE_ID};
+
+mod common;
+use common::*;
 
 // ---------------------------------------------------------------------------
 // The five θe registers (since wave-2 all delivered through the two
@@ -123,54 +124,10 @@ fn cells_of(substrate: char, theta: f64) -> (Vec<Cell>, tess_tilings::hankin::Ha
 // Shared helpers (mirror the AH-O kit).
 // ---------------------------------------------------------------------------
 
-fn region_480() -> BBox {
-    BBox::new(Vec2::new(-10.0, -10.0), Vec2::new(10.0, 10.0))
-}
 
 /// The fixed, small fan-out for the scoped parallelism below (brief: 4–6
 /// threads).
-const PAR_THREADS: usize = 6;
 
-/// Map `items` through `f` on a small scoped thread pool, reassembling the
-/// results by original index. Every routed render/raster here is a pure
-/// function of its shared immutable inputs (the engine builders keep no
-/// shared mutable state), so per-item results are deterministic and the
-/// pair loops, pins, and floors below see byte-identical input. A worker
-/// panic propagates through `scope` with its original message, exactly like
-/// the serial loop's panic would.
-fn par_map<T: Sync, R: Send, F>(items: &[T], f: F) -> Vec<R>
-where
-    F: Fn(&T) -> R + Sync,
-{
-    if items.len() <= 1 {
-        return items.iter().map(|x| f(x)).collect();
-    }
-    let chunk = (items.len() + PAR_THREADS - 1) / PAR_THREADS;
-    let f_ref = &f;
-    let mut partials: Vec<Vec<R>> = Vec::new();
-    std::thread::scope(|scope| {
-        let mut handles = Vec::new();
-        for part in items.chunks(chunk) {
-            handles.push(scope.spawn(move || {
-                part.iter().map(|x| f_ref(x)).collect::<Vec<R>>()
-            }));
-        }
-        for handle in handles {
-            partials.push(handle.join().expect("dod_field worker panicked"));
-        }
-    });
-    partials.into_iter().flatten().collect()
-}
-
-fn tiles_of(t: &dyn Tiling) -> Vec<Tile> {
-    let mut params = ParamSet::default_for(t.params());
-    params.set(SCALE_ID, ParamValue::Float(1.0));
-    params.set(ROTATION_ID, ParamValue::Angle(0.0));
-    let r = region_480();
-    let res = t.generate(&params, &Query { region: r });
-    assert!(res.message.is_none(), "refused: {:?}", res.message);
-    res.tiles
-}
 
 /// Tiles of the registry card carrying register `id`. Since wave-2 the
 /// registers are delivered through the two carriers; each register is
@@ -182,66 +139,11 @@ fn registry_tiles(id: &str) -> Vec<Tile> {
     routed_tiles_in(&registry, carrier, THETA_ID, theta)
 }
 
-/// The pane's render through the EXACT CLI plain-export route.
-fn bare_render(id: &str) -> String {
-    let tiles = registry_tiles(id);
-    let r = region_480();
-    tess_core::svg::render_svg_with_options(&tiles, &r, ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: tess_core::svg::AperiodicToggles {
-            highlight_reflected: false,
-            large_tile_outline: false,
-        }, marks: None, insets: None, ..Default::default() })
-}
 
 // ---------------------------------------------------------------------------
 // Geometry helpers
 // ---------------------------------------------------------------------------
 
-fn shoelace(pts: &[Vec2]) -> f64 {
-    let mut a = 0.0;
-    for i in 0..pts.len() {
-        let p = pts[i];
-        let q = pts[(i + 1) % pts.len()];
-        a += p.x * q.y - q.x * p.y;
-    }
-    a.abs() / 2.0
-}
-
-fn interior_angles(pts: &[Vec2]) -> Vec<f64> {
-    let n = pts.len();
-    let mut out = Vec::new();
-    for i in 0..n {
-        let prev = pts[(i + n - 1) % n];
-        let next = pts[(i + 1) % n];
-        let p = pts[i];
-        let din = Vec2::new(p.x - prev.x, p.y - prev.y);
-        let dout = Vec2::new(next.x - p.x, next.y - p.y);
-        let cross = din.x * dout.y - din.y * dout.x;
-        let dot = din.x * dout.x + din.y * dout.y;
-        let turn = cross.atan2(dot).to_degrees();
-        out.push(180.0 - turn);
-    }
-    out
-}
-
-fn sorted_angle_runs(pts: &[Vec2]) -> Vec<(f64, usize)> {
-    let mut sorted = interior_angles(pts);
-    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let mut runs: Vec<(f64, usize)> = Vec::new();
-    for &a in &sorted {
-        if let Some(last) = runs.last_mut() {
-            if (last.0 - a).abs() < 0.01 {
-                last.1 += 1;
-                continue;
-            }
-        }
-        runs.push((a, 1));
-    }
-    runs
-}
-
-fn close(a: f64, b: f64, tol: f64) -> bool {
-    (a - b).abs() <= tol
-}
 
 /// The isometry-invariant shape fingerprint: the sorted multiset of
 /// pairwise squared vertex distances (translation/rotation/reflection
@@ -670,7 +572,7 @@ fn determinism_byte_and_fnv_pins() {
     // [a0, b0, a1, b1, ...]; the comparisons and pins stay on the main
     // thread in card order, byte-identical to the serial sweep.
     let jobs: Vec<&str> = CARDS.iter().flat_map(|(id, _, _)| [*id, *id]).collect();
-    let renders = par_map(&jobs, |id| bare_render(id));
+    let renders = par_map(&jobs, |id| render_pattern(&registry_tiles(id), &region_480()));
     for (i, (id, _, _)) in CARDS.iter().enumerate() {
         let svg_a = &renders[2 * i];
         let svg_b = &renders[2 * i + 1];
@@ -731,47 +633,6 @@ fn carriers_registered_and_absorbed_ids_gone() {
 // difference > 10 counts. Measured values are recorded beside every floor.
 // ---------------------------------------------------------------------------
 
-/// The engine's own 480×480 raster, identity palette → paint::PALETTE u32
-/// RGB (mirroring the GUI mapping).
-fn raster_rgb(tiles: &[Tile], r: &BBox) -> Vec<u32> {
-    let palette = [0u8, 1, 2, 3, 4, 5, 6, 7];
-    let out = tess_core::raster::raster(tiles, r, 480, 480, ColorMode::Pattern, &palette);
-    let mut rgb = Vec::with_capacity(480 * 480);
-    for y in 0..480u32 {
-        for x in 0..480u32 {
-            let v = out.at(x, y);
-            let col = match v {
-                tess_core::raster::BORDER => 0x1E1E2Eu32,
-                tess_core::raster::GAP => 0x282A3Au32,
-                tess_core::raster::OUTLINE => 0x1E1E2Eu32,
-                v if v <= 7 => tess_core::paint::PALETTE[v as usize],
-                _ => tess_core::paint::PALETTE[7],
-            };
-            rgb.push(col);
-        }
-    }
-    rgb
-}
-
-fn channels(c: u32) -> (u32, u32, u32) {
-    ((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF)
-}
-
-fn diff_fraction(a: &[u32], b: &[u32]) -> f64 {
-    assert_eq!(a.len(), b.len());
-    let mut diff = 0usize;
-    for (x, y) in a.iter().zip(b.iter()) {
-        let (r1, g1, b1) = channels(*x);
-        let (r2, g2, b2) = channels(*y);
-        if (r1 as i32 - r2 as i32).unsigned_abs() > 10
-            || (g1 as i32 - g2 as i32).unsigned_abs() > 10
-            || (b1 as i32 - b2 as i32).unsigned_abs() > 10
-        {
-            diff += 1;
-        }
-    }
-    diff as f64 / a.len() as f64
-}
 
 // ---------------------------------------------------------------------------
 // Routing the five M306-removed uniform comparators (dod-rebase follow-up

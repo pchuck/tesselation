@@ -13,38 +13,14 @@
 //! explicitly achiral (p4g contains mirror axes) — but either way the
 //! reflection evidence below is identical: the on-state is the reflected
 //! copy, whatever the tiling's symmetry group.
-use tess_core::geometry::{BBox, Vec2};
-use tess_core::params::{ParamSet, ParamValue};
+use tess_core::geometry::Vec2;
 use tess_core::strapwork::walls;
-use tess_core::tiling::{Query, Tile};
+use tess_core::tiling::Tile;
 use tess_core::view::ColorMode;
 
-/// The default export view (what `tess-tui export --tiling ID` renders
-/// with no `--width`/`--height`/`--scale`/`--rotation`).
-fn region() -> BBox {
-    BBox::new(Vec2::new(-15.0, -10.0), Vec2::new(15.0, 10.0))
-}
+mod common;
+use common::*;
 
-/// The tiles of one tiling's default export view.
-fn view_of(id: &str) -> Vec<Tile> {
-    let registry = tess_tilings::registry();
-    let tiling = registry
-        .get(id)
-        .unwrap_or_else(|| panic!("{id} registered"));
-    let mut params = ParamSet::default_for(tiling.params());
-    params.set(tess_tilings::lattice::SCALE_ID, ParamValue::Float(1.0));
-    params.set(
-        tess_tilings::lattice::ROTATION_ID,
-        ParamValue::Angle(0.0),
-    );
-    let result = tiling.generate(&params, &Query { region: region() });
-    assert!(
-        result.message.is_none(),
-        "{id} refused the default view: {:?}",
-        result.message
-    );
-    result.tiles
-}
 
 /// Every `<path .../>` tag: (parsed `d` points, filled or outline).
 fn svg_paths(svg: &str) -> Vec<(Vec<(f64, f64)>, bool)> {

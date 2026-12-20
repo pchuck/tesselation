@@ -88,7 +88,6 @@ use tess_core::params::{ParamId, ParamSet, ParamValue};
 use tess_core::previews::fnv1a64;
 use tess_core::strapwork::{Decoration, plan_decoration, walls};
 use tess_core::tiling::{Query, Tile};
-use tess_core::view::ColorMode;
 use tess_tilings::families::islamic::ah_param::{THETA_ID, THETA_K_ID, THETA_A_ID, THETA_B_ID};
 use tess_tilings::families::islamic::girih_decagon::girih_decagon;
 use tess_tilings::families::islamic::hankin_dec_field::{
@@ -97,6 +96,9 @@ use tess_tilings::families::islamic::hankin_dec_field::{
     THETA_CB_45_72, THETA_CB_85_20, THETA_K75, THETA_K80, THETA_K85,
 };
 use tess_tilings::lattice::{Cell, ROTATION_ID, SCALE_ID};
+
+mod common;
+use common::*;
 
 // ---------------------------------------------------------------------------
 // The six registers (registration order: cb ascending, then k-uniforms by
@@ -160,9 +162,6 @@ fn rescue_route(id: &str) -> (&'static str, Vec<(&'static ParamId, f64)>) {
 // Shared helpers (mirror the AH-OCT / AH-DEC sibling kits).
 // ---------------------------------------------------------------------------
 
-fn region_480() -> BBox {
-    BBox::new(Vec2::new(-10.0, -10.0), Vec2::new(10.0, 10.0))
-}
 
 /// Tiles of the registry card carrying register `id`. Since wave-2 the
 /// registers are delivered through the two carriers; each register is
@@ -194,39 +193,11 @@ fn registry_tiles(id: &str) -> Vec<Tile> {
     res.tiles
 }
 
-/// The pane's render through the EXACT CLI plain-export route.
-fn bare_render(id: &str) -> String {
-    let tiles = registry_tiles(id);
-    let r = region_480();
-    tess_core::svg::render_svg_with_options(&tiles, &r, ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: tess_core::svg::AperiodicToggles {
-            highlight_reflected: false,
-            large_tile_outline: false,
-        }, marks: None, insets: None, ..Default::default() })
-}
 
 // ---------------------------------------------------------------------------
 // Geometry helpers
 // ---------------------------------------------------------------------------
 
-fn shoelace(pts: &[Vec2]) -> f64 {
-    let mut a = 0.0;
-    for i in 0..pts.len() {
-        let p = pts[i];
-        let q = pts[(i + 1) % pts.len()];
-        a += p.x * q.y - q.x * p.y;
-    }
-    a.abs() / 2.0
-}
-
-/// The measurement battery's vector-angle convention: the angle between
-/// the two edge vectors at a vertex (always ≤ 180°), in degrees.
-fn interior_angle(pts: &[Vec2], i: usize) -> f64 {
-    let n = pts.len();
-    let p = pts[i];
-    let a = pts[(i + n - 1) % n] - p;
-    let b = pts[(i + 1) % n] - p;
-    a.cross(b).abs().atan2(a.dot(b)).to_degrees()
-}
 
 /// Corner histogram (vertex-count → orbit count).
 fn corner_hist(cells: &[Cell]) -> std::collections::BTreeMap<usize, usize> {
@@ -258,15 +229,6 @@ fn sorted_areas(cells: &[Cell]) -> Vec<f64> {
     v
 }
 
-fn close(a: f64, b: f64, tol: f64) -> bool {
-    (a - b).abs() <= tol
-}
-
-/// Bit-level f64 equality (for the substrate borrow pins — catches any
-/// accidental re-derivation of a table constant, including -0.0 flips).
-fn bits_eq(a: f64, b: f64) -> bool {
-    a.to_bits() == b.to_bits()
-}
 
 // ---------------------------------------------------------------------------
 // (a) Substrate exactness + bit-identity
@@ -654,8 +616,8 @@ const EXPECTED_FNV: [u64; 6] = [
 #[test]
 fn determinism_byte_and_fnv_pins() {
     for (i, id) in REGISTERS.iter().enumerate() {
-        let svg_a = bare_render(id);
-        let svg_b = bare_render(id);
+        let svg_a = render_pattern(&registry_tiles(id), &region_480());
+        let svg_b = render_pattern(&registry_tiles(id), &region_480());
         assert_eq!(svg_a, svg_b, "{id}: two renders diverge");
         assert_eq!(
             svg_a.len(),
@@ -713,47 +675,6 @@ fn carriers_registered_and_absorbed_ids_gone() {
 // difference > 10 counts. Measured values are recorded beside every floor.
 // ---------------------------------------------------------------------------
 
-/// The engine's own 480×480 raster, identity palette → paint::PALETTE u32
-/// RGB (mirroring the GUI mapping).
-fn raster_rgb(tiles: &[Tile], r: &BBox) -> Vec<u32> {
-    let palette = [0u8, 1, 2, 3, 4, 5, 6, 7];
-    let out = tess_core::raster::raster(tiles, r, 480, 480, ColorMode::Pattern, &palette);
-    let mut rgb = Vec::with_capacity(480 * 480);
-    for y in 0..480u32 {
-        for x in 0..480u32 {
-            let v = out.at(x, y);
-            let col = match v {
-                tess_core::raster::BORDER => 0x1E1E2Eu32,
-                tess_core::raster::GAP => 0x282A3Au32,
-                tess_core::raster::OUTLINE => 0x1E1E2Eu32,
-                v if v <= 7 => tess_core::paint::PALETTE[v as usize],
-                _ => tess_core::paint::PALETTE[7],
-            };
-            rgb.push(col);
-        }
-    }
-    rgb
-}
-
-fn channels(c: u32) -> (u32, u32, u32) {
-    ((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF)
-}
-
-fn diff_fraction(a: &[u32], b: &[u32]) -> f64 {
-    assert_eq!(a.len(), b.len());
-    let mut diff = 0usize;
-    for (x, y) in a.iter().zip(b.iter()) {
-        let (r1, g1, b1) = channels(*x);
-        let (r2, g2, b2) = channels(*y);
-        if (r1 as i32 - r2 as i32).unsigned_abs() > 10
-            || (g1 as i32 - g2 as i32).unsigned_abs() > 10
-            || (b1 as i32 - b2 as i32).unsigned_abs() > 10
-        {
-            diff += 1;
-        }
-    }
-    diff as f64 / a.len() as f64
-}
 
 #[test]
 fn distinctness_matrix() {

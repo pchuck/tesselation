@@ -41,15 +41,13 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use tess_core::geometry::{BBox, Vec2};
+use tess_core::geometry::Vec2;
 use tess_core::params::{ParamSet, ParamValue};
 use tess_core::tiling::{Query, Tile};
 
-/// The default export view (what `tess-tui export --tiling ID` renders
-/// with no `--width`/`--height`/`--scale`/`--rotation`).
-fn region() -> BBox {
-    BBox::new(Vec2::new(-15.0, -10.0), Vec2::new(15.0, 10.0))
-}
+mod common;
+use common::*;
+
 
 /// The Two-Uniform tab: the registry cards whose classification carries
 /// the "Two-Uniform" family tag. Sorted for determinism.

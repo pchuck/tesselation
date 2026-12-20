@@ -25,6 +25,9 @@ use tess_core::raster;
 use tess_core::tiling::{FamilyTag, Query};
 use tess_core::view::ColorMode;
 
+mod common;
+use common::*;
+
 /// All 81 IH cards with their engine aspect count (NA).
 const IH_CARDS: [(&str, usize); 81] = [
     ("ih1-p1-hexagon", 1),
@@ -125,35 +128,7 @@ const IH_CARDS: [(&str, usize); 81] = [
 // ---------------------------------------------------------------------------
 
 /// The fixed, small fan-out for the scoped sweep (brief: 4–6 threads).
-const PAR_THREADS: usize = 6;
 
-/// Map `items` through `f` on a small scoped thread pool, reassembling the
-/// results by original index (chunk order is preserved, so `out[i]` is the
-/// result for `items[i]`). `f` must be `Sync` (it is shared immutably); a
-/// worker panic propagates through `scope`.
-fn par_map<T: Sync, R: Send, F>(items: &[T], f: F) -> Vec<R>
-where
-    F: Fn(&T) -> R + Sync,
-{
-    if items.len() <= 1 {
-        return items.iter().map(|x| f(x)).collect();
-    }
-    let chunk = (items.len() + PAR_THREADS - 1) / PAR_THREADS;
-    let f_ref = &f;
-    let mut partials: Vec<Vec<R>> = Vec::new();
-    std::thread::scope(|scope| {
-        let mut handles = Vec::new();
-        for part in items.chunks(chunk) {
-            handles.push(scope.spawn(move || {
-                part.iter().map(|x| f_ref(x)).collect::<Vec<R>>()
-            }));
-        }
-        for handle in handles {
-            partials.push(handle.join().expect("orbit-mode census worker panicked"));
-        }
-    });
-    partials.into_iter().flatten().collect()
-}
 
 /// Generate one card's tiles from an ALREADY-BUILT registry (no rebuild).
 /// Keeps `tiles_for`'s non-empty guard verbatim.

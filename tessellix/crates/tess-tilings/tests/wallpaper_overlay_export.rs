@@ -37,17 +37,15 @@
 //! particular patch (a known, conservative completeness limitation —
 //! the mirrors are genuine but a few boundary vertices cannot be
 //! imaged; see the module doc).
-use tess_core::geometry::{BBox, Vec2};
+use tess_core::geometry::Vec2;
 use tess_core::params::{ParamSet, ParamValue};
 use tess_core::symmetry::overlay::{derive_overlay, MIN_TESTED, SymmetryOverlay};
 use tess_core::symmetry::WallpaperGroup;
 use tess_core::tiling::{Query, Tile};
 
-/// The default export view (what `tess-tui export --tiling ID` renders
-/// with no `--width`/`--height`/`--scale`/`--rotation`).
-fn region() -> BBox {
-    BBox::new(Vec2::new(-15.0, -10.0), Vec2::new(15.0, 10.0))
-}
+mod common;
+use common::*;
+
 
 struct View {
     tiles: Vec<Tile>,

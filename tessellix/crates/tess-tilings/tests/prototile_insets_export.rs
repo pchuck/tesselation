@@ -20,6 +20,9 @@ use tess_core::svg::InsetSpec;
 use tess_core::tiling::{Query, Tile};
 use tess_core::view::ColorMode;
 
+mod common;
+use common::*;
+
 /// The 17 shaped Nonperiodic cards (the ones whose `Tiling` impl
 /// overrides `prototile_insets`). The four other Nonperiodic cards
 /// (`rep-4-trapezoid`, `girih-isfahan-portal`, `zellij-star8-saft-patch`
@@ -48,11 +51,6 @@ const SHAPED: &[&str] = &[
 /// The 4 degenerate Nonperiodic cards (default hook — no insets).
 const DEGENERATE: &[&str] = &["domino", "period-doubling", "thue-morse", "period-tripling"];
 
-/// The default export view (what `tess-tui export --tiling ID` renders
-/// with no `--width`/`--height`/`--scale`/`--rotation`).
-fn region() -> BBox {
-    BBox::new(Vec2::new(-15.0, -10.0), Vec2::new(15.0, 10.0))
-}
 
 /// A box enclosing the whole girih patch (the patch is finite; ±100
 /// holds all 611 tiles with room to spare).

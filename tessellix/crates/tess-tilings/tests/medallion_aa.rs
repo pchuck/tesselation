@@ -25,17 +25,19 @@
 
 use std::collections::BTreeSet;
 
-use tess_core::geometry::{BBox, Vec2};
-use tess_core::params::ParamSet;
+use tess_core::geometry::Vec2;
 use tess_core::strapwork::{
     plan_decoration, plan_decoration_medallion, validity_stats, walls, walls_layered, Decoration,
     Wall,
 };
 use tess_core::svg::render_svg_with_options;
-use tess_core::tiling::{Query, Tile};
+use tess_core::tiling::Tile;
 use tess_core::view::ColorMode;
 use tess_tilings::medallion::motif_aa;
 use tess_tilings::medallion::weave;
+
+mod common;
+use common::*;
 
 /// cos 18° = sin 72° — the rhomb long semidiagonal ratio H = e·cos18°.
 const COS18: f64 = 0.951_056_516_295_157_6;
@@ -54,37 +56,6 @@ const STEP: f64 = 1.256_637_061_435_917_3;
 /// arithmetic confirms it.
 const TIP_RADIUS: f64 = 0.313_295_488_018_142_83;
 
-fn region_s() -> BBox {
-    BBox::new(Vec2::new(-4.0, -4.0), Vec2::new(4.0, 4.0))
-}
-
-fn tiles_of(id: &str, r: BBox) -> Vec<Tile> {
-    let reg = tess_tilings::registry();
-    let t = reg.get(id).expect("carrier registered");
-    let p = ParamSet::default_for(t.params());
-    let res = t.generate(&p, &Query { region: r });
-    assert!(res.message.is_none(), "{id}: {:?}", res.message);
-    res.tiles
-}
-
-/// The uniform substrate edge, measured as in the emitter (max over
-/// the 4-gon carriers' first edges).
-fn substrate_edge(tiles: &[Tile]) -> f64 {
-    let mut e = 0.0f64;
-    for t in tiles {
-        if t.poly.len() == 4 {
-            let l = (t.poly.pts[1] - t.poly.pts[0]).length();
-            if l > e {
-                e = l;
-            }
-        }
-    }
-    e
-}
-
-fn key(p: Vec2) -> (i64, i64) {
-    ((p.x * 1e6).round() as i64, (p.y * 1e6).round() as i64)
-}
 
 /// Endpoint-canonical wall key on the 1e-6 grid (the engine's
 /// `SegKey` idiom).
@@ -133,10 +104,10 @@ fn table_shape_and_aa_row() {
 #[test]
 fn off_state_stays_on_the_plain_pipeline() {
     let reg = tess_tilings::registry();
-    let r = region_s();
+    let r = region_square(4.0);
     for id in ["square", "penrose"] {
         let t = reg.get(id).unwrap();
-        let tiles = tiles_of(id, r);
+        let tiles = tiles_of_id(id, r);
         // No motif flag: the aa row is motif-gated and never fires.
         assert!(weave::medallion_wiring(t, &tiles, &r).is_none(), "{id}: ungated wiring");
         let wv = weave::fused_weave(t, &tiles, &r, 45.0);
@@ -148,15 +119,15 @@ fn off_state_stays_on_the_plain_pipeline() {
 #[test]
 fn aa_refusals_are_named_by_none() {
     let reg = tess_tilings::registry();
-    let r = region_s();
+    let r = region_square(4.0);
     let pen = reg.get("penrose").unwrap();
-    let tiles = tiles_of("penrose", r);
+    let tiles = tiles_of_id("penrose", r);
     assert!(
         weave::fused_weave_motif(pen, &tiles, &r, 36.0, "aa").is_some(),
         "penrose carries aa"
     );
     let sq = reg.get("square").unwrap();
-    let sq_tiles = tiles_of("square", r);
+    let sq_tiles = tiles_of_id("square", r);
     assert!(
         weave::fused_weave_motif(sq, &sq_tiles, &r, 36.0, "aa").is_none(),
         "square is not an aa carrier"
@@ -171,7 +142,7 @@ fn aa_refusals_are_named_by_none() {
 
 #[test]
 fn aa_raw_census_counts_and_lengths() {
-    let tiles = tiles_of("penrose", region_s());
+    let tiles = tiles_of_id("penrose", region_square(4.0));
     let (_, e) = frame(&tiles);
     let s = e * motif_aa::AA_PENTACLE_EDGE_RATIO;
     let rosette = motif_aa::aa_rosette_walls(&tiles);
@@ -215,7 +186,7 @@ fn aa_raw_census_counts_and_lengths() {
 /// replication; it is NOT figure-measured evidence (spike rec. 7).
 #[test]
 fn aa_c5_set_equality_under_72_rotation() {
-    let tiles = tiles_of("penrose", region_s());
+    let tiles = tiles_of_id("penrose", region_square(4.0));
     let (o, _) = frame(&tiles);
     let raw = motif_aa::aa_extra_walls(&tiles);
     assert_eq!(raw.len(), 110);
@@ -237,7 +208,7 @@ fn aa_c5_set_equality_under_72_rotation() {
 /// connectivity, not by direction.
 #[test]
 fn aa_adjacent_rhomb_directions_disjoint() {
-    let tiles = tiles_of("penrose", region_s());
+    let tiles = tiles_of_id("penrose", region_square(4.0));
     let rosette = motif_aa::aa_rosette_walls(&tiles);
     let classes: Vec<Vec<f64>> = rosette
         .chunks(4)
@@ -277,7 +248,7 @@ fn aa_adjacent_rhomb_directions_disjoint() {
 /// radius √(ρ² + S²) from O.
 #[test]
 fn aa_overlap_membership_and_tip_radii() {
-    let tiles = tiles_of("penrose", region_s());
+    let tiles = tiles_of_id("penrose", region_square(4.0));
     let (o, e) = frame(&tiles);
     let rho = motif_aa::AA_CENTER_OFFSET * e;
     let (h, s) = (e * COS18, e * SIN18);
@@ -312,52 +283,13 @@ fn aa_overlap_membership_and_tip_radii() {
 
 // ---- fused census + honest gate truth ----------------------------------------
 
-/// Every raw wall is exactly covered by the fused pieces of the
-/// motif-only network (no gaps, no double coverage) — the M172 A3
-/// idiom, run against `walls_layered(&[], δ, extra)` so the generic
-/// emission cannot mask a dropped wall.
-fn covered(ws: &[Wall], c: &Wall) -> bool {
-    let d = c.b - c.a;
-    let l = d.length();
-    if l <= 0.0 {
-        return true;
-    }
-    let u = d / l;
-    let mut spans: Vec<(f64, f64)> = Vec::new();
-    for w in ws {
-        let wa = w.a - c.a;
-        let wb = w.b - c.a;
-        if wa.cross(u).abs() > 1e-9 || wb.cross(u).abs() > 1e-9 {
-            continue;
-        }
-        let (mut s0, mut s1) = (wa.dot(u), wb.dot(u));
-        if s0 > s1 {
-            std::mem::swap(&mut s0, &mut s1);
-        }
-        let (a, b) = (s0.max(0.0), s1.min(l));
-        if b > a {
-            spans.push((a, b));
-        }
-    }
-    spans.sort_by(|x, y| x.0.total_cmp(&y.0));
-    let mut pos = 0.0f64;
-    for (a, b) in spans {
-        if a > pos + 1e-9 {
-            return false;
-        }
-        if b > pos {
-            pos = b;
-        }
-    }
-    (pos - l).abs() < 1e-7
-}
 
 #[test]
 fn aa_fused_at_delta_36() {
     let reg = tess_tilings::registry();
     let t = reg.get("penrose").unwrap();
-    let r = region_s();
-    let tiles = tiles_of("penrose", r);
+    let r = region_square(4.0);
+    let tiles = tiles_of_id("penrose", r);
     let wv = weave::fused_weave_motif(t, &tiles, &r, 36.0, "aa").expect("Penrose carries aa");
     let med = wv.med.as_ref().expect("layer present");
     assert_eq!(med.record, "22e Kepler Aa five-overlap rosette (figure-only)");
@@ -400,8 +332,8 @@ fn aa_fused_at_delta_36() {
 fn aa_fused_output_is_deterministic() {
     let reg = tess_tilings::registry();
     let t = reg.get("penrose").unwrap();
-    let r = region_s();
-    let tiles = tiles_of("penrose", r);
+    let r = region_square(4.0);
+    let tiles = tiles_of_id("penrose", r);
     let a = weave::fused_weave_motif(t, &tiles, &r, 36.0, "aa").unwrap();
     let b = weave::fused_weave_motif(t, &tiles, &r, 36.0, "aa").unwrap();
     assert_eq!(a.walls, b.walls, "repeat call diverged");

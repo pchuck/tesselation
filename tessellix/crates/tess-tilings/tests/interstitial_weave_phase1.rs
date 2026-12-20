@@ -38,22 +38,17 @@
 // of the families it consumes.
 #![cfg(all(feature = "islamic", feature = "quasiperiodic", feature = "uniform"))]
 
-use std::collections::BTreeMap;
 
-use tess_core::geometry::{BBox, Vec2};
 use tess_core::params::ParamSet;
-use tess_core::strapwork::Wall;
 use tess_core::tiling::{Query, Tile};
 use tess_tilings::families::islamic::dodecagon_hexagram_honeycomb as card;
 use tess_tilings::medallion::weave::{self, InterstitialSel};
 
+mod common;
+use common::*;
+
 const CARD: &str = "dodecagon-hexagram-honeycomb";
 
-/// The U5-MEASURE.md / CLI default export region: 1200×800 px at
-/// scale 1.0 → 30×20 world units centered on the origin.
-fn region() -> BBox {
-    BBox::new(Vec2::new(-15.0, -10.0), Vec2::new(15.0, 10.0))
-}
 
 fn card_tiles() -> (tess_core::Registry, Vec<Tile>) {
     let reg = tess_tilings::registry();
@@ -64,19 +59,6 @@ fn card_tiles() -> (tess_core::Registry, Vec<Tile>) {
     (reg, res.tiles)
 }
 
-/// Endpoint-canonical (order- and direction-independent) wall multiset
-/// on the engine's 1e-6 endpoint grid (the `strapwork_layer_mode`
-/// precedent).
-fn multiset(ws: &[Wall]) -> BTreeMap<((i64, i64), (i64, i64)), usize> {
-    let mut m: BTreeMap<((i64, i64), (i64, i64)), usize> = BTreeMap::new();
-    for w in ws {
-        let ka = ((w.a.x * 1e6).round() as i64, (w.a.y * 1e6).round() as i64);
-        let kb = ((w.b.x * 1e6).round() as i64, (w.b.y * 1e6).round() as i64);
-        let (a, b) = if ka <= kb { (ka, kb) } else { (kb, ka) };
-        *m.entry((a, b)).or_insert(0) += 1;
-    }
-    m
-}
 
 /// The interstitial carrier table is exactly the two declared
 /// composition cards (the honeycomb card, and the girih quasiperiodic

@@ -68,7 +68,6 @@ use tess_core::params::{ParamKind, ParamSet, ParamValue};
 use tess_core::previews::fnv1a64;
 use tess_core::strapwork::{Decoration, plan_decoration, walls};
 use tess_core::tiling::{Query, Tile};
-use tess_core::view::ColorMode;
 use tess_core::Tiling;
 use tess_tilings::families::islamic::hankin::{
     build_cells_ray_lines_interior, build_cells_ray_lines_with_budget,
@@ -82,48 +81,17 @@ use tess_tilings::families::islamic::hankin_oct_field_cb::{LATTICE_CB, TILE_B};
 use tess_tilings::families::islamic::ah_param::{self, REFUSAL_MESSAGE, THETA_K_ID};
 use tess_tilings::lattice::{ROTATION_ID, SCALE_ID};
 
+mod common;
+use common::*;
+
 // ---------------------------------------------------------------------------
 // Shared helpers (mirror the AH-O / AH-O-CB kits).
 // ---------------------------------------------------------------------------
 
-fn region_480() -> BBox {
-    BBox::new(Vec2::new(-10.0, -10.0), Vec2::new(10.0, 10.0))
-}
 
 /// The fixed, small fan-out for the scoped parallelism below (brief: 4–6
 /// threads).
-const PAR_THREADS: usize = 6;
 
-/// Map `items` through `f` on a small scoped thread pool, reassembling the
-/// results by original index. Every routed render/raster here is a pure
-/// function of its shared immutable inputs (the engine builders keep no
-/// shared mutable state), so per-item results are deterministic and the
-/// pair loops, pins, and floors below see byte-identical input. A worker
-/// panic propagates through `scope` with its original message, exactly like
-/// the serial loop's panic would.
-fn par_map<T: Sync, R: Send, F>(items: &[T], f: F) -> Vec<R>
-where
-    F: Fn(&T) -> R + Sync,
-{
-    if items.len() <= 1 {
-        return items.iter().map(|x| f(x)).collect();
-    }
-    let chunk = (items.len() + PAR_THREADS - 1) / PAR_THREADS;
-    let f_ref = &f;
-    let mut partials: Vec<Vec<R>> = Vec::new();
-    std::thread::scope(|scope| {
-        let mut handles = Vec::new();
-        for part in items.chunks(chunk) {
-            handles.push(scope.spawn(move || {
-                part.iter().map(|x| f_ref(x)).collect::<Vec<R>>()
-            }));
-        }
-        for handle in handles {
-            partials.push(handle.join().expect("kaplan worker panicked"));
-        }
-    });
-    partials.into_iter().flatten().collect()
-}
 
 /// Tiles of the merged parametric Kaplan card at contact angle `theta_k` —
 /// the geometry of the removed register of that θK (70 or 80). Gate (f)
@@ -169,16 +137,6 @@ fn tiles_uniform_at_in(registry: &tess_core::Registry, theta_e: f64) -> Vec<Tile
     res.tiles
 }
 
-fn shoelace(pts: &[Vec2]) -> f64 {
-    let n = pts.len();
-    let mut a = 0.0;
-    for i in 0..n {
-        let p = pts[i];
-        let q = pts[(i + 1) % n];
-        a += p.x * q.y - q.x * p.y;
-    }
-    a * 0.5
-}
 
 /// Quantized content fingerprint (seed + vertex count + 1e-7-quantized
 /// coordinates), FNV-1a-64 reduced mod 2^61−1 — same construction as the
@@ -251,7 +209,7 @@ fn k_cards_close_with_exact_census() {
             let (cells, report) = cells_for_angle_shallow(theta);
             assert!(report.complete, "{id}: scaffold pairing not COMPLETE");
             assert_eq!(cells.len(), 6, "{id}: expected 6 orbit faces");
-            let sum: f64 = cells.iter().map(|c| shoelace(&c.poly.pts)).sum();
+            let sum: f64 = cells.iter().map(|c| shoelace_signed(&c.poly.pts)).sum();
             assert!(
                 (sum - det).abs() <= 1e-12 * det,
                 "{id}: Σ {sum} ≠ |det| {det}"
@@ -465,36 +423,12 @@ fn determinism_byte_and_fnv_pins() {
     }
 }
 
-/// The EXACT CLI plain-export route on an explicit tile set.
-fn render_plain(tiles: &[Tile]) -> String {
-    let r = region_480();
-    tess_core::svg::render_svg_with_options(&tiles, &r, ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: tess_core::svg::AperiodicToggles {
-            highlight_reflected: false,
-            large_tile_outline: false,
-        }, marks: None, insets: None, ..Default::default() })
-}
 
 /// The plain-export route of the merged Kaplan card at `theta_k`.
 fn bare_render_k(theta_k: f64) -> String {
     render_plain(&tiles_at_theta_k(theta_k))
 }
 
-/// Geometry digest of a tile set (quantized vertices, FNV-1a-64) — the
-/// cheap sensitivity check for the parameter gates.
-fn tiles_digest(tiles: &[Tile]) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for t in tiles {
-        h ^= tiles.len() as u64;
-        h = h.wrapping_mul(0x0000_0100_0000_01b3);
-        for p in &t.poly.pts {
-            for v in [p.x, p.y] {
-                h ^= (v * 1e9).round() as i64 as u64;
-                h = h.wrapping_mul(0x0000_0100_0000_01b3);
-            }
-        }
-    }
-    h
-}
 
 // ---------------------------------------------------------------------------
 // (h) Registration pins.
@@ -522,39 +456,6 @@ fn cards_registered_with_exact_names() {
 // (g) Distinctness — 480×480 raster, per-pixel channel diff > 10.
 // ---------------------------------------------------------------------------
 
-fn raster_rgb(tiles: &[Tile], r: &BBox) -> Vec<u32> {
-    let palette = [0u8, 1, 2, 3, 4, 5, 6, 7];
-    let out = tess_core::raster::raster(tiles, r, 480, 480, ColorMode::Pattern, &palette);
-    let mut rgb = Vec::with_capacity(480 * 480);
-    for y in 0..480u32 {
-        for x in 0..480u32 {
-            let v = out.at(x, y);
-            let col = match v {
-                tess_core::raster::BORDER => 0x1E1E2Eu32,
-                tess_core::raster::GAP => 0x282A3Au32,
-                tess_core::raster::OUTLINE => 0x1E1E2Eu32,
-                v if v <= 7 => tess_core::paint::PALETTE[v as usize],
-                _ => tess_core::paint::PALETTE[7],
-            };
-            rgb.push(col);
-        }
-    }
-    rgb
-}
-
-fn diff_fraction(a: &[u32], b: &[u32]) -> f64 {
-    assert_eq!(a.len(), b.len());
-    let mut diff = 0usize;
-    for (x, y) in a.iter().zip(b) {
-        let dr = ((x >> 16) as i32 - (y >> 16) as i32).abs();
-        let dg = (((x >> 8) & 0xFF) as i32 - ((y >> 8) & 0xFF) as i32).abs();
-        let db = ((x & 0xFF) as i32 - (y & 0xFF) as i32).abs();
-        if dr > 10 || dg > 10 || db > 10 {
-            diff += 1;
-        }
-    }
-    diff as f64 / a.len() as f64
-}
 
 #[test]
 fn distinctness_matrix() {
@@ -623,11 +524,6 @@ fn distinctness_matrix() {
 // (i) Parameter surface of the merged Kaplan card (2026-12-06 consolidation).
 // ---------------------------------------------------------------------------
 
-/// A small window: the arrangement is a full-plane build, an 8×8 view
-/// exercises the same cells at a fraction of the render cost.
-fn region_small() -> BBox {
-    BBox::new(Vec2::new(-4.0, -4.0), Vec2::new(4.0, 4.0))
-}
 
 /// One card-level query at contact angle `theta_k` (direct card
 /// construction — no registry, so the parameter gates stay cheap).

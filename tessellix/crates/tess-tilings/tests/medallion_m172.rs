@@ -24,25 +24,25 @@
 
 use std::collections::BTreeMap;
 
-use tess_core::geometry::{BBox, Vec2};
+use tess_core::geometry::Vec2;
 use tess_core::params::ParamSet;
 use tess_core::strapwork::{
-    plan_decoration, plan_decoration_medallion, validity_stats, Decoration, Wall,
+    plan_decoration, plan_decoration_medallion, validity_stats, Decoration,
 };
 use tess_core::tiling::{Query, Tile};
 use tess_tilings::medallion::weave;
 
+mod common;
+use common::*;
+
 const S3: f64 = 1.732_050_807_568_877_2;
 
-fn region() -> BBox {
-    BBox::new(Vec2::new(-8.0, -8.0), Vec2::new(8.0, 8.0))
-}
 
 fn m172_tiles() -> Vec<Tile> {
     let reg = tess_tilings::registry();
     let t = reg.get("dodecagon-hexagram-honeycomb").expect("M172 registered");
     let p = ParamSet::default_for(t.params());
-    let res = t.generate(&p, &Query { region: region() });
+    let res = t.generate(&p, &Query { region: region_square(8.0) });
     assert!(res.message.is_none());
     res.tiles
 }
@@ -54,7 +54,7 @@ fn a3_wiring_shape() {
     let tiles = m172_tiles();
     let reg = tess_tilings::registry();
     let t = reg.get("dodecagon-hexagram-honeycomb").unwrap();
-    let w = weave::medallion_wiring(t, &tiles, &region()).expect("M172 carries a layer");
+    let w = weave::medallion_wiring(t, &tiles, &region_square(8.0)).expect("M172 carries a layer");
     assert_eq!(w.suppressed_seeds, vec![0, 1]);
     let n_dod = tiles.iter().filter(|x| x.seed == 0).count();
     let n_star = tiles.iter().filter(|x| x.seed == 1).count();
@@ -82,7 +82,7 @@ fn a3_chord_shape_is_analytic() {
     let tiles = m172_tiles();
     let reg = tess_tilings::registry();
     let t = reg.get("dodecagon-hexagram-honeycomb").unwrap();
-    let w = weave::medallion_wiring(t, &tiles, &region()).unwrap();
+    let w = weave::medallion_wiring(t, &tiles, &region_square(8.0)).unwrap();
     let cos15 = (6.0f64.sqrt() + 2.0f64.sqrt()) / 4.0;
     let (mut l_dod, mut l_star) = (None, None);
     for (chord_i, wl) in w.extra.iter().enumerate() {
@@ -161,45 +161,6 @@ fn a3_chord_shape_is_analytic() {
     );
 }
 
-/// Every raw chord is exactly covered by fused pieces: the fused
-/// sub-segments collinear with a chord partition it with no gaps and
-/// no double coverage (gaps would drop the record; spurious splits
-/// would duplicate strands).
-fn covered(ws: &[Wall], c: &Wall) -> bool {
-    let d = c.b - c.a;
-    let l = d.length();
-    if l <= 0.0 {
-        return true;
-    }
-    let u = d / l;
-    let mut spans: Vec<(f64, f64)> = Vec::new();
-    for w in ws {
-        let wa = w.a - c.a;
-        let wb = w.b - c.a;
-        if wa.cross(u).abs() > 1e-9 || wb.cross(u).abs() > 1e-9 {
-            continue;
-        }
-        let (mut s0, mut s1) = (wa.dot(u), wb.dot(u));
-        if s0 > s1 {
-            std::mem::swap(&mut s0, &mut s1);
-        }
-        let (a, b) = (s0.max(0.0), s1.min(l));
-        if b > a {
-            spans.push((a, b));
-        }
-    }
-    spans.sort_by(|x, y| x.0.total_cmp(&y.0));
-    let mut pos = 0.0f64;
-    for (a, b) in spans {
-        if a > pos + 1e-9 {
-            return false; // gap
-        }
-        if b > pos {
-            pos = b;
-        }
-    }
-    (pos - l).abs() < 1e-7
-}
 
 #[test]
 fn a3_chords_covered_by_fused_pieces() {
@@ -207,7 +168,7 @@ fn a3_chords_covered_by_fused_pieces() {
     let reg = tess_tilings::registry();
     let t = reg.get("dodecagon-hexagram-honeycomb").unwrap();
     for delta in [30.0, 60.0] {
-        let wv = weave::fused_weave(t, &tiles, &region(), delta);
+        let wv = weave::fused_weave(t, &tiles, &region_square(8.0), delta);
         let med = wv.med.as_ref().expect("layer present");
         for (i, c) in med.extra.iter().enumerate() {
             assert!(covered(&wv.walls, c), "chord {i} at δ={delta} not covered by fused pieces");
@@ -222,7 +183,7 @@ fn a5_fused_output_is_deterministic() {
     let tiles = m172_tiles();
     let reg = tess_tilings::registry();
     let t = reg.get("dodecagon-hexagram-honeycomb").unwrap();
-    let r = region();
+    let r = region_square(8.0);
     let a = weave::fused_weave(t, &tiles, &r, 60.0);
     let b = weave::fused_weave(t, &tiles, &r, 60.0);
     assert_eq!(a.walls, b.walls, "repeat call diverged");
@@ -244,7 +205,7 @@ fn a3_gate_truth_at_both_classic_angles() {
     let tiles = m172_tiles();
     let reg = tess_tilings::registry();
     let t = reg.get("dodecagon-hexagram-honeycomb").unwrap();
-    let r = region();
+    let r = region_square(8.0);
     for (delta, walls, exit, corner, bad, joint, fill_odd) in
         [(30.0f64, 29784usize, 1212usize, 606usize, 5828usize, 8026usize, 3520usize), (60.0, 42972, 1212, 606, 5828, 13920, 4732)]
     {
@@ -280,7 +241,7 @@ fn a3_gate_truth_at_both_classic_angles() {
 #[test]
 fn off_state_tilings_have_no_layer() {
     let reg = tess_tilings::registry();
-    let r = region();
+    let r = region_square(8.0);
     for id in ["square", "hexagon", "truncated-square", "truncated-hexagonal"] {
         let t = reg.get(id).unwrap();
         let p = ParamSet::default_for(t.params());

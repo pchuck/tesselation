@@ -66,19 +66,20 @@
 #![cfg(feature = "islamic")]
 
 use tess_core::Tiling;
-use tess_core::geometry::{BBox, Vec2};
-use tess_core::params::{ParamId, ParamKind, ParamSet, ParamValue};
+use tess_core::geometry::Vec2;
+use tess_core::params::{ParamKind, ParamSet, ParamValue};
 use tess_core::previews::fnv1a64;
-use tess_core::tiling::{Query, Tile};
-use tess_core::view::ColorMode;
+use tess_core::tiling::Query;
 use tess_tilings::lattice::{ROTATION_ID, SCALE_ID};
 use tess_tilings::families::islamic::ah_param::{
-    self, REFUSAL_MESSAGE, THETA_K_ISLAND_ID, THETA_K_RING_ID, THETA_K_A_ID, THETA_K_B_ID,
-    THETA_K_C_ID,
+    self, REFUSAL_MESSAGE, THETA_K_ISLAND_ID, THETA_K_RING_ID,
 };
 use tess_tilings::families::islamic::hankin_hex_field_ah7::{
     cells_for_angles, uniform_baseline, SQ3, THETA_K_20_80, THETA_K_30_60, THETA_K_45_60, LATTICE,
 };
+
+mod common;
+use common::*;
 
 /// The merged card (2026-12-06 consolidation) that serves every route in
 /// this kit.
@@ -108,9 +109,6 @@ const EXPECTED_FNV: [u64; 3] = [
 // The 480×480 export region: 20×20 world units centered on the origin.
 // ---------------------------------------------------------------------------
 
-fn region_480() -> BBox {
-    BBox::new(Vec2::new(-10.0, -10.0), Vec2::new(10.0, 10.0))
-}
 
 fn base_params(tiling: &dyn Tiling) -> ParamSet {
     let mut params = ParamSet::default_for(tiling.params());
@@ -121,65 +119,7 @@ fn base_params(tiling: &dyn Tiling) -> ParamSet {
 
 /// The fixed, small fan-out for the scoped parallelism below (brief: 4–6
 /// threads).
-const PAR_THREADS: usize = 6;
 
-/// Map `items` through `f` on a small scoped thread pool, reassembling the
-/// results by original index. Every routed render here is a pure function of
-/// its shared immutable inputs (the engine builders keep no shared mutable
-/// state), so per-item results are deterministic and the pair loops, pins,
-/// and floors below see byte-identical input. A worker panic propagates
-/// through `scope` with its original message, exactly like the serial
-/// loop's panic would.
-fn par_map<T: Sync, R: Send, F>(items: &[T], f: F) -> Vec<R>
-where
-    F: Fn(&T) -> R + Sync,
-{
-    if items.len() <= 1 {
-        return items.iter().map(|x| f(x)).collect();
-    }
-    let chunk = (items.len() + PAR_THREADS - 1) / PAR_THREADS;
-    let f_ref = &f;
-    let mut partials: Vec<Vec<R>> = Vec::new();
-    std::thread::scope(|scope| {
-        let mut handles = Vec::new();
-        for part in items.chunks(chunk) {
-            handles.push(scope.spawn(move || {
-                part.iter().map(|x| f_ref(x)).collect::<Vec<R>>()
-            }));
-        }
-        for handle in handles {
-            partials.push(handle.join().expect("ah7 worker panicked"));
-        }
-    });
-    partials.into_iter().flatten().collect()
-}
-
-/// Wave-2 (2026-12-15): former column/tricolor comparator registers
-/// absorbed into the parametric carriers — (former id) → (carrier id,
-/// θK overrides at the register). The carrier reproduces each register
-/// bit-identically at its pair/triple (pinned by the `ah_param` identity
-/// tests), so the distinctness floors below reproduce exactly.
-fn wave2_route(id: &str) -> Option<(&'static str, Vec<(&'static ParamId, f64)>)> {
-    match id {
-        "ah-col-20-80" => Some((
-            "ah-col-35-60",
-            vec![(&THETA_K_A_ID, 20.0), (&THETA_K_B_ID, 80.0)],
-        )),
-        "ah-col-30-60" => Some((
-            "ah-col-45-60",
-            vec![(&THETA_K_A_ID, 30.0), (&THETA_K_B_ID, 60.0)],
-        )),
-        "ah-3col-30-45-60" => Some((
-            "ah-3col-45-60-67p5",
-            vec![
-                (&THETA_K_A_ID, 30.0),
-                (&THETA_K_B_ID, 45.0),
-                (&THETA_K_C_ID, 60.0),
-            ],
-        )),
-        _ => None,
-    }
-}
 
 /// The route for one id, over ONE shared registry build (PERF helper: this
 /// used to rebuild the whole registry per call — the eager card construction
@@ -231,59 +171,11 @@ fn tiles_480(id: &str) -> tess_core::TilingResult {
     tiles_480_in(&tess_tilings::registry(), id)
 }
 
-/// The pane's render through the EXACT CLI plain-export route.
-fn bare_render(id: &str) -> String {
-    let res = tiles_480(id);
-    let r = region_480();
-    tess_core::svg::render_svg_with_options(&res.tiles, &r, ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: tess_core::svg::AperiodicToggles {
-            highlight_reflected: false,
-            large_tile_outline: false,
-        }, marks: None, insets: None, ..Default::default() })
-}
 
 // ---------------------------------------------------------------------------
 // Geometry helpers (measured, never asserted-within-a-binary of each other)
 // ---------------------------------------------------------------------------
 
-fn poly_area(pts: &[Vec2]) -> f64 {
-    let mut a = 0.0;
-    for i in 0..pts.len() {
-        let p = pts[i];
-        let q = pts[(i + 1) % pts.len()];
-        a += p.x * q.y - q.x * p.y;
-    }
-    a.abs() * 0.5
-}
-
-/// Minimum interior (apex) angle over the polygon's vertices, degrees.
-fn min_interior_angle(pts: &[Vec2]) -> f64 {
-    let n = pts.len();
-    let mut m: f64 = 1e9;
-    for i in 0..n {
-        let a = pts[(i + n - 1) % n];
-        let b = pts[i];
-        let c = pts[(i + 1) % n];
-        let u = a - b;
-        let v = c - b;
-        let l = u.length() * v.length();
-        if l == 0.0 {
-            continue;
-        }
-        let ang = (u.dot(v).clamp(-l, l) / l).acos().to_degrees();
-        m = m.min(ang);
-    }
-    m
-}
-
-/// Quantize a real to the 1e-6 grid.
-fn q6(v: f64) -> i64 {
-    (v * 1e6).round() as i64
-}
-
-/// Fractional part on the 1e-6 grid with wrap.
-fn fr6(v: f64) -> i64 {
-    (((v.fract() + 1.0) % 1.0) * 1e6).round() as i64 % 1_000_000
-}
 
 /// Lattice coordinates w.r.t. the supercell basis [(3,0),(1.5,3√3/2)]
 /// (p = u.x·l1 + u.y·l2, det = 9√3/2).
@@ -554,7 +446,7 @@ fn determinism_byte_and_fnv_pins() {
     // c1-B, c2-A, c2-B]; the comparisons, pins, and records stay on the
     // main thread in carrier order, byte-identical to the serial sweep.
     let jobs: Vec<&str> = CARRIER_IDS.iter().flat_map(|id| [*id, *id]).collect();
-    let renders = par_map(&jobs, |id| bare_render(id));
+    let renders = par_map(&jobs, |id| render_pattern(&tiles_480(id).tiles, &region_480()));
     for (i, id) in CARRIER_IDS.iter().enumerate() {
         let svg_a = &renders[2 * i];
         let svg_b = &renders[2 * i + 1];
@@ -592,62 +484,6 @@ fn determinism_byte_and_fnv_pins() {
 // vs uniform baselines.
 // ---------------------------------------------------------------------------
 
-/// The engine's own 480×480 raster, identity palette → paint::PALETTE u32
-/// RGB (mirroring the GUI mapping).
-fn raster_rgb(tiles: &[Tile], r: &BBox) -> Vec<u32> {
-    let palette = [0u8, 1, 2, 3, 4, 5, 6, 7];
-    let out = tess_core::raster::raster(tiles, r, 480, 480, ColorMode::Pattern, &palette);
-    let mut rgb = Vec::with_capacity(480 * 480);
-    for y in 0..480u32 {
-        for x in 0..480u32 {
-            let v = out.at(x, y);
-            let col = match v {
-                tess_core::raster::BORDER => 0x1E1E2Eu32,
-                tess_core::raster::GAP => 0x282A3Au32,
-                tess_core::raster::OUTLINE => 0x1E1E2Eu32,
-                v if v <= 7 => tess_core::paint::PALETTE[v as usize],
-                _ => tess_core::paint::PALETTE[7],
-            };
-            rgb.push(col);
-        }
-    }
-    rgb
-}
-
-fn channels(c: u32) -> (u32, u32, u32) {
-    ((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF)
-}
-
-fn diff_fraction(a: &[u32], b: &[u32]) -> f64 {
-    assert_eq!(a.len(), b.len());
-    let mut diff = 0usize;
-    for (x, y) in a.iter().zip(b.iter()) {
-        let (r1, g1, b1) = channels(*x);
-        let (r2, g2, b2) = channels(*y);
-        if (r1 as i32 - r2 as i32).unsigned_abs() > 10
-            || (g1 as i32 - g2 as i32).unsigned_abs() > 10
-            || (b1 as i32 - b2 as i32).unsigned_abs() > 10
-        {
-            diff += 1;
-        }
-    }
-    diff as f64 / a.len() as f64
-}
-
-fn baseline_tiles(theta_k: f64) -> Vec<Tile> {
-    let baseline = uniform_baseline(theta_k);
-    let mut params = ParamSet::default_for(baseline.params());
-    params.set(SCALE_ID, ParamValue::Float(1.0));
-    params.set(ROTATION_ID, ParamValue::Angle(0.0));
-    let r = region_480();
-    let res = baseline.generate(&params, &Query { region: r });
-    assert!(
-        res.message.is_none(),
-        "uniform baseline (θK={theta_k}°) generation refused: {:?}",
-        res.message
-    );
-    res.tiles
-}
 
 fn raster_of_registry_in(registry: &tess_core::Registry, id: &str) -> Vec<u32> {
     let res = tiles_480_in(registry, id);
@@ -727,7 +563,7 @@ fn distinctness_matrix() {
     // scoped pool too; the pair loop below is unchanged.
     let thetas = [30.0f64, 45.0, 60.0, 80.0];
     let baseline_map: Vec<(f64, Vec<u32>)> =
-        par_map(&thetas, |tk| (*tk, raster_rgb(&baseline_tiles(*tk), &r)));
+        par_map(&thetas, |tk| (*tk, raster_rgb(&baseline_tiles(uniform_baseline, *tk), &r)));
     let mut uni_min = 1.0f64;
     let mut uni_min_cmp = "";
     for theta_k in thetas {
@@ -756,12 +592,6 @@ fn distinctness_matrix() {
 //     consolidation).
 // ---------------------------------------------------------------------------
 
-/// A small window: the arrangement is a full-plane build, an 8×8 view
-/// exercises the same cells at a fraction of the render cost (a check
-/// build is ~0.2-0.3 s at this size — probe `tmp_ah_timing`, 2026-12-07).
-fn region_small() -> BBox {
-    BBox::new(Vec2::new(-4.0, -4.0), Vec2::new(4.0, 4.0))
-}
 
 /// One card-level query (direct card construction — no registry, so the
 /// parameter gates stay cheap).
@@ -778,21 +608,6 @@ fn query_check(
     t.generate(&params, &Query { region: region_small() })
 }
 
-/// Geometry digest of a tile set (quantized vertices, FNV-1a-64).
-fn tiles_digest(tiles: &[Tile]) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for t in tiles {
-        h ^= tiles.len() as u64;
-        h = h.wrapping_mul(0x0000_0100_0000_01b3);
-        for p in &t.poly.pts {
-            for v in [p.x, p.y] {
-                h ^= (v * 1e9).round() as i64 as u64;
-                h = h.wrapping_mul(0x0000_0100_0000_01b3);
-            }
-        }
-    }
-    h
-}
 
 #[test]
 fn card_registered_with_exact_name() {

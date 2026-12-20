@@ -34,22 +34,19 @@
 // honest union of the families it consumes.
 #![cfg(all(feature = "islamic", feature = "quasiperiodic", feature = "uniform"))]
 
-use std::collections::BTreeMap;
 
 use tess_core::geometry::{BBox, Vec2};
 use tess_core::params::ParamSet;
-use tess_core::strapwork::{self, Decoration, Wall};
+use tess_core::strapwork::{self, Decoration};
 use tess_core::tiling::{Query, Tile};
 use tess_tilings::medallion::weave;
+
+mod common;
+use common::*;
 
 const CARD: &str = "dodecagon-hexagram-honeycomb";
 const AXIS: [u8; 3] = [0, 4, 8];
 
-/// The CLI default export region: 1200×800 px at scale 1.0 → 30×20
-/// world units centered on the origin — the spike's "full region".
-fn region() -> BBox {
-    BBox::new(Vec2::new(-15.0, -10.0), Vec2::new(15.0, 10.0))
-}
 
 /// The spike's pilot window.
 fn pilot_region() -> BBox {
@@ -65,17 +62,6 @@ fn tiles_for(region: &BBox) -> Vec<Tile> {
     res.tiles
 }
 
-/// Endpoint-canonical wall multiset on the engine's 1e-6 endpoint grid.
-fn multiset(ws: &[Wall]) -> BTreeMap<((i64, i64), (i64, i64)), usize> {
-    let mut m: BTreeMap<((i64, i64), (i64, i64)), usize> = BTreeMap::new();
-    for w in ws {
-        let ka = ((w.a.x * 1e6).round() as i64, (w.a.y * 1e6).round() as i64);
-        let kb = ((w.b.x * 1e6).round() as i64, (w.b.y * 1e6).round() as i64);
-        let (a, b) = if ka <= kb { (ka, kb) } else { (kb, ka) };
-        *m.entry((a, b)).or_insert(0) += 1;
-    }
-    m
-}
 
 // ---- carrier table -----------------------------------------------------
 

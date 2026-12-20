@@ -8,42 +8,17 @@
 //! (every tile level > 0 — the on-state is the off-state bytes with
 //! exactly the outline stroke doubled, one group, and nothing else
 //! moving).
-use tess_core::geometry::{BBox, Vec2};
-use tess_core::params::{ParamSet, ParamValue};
-use tess_core::tiling::{Query, Tile};
+use tess_core::tiling::Tile;
 use tess_core::view::ColorMode;
+
+mod common;
+use common::*;
 
 /// Base / heavy outline stroke at the default view's 30×20 extent:
 /// `0.004·min(30, 20)` formatted `{:.4}`, heavy = 2× base.
 const BASE_W: &str = r#"stroke-width="0.0800""#;
 const HEAVY_W: &str = r#"stroke-width="0.1600""#;
 
-/// The default export view (what `tess-tui export --tiling ID` renders
-/// with no `--width`/`--height`/`--scale`/`--rotation`).
-fn region() -> BBox {
-    BBox::new(Vec2::new(-15.0, -10.0), Vec2::new(15.0, 10.0))
-}
-
-/// The tiles of one tiling's default export view.
-fn view_of(id: &str) -> Vec<Tile> {
-    let registry = tess_tilings::registry();
-    let tiling = registry
-        .get(id)
-        .unwrap_or_else(|| panic!("{id} registered"));
-    let mut params = ParamSet::default_for(tiling.params());
-    params.set(tess_tilings::lattice::SCALE_ID, ParamValue::Float(1.0));
-    params.set(
-        tess_tilings::lattice::ROTATION_ID,
-        ParamValue::Angle(0.0),
-    );
-    let result = tiling.generate(&params, &Query { region: region() });
-    assert!(
-        result.message.is_none(),
-        "{id} refused the default view: {:?}",
-        result.message
-    );
-    result.tiles
-}
 
 /// Tiles with at least three vertices — the ones that emit a `<path>`
 /// in both the fill and outline passes.

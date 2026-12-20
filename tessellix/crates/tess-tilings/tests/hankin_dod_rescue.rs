@@ -80,11 +80,10 @@ use std::collections::BTreeMap;
 use std::panic::catch_unwind;
 
 use tess_core::geometry::{BBox, Vec2};
-use tess_core::params::{ParamSet, ParamValue};
+use tess_core::params::ParamSet;
 use tess_core::previews::fnv1a64;
 use tess_core::strapwork::{Decoration, plan_decoration, walls};
 use tess_core::tiling::{Query, Tile};
-use tess_core::view::ColorMode;
 use tess_core::Tiling;
 use tess_tilings::families::islamic::hankin;
 use tess_tilings::families::islamic::hankin_3_12_12::hankin_3_12_12;
@@ -93,13 +92,16 @@ use tess_tilings::families::islamic::hankin_dod_rescue as resc;
 use tess_tilings::families::uniform::archimedean::{
     truncated_hexagonal, truncated_trihexagonal,
 };
-use tess_tilings::lattice::{Cell, ROTATION_ID, SCALE_ID};
+use tess_tilings::lattice::Cell;
 
 #[path = "hankin_dod_rescue/faces.rs"]
 mod faces;
 use faces::{
     A_PAR_FACES, A_TRI_FACES, A_U5_FACES, B_PAR_FACES, B_TRI_FACES, B_U5_FACES,
 };
+
+mod common;
+use common::*;
 
 // ---------------------------------------------------------------------------
 // The six fields (registration order), with the battery's measured pins.
@@ -128,7 +130,7 @@ struct Field {
     closed_form: &'static str,
     /// Measured orbit-face count at k = 3.
     want_cells: usize,
-    /// Measured SIGNED ulp distance Σ − |det| (sum of shoelace areas in
+    /// Measured SIGNED ulp distance Σ − |det| (sum of shoelace_signed areas in
     /// cell order minus the closed form).
     want_ulp: i64,
     /// Corner histogram (vertex count → orbit count), measured.
@@ -237,9 +239,6 @@ fn cells3(f: &Field) -> Vec<Cell> {
 // Shared helpers (mirror the AH-OCT / AH-DEC sibling kits).
 // ---------------------------------------------------------------------------
 
-fn region_480() -> BBox {
-    BBox::new(Vec2::new(-10.0, -10.0), Vec2::new(10.0, 10.0))
-}
 
 thread_local! {
     /// Per-thread registry cache: `tess_tilings::registry()` rebuilds every
@@ -259,48 +258,7 @@ fn with_reg<R>(f: impl FnOnce(&tess_core::Registry) -> R) -> R {
 
 /// The fixed, small fan-out for the scoped parallelism below (brief: 4–6
 /// threads).
-const PAR_THREADS: usize = 6;
 
-/// Map `items` through `f` on a small scoped thread pool, reassembling the
-/// results by original index. Every routed render/raster here is a pure
-/// function of its shared immutable inputs (the engine builders keep no
-/// shared mutable state), so per-item results are deterministic and the
-/// pair loops, pins, and floors below see byte-identical input. A worker
-/// panic propagates through `scope` with its original message, exactly like
-/// the serial loop's panic would.
-fn par_map<T: Sync, R: Send, F>(items: &[T], f: F) -> Vec<R>
-where
-    F: Fn(&T) -> R + Sync,
-{
-    if items.len() <= 1 {
-        return items.iter().map(|x| f(x)).collect();
-    }
-    let chunk = (items.len() + PAR_THREADS - 1) / PAR_THREADS;
-    let f_ref = &f;
-    let mut partials: Vec<Vec<R>> = Vec::new();
-    std::thread::scope(|scope| {
-        let mut handles = Vec::new();
-        for part in items.chunks(chunk) {
-            handles.push(scope.spawn(move || {
-                part.iter().map(|x| f_ref(x)).collect::<Vec<R>>()
-            }));
-        }
-        for handle in handles {
-            partials.push(handle.join().expect("dod_rescue worker panicked"));
-        }
-    });
-    partials.into_iter().flatten().collect()
-}
-
-fn tiles_of(t: &dyn Tiling) -> Vec<Tile> {
-    let mut params = ParamSet::default_for(t.params());
-    params.set(SCALE_ID, ParamValue::Float(1.0));
-    params.set(ROTATION_ID, ParamValue::Angle(0.0));
-    let r = region_480();
-    let res = t.generate(&params, &Query { region: r });
-    assert!(res.message.is_none(), "refused: {:?}", res.message);
-    res.tiles
-}
 
 fn registry_tiles(id: &str) -> Vec<Tile> {
     with_reg(|registry| {
@@ -309,52 +267,18 @@ fn registry_tiles(id: &str) -> Vec<Tile> {
     })
 }
 
-/// The pane's render through the EXACT CLI plain-export route.
-fn bare_render(id: &str) -> String {
-    let tiles = registry_tiles(id);
-    let r = region_480();
-    tess_core::svg::render_svg_with_options(&tiles, &r, ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: tess_core::svg::AperiodicToggles {
-            highlight_reflected: false,
-            large_tile_outline: false,
-        }, marks: None, insets: None, ..Default::default() })
-}
 
 // ---------------------------------------------------------------------------
 // Geometry helpers
 // ---------------------------------------------------------------------------
 
-/// Signed shoelace (the battery's Σ convention: the engine's cells come
+/// Signed shoelace_signed (the battery's Σ convention: the engine's cells come
 /// out CCW, so this equals |area|; p1 measured Σ_poly − Σ_shoelace = 0).
-fn shoelace(pts: &[Vec2]) -> f64 {
-    let n = pts.len();
-    let mut a = 0.0;
-    for i in 0..n {
-        let p = pts[i];
-        let q = pts[(i + 1) % n];
-        a += p.x * q.y - q.x * p.y;
-    }
-    a * 0.5
-}
 
 fn det(l: [Vec2; 2]) -> f64 {
     (l[0].x * l[1].y - l[1].x * l[0].y).abs()
 }
 
-/// SIGNED interior angles: 180° − signed turn, so reflex vertices read
-/// > 180° and every simple face's angles sum to (n−2)·180°.
-fn interior_angles(pts: &[Vec2]) -> Vec<f64> {
-    let n = pts.len();
-    (0..n)
-        .map(|i| {
-            let a = pts[(i + n - 1) % n];
-            let b = pts[i];
-            let c = pts[(i + 1) % n];
-            let u = b - a;
-            let v = c - b;
-            180.0 - (u.x * v.y - u.y * v.x).atan2(u.dot(v)).to_degrees()
-        })
-        .collect()
-}
 
 /// Sorted angle runs (merge tolerance 0.01° — the battery's convention),
 /// each angle cleaned to the nearest multiple of 5° and audited to be
@@ -387,7 +311,7 @@ fn angle_run(pts: &[Vec2]) -> Vec<(f64, usize)> {
 /// cleaned angle run rendered canonically).
 fn face_key(pts: &[Vec2]) -> (usize, i64, String) {
     let run = angle_run(pts);
-    let area = shoelace(pts);
+    let area = shoelace_signed(pts);
     (
         pts.len(),
         (area * 1e9).round() as i64,
@@ -403,9 +327,6 @@ fn face_table(pts_list: &[&[Vec2]]) -> BTreeMap<(usize, i64, String), usize> {
     m
 }
 
-fn bits_eq(a: f64, b: f64) -> bool {
-    a.to_bits() == b.to_bits()
-}
 
 fn vec_bits_eq(p: Vec2, q: Vec2) -> bool {
     bits_eq(p.x, q.x) && bits_eq(p.y, q.y)
@@ -460,7 +381,7 @@ fn substrate_is_bit_identical_and_exact() {
 
     // TILE_DOD is the exact side-1 regular dodecagon: area 3(2+√3),
     // bit-equal to the battery's measured 11.19615242270663202.
-    let area = shoelace(&resc::TILE_DOD);
+    let area = shoelace_signed(&resc::TILE_DOD);
     let exact = 3.0 * (2.0 + SQ3);
     assert!(
         (area - exact).abs() <= 1e-12 * exact,
@@ -650,7 +571,7 @@ fn orbit_census_covers_the_supercell() {
         assert_eq!(cells.len(), f.want_cells, "{}: orbit-face count", f.tag);
 
         // Σ orbit areas = |det| at the MEASURED signed ulp distance.
-        let sum: f64 = cells.iter().map(|c| shoelace(&c.poly.pts)).sum();
+        let sum: f64 = cells.iter().map(|c| shoelace_signed(&c.poly.pts)).sum();
         let ulp = sum.to_bits() as i64 - f.closed.to_bits() as i64;
         assert_eq!(
             ulp, f.want_ulp,
@@ -961,8 +882,8 @@ fn determinism_byte_and_fnv_pins() {
     let jobs: Vec<(usize, &'static str)> =
         NAMES.iter().enumerate().map(|(i, (id, _))| (i, *id)).collect();
     par_map(&jobs, |&(i, id)| {
-        let svg_a = bare_render(id);
-        let svg_b = bare_render(id);
+        let svg_a = render_pattern(&registry_tiles(id), &region_480());
+        let svg_b = render_pattern(&registry_tiles(id), &region_480());
         assert_eq!(svg_a, svg_b, "{id}: two renders diverge");
         assert_eq!(
             svg_a.len(),
@@ -1051,47 +972,6 @@ const DISTINCT_PAIRS: [(&str, &str, f64, f64); 39] = [
     ("ah-dod-tri-25-45-65", "hankin-4-6-12", 0.88, 0.8872),
 ];
 
-/// The engine's own 480×480 raster, identity palette → paint::PALETTE u32
-/// RGB (mirroring the GUI mapping).
-fn raster_rgb(tiles: &[Tile], r: &BBox) -> Vec<u32> {
-    let palette = [0u8, 1, 2, 3, 4, 5, 6, 7];
-    let out = tess_core::raster::raster(tiles, r, 480, 480, ColorMode::Pattern, &palette);
-    let mut rgb = Vec::with_capacity(480 * 480);
-    for y in 0..480u32 {
-        for x in 0..480u32 {
-            let v = out.at(x, y);
-            let col = match v {
-                tess_core::raster::BORDER => 0x1E1E2Eu32,
-                tess_core::raster::GAP => 0x282A3Au32,
-                tess_core::raster::OUTLINE => 0x1E1E2Eu32,
-                v if v <= 7 => tess_core::paint::PALETTE[v as usize],
-                _ => tess_core::paint::PALETTE[7],
-            };
-            rgb.push(col);
-        }
-    }
-    rgb
-}
-
-fn channels(c: u32) -> (u32, u32, u32) {
-    ((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF)
-}
-
-fn diff_fraction(a: &[u32], b: &[u32]) -> f64 {
-    assert_eq!(a.len(), b.len());
-    let mut diff = 0usize;
-    for (x, y) in a.iter().zip(b.iter()) {
-        let (r1, g1, b1) = channels(*x);
-        let (r2, g2, b2) = channels(*y);
-        if (r1 as i32 - r2 as i32).unsigned_abs() > 10
-            || (g1 as i32 - g2 as i32).unsigned_abs() > 10
-            || (b1 as i32 - b2 as i32).unsigned_abs() > 10
-        {
-            diff += 1;
-        }
-    }
-    diff as f64 / a.len() as f64
-}
 
 #[test]
 fn distinctness_matrix() {

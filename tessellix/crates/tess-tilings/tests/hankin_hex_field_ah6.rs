@@ -41,16 +41,17 @@
 // substrate modules + islamic-gated imports/cards) — islamic-only.
 #![cfg(feature = "islamic")]
 
-use tess_core::Tiling;
-use tess_core::geometry::{BBox, Vec2};
+use tess_core::geometry::Vec2;
 use tess_core::params::{ParamSet, ParamValue};
 use tess_core::previews::fnv1a64;
-use tess_core::tiling::{Query, Tile};
-use tess_core::view::ColorMode;
+use tess_core::tiling::Query;
 use tess_tilings::lattice::{ROTATION_ID, SCALE_ID};
 use tess_tilings::families::islamic::hankin_hex_field_ah6::{
     cells_for_angles, uniform_baseline, SQ3, THETA_K_CLASS_0, THETA_K_CLASS_1,
 };
+
+mod common;
+use common::*;
 
 const CARRIER: &str = "ah-col-35-60";
 
@@ -59,44 +60,10 @@ const CARRIER: &str = "ah-col-35-60";
 // on the origin (the census's capture size, main.rs `world_h = 20/1.0`).
 // ---------------------------------------------------------------------------
 
-fn region_480() -> BBox {
-    BBox::new(Vec2::new(-10.0, -10.0), Vec2::new(10.0, 10.0))
-}
 
 /// The fixed, small fan-out for the scoped parallelism below (brief: 4–6
 /// threads).
-const PAR_THREADS: usize = 6;
 
-/// Map `items` through `f` on a small scoped thread pool, reassembling the
-/// results by original index. Every routed render/raster here is a pure
-/// function of its shared immutable inputs (the engine builders keep no
-/// shared mutable state), so per-item results are deterministic and the
-/// floors below see byte-identical input. A worker panic propagates through
-/// `scope` with its original message, exactly like the serial call's panic
-/// would.
-fn par_map<T: Sync, R: Send, F>(items: &[T], f: F) -> Vec<R>
-where
-    F: Fn(&T) -> R + Sync,
-{
-    if items.len() <= 1 {
-        return items.iter().map(|x| f(x)).collect();
-    }
-    let chunk = (items.len() + PAR_THREADS - 1) / PAR_THREADS;
-    let f_ref = &f;
-    let mut partials: Vec<Vec<R>> = Vec::new();
-    std::thread::scope(|scope| {
-        let mut handles = Vec::new();
-        for part in items.chunks(chunk) {
-            handles.push(scope.spawn(move || {
-                part.iter().map(|x| f_ref(x)).collect::<Vec<R>>()
-            }));
-        }
-        for handle in handles {
-            partials.push(handle.join().expect("ah6 worker panicked"));
-        }
-    });
-    partials.into_iter().flatten().collect()
-}
 
 /// The export's ParamSet, derived exactly as `main.rs` derives it:
 /// `default_for` the substrate's declared specs (scale 1.0, rotation 0.0)
@@ -134,59 +101,11 @@ fn tiles_480_in(registry: &tess_core::Registry) -> tess_core::TilingResult {
     res
 }
 
-/// The pane's render through the EXACT CLI plain-export route (the
-/// `--tiling` arm's `render_svg_with_options`
-/// call with the empty wall map, no highlights, no aperiodic toggles,
-/// no insets — see `main.rs` `export()`'s plain arm).
-fn bare_render() -> String {
-    let res = tiles_480();
-    svg_render(&res)
-}
-
-/// The SVG half of `bare_render`, over an already-generated result (PERF
-/// helper: lets the distinctness gate share ONE registry build between the
-/// raster route and the byte-length sanity route).
-fn svg_render(res: &tess_core::TilingResult) -> String {
-    let r = region_480();
-    tess_core::svg::render_svg_with_options(&res.tiles, &r, ColorMode::Pattern, tess_core::svg::RenderOptions { walls: &[], highlight_supertiles: false, mirror: false, overlay: None, orbits: None, toggles: tess_core::svg::AperiodicToggles {
-            highlight_reflected: false,
-            large_tile_outline: false,
-        }, marks: None, insets: None, ..Default::default() })
-}
 
 // ---------------------------------------------------------------------------
 // Geometry helpers (measured, never asserted-within-a-binary of each other)
 // ---------------------------------------------------------------------------
 
-fn poly_area(pts: &[Vec2]) -> f64 {
-    let mut a = 0.0;
-    for i in 0..pts.len() {
-        let p = pts[i];
-        let q = pts[(i + 1) % pts.len()];
-        a += p.x * q.y - q.x * p.y;
-    }
-    a.abs() * 0.5
-}
-
-/// Minimum interior (apex) angle over the polygon's vertices, in degrees.
-fn min_interior_angle(pts: &[Vec2]) -> f64 {
-    let n = pts.len();
-    let mut m: f64 = 1e9;
-    for i in 0..n {
-        let a = pts[(i + n - 1) % n];
-        let b = pts[i];
-        let c = pts[(i + 1) % n];
-        let u = a - b;
-        let v = c - b;
-        let l = u.length() * v.length();
-        if l == 0.0 {
-            continue;
-        }
-        let ang = (u.dot(v).clamp(-l, l) / l).acos().to_degrees();
-        m = m.min(ang);
-    }
-    m
-}
 
 // The two pinned actuals from the measurement pass (bytes re-pinned if
 // the engine legitimately moves; the REPORT records the actuals).
@@ -207,16 +126,6 @@ const EXPECTED_FNV: u64 = 0xcbd83d01cbef0809;
 //     pattern covers the torus exactly once with no dangling sides).
 // ---------------------------------------------------------------------------
 
-/// Quantize a real to the 1e-6 grid.
-fn q6(v: f64) -> i64 {
-    (v * 1e6).round() as i64
-}
-
-/// Fractional part on the 1e-6 grid with wrap: 0.99999996 and 4e-7 both
-/// map to 0, so lattice-translate noise (~1e-13) cannot flip a key.
-fn fr6(v: f64) -> i64 {
-    (((v.fract() + 1.0) % 1.0) * 1e6).round() as i64 % 1_000_000
-}
 
 /// Lattice coordinates w.r.t. the supercell basis [(3,√3),(0,√3)]
 /// (p = u.x·l1 + u.y·l2, det = 3√3).
@@ -360,7 +269,7 @@ fn determinism_byte_and_fnv_pins() {
     // no shared cache between calls), preserving the two-run gate's
     // independence. They fan out on the scoped pool; the comparisons and
     // pins stay on the main thread, byte-identical to the serial sweep.
-    let renders = par_map(&[(), ()], |_| bare_render());
+    let renders = par_map(&[(), ()], |_| render_pattern(&tiles_480().tiles, &region_480()));
     let svg_a = &renders[0];
     let svg_b = &renders[1];
     assert_eq!(
@@ -394,65 +303,6 @@ fn determinism_byte_and_fnv_pins() {
 // (actuals are recorded in REPORT.md; keep the floor well below them).
 // ---------------------------------------------------------------------------
 
-/// The GUI's exact mapping: the raster's 8-entry identity palette is a
-/// map to `paint::PALETTE` slots (u32 RGB); BORDER/GAP/OUTLINE sentinels
-/// render as their own colors. (Kept deliberately small — this gate
-/// checks for a strong visual difference, not a pixel-perfect repaste.)
-fn raster_rgb(tiles: &[Tile], r: &BBox) -> Vec<u32> {
-    let palette = [0u8, 1, 2, 3, 4, 5, 6, 7];
-    let out = tess_core::raster::raster(tiles, r, 480, 480, ColorMode::Pattern, &palette);
-    let mut rgb = Vec::with_capacity(480 * 480);
-    for y in 0..480u32 {
-        for x in 0..480u32 {
-            let v = out.at(x, y);
-            let col = match v {
-                tess_core::raster::BORDER => 0x1E1E2Eu32,
-                tess_core::raster::GAP => 0x282A3Au32,
-                tess_core::raster::OUTLINE => 0x1E1E2Eu32,
-                v if v <= 7 => tess_core::paint::PALETTE[v as usize],
-                _ => tess_core::paint::PALETTE[7],
-            };
-            rgb.push(col);
-        }
-    }
-    rgb
-}
-
-fn channels(c: u32) -> (u32, u32, u32) {
-    ((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF)
-}
-
-fn diff_fraction(a: &[u32], b: &[u32]) -> f64 {
-    assert_eq!(a.len(), b.len());
-    let mut diff = 0usize;
-    for (x, y) in a.iter().zip(b.iter()) {
-        let (r1, g1, b1) = channels(*x);
-        let (r2, g2, b2) = channels(*y);
-        if (r1 as i32 - r2 as i32).unsigned_abs() > 10
-            || (g1 as i32 - g2 as i32).unsigned_abs() > 10
-            || (b1 as i32 - b2 as i32).unsigned_abs() > 10
-        {
-            diff += 1;
-        }
-    }
-    diff as f64 / a.len() as f64
-}
-
-/// Tiles of the uniform baseline via the same route as the carrier.
-fn baseline_tiles(theta_k: f64) -> Vec<Tile> {
-    let baseline = uniform_baseline(theta_k);
-    let mut params = ParamSet::default_for(baseline.params());
-    params.set(SCALE_ID, ParamValue::Float(1.0));
-    params.set(ROTATION_ID, ParamValue::Angle(0.0));
-    let r = region_480();
-    let res = baseline.generate(&params, &Query { region: r });
-    assert!(
-        res.message.is_none(),
-        "uniform baseline (θK={theta_k}°) generation refused: {:?}",
-        res.message
-    );
-    res.tiles
-}
 
 #[test]
 fn distinctness_against_uniform_baselines() {
@@ -478,10 +328,10 @@ fn distinctness_against_uniform_baselines() {
     let built = par_map(&jobs, |job| match job {
         Job::Card => {
             let res = tiles_480_in(&registry);
-            let card_bytes = svg_render(&res);
+            let card_bytes = render_pattern(&res.tiles, &region_480());
             Built::Card(raster_rgb(&res.tiles, &r), card_bytes.len())
         }
-        Job::Baseline(theta_k) => Built::Baseline(raster_rgb(&baseline_tiles(*theta_k), &r)),
+        Job::Baseline(theta_k) => Built::Baseline(raster_rgb(&baseline_tiles(uniform_baseline, *theta_k), &r)),
     });
     let Built::Card(card, card_len) = &built[0] else {
         panic!("job order drifted");
@@ -513,49 +363,6 @@ fn distinctness_against_uniform_baselines() {
 //     pattern covers the plane exactly once — no gaps, no double paint).
 // ---------------------------------------------------------------------------
 
-/// Strict ray-cast point-in-polygon.
-fn in_poly(pts: &[Vec2], p: Vec2) -> bool {
-    let mut inside = false;
-    let n = pts.len();
-    for i in 0..n {
-        let (a, b) = (pts[i], pts[(i + 1) % n]);
-        if (a.y > p.y) != (b.y > p.y) {
-            let t = (p.y - a.y) / (b.y - a.y);
-            if p.x < a.x + t * (b.x - a.x) {
-                inside = !inside;
-            }
-        }
-    }
-    inside
-}
-
-/// Sutherland–Hodgman clip against the box [-h, h]².
-fn clip_box(pts: &[Vec2], h: f64) -> Vec<Vec2> {
-    let mut poly = pts.to_vec();
-    for (nx, ny) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
-        if poly.is_empty() {
-            break;
-        }
-        let off = h;
-        let inside = |p: Vec2| nx * p.x + ny * p.y <= off + 1e-14;
-        let mut out = Vec::new();
-        for i in 0..poly.len() {
-            let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
-            let (ia, ib) = (inside(a), inside(b));
-            if ia {
-                out.push(a);
-            }
-            if ia != ib {
-                let da = nx * a.x + ny * a.y - off;
-                let db = nx * b.x + ny * b.y - off;
-                let t = da / (da - db);
-                out.push(Vec2::new(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y)));
-            }
-        }
-        poly = out;
-    }
-    poly
-}
 
 #[test]
 fn merged_fine_grid_and_clipped_area() {

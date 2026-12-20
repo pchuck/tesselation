@@ -37,10 +37,11 @@
 //! actually sees; runtime tracks `shape_sig` generation over the
 //! registry (~90 s in a debug build, no rasterization).
 use std::collections::BTreeMap;
-use tess_core::geometry::{BBox, Polygon, Vec2};
-use tess_core::params::ParamSet;
+use tess_core::geometry::{Polygon, Vec2};
 use tess_core::paint::{self, shape_class, shape_signature};
-use tess_core::tiling::{Query, Tiling};
+
+mod common;
+use common::*;
 
 /// The retired M192 key, replayed so the collapse census can assert the
 /// old behavior was real (vertex count, clamped to the 8-slot palette).
@@ -48,35 +49,6 @@ fn old_vertex_class(poly: &Polygon) -> usize {
     poly.len().saturating_sub(3).min(7)
 }
 
-/// The GUI/TUI preview window for `t` at its default params (the
-/// two-pass probe + shrink retry of `tess_core::app::preview_window`,
-/// mirroring `card_texture` and `thumb.rs`).
-fn preview_tiles(t: &dyn Tiling) -> Vec<tess_core::tiling::Tile> {
-    let params = ParamSet::default_for(t.params());
-    let probe = t.generate(
-        &params,
-        &Query {
-            region: BBox::new(Vec2::new(-10.0, -10.0), Vec2::new(10.0, 10.0)),
-        },
-    );
-    let mut window = tess_core::app::preview_window(
-        probe.periodic,
-        tess_core::app::mean_tile_side(&probe.tiles),
-        4.0 / 3.0,
-    );
-    let mut result = t.generate(&params, &Query { region: window });
-    let mut shrink = 0.4;
-    while (result.message.is_some() || result.tiles.is_empty()) && shrink > 0.01 {
-        let cx = (window.min.x + window.max.x) / 2.0;
-        let cy = (window.min.y + window.max.y) / 2.0;
-        let hx = (window.max.x - window.min.x) / 2.0 * shrink;
-        let hy = (window.max.y - window.min.y) / 2.0 * shrink;
-        window = BBox::new(Vec2::new(cx - hx, cy - hy), Vec2::new(cx + hx, cy + hy));
-        result = t.generate(&params, &Query { region: window });
-        shrink *= 0.4;
-    }
-    result.tiles
-}
 
 /// signature -> palette class observed over a tile set, asserting the
 /// class function is constant on signatures (it is a pure function of

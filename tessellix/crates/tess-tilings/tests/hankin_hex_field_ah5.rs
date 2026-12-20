@@ -40,7 +40,7 @@
 // substrate modules + islamic-gated imports/cards) — islamic-only.
 #![cfg(feature = "islamic")]
 
-use tess_core::geometry::{BBox, Vec2};
+use tess_core::geometry::Vec2;
 use tess_core::params::{ParamSet, ParamValue};
 use tess_core::paint::{rgb, BACKGROUND, BORDER as BORDER_COLOR, PALETTE};
 use tess_core::previews::fnv1a64;
@@ -56,6 +56,9 @@ use tess_tilings::lattice::{
     similarity_map, LatticeTiling, SeedPattern, SIMILARITY_PARAMS, ROTATION_ID, SCALE_ID,
 };
 use tess_tilings::hankin::{build_cells, HankinReport};
+
+mod common;
+use common::*;
 
 /// The absorbed register's label (the pane's former target: "ah-col-20-80").
 /// Since the 2026-12-15 wave-2 consolidation this register is delivered
@@ -81,11 +84,6 @@ const CLASS_1_THETA_E: f64 = 10.0;
 // Shared helpers
 // ---------------------------------------------------------------------------
 
-/// The CLI's 480×480 export region: 20×20 world units centered on the origin
-/// (scale 1.0 — `width:height = 1:1` ⇒ world_h = world_w).
-fn region_480() -> BBox {
-    BBox::new(Vec2::new(-10.0, -10.0), Vec2::new(10.0, 10.0))
-}
 
 /// The CLI's ParamSet derivation, exactly as `main.rs`'s `export` derives it:
 /// `default_for` the tiling's declared specs, explicit scale 1.0 and rotation
@@ -112,16 +110,6 @@ fn params_default() -> ParamSet {
         .clone()
 }
 
-fn shoelace(pts: &[Vec2]) -> f64 {
-    let n = pts.len();
-    let mut a = 0.0;
-    for i in 0..n {
-        let p = pts[i];
-        let q = pts[(i + 1) % n];
-        a += p.x * q.y - q.x * p.y;
-    }
-    a.abs() * 0.5
-}
 
 fn interior_angles(pts: &[Vec2]) -> Vec<f64> {
     let n = pts.len();
@@ -533,58 +521,6 @@ fn lat_uv(p: Vec2) -> (f64, f64) {
     (p.x / 3.0, (p.y - SQ3 / 3.0 * p.x) / SQ3)
 }
 
-fn q6(v: f64) -> i64 {
-    (v * 1e6).round() as i64
-}
-
-/// Fractional part on the 1e-6 grid with wrap.
-fn fr6(v: f64) -> i64 {
-    (((v.fract() + 1.0) % 1.0) * 1e6).round() as i64 % 1_000_000
-}
-
-/// Strict ray-cast point-in-polygon.
-fn in_poly(pts: &[Vec2], p: Vec2) -> bool {
-    let mut inside = false;
-    let n = pts.len();
-    for i in 0..n {
-        let (a, b) = (pts[i], pts[(i + 1) % n]);
-        if (a.y > p.y) != (b.y > p.y) {
-            let t = (p.y - a.y) / (b.y - a.y);
-            if p.x < a.x + t * (b.x - a.x) {
-                inside = !inside;
-            }
-        }
-    }
-    inside
-}
-
-/// Sutherland–Hodgman clip against the box [-h, h]².
-fn clip_box(pts: &[Vec2], h: f64) -> Vec<Vec2> {
-    let mut poly = pts.to_vec();
-    for (nx, ny) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
-        if poly.is_empty() {
-            break;
-        }
-        let off = h;
-        let inside = |p: Vec2| nx * p.x + ny * p.y <= off + 1e-14;
-        let mut out = Vec::new();
-        for i in 0..poly.len() {
-            let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
-            let (ia, ib) = (inside(a), inside(b));
-            if ia {
-                out.push(a);
-            }
-            if ia != ib {
-                let da = nx * a.x + ny * a.y - off;
-                let db = nx * b.x + ny * b.y - off;
-                let t = da / (da - db);
-                out.push(Vec2::new(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y)));
-            }
-        }
-        poly = out;
-    }
-    poly
-}
 
 #[test]
 fn f_merged_partition_witnesses() {

@@ -22,61 +22,25 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use tess_core::geometry::{BBox, Vec2};
-use tess_core::params::ParamSet;
+use tess_core::geometry::Vec2;
 use tess_core::strapwork::{
     plan_decoration, plan_decoration_medallion, validity_stats, walls, walls_layered, Decoration,
     Wall,
 };
 use tess_core::svg::render_svg_with_options;
-use tess_core::tiling::{Query, Tile};
+use tess_core::tiling::Tile;
 use tess_core::view::ColorMode;
 use tess_tilings::medallion::motif22e;
 use tess_tilings::medallion::weave;
+
+mod common;
+use common::*;
 
 /// sin 36° = √(10 − 2√5)/4 — the {10/2} chord / edge ratio.
 const SIN36: f64 = 0.587_785_252_292_473_1;
 /// (3 − √5)/2 = 1/φ² — the thin-rhomb short-diagonal² / edge² ratio.
 const THIN_SHORT2: f64 = 0.381_966_011_250_105_15;
 
-fn region() -> BBox {
-    BBox::new(Vec2::new(-8.0, -8.0), Vec2::new(8.0, 8.0))
-}
-
-/// The Penrose generator refines by a global scale rule, so the patch
-/// edge is region-dependent; the small window keeps the fused censuses
-/// cheap. Edge here ≈ 0.6305 (region [-4, 4]²).
-fn region_s() -> BBox {
-    BBox::new(Vec2::new(-4.0, -4.0), Vec2::new(4.0, 4.0))
-}
-
-fn tiles_of(id: &str, r: BBox) -> Vec<Tile> {
-    let reg = tess_tilings::registry();
-    let t = reg.get(id).expect("carrier registered");
-    let p = ParamSet::default_for(t.params());
-    let res = t.generate(&p, &Query { region: r });
-    assert!(res.message.is_none(), "{id}: {:?}", res.message);
-    res.tiles
-}
-
-/// The uniform substrate edge, measured as in the emitter (max over
-/// the 4-gon carriers' first edges).
-fn substrate_edge(tiles: &[Tile]) -> f64 {
-    let mut e = 0.0f64;
-    for t in tiles {
-        if t.poly.len() == 4 {
-            let l = (t.poly.pts[1] - t.poly.pts[0]).length();
-            if l > e {
-                e = l;
-            }
-        }
-    }
-    e
-}
-
-fn key(p: Vec2) -> (i64, i64) {
-    ((p.x * 1e6).round() as i64, (p.y * 1e6).round() as i64)
-}
 
 fn vertices(tiles: &[Tile]) -> BTreeSet<(i64, i64)> {
     let mut v = BTreeSet::new();
@@ -135,9 +99,9 @@ fn table_shape_and_carriers() {
 #[test]
 fn off_state_carriers_stay_on_the_plain_pipeline() {
     let reg = tess_tilings::registry();
-    for (id, r) in [("ammann-beenker", region()), ("penrose", region_s())] {
+    for (id, r) in [("ammann-beenker", region_square(8.0)), ("penrose", region_square(4.0))] {
         let t = reg.get(id).unwrap();
-        let tiles = tiles_of(id, r);
+        let tiles = tiles_of_id(id, r);
         // No motif flag: fused_weave sees no row (the 22e rows are
         // motif-gated) and the wall set is the byte-identical plain
         // two-layer emission.
@@ -151,10 +115,10 @@ fn off_state_carriers_stay_on_the_plain_pipeline() {
 #[test]
 fn motif_refusals_are_named_by_none() {
     let reg = tess_tilings::registry();
-    let r = region_s();
+    let r = region_square(4.0);
     // A tiling that carries nothing.
     let sq = reg.get("square").unwrap();
-    let tiles = tiles_of("square", r);
+    let tiles = tiles_of_id("square", r);
     assert!(weave::fused_weave_motif(sq, &tiles, &r, 45.0, "22e").is_none());
     // A carrier asked for an unknown motif.
     let pen = reg.get("penrose").unwrap();
@@ -165,7 +129,7 @@ fn motif_refusals_are_named_by_none() {
 
 #[test]
 fn ab_chord_census() {
-    let tiles = tiles_of("ammann-beenker", region());
+    let tiles = tiles_of_id("ammann-beenker", region_square(8.0));
     let e = substrate_edge(&tiles);
     assert!((e - 1.0).abs() < 1e-12, "AB default patch is unit-edged, got {e}");
     let raw = motif22e::ab_extra_walls(&tiles);
@@ -206,7 +170,7 @@ fn ab_rhomb_monster_pairs() {
     // The AB monster pair: the two 16-gons at the two 135° corners of
     // a 45° rhomb; their separation is the short diagonal, d² =
     // 2 − √2 (recon §6.1, the certified c = 3 lens).
-    let tiles = tiles_of("ammann-beenker", region());
+    let tiles = tiles_of_id("ammann-beenker", region_square(8.0));
     let e2 = {
         let e = substrate_edge(&tiles);
         e * e
@@ -227,7 +191,7 @@ fn ab_rhomb_monster_pairs() {
 
 #[test]
 fn penrose_chord_census() {
-    let tiles = tiles_of("penrose", region_s());
+    let tiles = tiles_of_id("penrose", region_square(4.0));
     let e = substrate_edge(&tiles);
     let raw = motif22e::penrose_extra_walls(&tiles);
     let pts: usize = tiles.iter().map(|t| t.poly.len()).sum();
@@ -271,7 +235,7 @@ fn penrose_thin_rhomb_monster_pairs() {
     // The Penrose monster pair: decagons at the two 144° corners of a
     // thin rhomb, separation 1/φ on the mid-edge axis (recon §6.2:
     // the (10, 3) rung's axis). Thin rhombs are seed 1.
-    let tiles = tiles_of("penrose", region_s());
+    let tiles = tiles_of_id("penrose", region_square(4.0));
     let e2 = {
         let e = substrate_edge(&tiles);
         e * e
@@ -292,52 +256,13 @@ fn penrose_thin_rhomb_monster_pairs() {
 
 // ---- fused census + honest gate truth -------------------------------------
 
-/// Every raw chord is exactly covered by the fused pieces of the
-/// motif-only network (no gaps, no double coverage) — the M172 A3
-/// idiom, run against `walls_layered(&[], δ, extra)` so the generic
-/// emission cannot mask a dropped chord.
-fn covered(ws: &[Wall], c: &Wall) -> bool {
-    let d = c.b - c.a;
-    let l = d.length();
-    if l <= 0.0 {
-        return true;
-    }
-    let u = d / l;
-    let mut spans: Vec<(f64, f64)> = Vec::new();
-    for w in ws {
-        let wa = w.a - c.a;
-        let wb = w.b - c.a;
-        if wa.cross(u).abs() > 1e-9 || wb.cross(u).abs() > 1e-9 {
-            continue;
-        }
-        let (mut s0, mut s1) = (wa.dot(u), wb.dot(u));
-        if s0 > s1 {
-            std::mem::swap(&mut s0, &mut s1);
-        }
-        let (a, b) = (s0.max(0.0), s1.min(l));
-        if b > a {
-            spans.push((a, b));
-        }
-    }
-    spans.sort_by(|x, y| x.0.total_cmp(&y.0));
-    let mut pos = 0.0f64;
-    for (a, b) in spans {
-        if a > pos + 1e-9 {
-            return false;
-        }
-        if b > pos {
-            pos = b;
-        }
-    }
-    (pos - l).abs() < 1e-7
-}
 
 #[test]
 fn ab_fused_at_delta_45() {
     let reg = tess_tilings::registry();
     let t = reg.get("ammann-beenker").unwrap();
-    let r = region();
-    let tiles = tiles_of("ammann-beenker", r);
+    let r = region_square(8.0);
+    let tiles = tiles_of_id("ammann-beenker", r);
     let wv = weave::fused_weave_motif(t, &tiles, &r, 45.0, "22e").expect("AB carries 22e");
     let med = wv.med.as_ref().expect("layer present");
     assert_eq!(med.record, "22e {16/8} hexadecagon monster (Ammann-Beenker)");
@@ -372,8 +297,8 @@ fn ab_fused_at_delta_45() {
 fn penrose_fused_at_delta_36() {
     let reg = tess_tilings::registry();
     let t = reg.get("penrose").unwrap();
-    let r = region_s();
-    let tiles = tiles_of("penrose", r);
+    let r = region_square(4.0);
+    let tiles = tiles_of_id("penrose", r);
     let wv = weave::fused_weave_motif(t, &tiles, &r, 36.0, "22e").expect("Penrose carries 22e");
     let med = wv.med.as_ref().expect("layer present");
     assert_eq!(med.record, "22e {10/2} decagon monster (Penrose)");
@@ -414,8 +339,8 @@ fn penrose_fused_at_delta_36() {
 fn fused_output_is_deterministic() {
     let reg = tess_tilings::registry();
     let t = reg.get("penrose").unwrap();
-    let r = region_s();
-    let tiles = tiles_of("penrose", r);
+    let r = region_square(4.0);
+    let tiles = tiles_of_id("penrose", r);
     let a = weave::fused_weave_motif(t, &tiles, &r, 36.0, "22e").unwrap();
     let b = weave::fused_weave_motif(t, &tiles, &r, 36.0, "22e").unwrap();
     assert_eq!(a.walls, b.walls, "repeat call diverged");

@@ -17,10 +17,10 @@
 //! family-blindness of `shape_signature` for the three new cards, and the
 //! family-dispatched `Metatile` bands end to end.
 
-use tess_core::app::{mean_tile_side, preview_window};
-use tess_core::geometry::{BBox, Vec2};
-use tess_core::params::ParamSet;
-use tess_core::tiling::{FamilyTag, Query, Tiling};
+use tess_core::tiling::FamilyTag;
+
+mod common;
+use common::*;
 
 const PENROSE: [&str; 4] = ["penrose", "penrose-p1", "penrose_p2", "penrose-pentagon"];
 const ANDRITZ: [&str; 4] = [
@@ -173,38 +173,6 @@ fn expected_family(id: &str) -> FamilyTag {
     }
 }
 
-fn preview_tiles(t: &dyn Tiling) -> Vec<tess_core::tiling::Tile> {
-    let params = ParamSet::default_for(t.params());
-    let probe = t.generate(
-        &params,
-        &Query {
-            region: BBox::new(Vec2::new(-10.0, -10.0), Vec2::new(10.0, 10.0)),
-        },
-    );
-    let mut window = preview_window(probe.periodic, mean_tile_side(&probe.tiles), 4.0 / 3.0);
-    let mut result = t.generate(
-        &params,
-        &Query {
-            region: window,
-        },
-    );
-    let mut shrink = 0.4;
-    while (result.message.is_some() || result.tiles.is_empty()) && shrink > 0.01 {
-        let cx = (window.min.x + window.max.x) / 2.0;
-        let cy = (window.min.y + window.max.y) / 2.0;
-        let hx = (window.max.x - window.min.x) / 2.0 * shrink;
-        let hy = (window.max.y - window.min.y) / 2.0 * shrink;
-        window = BBox::new(Vec2::new(cx - hx, cy - hy), Vec2::new(cx + hx, cy + hy));
-        result = t.generate(
-            &params,
-            &Query {
-                region: window,
-            },
-        );
-        shrink *= 0.4;
-    }
-    result.tiles
-}
 
 /// Every registered card's emitted tiles carry exactly the expected
 /// family tag, and `reflected` follows each family's honest emission law.
