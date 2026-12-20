@@ -6,19 +6,20 @@
 //! a single straight chord `L`, never a multi-segment approximation.
 //! L1 emits the face fills and the 36-arc wire layer; the join
 //! elements (miter arms, offset arcs) are plan data verified by the
-//! batteries but their render path is L4. The scaffolding matches
-//! [`crate::svg::svg_scaffold`] byte-for-byte in shape (viewBox with the
-//! y-flip group, paper background), so abs renders sit in the same viewer
-//! pipeline as engine renders.
+//! batteries but their render path is L4. The scaffolding IS the shared
+//! [`crate::svg::svg_scaffold`] / [`crate::svg::svg_close`] output (viewBox
+//! with the y-flip group, paper background), so abs renders sit in the
+//! same viewer pipeline as engine renders.
 //!
 //! Paint: faces carry the chamber two-coloring (motion determinant sign,
 //! D7) as the two face classes; the [`FacePaint`] scheme selects tones
-//! exactly as the decorated engine render does. The CLI passes the fixed
+//! through the shared [`crate::svg::face_paint_rgb`] law, exactly as the
+//! decorated engine render does. The CLI passes the fixed
 //! deterministic default [`ABS_DEFAULT_PAINT`] (documented in the USAGE
 //! `--abs` row) — no paint flag ships at L1.
 
 use crate::paint::{rgb, BACKGROUND, BORDER};
-use crate::svg::{FacePaint, DECOR_BAND, DECOR_FACE_A, DECOR_FACE_B};
+use crate::svg::FacePaint;
 
 use super::card_sphere33::CARD_ID;
 use super::geom::{AbsPlan, ArcAbs, FaceAbs, P};
@@ -88,43 +89,19 @@ pub fn render_svg_abs(bbox: &BBox, plan: &AbsPlan, paint: FacePaint) -> String {
         "render_svg_abs: unknown abs card {}",
         plan.card_id
     );
-    let w = bbox.size().x;
-    let h = bbox.size().y;
     let (pr, pg, pb) = rgb(BACKGROUND);
     let (br, bg_, bb) = rgb(BORDER);
-    let (wr, wg, wb) = rgb(DECOR_BAND);
-    let (a_r, a_g, a_b) = rgb(DECOR_FACE_A);
-    let (b_r, b_g, b_b) = rgb(DECOR_FACE_B);
 
     let mut s = String::with_capacity(1024);
-    s.push_str(&format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w:.4} {h:.4}">"#
-    ));
-    // Maps world (x, y) -> svg (x - min.x, max.y - y).
-    s.push_str(&format!(
-        r#"<g transform="translate({:.4} {:.4}) scale(1 -1)">"#,
-        -bbox.min.x, bbox.max.y
-    ));
-    s.push_str(&format!(
-        r#"<rect x="{:.4}" y="{:.4}" width="{w:.4}" height="{h:.4}" fill="rgb({pr},{pg},{pb})"/>"#,
-        bbox.min.x, bbox.min.y
-    ));
+    // Shared scaffold (R12 reuse): the same `<svg>` wrapper, y-flip group
+    // and paper rect the engine renders emit.
+    s.push_str(&crate::svg::svg_scaffold(bbox));
     // Face fills: the chamber two-coloring (parity = motion det sign) as
-    // face classes 0/1, same tone table as the decorated engine render.
+    // face classes 0/1, through the shared face-colour law (R12 reuse) —
+    // the same tone table the decorated engine render uses.
     for f in &plan.faces {
         let cls = usize::from(f.parity);
-        let (r, g, b) = match paint {
-            FacePaint::TwoTone if cls == 0 => (a_r, a_g, a_b),
-            FacePaint::TwoTone => (b_r, b_g, b_b),
-            FacePaint::ThreeTone if cls == 0 => (a_r, a_g, a_b), // star (lapis)
-            FacePaint::ThreeTone if cls == 1 => (wr, wg, wb),    // petal (ochre)
-            FacePaint::ThreeTone => (pr, pg, pb),
-            FacePaint::ThreeToneInvert if cls == 0 => (wr, wg, wb),
-            FacePaint::ThreeToneInvert if cls == 1 => (a_r, a_g, a_b),
-            FacePaint::ThreeToneInvert => (pr, pg, pb),
-            FacePaint::ThreeToneMonoOchre if cls <= 1 => (wr, wg, wb),
-            FacePaint::ThreeToneMonoOchre => (pr, pg, pb),
-        };
+        let (r, g, b) = crate::svg::face_paint_rgb(paint, u8::from(f.parity), (pr, pg, pb));
         s.push_str(&format!(
             r#"<path data-abs="face{}" d="{}" fill="rgb({},{},{})"/>"#,
             cls,
@@ -141,7 +118,7 @@ pub fn render_svg_abs(bbox: &BBox, plan: &AbsPlan, paint: FacePaint) -> String {
     // The join layer (miter arms, offset arcs) is L4 render scope: the
     // plan carries the battery-verified elements, the L1 renderer emits
     // nothing for them (BRIEF §0 render-content pin).
-    s.push_str("</g></svg>");
+    s.push_str(crate::svg::svg_close());
     s
 }
 
@@ -231,5 +208,58 @@ mod tests {
         assert_eq!(a, b);
         // The plan flows from the stream; the stream too is stable.
         assert_eq!(element_stream(), element_stream());
+    }
+
+    /// R12 reuse pin: the renderer's scaffold IS the shared
+    /// [`crate::svg::svg_scaffold`] / [`crate::svg::svg_close`] output
+    /// (byte equality, not just shape), and every emitted face fill equals
+    /// the shared [`crate::svg::face_paint_rgb`] law for that face's
+    /// parity — under every [`FacePaint`] scheme, not just the default.
+    #[test]
+    fn abs_render_reuses_shared_scaffold_and_face_law() {
+        let bbox = wire_bbox();
+        let plan = plan();
+        let paper = rgb(BACKGROUND);
+        for paint in [
+            FacePaint::TwoTone,
+            FacePaint::ThreeTone,
+            FacePaint::ThreeToneInvert,
+            FacePaint::ThreeToneMonoOchre,
+        ] {
+            let svg = render_svg_abs(&bbox, &plan, paint);
+            // Scaffold: byte-equal prefix and suffix.
+            assert!(
+                svg.starts_with(&crate::svg::svg_scaffold(&bbox)),
+                "paint {paint:?}: scaffold prefix drift"
+            );
+            assert!(
+                svg.ends_with(crate::svg::svg_close()),
+                "paint {paint:?}: scaffold suffix drift"
+            );
+            // Face layer: one fill per plan face, in plan order, each
+            // equal to the shared law's output for the face's parity.
+            let parts: Vec<&str> = svg.split("<path data-abs=\"face").collect();
+            assert_eq!(
+                parts.len(),
+                plan.faces.len() + 1,
+                "paint {paint:?}: one face segment per plan face"
+            );
+            for (i, f) in plan.faces.iter().enumerate() {
+                let seg = parts[i + 1];
+                let fill = seg.split("fill=\"rgb(").nth(1).unwrap();
+                let rgb_txt = fill.split(')').next().unwrap();
+                let expected = crate::svg::face_paint_rgb(paint, u8::from(f.parity), paper);
+                let got: Vec<u8> = rgb_txt.split(',').map(|v| v.parse().unwrap()).collect();
+                assert_eq!(
+                    got,
+                    vec![expected.0, expected.1, expected.2],
+                    "paint {paint:?}, face {i} (parity {})",
+                    f.parity
+                );
+            }
+            // The last face segment also carries the wire-layer tail:
+            // nothing face-shaped leaked after the final face.
+            assert!(parts[plan.faces.len()].contains("data-abs=\"wire\""));
+        }
     }
 }

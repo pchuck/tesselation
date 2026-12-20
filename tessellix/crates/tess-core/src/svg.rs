@@ -390,8 +390,10 @@ fn mirror_walls(walls: &[Wall], cx: f64) -> Vec<Wall> {
 /// The SVG scaffolding shared by every tiling render: the `<svg>` element
 /// with the y-axis flipped viewBox, the `<g transform="...">` y-flip group
 /// and the paper background rect. Shared by the single-tiling and the
-/// two-layer primal+dual renders so both emit identical scaffolding bytes.
-fn svg_scaffold(bbox: &BBox) -> String {
+/// two-layer primal+dual renders so both emit identical scaffolding bytes,
+/// and by the absolute-geometry renderer ([`crate::abs::svg_abs`]).
+/// Crate-internal: the public `render_svg_*` entries own the SVG surface.
+pub(crate) fn svg_scaffold(bbox: &BBox) -> String {
     let w = bbox.size().x;
     let h = bbox.size().y;
     let (ar, ag, ab) = rgb(BACKGROUND);
@@ -411,8 +413,9 @@ fn svg_scaffold(bbox: &BBox) -> String {
     s
 }
 
-/// The closing tag of the y-flip group and the `<svg>` element.
-fn svg_close() -> &'static str {
+/// The closing tag of the y-flip group and the `<svg>` element. The
+/// counterpart of [`svg_scaffold`] for every renderer that emits it.
+pub(crate) fn svg_close() -> &'static str {
     "</g></svg>"
 }
 
