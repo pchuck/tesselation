@@ -1453,7 +1453,7 @@ mod dual_tests {
 #[test]
 fn dual_primal_for_stays_in_sync_with_the_registry() {
     use tess_core::browse::section_key;
-    let registry = crate::registry();
+    let registry = crate::tests::test_registry();
     let mut n_lattice = 0usize;
     let mut n_ih = 0usize;
     for t in registry.iter() {

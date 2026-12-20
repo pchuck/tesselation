@@ -1203,7 +1203,7 @@ mod tests {
         }
 
         // The family gate: an untagged card's seeds are pattern seeds.
-        let binding = crate::registry();
+        let binding = crate::tests::test_registry();
         let sq = binding.get("square").expect("square card");
         let p2 = ParamSet::default_for(sq.params());
         let sq_tiles = sq

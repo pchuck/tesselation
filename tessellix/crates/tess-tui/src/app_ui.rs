@@ -1892,7 +1892,16 @@ mod tests {
     /// Private-field access is fine: these tests are a child module of
     /// `app_ui`.
     fn fresh_tui() -> Tui {
-        let registry = tess_tilings::registry();
+        // Review R3 (test-only): clone the process-wide shared registry
+        // — `crate::export_registry()`, the M304 `OnceLock<Registry>`
+        // fixture the shared tabs fixture above is built from — instead
+        // of a fresh full-registry build per call (~47 s wall in debug;
+        // `Registry` is `Clone` over `Arc<dyn Tiling>`, so the clone is
+        // a cheap shallow copy). Deliberately NOT a second `OnceLock`
+        // here: the main.rs/thumb.rs/experimental.rs tests still
+        // populate `export_registry`'s cache in this same test binary,
+        // so a separate static would build the registry twice.
+        let registry = crate::export_registry().clone();
         // Rebuild the tabs from the shared fixture: cheap (one
         // `Vec<CardMeta>` clone per tab; `CardMeta` is `Copy` and the
         // `TilingCategory` is `Copy`, but `Tab` itself is not `Clone`).

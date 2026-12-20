@@ -21,6 +21,17 @@
     use super::layout_fingerprint;
     use super::STRAPWORK_BANDS_GUI_DELTA_DEG;
 
+    /// Process-wide test registry fixture (review R3): the full
+    /// registry is expensive to build in debug (~47 s wall measured),
+    /// so every consumer shares one instance built on first use.
+    /// `Registry` is `Clone` over `Arc<dyn Tiling>` — a clone is a
+    /// cheap shallow copy, never a rebuild.
+    static SHARED_REGISTRY: OnceLock<tess_core::Registry> = OnceLock::new();
+
+    fn shared_registry() -> &'static tess_core::Registry {
+        SHARED_REGISTRY.get_or_init(tess_tilings::registry)
+    }
+
     /// Shared, process-wide browse-tabs fixture: built once per test
     /// binary and reused by every test that needs the browser model.
     /// The tabs are pure (registry + classification, no test state),
@@ -31,7 +42,7 @@
     fn shared_tabs() -> &'static Vec<tess_core::Tab> {
         SHARED_TABS.get_or_init(|| {
             tess_core::browse_tabs_with(
-                &tess_tilings::registry(),
+                shared_registry(),
                 tess_tilings::classification,
             )
         })
@@ -43,7 +54,7 @@
     /// per test, exactly as `new()` does). Private-field access is fine:
     /// these tests are a child module of `ui`.
     fn fresh_gui() -> super::GuiApp {
-        fresh_gui_with(tess_tilings::registry())
+        fresh_gui_with(shared_registry().clone())
     }
 
     /// Variant of [`fresh_gui`] with a caller-supplied registry — used by
@@ -150,7 +161,7 @@
 
     #[test]
     fn penrose_cache_valid_for_all_tiles() {
-        let mut app = tess_core::App::new(tess_tilings::registry(), 60.0);
+        let mut app = tess_core::App::new(shared_registry().clone(), 60.0);
         app.select_id("penrose");
         let result = app.result(800, 600);
         assert!(result.message.is_none(), "{:?}", result.message);
@@ -180,7 +191,7 @@
 
     #[test]
     fn metadata_probe_covers_every_tiling() {
-        let mut app = tess_core::App::new(tess_tilings::registry(), 60.0);
+        let mut app = tess_core::App::new(shared_registry().clone(), 60.0);
         let probe = tess_core::BBox::new(
             tess_core::Vec2::new(-0.5, -0.5),
             tess_core::Vec2::new(0.5, 0.5),
@@ -226,7 +237,7 @@
 /// tess-core triangulate tests.
 #[test]
     fn tri_cache_valid_for_all_tilings() {
-        let mut app = tess_core::App::new(tess_tilings::registry(), 60.0);
+        let mut app = tess_core::App::new(shared_registry().clone(), 60.0);
         let ids: Vec<&'static str> = app.registry().iter().map(|t| t.id()).collect();
         for id in ids {
             app.select_id(id);
@@ -562,7 +573,7 @@
     /// stable across runs (the determinism contract).
     #[test]
     fn preview_params_str_pinned() {
-        let registry = tess_tilings::registry();
+        let registry = shared_registry().clone();
         let star = registry.get("star-cross").expect("star-cross registered");
         let specs = star.params();
         assert_eq!(specs.len(), 3);
@@ -897,7 +908,7 @@
     /// params_str → preview mode chain `tess-tui warm` uses) and return
     /// the (store dir, params_str, mode) the tests assert on.
     fn store_star_cross_row(dir: &std::path::Path) -> (String, tess_core::view::ColorMode) {
-        let registry = tess_tilings::registry();
+        let registry = shared_registry().clone();
         let tiling = registry.get("star-cross").expect("star-cross registered");
         let defaults = tess_core::params::ParamSet::default_for(tiling.params());
         let effective = super::preview_params(&defaults, "star-cross");
@@ -1028,7 +1039,7 @@
     /// to the store downscale (no re-render, no live generation).
     #[test]
     fn run_preview_job_miss_self_heals_store() {
-        let registry = tess_tilings::registry();
+        let registry = shared_registry().clone();
         let tiling = registry.get("star-cross").expect("star-cross registered");
         let defaults = tess_core::params::ParamSet::default_for(tiling.params());
         let effective = super::preview_params(&defaults, "star-cross");
@@ -1074,7 +1085,7 @@
     /// F1 live pipeline, byte-identical.
     #[test]
     fn run_preview_job_without_store_is_f1_live_path() {
-        let registry = tess_tilings::registry();
+        let registry = shared_registry().clone();
         let job = super::PreviewJob {
             key: String::new(),
             id: "star-cross",
@@ -1129,7 +1140,7 @@
     /// pinned to 294, so a registry change fails loudly right here.
     #[test]
     fn card_generation_sweep_covers_full_registry() {
-        let registry = tess_tilings::registry();
+        let registry = shared_registry().clone();
         let ids: Vec<&'static str> = registry.iter().map(|t| t.id()).collect();
         assert_eq!(
             ids.len(),
@@ -3689,7 +3700,7 @@
         // section the browse grid sorts under. The 2026-12-15 wave-2
         // consolidation removed 13 θ-field cards (all §3 Hankin) into
         // eight parametric carriers + two conversions.
-        let app = tess_core::App::new(tess_tilings::registry(), 60.0);
+        let app = tess_core::App::new(shared_registry().clone(), 60.0);
         let ids: Vec<&'static str> = app.registry().iter().map(|t| t.id()).collect();
         let islamic: Vec<&'static str> = ids
             .iter()

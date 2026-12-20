@@ -32,10 +32,6 @@
 
 use tess_core::classify::TilingClass;
 
-/// The declared classification facts for the tiling registered under
-/// `id` (empty when the id has no entry — the coverage test below
-/// fails on any registered tiling missing from this table).
-
 use crate::families;
 
 /// The declared classification facts for the tiling registered under
@@ -165,7 +161,7 @@ mod tests {
     /// rule never degrades to a bare description).
     #[test]
     fn classification_covers_every_registered_tiling() {
-        for t in crate::registry().iter() {
+        for t in crate::tests::test_registry().iter() {
             let class = classification(t.id());
             assert!(
                 !class.is_empty(),
@@ -210,7 +206,7 @@ mod tests {
     /// Schläfli symbol.
     #[test]
     fn laves_members_declare_ranks() {
-        for t in crate::registry().iter() {
+        for t in crate::tests::test_registry().iter() {
             let member = t.category() == TilingCategory::Laves
                 || t.secondary_categories().contains(&TilingCategory::Laves);
             if !member {
@@ -230,7 +226,7 @@ mod tests {
     /// Two-Uniform tab sort key) and k = 2.
     #[test]
     fn two_uniform_primaries_declare_configs() {
-        for t in crate::registry().iter() {
+        for t in crate::tests::test_registry().iter() {
             if t.category() != TilingCategory::TwoUniform {
                 continue;
             }

@@ -382,7 +382,7 @@ mod tests {
     /// substrate's own 18° lattice rotation.
     #[test]
     fn girih_qp_interleave_substrate_trio() {
-        let reg = crate::registry();
+        let reg = crate::tests::test_registry();
         let t = reg
             .get("girih-quasiperiodic")
             .expect("girih-quasiperiodic registered");
