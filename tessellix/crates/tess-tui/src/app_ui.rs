@@ -131,38 +131,19 @@ struct Tui {
     search: String,
     /// Params overlay open in Render mode.
     params_open: bool,
-    palette256: Vec<u8>,
-    /// xterm-256 indices of the gray ramp (`paint::GRAY_PALETTE`),
-    /// selected when the color mode is `Gray`.
-    palette256_gray: Vec<u8>,
-    /// xterm-256 indices of the pattern-gray ramp
-    /// (`paint::PATTERN_GRAY_PALETTE`), selected when the color mode is
-    /// `PatternGray`.
-    palette256_pattern_gray: Vec<u8>,
-    /// xterm-256 indices of the role ramp (`paint::ROLE_PALETTE`),
-    /// selected when the color mode is `Role`.
-    palette256_role: Vec<u8>,
-    /// xterm-256 indices of the metatile ramp
-    /// (`paint::METATILE_PALETTE`), selected when the color mode is
-    /// `Metatile`.
-    palette256_metatile: Vec<u8>,
-    /// xterm-256 indices of the orientation ramp
-    /// (`paint::ORIENTATION_PALETTE`), selected when the color mode is
-    /// `Orientation`.
-    palette256_orientation: Vec<u8>,
-    /// xterm-256 indices of the level ramp (`paint::LEVEL_PALETTE`),
-    /// selected when the color mode is `Level`.
-    palette256_level: Vec<u8>,
-    /// xterm-256 indices of the orbit ramp (`paint::ORBIT_PALETTE`),
-    /// selected when the color mode is `Orbit`.
-    palette256_orbit: Vec<u8>,
-    /// Highlight twins of the eight ramps, in the selection order of
-    /// [`Tui::twin256_for`] (rainbow, gray, pattern-gray, role, metatile,
-    /// orientation, level, orbit). Built once with
-    /// [`paint::reflected_palette_256`] — the `f` toggle passes the twin
-    /// for the active ramp to [`raster::raster_aperiodic`], which paints
-    /// reflected tiles through it.
-    twin256: [Vec<u8>; 8],
+    /// xterm-256 index tables, slot-indexed by [`ColorMode::slot`]
+    /// (review R4): one quantized ramp per canonical mode —
+    /// `paint::palette_for(mode)` through [`paint::rgb_to_256`] —
+    /// built once by [`palette256_tables`]. Selection at every raster
+    /// call is the slot lookup [`Tui::palette256_for`], never a
+    /// per-mode match.
+    palette256: [Vec<u8>; ColorMode::ALL.len()],
+    /// Highlight twin per canonical slot (same slot indexing as
+    /// `palette256`): [`paint::reflected_palette_256`] of the slot's
+    /// ramp. The `f` toggle passes the twin for the active ramp to
+    /// [`raster::raster_aperiodic`], which paints reflected tiles
+    /// through it.
+    twin256: [Vec<u8>; ColorMode::ALL.len()],
     /// xterm-256 index of the large-tile outline accent: the cells
     /// [`raster::OUTLINE`] (the `o` toggle) paint with, the raster twin of
     /// [`tess_core::svg::LARGE_TILE_ACCENT`].
@@ -227,6 +208,27 @@ struct Tui {
     card_w: u16,
 }
 
+/// The xterm-256 ramp tables, slot-indexed by [`ColorMode::slot`]
+/// (review R4): per canonical mode, the mode's own ramp
+/// (`paint::palette_for` — the core's single mode → ramp source)
+/// quantized through [`paint::rgb_to_256`], plus its highlight twin
+/// ([`paint::reflected_palette_256`] of the same ramp). Single
+/// construction source for `Tui::new` and the test fixture; the raster
+/// call sites select through [`Tui::palette256_for`] /
+/// [`Tui::twin256_for`], never a per-mode match.
+fn palette256_tables() -> ([Vec<u8>; ColorMode::ALL.len()], [Vec<u8>; ColorMode::ALL.len()]) {
+    let palette256 = std::array::from_fn(|i| {
+        paint::palette_for(ColorMode::ALL[i])
+            .iter()
+            .map(|&c| paint::rgb_to_256(c))
+            .collect()
+    });
+    let twin256 = std::array::from_fn(|i| {
+        paint::reflected_palette_256(paint::palette_for(ColorMode::ALL[i]))
+    });
+    (palette256, twin256)
+}
+
 impl Tui {
     fn new() -> Self {
         let registry = tess_tilings::registry();
@@ -235,48 +237,10 @@ impl Tui {
         // tab sort orders (pentagon types, 2-uniform configurations,
         // Laves ranks, wallpaper crystal systems).
         let tabs = browse::browse_tabs_with(&registry, tess_tilings::classification);
-        let palette256: Vec<u8> = paint::PALETTE
-            .iter()
-            .map(|&c| paint::rgb_to_256(c))
-            .collect();
-        let palette256_gray: Vec<u8> = paint::GRAY_PALETTE
-            .iter()
-            .map(|&c| paint::rgb_to_256(c))
-            .collect();
-        let palette256_pattern_gray: Vec<u8> = paint::PATTERN_GRAY_PALETTE
-            .iter()
-            .map(|&c| paint::rgb_to_256(c))
-            .collect();
-        let palette256_role: Vec<u8> = paint::ROLE_PALETTE
-            .iter()
-            .map(|&c| paint::rgb_to_256(c))
-            .collect();
-        let palette256_metatile: Vec<u8> = paint::METATILE_PALETTE
-            .iter()
-            .map(|&c| paint::rgb_to_256(c))
-            .collect();
-        let palette256_orientation: Vec<u8> = paint::ORIENTATION_PALETTE
-            .iter()
-            .map(|&c| paint::rgb_to_256(c))
-            .collect();
-        let palette256_level: Vec<u8> = paint::LEVEL_PALETTE
-            .iter()
-            .map(|&c| paint::rgb_to_256(c))
-            .collect();
-        let palette256_orbit: Vec<u8> = paint::ORBIT_PALETTE
-            .iter()
-            .map(|&c| paint::rgb_to_256(c))
-            .collect();
-        let twin256: [Vec<u8>; 8] = [
-            paint::reflected_palette_256(paint::palette_for(ColorMode::Pattern)),
-            paint::reflected_palette_256(paint::palette_for(ColorMode::Gray)),
-            paint::reflected_palette_256(paint::palette_for(ColorMode::PatternGray)),
-            paint::reflected_palette_256(paint::palette_for(ColorMode::Role)),
-            paint::reflected_palette_256(paint::palette_for(ColorMode::Metatile)),
-            paint::reflected_palette_256(paint::palette_for(ColorMode::Orientation)),
-            paint::reflected_palette_256(paint::palette_for(ColorMode::Level)),
-            paint::reflected_palette_256(paint::palette_for(ColorMode::Orbit)),
-        ];
+        // One construction source for the slot-indexed ramp tables
+        // (review R4): the same helper the test fixture uses, so a
+        // mode can never gain a hand-maintained quantization arm.
+        let (palette256, twin256) = palette256_tables();
         let outline256 = paint::rgb_to_256(0xFF7A1A);
         Self {
             app: App::new(registry, 8.0),
@@ -293,13 +257,6 @@ impl Tui {
             search: String::new(),
             params_open: false,
             palette256,
-            palette256_gray,
-            palette256_pattern_gray,
-            palette256_role,
-            palette256_metatile,
-            palette256_orientation,
-            palette256_level,
-            palette256_orbit,
             twin256,
             outline256,
             highlight_reflected: false,
@@ -526,21 +483,23 @@ impl Tui {
         }
     }
 
-    /// The highlight twin of the ramp selected for `mode` — the same mode
-    /// match as the base `palette256*` selection at the raster call, in
-    /// [`Tui::twin256`] slot order (rainbow, gray, pattern-gray, role,
-    /// metatile, orientation, level, orbit).
-    fn twin256_for(&self, mode: ColorMode) -> &[u8] {
-        match mode {
-            ColorMode::Gray => &self.twin256[1],
-            ColorMode::PatternGray => &self.twin256[2],
-            ColorMode::Role => &self.twin256[3],
-            ColorMode::Metatile => &self.twin256[4],
-            ColorMode::Orientation => &self.twin256[5],
-            ColorMode::Level => &self.twin256[6],
-            ColorMode::Orbit => &self.twin256[7],
-            _ => &self.twin256[0],
-        }
+    /// The xterm-256 ramp for `mode` — the mode's own quantized
+    /// palette table, selected by [`ColorMode::slot`] (review R4: one
+    /// slot lookup, no per-mode match). The single selection source
+    /// for every raster call site. Takes the table (not `&self`) so
+    /// call sites borrow only the `palette256` field — the thumb cache
+    /// keeps its mutable borrow of `tui.thumbs` alongside.
+    fn palette256_for(tables: &[Vec<u8>; ColorMode::ALL.len()], mode: ColorMode) -> &[u8] {
+        &tables[mode.slot()]
+    }
+
+    /// The highlight twin of the ramp selected for `mode` — the same
+    /// slot lookup as [`Tui::palette256_for`] over the twin table
+    /// (review R4: the twin table is slot-indexed by the canonical
+    /// mode order, so the two selectors can never disagree about which
+    /// ramp a mode owns).
+    fn twin256_for(tables: &[Vec<u8>; ColorMode::ALL.len()], mode: ColorMode) -> &[u8] {
+        &tables[mode.slot()]
     }
 
     /// Select a card and enter the full-screen Render view. The browse
@@ -1338,19 +1297,12 @@ fn render_card(
         .preview_mode
         .unwrap_or_else(|| t.default_color_mode())
         .preview_mode();
-    // Ramp selection, mirroring the Render canvas's match: the fixed
-    // rainbow-only palette was the same mode-blind hazard 2 the GUI
-    // browse path had — every non-rainbow mode rendered rainbow thumbnails.
-    let palette256: &[u8] = match mode {
-        ColorMode::Gray => &tui.palette256_gray,
-        ColorMode::PatternGray => &tui.palette256_pattern_gray,
-        ColorMode::Role => &tui.palette256_role,
-        ColorMode::Metatile => &tui.palette256_metatile,
-        ColorMode::Orientation => &tui.palette256_orientation,
-        ColorMode::Level => &tui.palette256_level,
-        ColorMode::Orbit => &tui.palette256_orbit,
-        _ => &tui.palette256,
-    };
+    // Ramp selection: the one slot-indexed law (review R4) —
+    // `Tui::palette256_for`, backed by the `palette256_tables`
+    // construction. The fixed rainbow-only palette was the same
+    // mode-blind hazard 2 the GUI browse path had — every non-rainbow
+    // mode rendered rainbow thumbnails.
+    let palette256: &[u8] = Tui::palette256_for(&tui.palette256, mode);
     let pv = tui.thumbs.get_or_generate(
         t,
         &params,
@@ -1575,16 +1527,7 @@ fn render_exp_pane(frame: &mut Frame, tui: &mut Tui, rect: Rect) {
         .preview_mode
         .unwrap_or_else(|| t.default_color_mode())
         .preview_mode();
-    let palette256: &[u8] = match mode {
-        ColorMode::Gray => &tui.palette256_gray,
-        ColorMode::PatternGray => &tui.palette256_pattern_gray,
-        ColorMode::Role => &tui.palette256_role,
-        ColorMode::Metatile => &tui.palette256_metatile,
-        ColorMode::Orientation => &tui.palette256_orientation,
-        ColorMode::Level => &tui.palette256_level,
-        ColorMode::Orbit => &tui.palette256_orbit,
-        _ => &tui.palette256,
-    };
+    let palette256: &[u8] = Tui::palette256_for(&tui.palette256, mode);
     let pv = tui.thumbs.get_or_generate(
         t,
         &params,
@@ -1701,16 +1644,7 @@ fn render_render_view(frame: &mut Frame, tui: &mut Tui, area: Rect) {
             );
         } else {
             let bbox = tui.app.viewport.world_bbox(w, h);
-            let palette256: &[u8] = match tui.app.color_mode {
-                ColorMode::Gray => &tui.palette256_gray,
-                ColorMode::PatternGray => &tui.palette256_pattern_gray,
-                ColorMode::Role => &tui.palette256_role,
-                ColorMode::Metatile => &tui.palette256_metatile,
-                ColorMode::Orientation => &tui.palette256_orientation,
-                ColorMode::Level => &tui.palette256_level,
-        ColorMode::Orbit => &tui.palette256_orbit,
-                _ => &tui.palette256,
-            };
+            let palette256: &[u8] = Tui::palette256_for(&tui.palette256, tui.app.color_mode);
             // Landing B canvas toggles: `f` threads the ramp's highlight
             // twin (reflected tiles paint through it), `o` marks the
             // aperiodic family cards' large tiles (grout cells of their
@@ -1723,7 +1657,7 @@ fn render_render_view(frame: &mut Frame, tui: &mut Tui, area: Rect) {
                 h,
                 tui.app.color_mode,
                 palette256,
-                tui.highlight_reflected.then(|| tui.twin256_for(tui.app.color_mode)),
+                tui.highlight_reflected.then(|| Tui::twin256_for(&tui.twin256, tui.app.color_mode)),
                 tui.large_tile_outline
                     .then_some(&tess_core::svg::large_tile_outlined as &dyn Fn(&_) -> bool),
             );
@@ -1897,48 +1831,9 @@ mod tests {
                 cards: t.cards.clone(),
             })
             .collect();
-        let palette256: Vec<u8> = paint::PALETTE
-            .iter()
-            .map(|&c| paint::rgb_to_256(c))
-            .collect();
-        let palette256_gray: Vec<u8> = paint::GRAY_PALETTE
-            .iter()
-            .map(|&c| paint::rgb_to_256(c))
-            .collect();
-        let palette256_pattern_gray: Vec<u8> = paint::PATTERN_GRAY_PALETTE
-            .iter()
-            .map(|&c| paint::rgb_to_256(c))
-            .collect();
-        let palette256_role: Vec<u8> = paint::ROLE_PALETTE
-            .iter()
-            .map(|&c| paint::rgb_to_256(c))
-            .collect();
-        let palette256_metatile: Vec<u8> = paint::METATILE_PALETTE
-            .iter()
-            .map(|&c| paint::rgb_to_256(c))
-            .collect();
-        let palette256_orientation: Vec<u8> = paint::ORIENTATION_PALETTE
-            .iter()
-            .map(|&c| paint::rgb_to_256(c))
-            .collect();
-        let palette256_level: Vec<u8> = paint::LEVEL_PALETTE
-            .iter()
-            .map(|&c| paint::rgb_to_256(c))
-            .collect();
-        let palette256_orbit: Vec<u8> = paint::ORBIT_PALETTE
-            .iter()
-            .map(|&c| paint::rgb_to_256(c))
-            .collect();
-        let twin256: [Vec<u8>; 8] = [
-            paint::reflected_palette_256(paint::palette_for(ColorMode::Pattern)),
-            paint::reflected_palette_256(paint::palette_for(ColorMode::Gray)),
-            paint::reflected_palette_256(paint::palette_for(ColorMode::PatternGray)),
-            paint::reflected_palette_256(paint::palette_for(ColorMode::Role)),
-            paint::reflected_palette_256(paint::palette_for(ColorMode::Metatile)),
-            paint::reflected_palette_256(paint::palette_for(ColorMode::Orientation)),
-            paint::reflected_palette_256(paint::palette_for(ColorMode::Level)),
-            paint::reflected_palette_256(paint::palette_for(ColorMode::Orbit)),
-        ];
+        // The SAME single construction source as `Tui::new` (review
+        // R4): slot-indexed tables built from `paint::palette_for`.
+        let (palette256, twin256) = palette256_tables();
         let outline256 = paint::rgb_to_256(0xFF7A1A);
         Tui {
             app: App::new(registry, 8.0),
@@ -1955,13 +1850,6 @@ mod tests {
             search: String::new(),
             params_open: false,
             palette256,
-            palette256_gray,
-            palette256_pattern_gray,
-            palette256_role,
-            palette256_metatile,
-            palette256_orientation,
-            palette256_level,
-            palette256_orbit,
             twin256,
             outline256,
             highlight_reflected: false,
@@ -3546,20 +3434,11 @@ mod tests {
     // ---- browse-card ramp selection (hazard 2 TUI mirror) -----------
 
     /// The xterm-256 ramp for `mode`, selected exactly as the browse
-    /// path selects it (mirroring the Render canvas's match) — kept
-    /// inline here so the pin exercises the same contract the call site
-    /// enforces.
+    /// path selects it — review R4: the browse path now selects through
+    /// [`Tui::palette256_for`], so the pin exercises the same slot
+    /// lookup the call site enforces (no second match to drift).
     fn browse_palette256(tui: &Tui, mode: ColorMode) -> &[u8] {
-        match mode {
-            ColorMode::Gray => &tui.palette256_gray,
-            ColorMode::PatternGray => &tui.palette256_pattern_gray,
-            ColorMode::Role => &tui.palette256_role,
-            ColorMode::Metatile => &tui.palette256_metatile,
-            ColorMode::Orientation => &tui.palette256_orientation,
-            ColorMode::Level => &tui.palette256_level,
-        ColorMode::Orbit => &tui.palette256_orbit,
-            _ => &tui.palette256,
-        }
+        Tui::palette256_for(&tui.palette256, mode)
     }
 
     /// Render one card through the production `generate_for` path with
@@ -3725,7 +3604,7 @@ mod tests {
     fn twin256_for_selects_the_active_ramp() {
         let tui = fresh_tui();
         for mode in ColorMode::ALL {
-            let twin = tui.twin256_for(mode);
+            let twin = Tui::twin256_for(&tui.twin256, mode);
             assert_eq!(
                 twin.len(),
                 paint::palette_for(mode).len(),

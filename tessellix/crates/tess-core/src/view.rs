@@ -80,80 +80,92 @@ pub enum ColorMode {
     Orbit,
 }
 
+/// The canonical `ColorMode` table — the single enumeration source for
+/// the mode cycle (review R4): one row per mode `(variant, parse/label
+/// string)`, in canonical cycle order. [`ColorMode::ALL`],
+/// [`ColorMode::slot`], [`ColorMode::next`], [`ColorMode::label`], and
+/// [`ColorMode::parse`] all derive from it; adding a mode adds one row
+/// here (plus its ramp arm in `crate::paint::palette_for` and its class
+/// arm in `crate::raster::color_index`) and nothing else — no second
+/// index enumeration, no parallel label list. The order is append-only:
+/// every slot index is a stable public contract (the ALL-index pins).
+const TABLE: [(ColorMode, &'static str); 11] = [
+    (ColorMode::Single, "single"),
+    (ColorMode::Pattern, "pattern"),
+    (ColorMode::Proto, "proto"),
+    (ColorMode::Gray, "gray"),
+    (ColorMode::PatternGray, "pattern-gray"),
+    (ColorMode::Shape, "shape"),
+    (ColorMode::Role, "role"),
+    (ColorMode::Metatile, "metatile"),
+    (ColorMode::Orientation, "orientation"),
+    (ColorMode::Level, "level"),
+    (ColorMode::Orbit, "orbit"),
+];
+
+/// The mode column of the canonical table, as the fixed-size `ALL`
+/// array (const-evaluated from [`TABLE`], so the two can never drift).
+const fn modes<const N: usize>(table: &[(ColorMode, &'static str); N]) -> [ColorMode; N] {
+    let mut out = [ColorMode::Single; N];
+    let mut i = 0;
+    while i < N {
+        out[i] = table[i].0;
+        i += 1;
+    }
+    out
+}
+
 impl ColorMode {
-    pub const ALL: [ColorMode; 11] = [
-        ColorMode::Single,
-        ColorMode::Pattern,
-        ColorMode::Proto,
-        ColorMode::Gray,
-        ColorMode::PatternGray,
-        ColorMode::Shape,
-        ColorMode::Role,
-        ColorMode::Metatile,
-        ColorMode::Orientation,
-        ColorMode::Level,
-        ColorMode::Orbit,
-    ];
+    /// The canonical mode order — derived from [`TABLE`], the single
+    /// enumeration source. Index positions are the canonical slots
+    /// ([`ColorMode::slot`]); append-only order.
+    pub const ALL: [ColorMode; 11] = modes(&TABLE);
 
+    /// The canonical slot of this mode: its position in the canonical
+    /// table (= its [`ColorMode::ALL`] index). Total over the enum —
+    /// [`TABLE`] enumerates every variant. Front ends index their
+    /// per-mode tables through this (review R4): one slot lookup
+    /// replaces a per-mode match.
+    pub fn slot(self) -> usize {
+        TABLE
+            .iter()
+            .position(|&(m, _)| m == self)
+            .expect("the canonical table enumerates every ColorMode variant")
+    }
+
+    /// The next mode in the canonical cycle, wrapping. Derived from
+    /// the slot in [`TABLE`] — never a second index enumeration.
     pub fn next(self) -> ColorMode {
-        let idx = match self {
-            ColorMode::Single => 0,
-            ColorMode::Pattern => 1,
-            ColorMode::Proto => 2,
-            ColorMode::Gray => 3,
-            ColorMode::PatternGray => 4,
-            ColorMode::Shape => 5,
-            ColorMode::Role => 6,
-            ColorMode::Metatile => 7,
-            ColorMode::Orientation => 8,
-            ColorMode::Level => 9,
-            ColorMode::Orbit => 10,
-        };
-        ColorMode::ALL[(idx + 1) % 11]
+        let idx = self.slot();
+        ColorMode::ALL[(idx + 1) % ColorMode::ALL.len()]
     }
 
+    /// The mode's parse label — the canonical table's string column.
     pub fn label(self) -> &'static str {
-        match self {
-            ColorMode::Single => "single",
-            ColorMode::Pattern => "pattern",
-            ColorMode::Proto => "proto",
-            ColorMode::Gray => "gray",
-            ColorMode::PatternGray => "pattern-gray",
-            ColorMode::Shape => "shape",
-            ColorMode::Role => "role",
-            ColorMode::Metatile => "metatile",
-            ColorMode::Orientation => "orientation",
-            ColorMode::Level => "level",
-            ColorMode::Orbit => "orbit",
-        }
+        TABLE[self.slot()].1
     }
 
+    /// Parse a label string back to its mode (the exact inverse of
+    /// [`ColorMode::label`]); `None` for anything outside the table.
     pub fn parse(s: &str) -> Option<ColorMode> {
-        match s {
-            "single" => Some(ColorMode::Single),
-            "pattern" => Some(ColorMode::Pattern),
-            "proto" => Some(ColorMode::Proto),
-            "gray" => Some(ColorMode::Gray),
-            "pattern-gray" => Some(ColorMode::PatternGray),
-            "shape" => Some(ColorMode::Shape),
-            "role" => Some(ColorMode::Role),
-            "metatile" => Some(ColorMode::Metatile),
-            "orientation" => Some(ColorMode::Orientation),
-            "level" => Some(ColorMode::Level),
-            "orbit" => Some(ColorMode::Orbit),
-            _ => None,
-        }
+        TABLE
+            .iter()
+            .find(|&&(_, label)| label == s)
+            .map(|&(m, _)| m)
     }
 
     /// The mode a small thumbnail should render in. `Single` colors
     /// every tile alike, which makes a thumbnail a featureless slab —
     /// previews fall back to `Proto` (prototile classes), the mode that
-    /// reveals structure at thumbnail scale. `Gray` and `PatternGray` are
-    /// self-sufficient (structure without hue) and preview as themselves.
+    /// reveals structure at thumbnail scale. Every other mode is
+    /// self-sufficient (structure without hue included) and previews as
+    /// itself. Table-independent by design: adding a mode never changes
+    /// this rule.
     pub fn preview_mode(self) -> ColorMode {
-        match self {
-            ColorMode::Single => ColorMode::Proto,
-            other => other,
+        if self == ColorMode::Single {
+            ColorMode::Proto
+        } else {
+            self
         }
     }
 }
@@ -302,6 +314,10 @@ mod tests {
     #[test]
     fn color_mode_all_len_is_eleven() {
         assert_eq!(ColorMode::ALL.len(), 11);
+        assert_eq!(ColorMode::ALL[0], ColorMode::Single);
+        assert_eq!(ColorMode::ALL[1], ColorMode::Pattern);
+        assert_eq!(ColorMode::ALL[2], ColorMode::Proto);
+        assert_eq!(ColorMode::ALL[3], ColorMode::Gray);
         assert_eq!(ColorMode::ALL[4], ColorMode::PatternGray);
         assert_eq!(ColorMode::ALL[5], ColorMode::Shape);
         assert_eq!(ColorMode::ALL[6], ColorMode::Role);
@@ -309,5 +325,42 @@ mod tests {
         assert_eq!(ColorMode::ALL[8], ColorMode::Orientation);
         assert_eq!(ColorMode::ALL[9], ColorMode::Level);
         assert_eq!(ColorMode::ALL[10], ColorMode::Orbit);
+    }
+
+    /// Review R4 census: the canonical table drives everything — the
+    /// slot of every mode is its ALL position, every mode round-trips
+    /// label → parse, and `next` walks ALL in order and wraps. A mode
+    /// added to the enum without a TABLE row fails the slot check
+    /// loudly (the table is exhaustive by construction); a TABLE row
+    /// whose label does not parse back fails the round-trip.
+    #[test]
+    fn color_mode_canonical_table_census_round_trip_and_cycle() {
+        // Census: ALL enumerates every mode exactly once, and slot is
+        // the ALL position.
+        for (i, &m) in ColorMode::ALL.iter().enumerate() {
+            assert_eq!(m.slot(), i, "{m:?}: slot must be its ALL position");
+            assert_eq!(
+                ColorMode::ALL.iter().filter(|&&x| x == m).count(),
+                1,
+                "{m:?}: ALL must not repeat a mode"
+            );
+        }
+        assert_eq!(ColorMode::ALL.len(), 11, "census: eleven modes");
+
+        // Round-trip: every mode's label parses back to itself, and
+        // every label is unique (the parse table is a bijection).
+        let mut labels = std::collections::HashSet::new();
+        for m in ColorMode::ALL {
+            assert_eq!(ColorMode::parse(m.label()), Some(m), "{m:?}: label round-trip");
+            assert!(labels.insert(m.label()), "duplicate label {}", m.label());
+        }
+
+        // Cycle: next walks ALL in canonical order and wraps.
+        for (i, &m) in ColorMode::ALL.iter().enumerate() {
+            assert_eq!(m.next(), ColorMode::ALL[(i + 1) % ColorMode::ALL.len()]);
+        }
+        // Explicit wrap pins at both ends of the cycle.
+        assert_eq!(ColorMode::Orbit.next(), ColorMode::Single);
+        assert_eq!(ColorMode::Single.next(), ColorMode::Pattern);
     }
 }

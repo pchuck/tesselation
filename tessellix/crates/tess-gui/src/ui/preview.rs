@@ -99,22 +99,14 @@ pub(super) fn preview_image_with_params(
     let aspect = f64::from(w) / f64::from(h.max(1));
     let (result, window) =
         tess_core::app::preview_render(tiling, &params, &preview_params, aspect);
-    // Ramp selection, once per mode (mirroring `paint::tile_rgb`'s
-    // match): the fixed 8-entry rainbow-only map was hazard 2 —
-    // every non-rainbow mode rendered rainbow. Each mode shades
-    // from its own categorical ramp; `Single`(→`Proto` fallback)/
-    // `Pattern`/`Proto`/`Shape` fall back to the shared rainbow
-    // `PALETTE`.
-    let ramp: &[u32] = match mode {
-        ColorMode::Gray => &paint::GRAY_PALETTE,
-        ColorMode::PatternGray => &paint::PATTERN_GRAY_PALETTE,
-        ColorMode::Role => &paint::ROLE_PALETTE,
-        ColorMode::Metatile => &paint::METATILE_PALETTE,
-        ColorMode::Orientation => &paint::ORIENTATION_PALETTE,
-        ColorMode::Level => &paint::LEVEL_PALETTE,
-        ColorMode::Orbit => &paint::ORBIT_PALETTE,
-        _ => &paint::PALETTE,
-    };
+    // Ramp selection: the ONE shared law — `tess_core::previews::
+    // ramp_for_mode`, the single delegation to `paint::palette_for`
+    // (review R4). The former inline 7-arm match here was a second
+    // copy of that table; the store path below maps through the same
+    // function, so live and store previews cannot drift onto different
+    // ramps. `Single`(→`Proto` fallback)/`Pattern`/`Proto`/`Shape`
+    // fall back to the shared rainbow `PALETTE` inside `palette_for`.
+    let ramp: &[u32] = tess_core::previews::ramp_for_mode(mode);
     // Identity palette with one entry per slot of the selected
     // ramp: raster outputs a slot index in `0..ramp.len()` and the
     // pixel loop maps it through the ramp.
@@ -162,8 +154,9 @@ pub(super) fn preview_image_with_params(
 /// by the stored law half, which is why a hit needs no generate at all),
 /// [`tess_core::previews::downscale`] it to exactly `w`×`h`, and map
 /// the class indices through the same per-mode ramp as
-/// [`preview_image`] (via `tess_core::previews::ramp_for_mode`, the
-/// documented mirror of that match).
+/// [`preview_image`] — both paths read the ONE shared law
+/// `tess_core::previews::ramp_for_mode` (review R4: the single
+/// delegation to `paint::palette_for`).
 ///
 /// Returns `None` at any step that cannot be served from the store —
 /// absent/stale/corrupt file, aspect outside the canonical coverage
@@ -334,5 +327,125 @@ mod tests {
             tess_core::params::params_key(&specs, &defaults)
         );
         assert_eq!(preview_params_str(&[], &ParamSet::EMPTY), "");
+    }
+
+    /// Review R4: the live and store preview paths map class indices
+    /// through ONE ramp law. A minimal two-class probe tiling (period
+    /// 1, so the preview window law is ±1.3 at aspect 1) is rendered
+    /// canonically into a temp store, and BOTH paths run for every
+    /// mode: each image's fill colors are a subset of the mode's own
+    /// ramp (`previews::ramp_for_mode` — the single `paint::palette_for`
+    /// delegation), and the two fill sets are identical. The store
+    /// downscale is an exact 1:1 class transfer at this size/aspect
+    /// (canonical ±2.6 → law ±1.3 at 240²), so the pin is non-vacuous:
+    /// a second ramp table on either path would show up as off-ramp or
+    /// divergent colors.
+    #[test]
+    fn store_and_live_paths_paint_one_ramp_law() {
+        struct ProbeTiling;
+        impl tess_core::tiling::Tiling for ProbeTiling {
+            fn id(&self) -> &'static str {
+                "r4-probe"
+            }
+            fn name(&self) -> &'static str {
+                "R4 probe"
+            }
+            fn description(&self) -> &'static str {
+                "two-class ramp fixture"
+            }
+            fn category(&self) -> tess_core::category::TilingCategory {
+                tess_core::category::TilingCategory::Wallpaper
+            }
+            fn params(&self) -> &'static [ParamSpec] {
+                &[]
+            }
+            fn generate(
+                &self,
+                _: &ParamSet,
+                _: &tess_core::tiling::Query,
+            ) -> tess_core::tiling::TilingResult {
+                let sq = |proto: u8, seed: u32, x0: f64, y0: f64| tess_core::tiling::Tile {
+                    family: tess_core::tiling::FamilyTag::None,
+                    reflected: false,
+                    proto,
+                    seed,
+                    level: 0,
+                    poly: tess_core::geometry::Polygon::from_slice(&[
+                        tess_core::Vec2::new(x0, y0),
+                        tess_core::Vec2::new(x0 + 1.0, y0),
+                        tess_core::Vec2::new(x0 + 1.0, y0 + 1.0),
+                        tess_core::Vec2::new(x0, y0 + 1.0),
+                    ]),
+                };
+                tess_core::tiling::TilingResult {
+                    tiles: vec![
+                        sq(0, 0, -1.0, -1.0),
+                        sq(1, 1, 0.0, -1.0),
+                        sq(0, 2, -1.0, 0.0),
+                        sq(1, 3, 0.0, 0.0),
+                    ],
+                    symmetry: tess_core::symmetry::SymmetryMeta::new(
+                        tess_core::symmetry::WallpaperGroup::P4m,
+                        tess_core::symmetry::LatticeKind::Square,
+                    ),
+                    periodic: Some([
+                        tess_core::Vec2::new(1.0, 0.0),
+                        tess_core::Vec2::new(0.0, 1.0),
+                    ]),
+                    message: None,
+                }
+            }
+        }
+
+        let registry = tess_core::Registry::new().register(ProbeTiling);
+        let dir = std::env::temp_dir().join(format!("tess-gui-r4-ramp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp store dir");
+        let store = tess_core::previews::PreviewStore::at_dir(&dir);
+        let params = ParamSet::default_for(&[]);
+        let params_str = preview_params_str(&[], &params);
+        let (br, bgr, bb) = paint::rgb(paint::BORDER);
+        let (ar, ag, ab) = paint::rgb(paint::BACKGROUND);
+        let border = egui::Color32::from_rgb(br, bgr, bb);
+        let bg = egui::Color32::from_rgb(ar, ag, ab);
+        let fills = |img: &egui::ColorImage| -> std::collections::HashSet<[u8; 3]> {
+            img.pixels
+                .iter()
+                .filter(|p| **p != border && **p != bg)
+                .map(|p| [p.r(), p.g(), p.b()])
+                .collect()
+        };
+        for mode in ColorMode::ALL {
+            let render =
+                tess_core::previews::render_canonical(&ProbeTiling, &params, &params, mode);
+            store
+                .store_render("r4-probe", &params_str, mode, &render)
+                .expect("store_render");
+            let from_store =
+                preview_image_from_store(&store, "r4-probe", &params_str, mode, 240, 240)
+                    .expect("the stored row must serve at aspect 1.0");
+            let live = preview_image(&registry, "r4-probe", mode, 240, 240);
+            let ramp: std::collections::HashSet<[u8; 3]> =
+                tess_core::previews::ramp_for_mode(mode)
+                    .iter()
+                    .map(|&c| {
+                        let (r, g, b) = paint::rgb(c);
+                        [r, g, b]
+                    })
+                    .collect();
+            let s = fills(&from_store);
+            let l = fills(&live);
+            assert!(
+                !s.is_empty() && !l.is_empty(),
+                "{mode:?}: both paths must paint fill colors"
+            );
+            assert!(s.is_subset(&ramp), "{mode:?}: the store path painted off-ramp colors");
+            assert!(l.is_subset(&ramp), "{mode:?}: the live path painted off-ramp colors");
+            assert_eq!(
+                s, l,
+                "{mode:?}: the store and live paths must paint one ramp law"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

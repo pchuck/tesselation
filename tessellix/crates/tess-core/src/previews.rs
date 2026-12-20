@@ -162,23 +162,16 @@ pub const RENDER_LAW_VERSION: u64 = fnv1a64_const(concat!(
     include_str!("previews.rs"),
 ).as_bytes());
 
-// ── Mode → ramp (mirrors the GUI card path's match) ─────────────────
+// ── Mode → ramp (single source: `paint::palette_for`) ───────────────
 
 /// The paint ramp a front end maps class indices through in `mode`.
-/// This mirrors the GUI card texture's match (`ui.rs preview_texture`)
-/// and the TUI ramp-table selection; kept here so the store's PNG
-/// palette can carry the human-viewable colors.
+/// Review R4: this delegates to [`paint::palette_for`] — the single
+/// mode → ramp table — so the store's PNG palette, the GUI card path
+/// (live and store) and the TUI ramp tables can never drift onto
+/// different ramps. Kept as its own name because the consumers are
+/// front ends asking "what ramp does this mode paint with".
 pub fn ramp_for_mode(mode: ColorMode) -> &'static [u32] {
-    match mode {
-        ColorMode::Gray => &paint::GRAY_PALETTE,
-        ColorMode::PatternGray => &paint::PATTERN_GRAY_PALETTE,
-        ColorMode::Role => &paint::ROLE_PALETTE,
-        ColorMode::Metatile => &paint::METATILE_PALETTE,
-        ColorMode::Orientation => &paint::ORIENTATION_PALETTE,
-        ColorMode::Level => &paint::LEVEL_PALETTE,
-        ColorMode::Orbit => &paint::ORBIT_PALETTE,
-        _ => &paint::PALETTE,
-    }
+    paint::palette_for(mode)
 }
 
 // ── CRC-32 (ISO 3309, PNG) / Adler-32 (zlib) ────────────────────────
@@ -1517,6 +1510,67 @@ mod tests {
         }
         assert_eq!(parse_group("nope"), None);
         assert_eq!(parse_lattice("nope"), None);
+    }
+
+    /// Review R4: `ramp_for_mode` is the single delegation to
+    /// `paint::palette_for` — every mode's ramp is exactly the palette
+    /// table (no second 11-arm match to drift), and the eight distinct
+    /// ramps are pairwise-distinct tables with distinct entries inside
+    /// each (slot 0 is the shared light-gray "single" tone by design —
+    /// distinctness is per-table, not per-entry across tables).
+    #[test]
+    fn ramp_for_mode_is_the_single_palette_source_and_ramps_are_distinct() {
+        // Delegation: every mode's ramp IS paint::palette_for's.
+        for m in ColorMode::ALL {
+            assert_eq!(
+                ramp_for_mode(m).as_ptr(),
+                paint::palette_for(m).as_ptr(),
+                "{m:?}: ramp_for_mode must delegate to palette_for (single source)"
+            );
+            assert_eq!(ramp_for_mode(m), paint::palette_for(m), "{m:?}: ramp contents");
+        }
+
+        // The mode → table grouping: modes sharing a table are exactly
+        // the rainbow family (Single/Pattern/Proto/Shape); the other
+        // seven modes each own their table.
+        let tables: Vec<(&str, &[u32])> = ColorMode::ALL
+            .iter()
+            .map(|&m| (m.label(), ramp_for_mode(m)))
+            .collect();
+
+        // Distinct tables: collect the unique ramp tables (by identity
+        // of first entry + length is not enough — compare contents) and
+        // assert pairwise inequality across the eight distinct ramps.
+        let mut unique: Vec<&[u32]> = Vec::new();
+        for &(_, ramp) in &tables {
+            if !unique.iter().any(|u| u.as_ptr() == ramp.as_ptr()) {
+                unique.push(ramp);
+            }
+        }
+        assert_eq!(
+            unique.len(),
+            8,
+            "the eleven modes must fold onto exactly eight distinct ramp tables, got {}",
+            unique.len()
+        );
+        for i in 0..unique.len() {
+            for j in (i + 1)..unique.len() {
+                assert_ne!(
+                    unique[i], unique[j],
+                    "ramp tables {i} and {j} must differ (distinct ramps)"
+                );
+            }
+        }
+
+        // Entries distinct within every ramp (the per-table pins in
+        // paint.rs stay the byte-level authority; this is the census).
+        for &(_, ramp) in &tables {
+            for a in 0..ramp.len() {
+                for b in (a + 1)..ramp.len() {
+                    assert_ne!(ramp[a], ramp[b], "ramp entries {a}/{b} collide: {ramp:x?}");
+                }
+            }
+        }
     }
 
     #[test]
