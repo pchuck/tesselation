@@ -603,10 +603,89 @@
         assert_eq!(super::truncate_text("abcd", 4), "abcd");
         assert_eq!(super::truncate_text("abcdef", 4), "abc…");
         assert_eq!(super::truncate_text("abcdef", 1), "…");
+        // The degenerate zero budget: no room, no text (the shared
+        // core's documented rule — the historical local copy
+        // underflow-panicked here).
+        assert_eq!(super::truncate_text("abc", 0), "");
         // The en dash in the Ammann–Beenker name: no byte-slice panic.
         let s = "Ammann–Beenker tiling";
         assert_eq!(super::truncate_text(s, 6), "Amman…");
         assert_eq!(super::truncate_text(s, s.chars().count()), s);
+    }
+
+    /// REVIEW R5 cross-UI consistency (GUI side): every wrapper in
+    /// `ui::search` / `ui::text` must return exactly the shared
+    /// [`tess_core::text`] result on the same fixtures — a long wrapped
+    /// name over 2×per_line, a Unicode name, the degenerate budgets,
+    /// and the search fields. The TUI-side pin
+    /// (`text_helpers_match_shared_core` in tess-tui) proves the TUI
+    /// wrappers agree with the same shared functions, so the two front
+    /// ends now provably render identical browse text (search filtering,
+    /// truncation, and the converged two-line title with BOTH lines ≤
+    /// per_line — the GUI's old 2×per_line second-line budget was the
+    /// drifted outlier).
+    #[test]
+    fn cross_ui_text_helpers_agree_with_shared_core() {
+        // Titles: fitting names, the over-2×budget wrapped name, word
+        // boundaries, hard cuts, Unicode char-safety, zero budget.
+        for (name, per_line) in [
+            ("Penrose P3", 24usize),
+            ("golden rhomboid triangle inflation hierarchy p3 family", 12),
+            ("quasiperiodic penrose tiling", 16),
+            ("supercalifragilistic expialidocious", 8),
+            ("Ammann–Beenker 花 inflation 🜁 tiling", 16),
+            ("anything", 0),
+        ] {
+            assert_eq!(
+                super::title_lines(name, per_line),
+                tess_core::text::title_lines(name, per_line),
+                "title_lines must agree on ({name:?}, {per_line})"
+            );
+            // The convergence rule, pinned on this side too: both
+            // lines hold ≤ per_line, so the TUI's render matches.
+            let lines = super::title_lines(name, per_line);
+            assert!(lines[0].chars().count() <= per_line, "line 1 over budget: {name:?}");
+            assert!(lines[1].chars().count() <= per_line, "line 2 over budget: {name:?}");
+            assert_eq!(lines.len(), 2, "the canonical split is always [String; 2]");
+        }
+        // Truncation: budgets incl. the degenerate zero and
+        // char-safety on non-ASCII.
+        for (s, max) in [
+            ("abc", 5usize),
+            ("abcd", 4),
+            ("abcdef", 4),
+            ("abcdef", 1),
+            ("abcdef", 0),
+            ("Ammann–Beenker tiling", 6),
+            ("Girih 🜁 star", 7),
+            ("", 3),
+        ] {
+            assert_eq!(
+                super::truncate_text(s, max),
+                tess_core::text::truncate_text(s, max),
+                "truncate_text must agree on ({s:?}, {max})"
+            );
+        }
+        // Search: the same predicate the TUI filters with.
+        let card = tess_core::CardMeta {
+            id: "penrose",
+            name: "Penrose P3",
+            description: "Aperiodic Robinson-triangle tilings",
+            category: tess_core::TilingCategory::Quasiperiodic,
+            group: None,
+            lattice: None,
+            notes: None,
+            params: 0,
+            class: tess_core::TilingClass::EMPTY,
+        };
+        for q in ["", "   ", "PENROSE", "robinson", "P3", "zzz-no-match"] {
+            assert_eq!(
+                super::search_matches(&card, q),
+                tess_core::text::search_matches(&card, q),
+                "search_matches must agree on {q:?}"
+            );
+        }
+        assert!(super::search_matches(&card, "  PENROSE  "), "trim + case rules survive");
     }
 
     // ---- Single-pane browser pure logic (UI-3) ----------------------

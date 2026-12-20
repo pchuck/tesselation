@@ -960,54 +960,36 @@ fn card_at(rects: &[(Rect, usize)], x: u16, y: u16) -> Option<usize> {
         .map(|(_, i)| *i)
 }
 
-/// Case-insensitive card match on (name, id, description).
+/// Case-insensitive card match on (name, id, description) — a thin
+/// forwarder to [`tess_core::text::search_matches`], the single
+/// predicate both front ends filter on (REVIEW R5). The shared
+/// function trims/lowercases the query itself, so the call sites'
+/// pre-lowercased queries pass through unchanged.
 fn matches_card(c: &CardMeta, q: &str) -> bool {
-    c.id.to_lowercase().contains(q)
-        || c.name.to_lowercase().contains(q)
-        || c.description.to_lowercase().contains(q)
+    tess_core::text::search_matches(c, q)
 }
 
-/// Truncate to `max_chars` characters, appending `…` when cut.
+/// Truncate to `max_chars` characters, appending `…` when cut — a thin
+/// forwarder to [`tess_core::text::truncate_text`] (REVIEW R5: shared
+/// with the GUI). Char-safe (descriptions hold non-ASCII); `max == 0`
+/// yields the empty string (the shared documented rule — the historical
+/// local copy returned a lone `…`).
 fn truncate(s: &str, max_chars: usize) -> String {
-    let n = s.chars().count();
-    if n <= max_chars {
-        return s.to_string();
-    }
-    let mut t: String = s.chars().take(max_chars.saturating_sub(1)).collect();
-    t.push('…');
-    t
+    tess_core::text::truncate_text(s, max_chars)
 }
 
-/// Split a card title into at most two lines of at most `per_line`
-/// characters each: the whole name when it fits one line, otherwise
-/// the name broken at the last word boundary inside the first budget
-/// (a bare character cut only when no boundary is reachable), so
-/// line two never starts mid-word. Each line keeps the
-/// label-level truncation as a backstop, so a name longer than
-/// 2 × `per_line` still fits its card.
-fn title_lines(name: &str, per_line: usize) -> Vec<String> {
-    if per_line == 0 {
-        return Vec::new();
-    }
-    if name.chars().count() <= per_line {
-        return vec![name.to_string()];
-    }
-    let chars: Vec<char> = name.chars().collect();
-    // Prefer the last space in the first budget, but not so early
-    // that line 1 degenerates into a stub.
-    let min_split = (per_line * 2) / 3;
-    let split = (min_split..per_line).rev().find(|&i| chars[i] == ' ');
-    let (first, rest): (String, String) = match split {
-        Some(i) => (
-            chars[..i].iter().collect(),
-            chars[i + 1..].iter().collect(),
-        ),
-        None => (
-            chars[..per_line].iter().collect(),
-            chars[per_line..].iter().collect(),
-        ),
-    };
-    vec![first, truncate(&rest, per_line)]
+/// Split a card title into exactly two lines of at most `per_line`
+/// characters each — a thin forwarder to [`tess_core::text::title_lines`]
+/// (REVIEW R5 convergence). A fitting name returns `[name, ""]` (the
+/// renderer skips the empty second line, so one-line names render
+/// exactly as before); a wrapped name breaks at the last word boundary
+/// inside the first budget (a bare character cut only when no boundary
+/// is reachable), so line two never starts mid-word when one was
+/// reachable, and line two holds at most `per_line` characters with the
+/// label-level truncation as a backstop — the same rule the GUI now
+/// uses. `per_line == 0` is the safe `["", ""]` degenerate.
+fn title_lines(name: &str, per_line: usize) -> [String; 2] {
+    tess_core::text::title_lines(name, per_line)
 }
 
 /// Card grid geometry for a viewport: as many target-size cards as fit
@@ -1308,9 +1290,12 @@ fn render_card(
     // The title: up to two lines (a long name wraps at the inner
     // width). The first line is the block title on the top border
     // (centered, as before); a wrapped second line is painted as the
-    // first inner row, so the content starts under it.
+    // first inner row, so the content starts under it. The split is
+    // the shared `tess_core::text` rule: `[name, ""]` when the name
+    // fits one line (the empty second line is skipped, so one-line
+    // names render exactly as before), both lines ≤ `iw` chars.
     let tlines = title_lines(card.name, iw);
-    let title_extra = tlines.len().saturating_sub(1);
+    let title_extra = usize::from(!tlines[1].is_empty());
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(border_style)
@@ -1318,7 +1303,7 @@ fn render_card(
     frame.render_widget(block, rect);
     if title_extra > 0 {
         frame.render_widget(
-            Paragraph::new(truncate(&tlines[1], iw)).alignment(Alignment::Center),
+            Paragraph::new(tlines[1].clone()).alignment(Alignment::Center),
             Rect::new(rect.x + 1, rect.y + 1, iw as u16, 1),
         );
     }
@@ -2579,8 +2564,12 @@ mod tests {
         let last_name = tui.tabs[0].cards[n - 1].name;
         let text = buffer_text(&term);
         // Card titles are two-line: compare against the same split the
-        // renderer uses (line 1, and line 2 when the name wraps).
+        // renderer uses (line 1, and line 2 when the name wraps — the
+        // shared split's second line is empty for one-line names).
         for line in title_lines(last_name, 31) {
+            if line.is_empty() {
+                continue;
+            }
             assert!(
                 text.contains(&line),
                 "cursor card title line {line:?} should be visible after auto-scroll"
@@ -2797,6 +2786,74 @@ mod tests {
                 row0.contains(&format!("{label} ({n})")),
                 "search tab bar should show match count for {label}: {row0}"
             );
+        }
+    }
+
+    /// REVIEW R5 cross-UI consistency (TUI side): the local text
+    /// wrappers must return exactly the shared [`tess_core::text`]
+    /// results on the same fixtures the GUI-side test
+    /// (`cross_ui_text_helpers_agree_with_shared_core` in tess-gui)
+    /// pins — a long wrapped name over 2×per_line, a Unicode name, and
+    /// the degenerate budgets. Both UIs delegating to one shared fn is
+    /// what makes their rendered browse text agree.
+    #[test]
+    fn text_helpers_match_shared_core() {
+        let card = shared_tabs()
+            .iter()
+            .find_map(|t| t.cards.iter().find(|c| c.id == "penrose"))
+            .expect("penrose card");
+        // search: the wrapper forwards (the shared fn trims/lowercases
+        // the query itself; these call sites used to pre-lowercase).
+        for q in ["", "   ", "PENROSE", "robinson", "p3", "zzz-no-match"] {
+            assert_eq!(
+                matches_card(card, q),
+                tess_core::text::search_matches(card, q),
+                "search_matches must agree on {q:?}"
+            );
+        }
+        // truncate: budgets incl. the degenerate zero and char-safety.
+        for (s, max) in [
+            ("abc", 5usize),
+            ("abcd", 4),
+            ("abcdef", 4),
+            ("abcdef", 1),
+            ("abcdef", 0),
+            ("Ammann–Beenker tiling", 6),
+            ("Girih 🜁 star", 7),
+            ("", 3),
+        ] {
+            assert_eq!(
+                truncate(s, max),
+                tess_core::text::truncate_text(s, max),
+                "truncate must agree on ({s:?}, {max})"
+            );
+        }
+        // title: the canonical [String; 2] split — fitting names, word
+        // boundaries, hard cuts, the over-2×budget ellipsis and the
+        // Unicode char-safety.
+        for (name, per_line) in [
+            ("Penrose P3", 24usize),
+            ("golden rhomboid triangle inflation hierarchy p3 family", 12),
+            ("supercalifragilistic expialidocious", 12),
+            ("Ammann–Beenker 花 inflation 🜁 tiling", 16),
+            ("anything", 0),
+        ] {
+            assert_eq!(
+                title_lines(name, per_line),
+                tess_core::text::title_lines(name, per_line),
+                "title_lines must agree on ({name:?}, {per_line})"
+            );
+        }
+        // The convergence rule, pinned on this side too: both lines
+        // hold ≤ per_line (the GUI's old 2×per_line second-line budget
+        // is gone — GUI and TUI now print the same card text).
+        for (name, per_line) in [
+            ("golden rhomboid triangle inflation hierarchy p3 family", 12usize),
+            ("Ammann–Beenker 花 inflation 🜁 tiling", 16),
+        ] {
+            let lines = title_lines(name, per_line);
+            assert!(lines[0].chars().count() <= per_line, "line 1 over budget");
+            assert!(lines[1].chars().count() <= per_line, "line 2 over budget");
         }
     }
 

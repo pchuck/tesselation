@@ -58,7 +58,9 @@ mod tests;
 
 // Test-only facade: re-import the child modules' helpers under their
 // historical flat names, so the unchanged test bodies keep using
-// `super::<name>` exactly as they did before the split.
+// `super::<name>` exactly as they did before the split. Migration
+// scaffolding (REVIEW R11, minor): remove once the test bodies are
+// re-pointed at their owning modules — do not let it become permanent.
 #[cfg(test)]
 use cards::*;
 #[cfg(test)]

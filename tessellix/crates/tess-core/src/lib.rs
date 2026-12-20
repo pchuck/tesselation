@@ -12,6 +12,8 @@
 //! * [`app`] — shared application state for the TUI and GUI
 //! * [`svg`] — SVG export
 //! * [`browse`] — the shared tab/card browser model for both UIs
+//! * [`text`] — shared card-search / truncation / two-line-title helpers
+//!   (the TUI and GUI both delegate here; REVIEW R5)
 //! * [`raster`] — shared per-pixel rasterizer (TUI cells, GUI previews)
 //! * [`abs`] — absolute-geometry substrate (sphere / hyperbolic / Euclid)
 
@@ -31,6 +33,7 @@ pub mod registry;
 pub mod strapwork;
 pub mod symmetry;
 pub mod svg;
+pub mod text;
 pub mod tiling;
 pub mod view;
 

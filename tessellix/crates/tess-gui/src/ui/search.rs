@@ -1,20 +1,16 @@
 // ---------------------------------------------------------------------------
-// Pure browser logic (the egui-free core of the tab/card browser; the TUI
-// has its own copies of the equivalent decisions). These are unit-tested
-// below without constructing any egui types.
+// Pure browser logic (the egui-free core of the tab/card browser). These
+// are unit-tested below without constructing any egui types. The search
+// predicate itself lives in `tess_core::text` — shared with the TUI
+// (REVIEW R5: the two front ends used to carry drifting copies).
 // ---------------------------------------------------------------------------
 
-/// Case-insensitive card search over name, id, and description — the
-/// same three fields the TUI search filters on. An empty (whitespace)
-/// query matches everything.
+/// Case-insensitive card search over name, id, and description — a thin
+/// forwarder to [`tess_core::text::search_matches`], the single
+/// predicate both UIs filter on (empty/whitespace query matches all;
+/// the query is trimmed and lowercased by the shared function).
 pub(super) fn search_matches(card: &tess_core::CardMeta, query: &str) -> bool {
-    let q = query.trim().to_lowercase();
-    if q.is_empty() {
-        return true;
-    }
-    card.name.to_lowercase().contains(&q)
-        || card.id.to_lowercase().contains(&q)
-        || card.description.to_lowercase().contains(&q)
+    tess_core::text::search_matches(card, query)
 }
 
 /// Number of cards in `tab` matching `query`.

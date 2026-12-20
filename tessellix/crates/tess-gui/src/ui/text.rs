@@ -1,47 +1,29 @@
 use tess_core::params::ParamKind;
 
-/// Character-safe truncation with an ellipsis (descriptions contain
-/// non-ASCII characters, e.g. the en dash in "Ammann–Beenker", so byte
-/// slicing is not allowed).
+/// Char-safe truncation with an ellipsis — a thin forwarder to
+/// [`tess_core::text::truncate_text`] (REVIEW R5: shared with the TUI).
+/// Descriptions contain non-ASCII characters, e.g. the en dash in
+/// "Ammann–Beenker", so byte slicing is not allowed; `max == 0` yields
+/// the empty string (documented in the shared function).
 pub(super) fn truncate_text(s: &str, max: usize) -> String {
-    let chars: Vec<char> = s.chars().collect();
-    if chars.len() <= max {
-        return s.to_string();
-    }
-    let mut out: String = chars[..max - 1].iter().collect();
-    out.push('…');
-    out
+    tess_core::text::truncate_text(s, max)
 }
 
-/// The card title in exactly two lines of at most
-/// `NAME_CHARS_PER_LINE` characters each: the whole name on line 1
-/// (line 2 empty) when it fits the budget, otherwise the name broken
-/// at the last word boundary inside the first budget (a bare
-/// character cut only when no boundary is reachable), so line two
-/// never starts mid-word (a name longer than the 2-line budget
-/// truncates on its second line). Both lines keep label-level
-/// ellipsis truncation as a backstop at the card's width, and both
-/// rows are always reserved so every card keeps the same height.
+/// The card title in exactly two lines of at most `per_line` characters
+/// each — a thin forwarder to [`tess_core::text::title_lines`]
+/// (REVIEW R5 convergence: this used to be a local copy whose second
+/// line ran to `2 × per_line`, so the TUI's `per_line` budget showed
+/// different card text than this one; both now hold the per-line
+/// budget). The whole name goes on line 1 (line 2 empty) when it fits
+/// the budget, otherwise the name breaks at the last word boundary
+/// inside the first budget (a bare character cut only when no boundary
+/// is reachable), so line two never starts mid-word when one was
+/// reachable; a name longer than the 2-line budget truncates on its
+/// second line. Both lines keep label-level ellipsis truncation as a
+/// backstop at the card's width, and both rows are always reserved so
+/// every card keeps the same height.
 pub(super) fn title_lines(name: &str, per_line: usize) -> [String; 2] {
-    if name.chars().count() <= per_line {
-        return [name.to_string(), String::new()];
-    }
-    let chars: Vec<char> = name.chars().collect();
-    // Prefer the last space in the first budget, but not so early
-    // that line 1 degenerates into a stub.
-    let min_split = (per_line * 2) / 3;
-    let split = (min_split..per_line).rev().find(|&i| chars[i] == ' ');
-    let (first, rest): (String, String) = match split {
-        Some(i) => (
-            chars[..i].iter().collect(),
-            chars[i + 1..].iter().collect(),
-        ),
-        None => (
-            chars[..per_line].iter().collect(),
-            chars[per_line..].iter().collect(),
-        ),
-    };
-    [first, truncate_text(&rest, per_line * 2)]
+    tess_core::text::title_lines(name, per_line)
 }
 
 /// The per-tiling doc path shown in the detail view (PART 2) — a
