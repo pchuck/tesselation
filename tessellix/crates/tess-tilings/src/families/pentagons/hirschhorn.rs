@@ -49,7 +49,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Mutex;
 
-use tess_core::geometry::{BBox, Polygon, Vec2};
+use tess_core::geometry::{signed_area, BBox, Polygon, Vec2};
 use tess_core::params::{ParamSet, ParamSpec};
 use tess_core::symmetry::{LatticeKind, SymmetryMeta, WallpaperGroup};
 use tess_core::TilingCategory;
@@ -89,14 +89,12 @@ const HIRSCHHORN_PARAMS: [ParamSpec; 2] = [
 // Geometry helpers (convex, orientation-agnostic)
 // ---------------------------------------------------------------------------
 
+/// Twice the signed area of the pentagon ring — the canonical
+/// [`tess_core::geometry::signed_area`] law scaled by 2. The ×0.5/×2
+/// round-trip through the canonical helper is exact for these O(1) ring
+/// coordinates, and the only consumer ([`Tile5::ccw`]) tests the sign.
 fn signed_area2(pts: &[Vec2; 5]) -> f64 {
-    let mut s = 0.0;
-    for i in 0..5 {
-        let a = pts[i];
-        let b = pts[(i + 1) % 5];
-        s += a.x * b.y - b.x * a.y;
-    }
-    s
+    signed_area(pts) * 2.0
 }
 
 fn bbox_of(pts: &[Vec2; 5]) -> BBox {
@@ -1275,5 +1273,38 @@ mod tests {
         assert_eq!(cyc.len(), p.boundary().len());
         // Still a disk.
         assert_eq!(p.euler(), 1, "Euler: χ={}", p.euler());
+    }
+
+    /// The pre-R6 local `signed_area2` body, inlined verbatim for the
+    /// bit-identity pin.
+    fn legacy_signed_area2(pts: &[Vec2; 5]) -> f64 {
+        let mut s = 0.0;
+        for i in 0..5 {
+            let a = pts[i];
+            let b = pts[(i + 1) % 5];
+            s += a.x * b.y - b.x * a.y;
+        }
+        s
+    }
+
+    /// `signed_area2` is the canonical signed-area law ×2, bit-for-bit, on
+    /// the member's own prototile and its reverse; `ccw()` follows the sign.
+    #[test]
+    fn signed_area2_is_canonical_law_times_two() {
+        let tmpl = template_ccw();
+        let mut rev = tmpl;
+        rev.reverse();
+        for pts in [tmpl, rev] {
+            assert_eq!(
+                signed_area2(&pts).to_bits(),
+                legacy_signed_area2(&pts).to_bits(),
+                "signed_area2 != legacy body"
+            );
+            assert_eq!(
+                signed_area2(&pts) > 0.0,
+                Tile5 { pts }.ccw(),
+                "ccw() disagrees with signed_area2 sign"
+            );
+        }
     }
 }

@@ -754,35 +754,12 @@ pub const TWO_TONE_SLOTS: usize = 2;
 /// Signed-area centroid of a polygon (affine-equivariant, so it commutes
 /// with the rigid+scale placement maps every engine applies), falling back
 /// to the vertex mean when the ring is degenerate and to the origin when it
-/// is empty. The same law as the other centroid helpers in the workspace
-/// (`symmetry::overlay`, `isohedral::marks`), kept private here so the
-/// two-tone hash has exactly one definition of "where a tile is".
+/// is empty. Delegates to the canonical [`crate::geometry::Polygon::centroid`]
+/// — the same law bit-for-bit (the canonical helper was lifted from this
+/// body) — so the two-tone hash has exactly one definition of "where a
+/// tile is", workspace-wide.
 fn tile_centroid(poly: &crate::geometry::Polygon) -> crate::geometry::Vec2 {
-    let pts = &poly.pts;
-    let n = pts.len();
-    if n == 0 {
-        return crate::geometry::Vec2::ZERO;
-    }
-    let mut a2 = 0.0;
-    let mut sx = 0.0;
-    let mut sy = 0.0;
-    for i in 0..n {
-        let p = pts[i];
-        let q = pts[(i + 1) % n];
-        let cr = p.x * q.y - p.y * q.x;
-        a2 += cr;
-        sx += (p.x + q.x) * cr;
-        sy += (p.y + q.y) * cr;
-    }
-    if !a2.is_finite() || a2.abs() < 1e-12 {
-        let mut s = crate::geometry::Vec2::ZERO;
-        for p in pts {
-            s.x += p.x;
-            s.y += p.y;
-        }
-        return s / n as f64;
-    }
-    crate::geometry::Vec2::new(sx / (3.0 * a2), sy / (3.0 * a2))
+    poly.centroid()
 }
 
 /// The two-tone class of a tile: `0..[TWO_TONE_SLOTS]`.
@@ -2233,5 +2210,34 @@ mod tests {
         );
         // seed must not affect the gray ramp (Gray is proto-indexed).
         assert_eq!(tile_rgb(ColorMode::Gray, &tile(2, 7)), GRAY_PALETTE[2]);
+    }
+
+    /// The two-tone hash's centroid is the canonical `Polygon::centroid`
+    /// bit-for-bit, over representative rings: CCW square, CW triangle,
+    /// concave L, translated copy, degenerate (collinear) ring, one-point
+    /// ring and empty ring. The registry-wide equivalence over every
+    /// emitted tile lives in tess-tilings' `geometry_centroid_equivalence`.
+    #[test]
+    fn tile_centroid_is_the_canonical_polygon_centroid() {
+        let rings: Vec<Vec<[f64; 2]>> = vec![
+            vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],       // CCW square
+            vec![[0.0, 0.0], [0.0, 1.0], [1.0, 0.0]],                   // CW triangle
+            vec![[0.0, 0.0], [2.0, 0.0], [2.0, 1.0], [1.0, 1.0], [1.0, 2.0], [0.0, 2.0]], // concave L
+            vec![[3.0, -4.0], [5.0, -4.0], [5.0, -2.0]],                // translated triangle
+            vec![[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]],                   // degenerate: collinear
+            vec![[2.5, -1.5]],                                          // one point
+            vec![],                                                     // empty
+        ];
+        for ring in rings {
+            let pts: Vec<crate::geometry::Vec2> = ring.iter().map(|[x, y]| crate::geometry::Vec2::new(*x, *y)).collect();
+            let poly = crate::geometry::Polygon::from_slice(&pts);
+            let tc = tile_centroid(&poly);
+            let pc = poly.centroid();
+            assert_eq!(
+                (tc.x.to_bits(), tc.y.to_bits()),
+                (pc.x.to_bits(), pc.y.to_bits()),
+                "tile_centroid != Polygon::centroid on ring {ring:?}"
+            );
+        }
     }
 }

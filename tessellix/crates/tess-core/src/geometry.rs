@@ -337,6 +337,31 @@ impl Polygon {
         a.abs() * 0.5
     }
 
+    /// Signed (orientation-aware) area via the shoelace formula: positive
+    /// for counterclockwise rings, negative for clockwise, zero for
+    /// degenerate ones. The vertex ring is stored implicitly closed (the
+    /// last vertex connects back to the first), never with a repeated
+    /// closing point. Bit-for-bit consistent with [`Polygon::area`]:
+    /// `area() == signed_area().abs()` (same accumulation order), and
+    /// rings with fewer than 3 vertices have area 0.0, matching `area()`.
+    /// Delegates to the canonical free [`signed_area`].
+    pub fn signed_area(&self) -> f64 {
+        signed_area(&self.pts)
+    }
+
+    /// Area-weighted centroid (the shoelace centroid) of the implicitly
+    /// closed vertex ring. Orientation-independent in exact arithmetic:
+    /// reversing the ring leaves the result unchanged (the sign cancels
+    /// between numerator and denominator; in floating point up to
+    /// summation-order rounding). Total-function conventions, identical to
+    /// the law the two-tone hash has always used (`paint::tile_centroid`):
+    /// a degenerate ring (|2·area| < 1e-12 or non-finite area) falls back
+    /// to the vertex mean, and the empty ring returns the origin.
+    /// Delegates to the canonical free [`centroid`].
+    pub fn centroid(&self) -> Vec2 {
+        centroid(&self.pts)
+    }
+
     /// Even-odd point containment; boundary points count as contained.
     pub fn contains(&self, p: Vec2) -> bool {
         let n = self.pts.len();
@@ -410,7 +435,7 @@ impl Polygon {
         let n = self.pts.len();
         assert!(n >= 3, "triangulate requires at least 3 vertices");
         let mut idx: Vec<usize> = (0..n).collect();
-        if signed_area(&self.pts, &idx) < 0.0 {
+        if perm_signed_area(&self.pts, &idx) < 0.0 {
             idx.reverse(); // normalize to counterclockwise
         }
         let mut tris: Vec<[u32; 3]> = Vec::with_capacity(n - 2);
@@ -439,6 +464,64 @@ impl Polygon {
         tris.push([idx[0] as u32, idx[1] as u32, idx[2] as u32]);
         tris
     }
+}
+
+/// Canonical signed (shoelace) area of a vertex ring: the ring is
+/// implicitly closed (the last vertex connects back to the first, no
+/// repeated closing point), the result is positive for counterclockwise
+/// rings and negative for clockwise, and rings with fewer than 3 vertices
+/// have area 0.0 (matching [`Polygon::area`]). This is the workspace's
+/// single definition of signed area — the per-module helpers
+/// (`paint::tile_centroid`'s family, `theta_search::shoelace_area`,
+/// `najm::signed_area`, the pentagon modules' `signed_area2`) delegate
+/// here; [`Polygon::signed_area`] is the method form.
+pub fn signed_area(pts: &[Vec2]) -> f64 {
+    let n = pts.len();
+    if n < 3 {
+        return 0.0;
+    }
+    let mut a = 0.0;
+    for i in 0..n {
+        let p = pts[i];
+        let q = pts[(i + 1) % n];
+        a += p.x * q.y - q.x * p.y;
+    }
+    a * 0.5
+}
+
+/// Canonical area-weighted centroid of a vertex ring (the shoelace
+/// centroid), over an implicitly closed ring. Orientation-independent in
+/// exact arithmetic: reversing the vertex order leaves the result
+/// unchanged (in floating point up to summation-order rounding).
+/// Total-function conventions (the law the two-tone hash has always
+/// used — `paint::tile_centroid`): the empty ring returns the origin, and
+/// a degenerate ring (|2·area| < 1e-12 or non-finite area) falls back to
+/// the vertex mean. [`Polygon::centroid`] is the method form.
+pub fn centroid(pts: &[Vec2]) -> Vec2 {
+    let n = pts.len();
+    if n == 0 {
+        return Vec2::ZERO;
+    }
+    let mut a2 = 0.0;
+    let mut sx = 0.0;
+    let mut sy = 0.0;
+    for i in 0..n {
+        let p = pts[i];
+        let q = pts[(i + 1) % n];
+        let cr = p.x * q.y - q.x * p.y;
+        a2 += cr;
+        sx += (p.x + q.x) * cr;
+        sy += (p.y + q.y) * cr;
+    }
+    if !a2.is_finite() || a2.abs() < 1e-12 {
+        let mut s = Vec2::ZERO;
+        for p in pts {
+            s.x += p.x;
+            s.y += p.y;
+        }
+        return s / n as f64;
+    }
+    Vec2::new(sx / (3.0 * a2), sy / (3.0 * a2))
 }
 
 /// Triangulate the even-odd region bounded by `outer` minus `holes`
@@ -517,7 +600,10 @@ pub fn triangulate_with_holes(outer: &[Vec2], holes: &[Vec<Vec2>]) -> Vec<[Vec2;
     tris
 }
 
-fn signed_area(pts: &[Vec2], idx: &[usize]) -> f64 {
+/// Signed (shoelace) area of the vertex subsequence `idx` of `pts`, taken
+/// as a cyclic ring in `idx` order (used by [`Polygon::triangulate`] to
+/// normalize winding). Distinct from the canonical [`signed_area`] ring law.
+fn perm_signed_area(pts: &[Vec2], idx: &[usize]) -> f64 {
     let mut a = 0.0;
     for i in 0..idx.len() {
         let p = pts[idx[i]];
@@ -856,5 +942,90 @@ mod tests {
         ] {
             assert_eq!(count(p), 1, "inside sample {p}");
         }
+    }
+
+    #[test]
+    fn signed_area_sign_and_area_consistency() {
+        // CCW triangle: positive; reversed ring: negative; exact values.
+        let ccw = Polygon::from_slice(&[Vec2::ZERO, Vec2::new(1.0, 0.0), Vec2::new(0.0, 1.0)]);
+        let cw = Polygon::from_slice(&[Vec2::new(0.0, 1.0), Vec2::new(1.0, 0.0), Vec2::ZERO]);
+        assert_eq!(ccw.signed_area(), 0.5);
+        assert_eq!(cw.signed_area(), -0.5);
+        // Free function == method.
+        assert_eq!(signed_area(&ccw.pts), ccw.signed_area());
+
+        // area() consistency, bit-for-bit, over triangle / quad / concave.
+        let sq = Polygon::from_slice(&[Vec2::ZERO, Vec2::new(1.0, 0.0), Vec2::new(1.0, 1.0), Vec2::new(0.0, 1.0)]);
+        let l = Polygon::from_slice(&[
+            Vec2::new(0.0, 0.0),
+            Vec2::new(2.0, 0.0),
+            Vec2::new(2.0, 1.0),
+            Vec2::new(1.0, 1.0),
+            Vec2::new(1.0, 2.0),
+            Vec2::new(0.0, 2.0),
+        ]);
+        for poly in [&ccw, &sq, &l] {
+            assert_eq!(
+                poly.area().to_bits(),
+                poly.signed_area().abs().to_bits(),
+                "area()/signed_area() disagree bit-for-bit on {:?}",
+                poly.pts
+            );
+        }
+        assert_eq!(sq.signed_area(), 1.0);
+        assert_eq!(l.signed_area(), 3.0); // CCW as listed
+
+        // Degenerate rings: fewer than 3 vertices and collinear rings.
+        assert_eq!(Polygon::default().signed_area(), 0.0);
+        assert_eq!(
+            Polygon::from_slice(&[Vec2::ZERO, Vec2::new(1.0, 1.0)]).signed_area(),
+            0.0
+        );
+        assert_eq!(
+            Polygon::from_slice(&[Vec2::ZERO, Vec2::new(1.0, 0.0), Vec2::new(2.0, 0.0)]).signed_area(),
+            0.0
+        );
+    }
+
+    #[test]
+    fn centroid_values_and_conventions() {
+        // Unit square: centroid (0.5, 0.5) — exact in binary floating point.
+        let sq = Polygon::from_slice(&[Vec2::ZERO, Vec2::new(1.0, 0.0), Vec2::new(1.0, 1.0), Vec2::new(0.0, 1.0)]);
+        assert_eq!(sq.centroid(), Vec2::new(0.5, 0.5));
+
+        // Triangle: area centroid == vertex mean (exact here).
+        let tri = Polygon::from_slice(&[Vec2::ZERO, Vec2::new(3.0, 0.0), Vec2::new(0.0, 6.0)]);
+        assert_eq!(tri.centroid(), Vec2::new(1.0, 2.0));
+
+        // Orientation independence: reversing the ring leaves it unchanged
+        // (sign cancels between numerator and denominator; tolerance covers
+        // summation-order rounding, which is not bit-stable in general).
+        let rev: Vec<Vec2> = tri.pts.iter().rev().copied().collect();
+        let tri_rev = Polygon::from_slice(&rev);
+        let cr = tri_rev.centroid();
+        assert!((cr.x - tri.centroid().x).abs() < 1e-15 && (cr.y - tri.centroid().y).abs() < 1e-15);
+
+        // Concave L-shape (area 3): rectangle (0,0)-(2,1) ×2 plus unit
+        // square (0,1)-(1,2) ×1 ⇒ ((2·1 + 0.5)/3, (2·0.5 + 1.5)/3) = (5/6, 5/6).
+        let l = Polygon::from_slice(&[
+            Vec2::new(0.0, 0.0),
+            Vec2::new(2.0, 0.0),
+            Vec2::new(2.0, 1.0),
+            Vec2::new(1.0, 1.0),
+            Vec2::new(1.0, 2.0),
+            Vec2::new(0.0, 2.0),
+        ]);
+        let c = l.centroid();
+        assert!((c.x - 5.0 / 6.0).abs() < 1e-12 && (c.y - 5.0 / 6.0).abs() < 1e-12, "L centroid {c}");
+
+        // Translation equivariance: centroid commutes with translation.
+        let moved = l.translated(Vec2::new(10.0, -4.0)).centroid();
+        assert!((moved.x - (c.x + 10.0)).abs() < 1e-12 && (moved.y - (c.y - 4.0)).abs() < 1e-12);
+
+        // Degenerate ring ⇒ vertex mean (exact); empty ring ⇒ origin.
+        let degen = Polygon::from_slice(&[Vec2::ZERO, Vec2::new(1.0, 0.0), Vec2::new(2.0, 0.0)]);
+        assert_eq!(degen.centroid(), Vec2::new(1.0, 0.0));
+        assert_eq!(Polygon::default().centroid(), Vec2::ZERO);
+        assert_eq!(centroid(&degen.pts), degen.centroid());
     }
 }

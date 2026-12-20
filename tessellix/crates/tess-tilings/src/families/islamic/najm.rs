@@ -150,14 +150,12 @@ fn wrap_pi(mut a: f64) -> f64 {
     a
 }
 
+/// Shoelace signed area — the canonical [`tess_core::geometry::signed_area`]
+/// law (same accumulation order, bit-for-bit; the canonical n<3 guard
+/// returns the 0.0 the loop arithmetic produced for degenerate rings). All
+/// call sites test the sign (ring-orientation normalization).
 fn signed_area(pts: &[Vec2]) -> f64 {
-    let mut a = 0.0;
-    for i in 0..pts.len() {
-        let p = pts[i];
-        let q = pts[(i + 1) % pts.len()];
-        a += p.x * q.y - q.x * p.y;
-    }
-    a * 0.5
+    tess_core::geometry::signed_area(pts)
 }
 
 impl NajmSpec {

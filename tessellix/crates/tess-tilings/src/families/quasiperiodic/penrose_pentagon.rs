@@ -146,19 +146,12 @@ const DEF: [&[&[f64; 7]]; 5] = [
     ],
 ];
 
-/// Area centroid of a polygon (shoelace cross-product form).
+/// Area centroid of a polygon — delegates to the canonical
+/// [`Polygon::centroid`] (same shoelace accumulation, bit-for-bit on
+/// non-degenerate rings; the canonical helper adds the vertex-mean
+/// fallback for degenerate ones, which the fixed prototiles never hit).
 fn centroid(p: &Polygon) -> Vec2 {
-    let n = p.pts.len();
-    let (mut a, mut cx, mut cy) = (0.0, 0.0, 0.0);
-    for i in 0..n {
-        let q = p.pts[i];
-        let r = p.pts[(i + 1) % n];
-        let cr = q.x * r.y - r.x * q.y;
-        a += cr;
-        cx += (q.x + r.x) * cr;
-        cy += (q.y + r.y) * cr;
-    }
-    Vec2::new(cx / (3.0 * a), cy / (3.0 * a))
+    p.centroid()
 }
 
 /// One tile in cell (tiling-native) coordinates: a prototile index and
@@ -451,5 +444,50 @@ mod tests {
             assert_eq!(next, exp, "level counts");
             cnt = next;
         }
+    }
+
+    /// The pre-R6 local centroid body, inlined verbatim for the
+    /// bit-identity pin below.
+    fn legacy_centroid(p: &Polygon) -> Vec2 {
+        let n = p.pts.len();
+        let (mut a, mut cx, mut cy) = (0.0, 0.0, 0.0);
+        for i in 0..n {
+            let q = p.pts[i];
+            let r = p.pts[(i + 1) % n];
+            let cr = q.x * r.y - r.x * q.y;
+            a += cr;
+            cx += (q.x + r.x) * cr;
+            cy += (q.y + r.y) * cr;
+        }
+        Vec2::new(cx / (3.0 * a), cy / (3.0 * a))
+    }
+
+    /// `centroid` delegates to the canonical `Polygon::centroid`
+    /// bit-for-bit (same shoelace accumulation) on every prototile and on
+    /// affine-transformed copies of them.
+    #[test]
+    fn centroid_matches_canonical_and_legacy_bit_for_bit() {
+        let protos = protos();
+        let a = Affine::rotation(0.7).then(Affine::scale(2.5 / PHI)).then(Affine::translation(Vec2::new(1.3, -0.4)));
+        let mut checked = 0;
+        for p in protos.iter() {
+            for poly in [p.clone(), p.transform(&a)] {
+                let c = centroid(&poly);
+                let m = poly.centroid();
+                let l = legacy_centroid(&poly);
+                assert_eq!(
+                    (c.x.to_bits(), c.y.to_bits()),
+                    (m.x.to_bits(), m.y.to_bits()),
+                    "centroid != Polygon::centroid on proto ring"
+                );
+                assert_eq!(
+                    (c.x.to_bits(), c.y.to_bits()),
+                    (l.x.to_bits(), l.y.to_bits()),
+                    "centroid != legacy body on proto ring"
+                );
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 10);
     }
 }

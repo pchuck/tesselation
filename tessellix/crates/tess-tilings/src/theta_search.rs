@@ -268,7 +268,7 @@
 //! engine — or silently falling back to it under `--motif-offset` —
 //! would move existing card bytes and is out of scope by ruling.
 
-use tess_core::geometry::{BBox, Vec2};
+use tess_core::geometry::{signed_area, BBox, Vec2};
 use tess_core::strapwork::{plan_decoration, validity_stats, walls, Decoration};
 use tess_core::tiling::{Query, Tile};
 
@@ -344,15 +344,13 @@ pub const REFINEMENT_FRAC_BRACKET: f64 = 0.1;
 // The objective
 // ---------------------------------------------------------------------------
 
+/// Signed area of a face ring — delegates to the canonical
+/// [`tess_core::geometry::signed_area`] (same accumulation order,
+/// bit-for-bit; the canonical n<3 guard returns the 0.0 the loop
+/// arithmetic produced for degenerate rings). Name kept for the engine's
+/// objective call sites.
 fn shoelace_area(pts: &[Vec2]) -> f64 {
-    let n = pts.len();
-    let mut acc = 0.0;
-    for i in 0..n {
-        let a = pts[i];
-        let b = pts[(i + 1) % n];
-        acc += a.x * b.y - b.x * a.y;
-    }
-    acc * 0.5
+    signed_area(pts)
 }
 
 fn perimeter(pts: &[Vec2]) -> f64 {
@@ -3322,5 +3320,47 @@ mod tests {
             rj.contains("\"feasibility_reason\": \"no fill faces\""),
             "refusal reason present: {rj}"
         );
+    }
+
+    /// `shoelace_area` delegates to the canonical
+    /// `tess_core::geometry::signed_area` bit-for-bit (same accumulation
+    /// order) over CCW, CW and concave rings.
+    #[test]
+    fn shoelace_area_is_the_canonical_signed_area() {
+        /// The pre-R6 local body, inlined verbatim for the pin.
+        fn legacy(pts: &[Vec2]) -> f64 {
+            let n = pts.len();
+            let mut acc = 0.0;
+            for i in 0..n {
+                let a = pts[i];
+                let b = pts[(i + 1) % n];
+                acc += a.x * b.y - b.x * a.y;
+            }
+            acc * 0.5
+        }
+        let rings: Vec<Vec<Vec2>> = vec![
+            vec![Vec2::ZERO, Vec2::new(1.0, 0.0), Vec2::new(0.0, 1.0)],
+            vec![Vec2::new(0.0, 0.0), Vec2::new(0.0, 1.0), Vec2::new(1.0, 0.0)],
+            vec![
+                Vec2::new(0.0, 0.0),
+                Vec2::new(2.0, 0.0),
+                Vec2::new(2.0, 1.0),
+                Vec2::new(1.0, 1.0),
+                Vec2::new(1.0, 2.0),
+                Vec2::new(0.0, 2.0),
+            ],
+        ];
+        for ring in rings {
+            assert_eq!(
+                shoelace_area(&ring).to_bits(),
+                legacy(&ring).to_bits(),
+                "shoelace_area != legacy body"
+            );
+            assert_eq!(
+                shoelace_area(&ring).to_bits(),
+                tess_core::geometry::signed_area(&ring).to_bits(),
+                "shoelace_area != canonical signed_area"
+            );
+        }
     }
 }
