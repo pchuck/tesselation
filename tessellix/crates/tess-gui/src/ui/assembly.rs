@@ -3710,12 +3710,17 @@ impl GuiApp {
         // derived contact wall map), not the face mosaic of the Fill
         // style. Layers, bottom-up OVER the base tiling (which stays
         // visible between the bands): band fills coloured by strand
-        // class through the SHARED law `svg::band_paint_rgb` under the
-        // pane-set palette (`strapwork_palette`: classic — the common
+        // class through the SHARED law `svg::band_paint_rgb_mode` under
+        // the pane-set palette (`strapwork_palette`: classic — the common
         // single-weave map is one class, the uniform ochre W85 strap;
-        // invert swaps the two arms; mono-ochre flattens); side lines in
-        // the border tone; interlace break quads cut to paper, the over
-        // strand repainted across the break with its side lines redrawn.
+        // invert swaps the two arms; mono-ochre flattens) AND the color
+        // selector (`app.color_mode`: under `gray`/`pattern-gray` the
+        // named strap tones read by their Rec.709 luma — the straps
+        // obey the mode selector like every other surface; every other
+        // mode is byte-identical to the palette-only reading); side
+        // lines in the border tone; interlace break quads cut to paper,
+        // the over strand repainted across the break with its side lines
+        // redrawn.
         // Closed strands' band rings are triangulated as quad strips
         // between the paired offset feet, so the ring's hole is a TRUE
         // hole — the base tiling shows through it (the canvas equivalent
@@ -3760,8 +3765,12 @@ impl GuiApp {
                         {
                             continue;
                         }
-                        let (r, g, b) =
-                            tess_core::svg::band_paint_rgb(band_paint, *cls, (pr, pg, pb));
+                        let (r, g, b) = tess_core::svg::band_paint_rgb_mode(
+                            band_paint,
+                            *cls,
+                            (pr, pg, pb),
+                            self.app.color_mode,
+                        );
                         let color = egui::Color32::from_rgb(r, g, b);
                         let screen: Vec<egui::Pos2> = poly.iter().map(|p| to_screen(*p)).collect();
                         let tris = tess_core::Polygon::new(poly.clone()).triangulate();
@@ -3788,8 +3797,12 @@ impl GuiApp {
                                 && !ring.iter().any(|p| !p.x.is_finite() || !p.y.is_finite())
                         };
                         let cls = plan.band_classes.get(bi).copied().unwrap_or(0);
-                        let (r, g, b) =
-                            tess_core::svg::band_paint_rgb(band_paint, cls, (pr, pg, pb));
+                        let (r, g, b) = tess_core::svg::band_paint_rgb_mode(
+                            band_paint,
+                            cls,
+                            (pr, pg, pb),
+                            self.app.color_mode,
+                        );
                         let color = egui::Color32::from_rgb(r, g, b);
                         match hole {
                             Some(ho) if finite(outer) && finite(ho) && ho.len() == outer.len() => {
@@ -3914,8 +3927,12 @@ impl GuiApp {
                             continue;
                         }
                         let cls = plan.patch_classes.get(pi).copied().unwrap_or(0);
-                        let (r, g, b) =
-                            tess_core::svg::band_paint_rgb(band_paint, cls, (pr, pg, pb));
+                        let (r, g, b) = tess_core::svg::band_paint_rgb_mode(
+                            band_paint,
+                            cls,
+                            (pr, pg, pb),
+                            self.app.color_mode,
+                        );
                         let color = egui::Color32::from_rgb(r, g, b);
                         let screen: Vec<egui::Pos2> =
                             patch.iter().map(|p| to_screen(*p)).collect();

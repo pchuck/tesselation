@@ -1234,6 +1234,73 @@ pub fn band_paint_rgb(paint: FacePaint, cls: u8, background: (u8, u8, u8)) -> (u
     }
 }
 
+/// Rec.709 luma desaturation of one decoration tone — the SAME formula
+/// that pins [`crate::paint::PATTERN_GRAY_PALETTE`]:
+/// `L = 0.2126·R + 0.7152·G + 0.0722·B` on 8-bit sRGB values (not
+/// linearized, not Rec.601), rounded half away from zero — returned as
+/// the neutral `(L, L, L)`. The weights sum to 1.0, so the output always
+/// lies in [0, 255] (no clamp); neutral inputs are fixed points, and
+/// the map is idempotent.
+///
+/// This is the grayscale reading of the named strap tones: under the
+/// gray color modes, every decoration law output reads by its luma —
+/// the luma ORDER (and so the strand-class / face-class structure) of
+/// the colored reading survives, the hue does not. The strapwork twin
+/// of the tile gray ramps' own luma certificate.
+pub fn gray_tone(rgb: (u8, u8, u8)) -> (u8, u8, u8) {
+    let (r, g, b) = rgb;
+    // floor(x + 0.5) == round half away from zero for x ≥ 0 (the cast
+    // truncates): the PATTERN_GRAY_PALETTE certificate's rounding law.
+    let l =
+        (0.2126 * f64::from(r) + 0.7152 * f64::from(g) + 0.0722 * f64::from(b) + 0.5) as u32;
+    let l = l as u8;
+    (l, l, l)
+}
+
+/// The color-selector-aware face law: [`face_paint_rgb`] under the color
+/// selector. The two gray modes ([`ColorMode::Gray`],
+/// [`ColorMode::PatternGray`] — the modes whose contract is "structure
+/// without hue") read every law output through [`gray_tone`], so
+/// decorated faces obey the selector like every other surface; every
+/// other mode delegates to the bare law unchanged (byte-identical).
+/// SHARED by [`render_svg_decorated_in_mode`] and the GUI canvas twin
+/// (tess-gui), so the two never drift on a face colour — the same
+/// contract [`face_paint_rgb`] carries.
+pub fn face_paint_rgb_mode(
+    paint: FacePaint,
+    cls: u8,
+    background: (u8, u8, u8),
+    mode: ColorMode,
+) -> (u8, u8, u8) {
+    let tone = face_paint_rgb(paint, cls, background);
+    if matches!(mode, ColorMode::Gray | ColorMode::PatternGray) {
+        gray_tone(tone)
+    } else {
+        tone
+    }
+}
+
+/// The color-selector-aware bands law: [`band_paint_rgb`] under the color
+/// selector — the strapwork-bands twin of [`face_paint_rgb_mode`]: the
+/// gray modes read every strand-class output through [`gray_tone`] (the
+/// named tones lose hue; their luma order — and so the strand-class
+/// structure — survives), every other mode delegates byte-identically.
+/// SHARED by [`render_svg_decorated_in_mode`] and the GUI canvas bands
+/// twin, so the two never drift on a band colour.
+pub fn band_paint_rgb_mode(
+    paint: FacePaint,
+    cls: u8,
+    background: (u8, u8, u8),
+    mode: ColorMode,
+) -> (u8, u8, u8) {
+    let tone = band_paint_rgb(paint, cls, background);
+    if matches!(mode, ColorMode::Gray | ColorMode::PatternGray) {
+        gray_tone(tone)
+    } else {
+        tone
+    }
+}
+
 /// Render a [`DecorationPlan`] (see [`crate::strapwork::plan_decoration`])
 /// on a plain paper background.
 ///
@@ -1243,7 +1310,45 @@ pub fn band_paint_rgb(paint: FacePaint, cls: u8, background: (u8, u8, u8)) -> (u
 /// islamic star/petal/background palette (the islamic-scoped strapwork
 /// mode). Every other layer — paper, band fills, side lines, interlace
 /// breaks — is painted identically under both schemes.
+///
+/// This is the color-selector-NEUTRAL reading: the decoration tones
+/// ignore the mode selector (byte-identical to the pre-mode-entry
+/// render — [`render_svg_decorated_in_mode`] under any non-gray mode
+/// produces the same bytes). The strapwork-bands production surface
+/// routes through [`render_svg_decorated_in_mode`], which makes the gray
+/// color modes obey the selector; the strict `--decoration` plate arms
+/// keep this entry and its documented fixed reading.
 pub fn render_svg_decorated(bbox: &BBox, plan: &DecorationPlan, paint: FacePaint) -> String {
+    // The neutral reading: a non-gray mode delegates the desaturation
+    // arms to the bare laws, so the output is byte-identical to the
+    // pre-mode-entry render (pinned: the mode entry under Single).
+    render_svg_decorated_in_mode(bbox, plan, paint, ColorMode::Single)
+}
+
+/// The color-selector-aware decorated render: identical to
+/// [`render_svg_decorated`] except that the face / band / trim-patch /
+/// break-patch tones read through the mode-aware laws
+/// ([`face_paint_rgb_mode`], [`band_paint_rgb_mode`]) — under
+/// `gray`/`pattern-gray` the named strap tones lose hue and read by
+/// their Rec.709 luma ([`gray_tone`]); every other mode is
+/// byte-identical to [`render_svg_decorated`].
+///
+/// The render-SURFACE tones stay fixed under every mode, exactly as
+/// they do in the tile render: the paper rect and the interlace break
+/// cuts keep the paper background, the side / over lines keep the
+/// border tone — those are the grout/ink surfaces, not the strap tones.
+///
+/// Strict `--decoration` plans keep their documented fixed reading even
+/// here (their bands never consult the band law, so they stay the fixed
+/// [`DECOR_BAND`] ochre; only their face layer would follow the
+/// selector) — production routes the strapwork-bands carrier through
+/// this entry, never a strict plan.
+pub fn render_svg_decorated_in_mode(
+    bbox: &BBox,
+    plan: &DecorationPlan,
+    paint: FacePaint,
+    mode: ColorMode,
+) -> String {
     let w = bbox.size().x;
     let h = bbox.size().y;
     let (pr, pg, pb) = rgb(BACKGROUND);
@@ -1273,7 +1378,7 @@ pub fn render_svg_decorated(bbox: &BBox, plan: &DecorationPlan, paint: FacePaint
     // 2-coloring emits classes 0/1 only; the `_` arm below is defensive).
     for (ring, cls) in &plan.faces {
         if let Some(d) = deco_d(ring, true) {
-            let (r, g, b) = face_paint_rgb(paint, *cls, (pr, pg, pb));
+            let (r, g, b) = face_paint_rgb_mode(paint, *cls, (pr, pg, pb), mode);
             s.push_str(&format!(
                 r#"<path data-deco="face{}" d="{}" fill="rgb({},{},{})"/>"#,
                 cls, d, r, g, b
@@ -1289,7 +1394,7 @@ pub fn render_svg_decorated(bbox: &BBox, plan: &DecorationPlan, paint: FacePaint
     for (poly, cls) in &plan.trim_patches {
         if let Some(d) = deco_d(poly, true) {
             let (r, g, b) = if plan.bands.is_some() {
-                band_paint_rgb(paint, *cls, (pr, pg, pb))
+                band_paint_rgb_mode(paint, *cls, (pr, pg, pb), mode)
             } else {
                 (wr, wg, wb)
             };
@@ -1302,7 +1407,8 @@ pub fn render_svg_decorated(bbox: &BBox, plan: &DecorationPlan, paint: FacePaint
     // Band fills: outer ring plus optional hole (closed strand), even-odd
     // so the ring around a cycle shows the paper inside. Bands plans
     // (strapwork bands v2) colour each ribbon by its strand class
-    // ([band_paint_rgb]); strict plans keep the fixed DECOR_BAND ochre.
+    // ([band_paint_rgb_mode] — the gray color modes read the class tones
+    // by luma); strict plans keep the fixed DECOR_BAND ochre.
     for (bi, (outer, hole)) in plan.band_fills.iter().enumerate() {
         let Some(mut d) = deco_d(outer, true) else {
             continue;
@@ -1324,7 +1430,7 @@ pub fn render_svg_decorated(bbox: &BBox, plan: &DecorationPlan, paint: FacePaint
         }
         let (r, g, b) = if plan.bands.is_some() {
             let cls = plan.band_classes.get(bi).copied().unwrap_or(0);
-            band_paint_rgb(paint, cls, (pr, pg, pb))
+            band_paint_rgb_mode(paint, cls, (pr, pg, pb), mode)
         } else {
             (wr, wg, wb)
         };
@@ -1357,7 +1463,7 @@ pub fn render_svg_decorated(bbox: &BBox, plan: &DecorationPlan, paint: FacePaint
         if let Some(d) = deco_d(patch, true) {
             let (r, g, b) = if plan.bands.is_some() {
                 let cls = plan.patch_classes.get(pi).copied().unwrap_or(0);
-                band_paint_rgb(paint, cls, (pr, pg, pb))
+                band_paint_rgb_mode(paint, cls, (pr, pg, pb), mode)
             } else {
                 (wr, wg, wb)
             };
@@ -3531,6 +3637,179 @@ mod tests {
         assert_eq!(band_paint_rgb(Palette::Classic.face_paint(), 0, paper), ochre);
         assert_eq!(band_paint_rgb(Palette::Invert.face_paint(), 0, paper), lapis);
         assert_eq!(band_paint_rgb(Palette::MonoOchre.face_paint(), 1, paper), ochre);
+    }
+
+    /// `gray_tone` — the Rec.709 luma desaturation (the
+    /// `PATTERN_GRAY_PALETTE` certificate's formula): the named strap
+    /// tones read by their luma, neutrals fixed, the map idempotent,
+    /// and the luma ORDER of the named tones surviving (the class
+    /// structure reads without hue).
+    #[test]
+    fn gray_tone_rec709_luma_pins() {
+        // The four named decoration tones → their luma grays:
+        // ochre 0xC68A3D (198,138,61) → 145; lapis 0x2A5284 (42,82,132)
+        // → 77; bone 0xE2D5BA (226,213,186) → 214; charcoal 0x282A3A
+        // (40,42,58) → 43.
+        assert_eq!(gray_tone(rgb(DECOR_BAND)), (145, 145, 145));
+        assert_eq!(gray_tone(rgb(DECOR_FACE_A)), (77, 77, 77));
+        assert_eq!(gray_tone(rgb(DECOR_FACE_B)), (214, 214, 214));
+        assert_eq!(gray_tone(rgb(DECOR_FACE_BG)), (43, 43, 43));
+        // Neutrals are fixed points; the map is idempotent on every
+        // named tone and the extremes, and every output is neutral.
+        assert_eq!(gray_tone((100, 100, 100)), (100, 100, 100));
+        for c in [DECOR_BAND, DECOR_FACE_A, DECOR_FACE_B, DECOR_FACE_BG, 0x000000, 0xFFFFFF] {
+            let g = gray_tone(rgb(c));
+            assert_eq!(g.0, g.1, "{c:#08x}: output must be neutral");
+            assert_eq!(g.1, g.2, "{c:#08x}: output must be neutral");
+            assert_eq!(gray_tone(g), g, "{c:#08x}: gray_tone must be idempotent");
+        }
+        // The luma order of the named tones survives the desaturation
+        // (bone > ochre > lapis > charcoal): the strand-class /
+        // face-class structure reads without hue.
+        assert!(gray_tone(rgb(DECOR_FACE_B)).0 > gray_tone(rgb(DECOR_BAND)).0);
+        assert!(gray_tone(rgb(DECOR_BAND)).0 > gray_tone(rgb(DECOR_FACE_A)).0);
+        assert!(gray_tone(rgb(DECOR_FACE_A)).0 > gray_tone(rgb(DECOR_FACE_BG)).0);
+    }
+
+    /// The mode-aware laws obey the color selector: the two gray modes
+    /// read EVERY law output through [`gray_tone`] (neutral, luma-
+    /// preserving), every other mode delegates to the bare law
+    /// byte-identically. Swept over all paints × face classes × the
+    /// full 11-mode cycle — the selector cannot be half-obeyed.
+    #[test]
+    fn mode_aware_laws_obey_the_color_selector() {
+        let paper = rgb(BACKGROUND);
+        let paints = [
+            FacePaint::TwoTone,
+            FacePaint::ThreeTone,
+            FacePaint::ThreeToneInvert,
+            FacePaint::ThreeToneMonoOchre,
+        ];
+        for paint in paints {
+            for cls in [0u8, 1, 2] {
+                let face = face_paint_rgb(paint, cls, paper);
+                let band = band_paint_rgb(paint, cls, paper);
+                for mode in ColorMode::ALL {
+                    let gray = matches!(mode, ColorMode::Gray | ColorMode::PatternGray);
+                    let fm = face_paint_rgb_mode(paint, cls, paper, mode);
+                    let bm = band_paint_rgb_mode(paint, cls, paper, mode);
+                    if gray {
+                        // Neutral output, exactly the luma reading.
+                        assert_eq!(fm, gray_tone(face), "{paint:?} cls {cls} {mode:?}");
+                        assert_eq!(bm, gray_tone(band), "{paint:?} cls {cls} {mode:?}");
+                        assert_eq!(fm.0, fm.1, "{paint:?} cls {cls} {mode:?}");
+                        assert_eq!(fm.1, fm.2, "{paint:?} cls {cls} {mode:?}");
+                        assert_eq!(bm.0, bm.1, "{paint:?} cls {cls} {mode:?}");
+                        assert_eq!(bm.1, bm.2, "{paint:?} cls {cls} {mode:?}");
+                    } else {
+                        // Byte-identical delegation to the bare laws.
+                        assert_eq!(fm, face, "{paint:?} cls {cls} {mode:?}");
+                        assert_eq!(bm, band, "{paint:?} cls {cls} {mode:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// The mode-aware decorated render (the bugfix surface): the
+    /// neutral entry [`render_svg_decorated`] is byte-identical to
+    /// [`render_svg_decorated_in_mode`] under every non-gray mode (the
+    /// delegation contract — every existing caller is unchanged); under
+    /// the gray modes every band / patch / trim fill is a NEUTRAL luma
+    /// tone of the plan's own class census, while the fixed render
+    /// surfaces (paper rect, break cuts, side/over lines) keep their
+    /// tones — the same surfaces the tile grout keeps under gray modes.
+    /// A strict plan routed here keeps its documented fixed band
+    /// reading (production routes only the bands carrier through this
+    /// entry).
+    #[test]
+    fn decorated_render_gray_modes_desaturate_the_strap_tones() {
+        let ws = walls(&square_grid(4), 45.0);
+        let region = BBox::new(pt(1.0, 1.0), pt(3.0, 3.0)); // margin-1 core
+        let bbox = BBox::new(pt(-0.5, -0.5), pt(4.5, 4.5));
+        let plan = plan_decoration_bands(&ws, 0.12, &region).expect("bands on square@45");
+
+        // The delegation contract: the neutral entry == the mode entry
+        // under every non-gray mode (the desaturation arms never fire).
+        for mode in ColorMode::ALL {
+            if matches!(mode, ColorMode::Gray | ColorMode::PatternGray) {
+                continue;
+            }
+            assert_eq!(
+                render_svg_decorated(&bbox, &plan, FacePaint::ThreeTone),
+                render_svg_decorated_in_mode(&bbox, &plan, FacePaint::ThreeTone, mode),
+                "{mode:?}: the mode entry must equal the neutral entry"
+            );
+        }
+
+        // The expected neutral luma grays of the classic arms' named
+        // tones (the classes 0/1/2 arms the bands law emits).
+        let g_ochre = gray_tone(rgb(DECOR_BAND));
+        let g_lapis = gray_tone(rgb(DECOR_FACE_A));
+        let g_bone = gray_tone(rgb(DECOR_FACE_B));
+        for mode in [ColorMode::Gray, ColorMode::PatternGray] {
+            let svg = render_svg_decorated_in_mode(&bbox, &plan, FacePaint::ThreeTone, mode);
+            let mut n_fills = 0usize;
+            for chunk in svg.split("<path ").filter(|c| {
+                c.starts_with(r#"data-deco="band"#)
+                    || c.starts_with(r#"data-deco="patch"#)
+                    || c.starts_with(r#"data-deco="trimpatch"#)
+            }) {
+                let fill = chunk
+                    .split(r#"fill="rgb("#)
+                    .nth(1)
+                    .expect("strap fill carries a fill")
+                    .split(')')
+                    .next()
+                    .unwrap()
+                    .to_string();
+                assert!(
+                    fill == format!("{},{},{}", g_ochre.0, g_ochre.1, g_ochre.2)
+                        || fill == format!("{},{},{}", g_lapis.0, g_lapis.1, g_lapis.2)
+                        || fill == format!("{},{},{}", g_bone.0, g_bone.1, g_bone.2),
+                    "{mode:?}: strap fill {fill:?} is not a neutral luma tone"
+                );
+                n_fills += 1;
+            }
+            assert_eq!(
+                n_fills,
+                plan.band_fills.len() + plan.break_patch.len() + plan.trim_patches.len(),
+                "{mode:?}: one neutral fill per band / patch / trim element"
+            );
+            // The fixed render surfaces keep their tones under the gray
+            // modes too: the paper rect and the break cuts the paper
+            // background, the side/over lines the border tone.
+            let (pr, pg, pb) = rgb(BACKGROUND);
+            assert!(
+                svg.contains(&format!(r#"fill="rgb({pr},{pg},{pb})""#)),
+                "{mode:?}: the paper surface stays the paper"
+            );
+            let (br, bg_, bb) = rgb(BORDER);
+            assert!(
+                svg.contains(&format!(r#"stroke="rgb({br},{bg_},{bb})""#)),
+                "{mode:?}: the side lines stay the border tone"
+            );
+        }
+
+        // The strict-plan contract survives the mode entry: a strict
+        // plan's bands never consult the band law, so under a gray mode
+        // they stay the fixed DECOR_BAND ochre (the documented fixed
+        // reading — production routes only the bands carrier here).
+        let strict = plan_decoration(&ws, 0.12, Decoration::Interlace, &region)
+            .expect("strict decoration on square");
+        assert!(strict.bands.is_none(), "the strict plan is not a bands plan");
+        let svg_strict =
+            render_svg_decorated_in_mode(&bbox, &strict, FacePaint::TwoTone, ColorMode::Gray);
+        let (wr, wg, wb) = rgb(DECOR_BAND);
+        let ochre_fill = format!(r#"fill="rgb({wr},{wg},{wb})""#);
+        assert!(
+            svg_strict.contains(&ochre_fill),
+            "the strict bands keep the fixed ochre under a gray mode"
+        );
+        assert!(
+            !svg_strict.contains(&format!(r#"fill="rgb({},{},{})""#, g_ochre.0, g_ochre.1, g_ochre.2)),
+            "the strict bands never consult the desaturating law"
+        );
     }
 
     /// The bands verdict rides the SVG only when the plan IS a bands

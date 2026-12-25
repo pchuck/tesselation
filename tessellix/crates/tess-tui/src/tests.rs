@@ -1165,6 +1165,62 @@ fn strapwork_bands_on_state_band_renders_and_honest_verdicts() {
     assert_eq!(bare, d45, "δ 45 must not change the edge bands — one byte");
 }
 
+#[test]
+fn strapwork_bands_gray_modes_obey_the_color_selector() {
+    // The color-selector bugfix pin on the bands carrier: under
+    // `gray`/`pattern-gray` every strap tone obeys the selector — the
+    // band / over-patch / trim fills read by their Rec.709 luma (the
+    // classic arms' grays: ochre 198,138,61 → 145,145,145; lapis
+    // 42,82,132 → 77,77,77; bone 226,213,186 → 214,214,214), neutral
+    // on every channel. The fixed render surfaces keep their tones (the
+    // paper rect and the break cuts the paper background, the side/over
+    // lines the border tone) — the same surfaces the tile grout keeps
+    // under gray modes. A non-gray mode keeps the named tones (pinned
+    // by the verdict test above) — the neutral entry is byte-identical
+    // to the mode entry under it (the delegation contract, pinned in
+    // tess-core's svg tests).
+    for mode in ["gray", "pattern-gray"] {
+        let svg = export_svg(
+            &format!("bands_{}", mode.replace('-', "_")),
+            &[
+                "--tiling", "zellij-vcvc-filler-patch",
+                "--strapwork-bands", "--mode", mode,
+            ],
+            &[],
+        );
+        let mut n = 0usize;
+        for chunk in svg.split("<path ").filter(|c| {
+            c.starts_with(r#"data-deco="band"#)
+                || c.starts_with(r#"data-deco="patch"#)
+                || c.starts_with(r#"data-deco="trimpatch"#)
+        }) {
+            let fill = chunk
+                .split(r#"fill="rgb("#)
+                .nth(1)
+                .expect("strap path carries a fill")
+                .split(')')
+                .next()
+                .unwrap();
+            assert!(
+                fill == "145,145,145" || fill == "77,77,77" || fill == "214,214,214",
+                "--mode {mode}: strap fill {fill:?} is not a neutral luma tone"
+            );
+            n += 1;
+        }
+        assert!(n > 0, "--mode {mode}: the render must carry strap fills");
+        // The fixed render surfaces: the 19 break quads stay the paper
+        // tone, the paper rect rides.
+        assert_eq!(
+            paper_breaks(&svg), 19,
+            "--mode {mode}: the break quads stay the paper tone"
+        );
+        assert!(
+            svg.contains(r#"fill="rgb(40,42,58)""#),
+            "--mode {mode}: the paper rect stays the paper"
+        );
+    }
+}
+
 // ── --palette (role→color taxonomy of the strapwork-bands render) ──
 
 #[test]

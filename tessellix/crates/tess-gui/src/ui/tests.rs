@@ -2618,6 +2618,96 @@
         );
     }
 
+    /// The color-selector bugfix pin on the canvas twin: under
+    /// `gray`/`pattern-gray` the strap tones obey the mode selector —
+    /// every mesh vertex the bands arm appends carries a neutral luma
+    /// gray (the classic arms' grays: ochre → 145, lapis → 77, bone →
+    /// 214) or the paper tone the break quads cut to; no hue survives
+    /// the selector. The off/on diff isolates the bands layers (the
+    /// pure-append law of the shape-list test above), and the expected
+    /// tones are derived through the SAME shared law the canvas
+    /// consumes (`svg::gray_tone`), so the pin covers the law and its
+    /// wiring together.
+    #[test]
+    fn canvas_strapwork_bands_gray_modes_obey_the_color_selector() {
+        fn walk(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
+            match shape {
+                egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
+                s => out.push(s.clone()),
+            }
+        }
+        let pass = |gui: &mut super::GuiApp| -> Vec<egui::Shape> {
+            let ctx = egui::Context::default();
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let out = ctx.run(input, |ctx| gui.draw_canvas(ctx));
+            let mut shapes = Vec::new();
+            for cs in &out.shapes {
+                walk(&cs.shape, &mut shapes);
+            }
+            shapes
+        };
+
+        let mut gui = super::GuiApp::new();
+        gui.app.select_id("zellij-vcvc-filler-patch");
+        gui.app.reset_view(); // islamic cards carry no center override → origin
+        gui.app.set_param_value(
+            tess_core::params::ParamId::new("scale"),
+            tess_core::params::ParamValue::Float(1.0),
+        );
+        gui.app.viewport.zoom = 30.0;
+
+        // The expected neutral luma grays of the classic arms' named
+        // tones (ochre → 145, lapis → 77, bone → 214).
+        let gray_of = |c: u32| {
+            let (r, g, b) = tess_core::svg::gray_tone(super::paint::rgb(c));
+            egui::Color32::from_rgb(r, g, b)
+        };
+        let gray_ochre = gray_of(tess_core::svg::DECOR_BAND);
+        let gray_lapis = gray_of(tess_core::svg::DECOR_FACE_A);
+        let gray_bone = gray_of(tess_core::svg::DECOR_FACE_B);
+        let (ppr, ppg, ppb) = super::paint::rgb(super::paint::BACKGROUND);
+        let paper = egui::Color32::from_rgb(ppr, ppg, ppb);
+
+        for mode in [
+            tess_core::view::ColorMode::Gray,
+            tess_core::view::ColorMode::PatternGray,
+        ] {
+            gui.app.color_mode = mode;
+            gui.strapwork_bands = false;
+            let off = pass(&mut gui);
+            gui.strapwork_bands = true;
+            let on = pass(&mut gui);
+            assert!(
+                on.len() > off.len(),
+                "{mode:?}: the bands arm appends shapes"
+            );
+            let mut n_mesh = 0usize;
+            for s in &on[off.len()..] {
+                match s {
+                    egui::Shape::Mesh(mesh) => {
+                        for v in &mesh.vertices {
+                            assert!(
+                                v.color == gray_ochre
+                                    || v.color == gray_lapis
+                                    || v.color == gray_bone
+                                    || v.color == paper,
+                                "{mode:?}: bands vertex carries a non-gray tone {:?}",
+                                v.color
+                            );
+                        }
+                        n_mesh += 1;
+                    }
+                    _ => {}
+                }
+            }
+            assert!(n_mesh > 0, "{mode:?}: the bands arm paints meshes");
+        }
+    }
+
     /// The pane render fix — flag application: opening a pane entry
     /// sets the canvas-carried toggles (and the bands twin's δ/palette)
     /// from the entry's flags, walking re-applies the NEXT entry's

@@ -1821,9 +1821,15 @@ fn export(args: &[String]) -> Result<(), String> {
         // (`bands_default_band_w` — the Wichmann W85 strap width:spine
         // proportion, BAND_SPINE_RATIO_W85 × the EDGE map's mean spine
         // length — the base tiling's own edge scale). The `--palette`
-        // modes recolour the strand classes (`svg::band_paint_rgb`); the
-        // common single-weave map is one class, so classic reads as the
-        // uniform ochre W85 strap. The honest DecorationError for an
+        // modes recolour the strand classes
+        // (`svg::band_paint_rgb_mode`); the common single-weave map is
+        // one class, so classic reads as the uniform ochre W85 strap.
+        // The `--mode` color selector is obeyed too (bugfix): under
+        // `gray`/`pattern-gray` the named strap tones read by their
+        // Rec.709 luma (`svg::gray_tone`) — the straps no longer paint
+        // hue in the modes whose contract is "structure without hue";
+        // every other mode is byte-identical to the palette-only
+        // reading. The honest DecorationError for an
         // invalid band width surfaces exactly like `--decoration`: no SVG,
         // exit 1 — never a silent fallback. δ (`--strapwork`) no longer
         // gates this mode: when both are given, bands ride the edge walls
@@ -1863,7 +1869,12 @@ fn export(args: &[String]) -> Result<(), String> {
             eprintln!("note: {note}");
         }
         (
-            tess_core::svg::render_svg_decorated(&region, &plan, a.palette.face_paint()),
+            tess_core::svg::render_svg_decorated_in_mode(
+                &region,
+                &plan,
+                a.palette.face_paint(),
+                a.mode,
+            ),
             0,
         )
     } else {
