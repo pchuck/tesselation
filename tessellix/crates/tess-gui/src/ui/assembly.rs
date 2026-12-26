@@ -76,7 +76,7 @@ impl GuiApp {
         Self {
             app,
             mode: GuiMode::Browse,
-            params_open: true,
+            details_open: true,
             meta: None,
             render_cache: None,
             render_cache_misses: 0,
@@ -121,6 +121,9 @@ impl GuiApp {
             center_input: String::new(),
             center_set_rect: None,
             toggle_rects: Vec::new(),
+            render_bar_rect: None,
+            render_left_rect: None,
+            color_mode_combo_rect: None,
             param_widgets: Vec::new(),
             tabs_rx: None,
             in_flight: std::collections::HashSet::new(),
@@ -314,29 +317,34 @@ impl eframe::App for GuiApp {
         // before any surface draw; a no-op for the synchronous test
         // path (both channels are `None`).
         self.poll_async_work(ctx);
-        egui::TopBottomPanel::top("titlebar").show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.heading("tessellix");
-                ui.separator();
-                ui.label(self.app.tiling().name());
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    // Non-focusable, deliberately: the title bar paints
-                    // BEFORE `draw_browse`'s keyboard guard, so a
-                    // focusable widget here would enter egui's focus
-                    // chain on every Tab frame and wedge the ODM-1 band
-                    // walk (the live-only Tab kill). Mouse-only button.
-                    if ui.add(egui::Button::new("About").sense(egui::Sense {
-                        click: true,
-                        drag: false,
-                        focusable: false,
-                    }))
-                    .clicked()
-                    {
-                        self.about_open = !self.about_open;
-                    }
+        // Browse carries its own lightweight title strip. Render's
+        // single-row navigation strip (with the About button in its
+        // left cluster) replaces the old titlebar so the identifier is
+        // never painted twice; the window title already names the app,
+        // so no redundant "tessellix" heading is painted here.
+        if self.mode == GuiMode::Browse {
+            egui::TopBottomPanel::top("titlebar").show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(self.app.tiling().name());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        // Non-focusable, deliberately: the title bar paints
+                        // BEFORE `draw_browse`'s keyboard guard, so a
+                        // focusable widget here would enter egui's focus
+                        // chain on every Tab frame and wedge the ODM-1 band
+                        // walk (the live-only Tab kill). Mouse-only button.
+                        if ui.add(egui::Button::new("About").sense(egui::Sense {
+                            click: true,
+                            drag: false,
+                            focusable: false,
+                        }))
+                        .clicked()
+                        {
+                            self.about_open = !self.about_open;
+                        }
+                    });
                 });
             });
-        });
+        }
 
         match self.mode {
             GuiMode::Browse => self.draw_browse(ctx),
@@ -503,7 +511,7 @@ impl GuiApp {
                 .err();
         self.exp_render = Some(self.exp_cursor);
         self.mode = GuiMode::Render;
-        self.params_open = true;
+        self.details_open = true;
     }
 
     /// Apply the entry's flags to the live render state (the pane
@@ -953,7 +961,7 @@ impl GuiApp {
     }
 
     /// The single funnel for both color-mode selector sites (the
-    /// Render detail panel, the Browse preview band). Sets the preview
+    /// Render left-margin drop-down, the Browse preview band). Sets the preview
     /// override (`None` = each tiling's own default preview mode) and
     /// drives `app.color_mode` — the mode the canvas paints with — in
     /// lockstep, so the two views share one state:
@@ -1050,83 +1058,81 @@ impl GuiApp {
         true
     }
 
-    /// The Render detail view — the bottom panel's state-derived
-    /// section (no new `RenderKey`, no new toggle: the params panel
-    /// is the one collapsible section). Four parts:
+    /// The set details block, anchored at the bottom of the Render
+    /// left control margin as its own section (toggled by the top-bar
+    /// `details` button; no new `RenderKey`). The symmetry readout sits
+    /// at the top of the section, then the card metadata; every name
+    /// and value pair paints on separate lines (label line, value
+    /// line) per the 2026-12-25 layout ruling:
     ///
+    /// * symmetry readout — wallpaper group, lattice kind, basis
+    ///   vectors (when periodic), notes (when declared); cached per
+    ///   tiling + parameter values through a tiny fixed probe region.
     /// * PART 1 — prototile count + tile-set summary from the
-    ///   selected tiling's classification record (vertex config included;
-    ///   `"not declared"` for a missing field).
-    /// * PART 2 — the source/year line (only when declared) and the
-    ///   per-tiling doc path (always; the E13 follow-up relocates the
-    ///   citations with one edit of [`tiling_doc_path`]).
-    /// * PART 3 — a reference to the existing param sliders (no
-    ///   rebuild).
-    /// * PART 4 — a substitution depth stepper, only for tilings that
-    ///   declare a depth-kind param ([`DEPTH_PARAM_ID`]).
-    ///
-    /// plus the F3 block (Islamic family cards only): the θK/δ contact
-    /// angle (only when declared), the library section key derived by
-    /// [`tess_core::browse::islamic_section_key`], and a cross-link to
-    /// the family doc (never a per-tiling duplication of PART 2's doc
-    /// line).
+    ///   selected tiling's classification record (vertex config
+    ///   included; `"not declared"` for a missing field).
+    /// * PART 2 — source/year (only when declared) and the per-tiling
+    ///   doc path.
+    /// * PART 3 — parameter-count reference when params are declared.
+    /// * F3 — Islamic family cards only: the library section key
+    ///   derived by [`tess_core::browse::islamic_section_key`] and the
+    ///   θK/δ contact angle (only when declared).
+    fn detail_kv(ui: &mut egui::Ui, label: &str, value: &str) {
+        ui.label(label);
+        ui.label(value);
+    }
+
     pub(super) fn draw_detail_view(&mut self, ui: &mut egui::Ui) {
+        ui.label(egui::RichText::new("Set Details").strong());
+
+        // === symmetry readout (same cached metadata source). ===
+        let meta_lines: Vec<(String, String)> = {
+            let m = self.metadata();
+            let mut lines = Vec::new();
+            lines.push(("wallpaper group:".to_string(), m.symmetry.group.to_string()));
+            lines.push(("lattice:".to_string(), m.symmetry.lattice.to_string()));
+            if let Some([l1, l2]) = m.periodic {
+                lines.push((
+                    "basis:".to_string(),
+                    format!("({:.2},{:.2}) ({:.2},{:.2})", l1.x, l1.y, l2.x, l2.y),
+                ));
+            }
+            if let Some(n) = m.symmetry.notes {
+                lines.push(("notes:".to_string(), n.to_string()));
+            }
+            lines
+        };
+        for (k, v) in &meta_lines {
+            Self::detail_kv(ui, k, v);
+        }
+        ui.separator();
+
         let class = self.selected_class();
         let id = self.app.selected_id().to_string();
 
         // === PART 1 — prototiles + tile-set summary. ===
-        ui.label(egui::RichText::new("Detail").strong());
-        ui.label(format!(
-            "prototiles: {}",
-            class
+        Self::detail_kv(
+            ui,
+            "prototiles:",
+            &class
                 .prototiles
                 .map(|n| n.to_string())
-                .unwrap_or_else(|| "not declared".to_string())
-        ));
-        ui.label(format!(
-            "tile set: {}",
-            class.tile_set.unwrap_or("not declared")
-        ));
-        ui.label(format!(
-            "vertex config: {}",
-            class.vertex_config.unwrap_or("not declared")
-        ));
+                .unwrap_or_else(|| "not declared".to_string()),
+        );
+        Self::detail_kv(ui, "tile set:", class.tile_set.unwrap_or("not declared"));
+        Self::detail_kv(ui, "vertex config:", class.vertex_config.unwrap_or("not declared"));
 
         // === PART 2 — source/year + per-tiling doc path. ===
         if let Some(source) = class.source {
             let year = class.year.map(|y| format!(" ({y})")).unwrap_or_default();
-            ui.label(format!("source: {source}{year}"));
+            Self::detail_kv(ui, "source:", &format!("{source}{year}"));
         }
-        ui.label(format!("doc: {}", tiling_doc_path(&id)));
+        Self::detail_kv(ui, "doc:", &tiling_doc_path(&id));
 
-        // === PART 3 — reference to the existing sliders. ===
+        // === PART 3 — parameter-count reference. ===
         let n_params = self.app.tiling().params().len();
         if n_params > 0 {
-            ui.label(format!("parameters: {n_params} declared — edit in the sliders above"));
-        }
-
-        // === PART 4 — substitution depth stepper (same funnel as draw_params). ===
-        // `params()` returns a `&'static [ParamSpec]`, so the borrow
-        // is a plain static slice — no borrow of `self` survives.
-        let depth_spec = self
-            .app
-            .tiling()
-            .params()
-            .iter()
-            .find(|s| is_depth_param(s));
-        if let Some(spec) = depth_spec {
-            let cur = self.app.param_value(spec.id).unwrap_or_else(|| spec.default_value());
-            let cur_display = cur.display();
-            ui.horizontal(|ui| {
-                ui.label("substitution depth");
-                if ui.button("−").clicked() {
-                    self.step_depth(-1);
-                }
-                ui.label(cur_display);
-                if ui.button("+").clicked() {
-                    self.step_depth(1);
-                }
-            });
+            Self::detail_kv(ui, "parameters:", &format!("{n_params} declared"));
         }
 
         // === F3 — Islamic parameters (Islamic family cards only). ===
@@ -1134,17 +1140,17 @@ impl GuiApp {
             ui.separator();
             if let Some(card) = self.selected_card() {
                 let label = tess_core::browse::islamic_section_key(&card);
-                ui.label(format!("islamic family: {label} · {ISLAMIC_FAMILY_DOC}"));
+                Self::detail_kv(ui, "islamic family:", &format!("{label} · {ISLAMIC_FAMILY_DOC}"));
             }
             if let Some(contact) = class.contact_angle {
-                ui.label(format!("θK/δ: {contact}"));
+                Self::detail_kv(ui, "θK/δ:", contact);
             }
         }
     }
 
     /// The Browse preview band's color-mode row: `default` (follow
     /// each tiling's own preview mode) plus the same eleven options as
-    /// the Render detail panel, through the shared
+    /// the Render drop-down, through the shared
     /// [`mode_selector_row`]. Records every option's rect for the
     /// headless click test (the `card_rects` precedent).
     pub(super) fn draw_preview_mode_row(&mut self, ui: &mut egui::Ui) {
@@ -1159,12 +1165,16 @@ impl GuiApp {
         });
     }
 
-    /// Render mode: Escape/arrow handling, the top strip (back / prev /
-    /// next / params / reset), the full-window canvas, and the
-    /// collapsible bottom params / color-mode / symmetry panel.
+    /// Render mode: Escape/arrow handling, the single-row top
+    /// navigation strip (left: About / back / prev / next / details;
+    /// centered bold set identifier; right: zoom cluster + reset), the
+    /// left control margin (parameters, display toggles, color-mode
+    /// drop-down, view center, and the bottom-anchored instantaneous
+    /// set details section), and the canvas filling the remaining
+    /// space.
     pub(super) fn draw_render(&mut self, ctx: &egui::Context) {
         // Overlay-visibility diagnostics: cleared at the top so the rect
-        // list describes exactly this pass's emitted second-row toggles.
+        // list describes exactly this pass's emitted checkboxes.
         self.toggle_rects.clear();
         // Escape returns to Browse exactly as left (same tab +
         // selection), and Left/Right walk the tab order (the TUI's
@@ -1201,7 +1211,22 @@ impl GuiApp {
         }
 
         egui::TopBottomPanel::top("render_bar").show(ctx, |ui| {
+            self.render_bar_rect = Some(ui.max_rect());
             ui.horizontal(|ui| {
+                // Left cluster: About, back, prev/next, details toggle.
+                // Non-focusable About button (same ODM-1 reason as the
+                // Browse titlebar): mouse-only, never enters the focus
+                // chain ahead of the keyboard guard.
+                if ui.add(egui::Button::new("About").sense(egui::Sense {
+                    click: true,
+                    drag: false,
+                    focusable: false,
+                }))
+                .clicked()
+                {
+                    self.about_open = !self.about_open;
+                }
+                ui.separator();
                 if ui.button("← back").clicked() {
                     self.mode = GuiMode::Browse;
                     // Same pane pairing as Escape.
@@ -1215,81 +1240,19 @@ impl GuiApp {
                 if ui.button("▶").clicked() {
                     self.walk_render(1);
                 }
-                let params_label = if self.params_open { "params ▾" } else { "params ▴" };
-                if ui.button(params_label).clicked() {
-                    self.params_open = !self.params_open;
+                let details_label = if self.details_open { "details ▾" } else { "details ▴" };
+                if ui.button(details_label).clicked() {
+                    self.details_open = !self.details_open;
                 }
-                // G2a — the GUI twin of the export's `--center`: a
-                // user-specified viewport center next to the canvas
-                // (the drag-pan and the `⟲ reset` stay as they are;
-                // this is the THIRD center writer and the only
-                // user-SPECIFIED one). Both commit paths land in
-                // [`GuiApp::apply_center_input`] — a direct
-                // `viewport.center` assignment, never `reset_view`,
-                // `select_id` or the `default_view_center` hook (the
-                // M220 invariant). Declared BEFORE the stretchy name
-                // label: the right-to-left cluster overruns leftward
-                // into the slack on narrow windows (later widgets win
-                // hit-testing — the name label has always eaten that
-                // overflow; controls must not). Arrows typed in the
-                // field never trigger the walk: they ride the field's
-                // focus-lock filter behind the keyboard guard above.
-                ui.separator();
-                let center_field = ui.add(
-                    egui::TextEdit::singleline(&mut self.center_input)
-                        .hint_text("center X,Y")
-                        .id(center_input_id())
-                        .desired_width(90.0),
-                );
-                let center_enter =
-                    center_field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                let center_resp = ui.button("⌖ set").on_hover_text(
-                    "set the viewport center to the field (world X,Y) — the GUI twin of --center; \
-                     Enter in the field does the same",
-                );
-                self.center_set_rect = Some(center_resp.rect);
-                if center_enter || center_resp.clicked() {
-                    self.apply_center_input();
-                }
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.label(self.app.tiling().name());
-                    // The honest no-status-line adjustment: a pane-opened
-                    // render marks itself yellow beside the tiling name,
-                    // so the flag-carrying canvas is never mistaken for
-                    // a registry render (which one, and what is still
-                    // export-only, the detail card captions per entry).
-                    if let Some(i) = self.exp_render {
-                        if let Some(e) = tess_core::experimental::entries().get(i) {
-                            ui.label(
-                                egui::RichText::new(format!("[EXPERIMENTAL {}]", e.id))
-                                    .color(egui::Color32::from_rgb(255, 200, 60))
-                                    .strong(),
-                            );
-                            // The `--param` failure rides the marker
-                            // (this bar is the GUI's status line — the
-                            // pane's detail card is hidden while the
-                            // render is open): a named param error is
-                            // never a silent subset.
-                            if let Some(err) = &self.exp_param_err {
-                                ui.label(
-                                    egui::RichText::new(format!("param error: {err}"))
-                                        .color(egui::Color32::from_rgb(230, 80, 80))
-                                        .strong(),
-                                );
-                            }
-                        }
-                    }
-                });
+
+                // Right cluster (right-justified zoom + reset) plus the
+                // centered bold set identifier in the remaining middle
+                // span between the clusters.
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("⟲ reset").clicked() {
                         self.app.reset_view();
                     }
                     ui.separator();
-                    // The five overlay checkboxes have MOVED to their own
-                    // second row below this strip (narrow windows cannot
-                    // hold both clusters — see the `render_toggles` panel
-                    // after this block). This right-to-left cluster now
-                    // carries only reset and the physical zoom cluster.
                     // Physical zoom cluster (wheel/pinch don't arrive on
                     // every desktop): +/− step around the canvas center,
                     // the percentage label doubles as zoom-reset.
@@ -1306,133 +1269,261 @@ impl GuiApp {
                     if ui.button("−").clicked() {
                         self.zoom_by_step(-1);
                     }
+                    ui.with_layout(
+                        egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+                        |ui| {
+                            let visuals = ui.visuals();
+                            let mut job = egui::text::LayoutJob::default();
+                            let name_fmt = egui::TextFormat {
+                                font_id: egui::FontId::proportional(16.0),
+                                color: visuals.strong_text_color(),
+                                ..Default::default()
+                            };
+                            job.append(self.app.tiling().name(), 0.0, name_fmt.clone());
+                            // The honest no-status-line adjustment: a
+                            // pane-opened render marks itself yellow
+                            // beside the bold identifier, and a named
+                            // `--param` error rides the marker (this bar
+                            // is the GUI's status line — the pane's
+                            // detail card is hidden while the render is
+                            // open): a named param error is never a
+                            // silent subset.
+                            if let Some(i) = self.exp_render {
+                                if let Some(e) = tess_core::experimental::entries().get(i) {
+                                    job.append(
+                                        &format!("  [EXPERIMENTAL {}]", e.id),
+                                        0.0,
+                                        egui::TextFormat {
+                                            font_id: egui::FontId::proportional(14.0),
+                                            color: egui::Color32::from_rgb(255, 200, 60),
+                                            ..Default::default()
+                                        },
+                                    );
+                                    if let Some(err) = &self.exp_param_err {
+                                        job.append(
+                                            &format!("  param error: {err}"),
+                                            0.0,
+                                            egui::TextFormat {
+                                                font_id: egui::FontId::proportional(14.0),
+                                                color: egui::Color32::from_rgb(230, 80, 80),
+                                                ..Default::default()
+                                            },
+                                        );
+                                    }
+                                }
+                            }
+                            ui.label(job);
+                        },
+                    );
                 });
             });
         });
 
-        // The overlay row (the layout fix): a SECOND top panel beneath
-        // `render_bar` — the existing bottom `render_params` panel is
-        // the second-row precedent. A top panel's strip is wide enough
-        // to hold the five labels on narrow windows without
-        // wrapping over the tiling name, and the zoom/reset cluster
-        // stays on row one. Each toggle is emitted ONLY when its honest
-        // capability is true for the current selection (see
-        // [`GuiApp::current_caps`] / [`ToggleCaps`]): an inert card
-        // shows no silent no-op checkbox, and a card with no overlays
-        // costs no second row at all.
-        if let Some(caps) = self.current_caps().copied() {
-            if caps.any() {
-                egui::TopBottomPanel::top("render_toggles").show(ctx, |ui| {
-                    ui.horizontal(|ui| {
-                        // Declaration order keeps the historical visual
-                        // order (large-tile outline, highlight reflected,
-                        // tile marks, prototile insets, strapwork bands).
-                        // Hover texts name the family law and the CLI flag
-                        // twin exactly as before (parser parity).
-                        if caps.large_tile_outline {
-                            let resp = ui
-                                .checkbox(&mut self.large_tile_outline, "large-tile outline")
-                                .on_hover_text(
-                                    "Outline the large tiles of an aperiodic family card \
-                                     (all hats / all spectres / the turtle prototile) in orange — \
-                                     the canvas twin of --large-tile-outline. Shown only when the \
-                                     card emits outlined tiles (Hat / Spectre / Turtle).",
-                                );
-                            self.toggle_rects
-                                .push(("large-tile outline".to_string(), resp.rect));
-                        }
-                        if caps.highlight_reflected {
-                            let resp = ui
-                                .checkbox(&mut self.highlight_reflected, "highlight reflected")
-                                .on_hover_text(
-                                    "Fill reflected (mirror-image) tiles in a lightened accent of \
-                                     their own mode color — the canvas twin of --highlight-reflected. \
-                                     Shown only when the card emits reflected copies (the hat today).",
-                                );
-                            self.toggle_rects
-                                .push(("highlight reflected".to_string(), resp.rect));
-                        }
-                        if caps.tile_marks {
-                            let resp = ui
-                                .checkbox(&mut self.tile_marks, "tile marks")
-                                .on_hover_text(
-                                    "Dot the isohedral (IH) cards with their copies map: an aspect-class \
-                                     glyph per copy plus an arrow per edge naming the copy across it — \
-                                     the canvas twin of --tile-marks (same identity model as the SVG). \
-                                     Shown only when the card's tile_marks hook places marks.",
-                                );
-                            self.toggle_rects.push(("tile marks".to_string(), resp.rect));
-                        }
-                        if caps.prototile_insets {
-                            let resp = ui
-                                .checkbox(&mut self.prototile_insets, "prototile insets")
-                                .on_hover_text(
-                                    "Inside each parent tile of the shaped Nonperiodic cards, draw \
-                                     the substitution children's outlines at child scale in violet — \
-                                     the canvas twin of --prototile-insets (same dissection model \
-                                     as the SVG). Shown only when the card's prototile_insets hook \
-                                     places children.",
-                                );
-                            self.toggle_rects
-                                .push(("prototile insets".to_string(), resp.rect));
-                        }
-                        if caps.strapwork_bands {
-                            let resp = ui
-                                .checkbox(&mut self.strapwork_bands, "strapwork bands")
-                                .on_hover_text(
-                                    "Islamic strapwork mode: draw the wall map's strands as thick \
-                                     ribbons — crossings are censused and woven in both regimes \
-                                     (the plan splits walls at interior crossings first): full \
-                                     interlace (over/under breaks) where the map weaves, flat \
-                                     capped bands where no break exists, the verdict annotated \
-                                     on-canvas — the canvas twin of \
-                                     --strapwork-bands (same DecorationPlan model as the SVG). The \
-                                     base tiling stays visible between the bands. Non-islamic cards \
-                                     surface an honest canvas error instead of painting. Shown only \
-                                     for islamic-family cards.",
-                                );
-                            self.toggle_rects
-                                .push(("strapwork bands".to_string(), resp.rect));
-                        }
+        // The left control margin: use-configurable controls fill the
+        // upper part (scrollable on short windows); when details is on,
+        // the Set Details section is anchored at the bottom of the
+        // margin as its own panel section. The bottom of the window is
+        // therefore all canvas.
+        egui::SidePanel::left("render_controls")
+            .resizable(false)
+            .exact_width(Self::RENDER_LEFT_PANEL_W)
+            .show(ctx, |ui| {
+                self.render_left_rect = Some(ui.max_rect());
+                if self.details_open {
+                    egui::TopBottomPanel::bottom("render_left_details")
+                        .resizable(false)
+                        .show_inside(ui, |ui| {
+                            self.draw_detail_view(ui);
+                        });
+                }
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        self.draw_render_controls(ui);
                     });
-                });
-            }
-        }
-
-        if self.params_open {
-            egui::TopBottomPanel::bottom("render_params").show(ctx, |ui| {
-                self.draw_params(ui);
-                ui.separator();
-                ui.label("Color mode");
-                let picks = mode_selector_row(ui, Some(self.app.color_mode), false);
-                if let Some((m, _, true)) = picks.iter().find(|(_, _, c)| *c) {
-                    // Same funnel as the Browse preview band: the
-                    // canvas recolors live (paint reads `color_mode`)
-                    // and the preview override follows, so Browse
-                    // previews recolor to the detail view's choice.
-                    self.set_preview_mode(*m);
-                }
-                ui.separator();
-                let m = self.metadata();
-                ui.horizontal(|ui| {
-                    ui.label(format!("wallpaper group: {}", m.symmetry.group));
-                    ui.label(format!("lattice: {}", m.symmetry.lattice));
-                });
-                if let Some([l1, l2]) = m.periodic {
-                    ui.label(format!(
-                        "basis: ({:.2},{:.2}) ({:.2},{:.2})",
-                        l1.x, l1.y, l2.x, l2.y
-                    ));
-                }
-                if let Some(n) = m.symmetry.notes {
-                    ui.label(n);
-                }
-                ui.separator();
-                self.draw_detail_view(ui);
             });
-        }
 
         self.draw_canvas(ctx);
+    }
+
+    /// Width of the left control margin in the Render view.
+    pub(super) const RENDER_LEFT_PANEL_W: f32 = 252.0;
+
+    /// The left control margin's content: tiling parameters (scale /
+    /// rotation and θ/angle sliders when the card declares them, plus
+    /// the substitution-depth stepper), the capability-gated display
+    /// toggles (strapwork bands and the other overlays), the color-mode
+    /// drop-down, and the G2a view-center field.
+    pub(super) fn draw_render_controls(&mut self, ui: &mut egui::Ui) {
+        self.draw_params(ui);
+        self.draw_depth_stepper(ui);
+        ui.separator();
+        self.draw_render_toggles(ui);
+        ui.separator();
+        ui.label(egui::RichText::new("Color mode").strong());
+        self.draw_color_mode_dropdown(ui);
+        ui.separator();
+        ui.label(egui::RichText::new("View").strong());
+        // G2a — the GUI twin of the export's `--center`: a user-specified
+        // viewport center next to the canvas (the drag-pan and `⟲ reset`
+        // stay as they are; this is the THIRD center writer and the only
+        // user-SPECIFIED one). Both commit paths land in
+        // [`GuiApp::apply_center_input`] — a direct `viewport.center`
+        // assignment, never `reset_view`, `select_id` or the
+        // `default_view_center` hook (the M220 invariant).
+        ui.horizontal(|ui| {
+            let center_field = ui.add(
+                egui::TextEdit::singleline(&mut self.center_input)
+                    .hint_text("center X,Y")
+                    .id(center_input_id())
+                    .desired_width(100.0),
+            );
+            let center_enter =
+                center_field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let center_resp = ui.button("⌖ set").on_hover_text(
+                "set the viewport center to the field (world X,Y) — the GUI twin of --center; \
+                 Enter in the field does the same",
+            );
+            self.center_set_rect = Some(center_resp.rect);
+            if center_enter || center_resp.clicked() {
+                self.apply_center_input();
+            }
+        });
+    }
+
+    /// The substitution-depth stepper for tilings declaring a depth-kind
+    /// param ([`DEPTH_PARAM_ID`]) — same `step_by` + `set_param_value`
+    /// funnel `draw_params` uses (the stepper is not a parallel control).
+    /// Rendered beside the parameter editors in the left margin.
+    pub(super) fn draw_depth_stepper(&mut self, ui: &mut egui::Ui) {
+        // `params()` returns a `&'static [ParamSpec]`, so the borrow
+        // is a plain static slice — no borrow of `self` survives.
+        let depth_spec = self
+            .app
+            .tiling()
+            .params()
+            .iter()
+            .find(|s| is_depth_param(s));
+        if let Some(spec) = depth_spec {
+            let cur = self.app.param_value(spec.id).unwrap_or_else(|| spec.default_value());
+            let cur_display = cur.display();
+            ui.horizontal(|ui| {
+                ui.label("substitution depth");
+                if ui.button("−").clicked() {
+                    self.step_depth(-1);
+                }
+                ui.label(cur_display);
+                if ui.button("+").clicked() {
+                    self.step_depth(1);
+                }
+            });
+        }
+    }
+
+    /// The capability-gated display toggles in the left control margin:
+    /// each checkbox is emitted ONLY when its honest capability is true
+    /// for the current selection ([`GuiApp::current_caps`] /
+    /// [`ToggleCaps`]) — an inert card shows no silent no-op checkbox.
+    /// Strapwork bands leads; the remaining overlays follow in the
+    /// historical order. Every emitted rect is recorded for the headless
+    /// visibility-matrix and placement tests.
+    pub(super) fn draw_render_toggles(&mut self, ui: &mut egui::Ui) {
+        let Some(caps) = self.current_caps().copied() else {
+            return;
+        };
+        if !caps.any() {
+            return;
+        }
+        if caps.strapwork_bands {
+            let resp = ui
+                .checkbox(&mut self.strapwork_bands, "strapwork bands")
+                .on_hover_text(
+                    "Islamic strapwork mode: draw the wall map's strands as thick \
+                     ribbons — crossings are censused and woven in both regimes \
+                     (the plan splits walls at interior crossings first): full \
+                     interlace (over/under breaks) where the map weaves, flat \
+                     capped bands where no break exists, the verdict annotated \
+                     on-canvas — the canvas twin of \
+                     --strapwork-bands (same DecorationPlan model as the SVG). The \
+                     base tiling stays visible between the bands. Non-islamic cards \
+                     surface an honest canvas error instead of painting. Shown only \
+                     for islamic-family cards.",
+                );
+            self.toggle_rects
+                .push(("strapwork bands".to_string(), resp.rect));
+        }
+        if caps.large_tile_outline {
+            let resp = ui
+                .checkbox(&mut self.large_tile_outline, "large-tile outline")
+                .on_hover_text(
+                    "Outline the large tiles of an aperiodic family card \
+                     (all hats / all spectres / the turtle prototile) in orange — \
+                     the canvas twin of --large-tile-outline. Shown only when the \
+                     card emits outlined tiles (Hat / Spectre / Turtle).",
+                );
+            self.toggle_rects
+                .push(("large-tile outline".to_string(), resp.rect));
+        }
+        if caps.highlight_reflected {
+            let resp = ui
+                .checkbox(&mut self.highlight_reflected, "highlight reflected")
+                .on_hover_text(
+                    "Fill reflected (mirror-image) tiles in a lightened accent of \
+                     their own mode color — the canvas twin of --highlight-reflected. \
+                     Shown only when the card emits reflected copies (the hat today).",
+                );
+            self.toggle_rects
+                .push(("highlight reflected".to_string(), resp.rect));
+        }
+        if caps.tile_marks {
+            let resp = ui
+                .checkbox(&mut self.tile_marks, "tile marks")
+                .on_hover_text(
+                    "Dot the isohedral (IH) cards with their copies map: an aspect-class \
+                     glyph per copy plus an arrow per edge naming the copy across it — \
+                     the canvas twin of --tile-marks (same identity model as the SVG). \
+                     Shown only when the card's tile_marks hook places marks.",
+                );
+            self.toggle_rects.push(("tile marks".to_string(), resp.rect));
+        }
+        if caps.prototile_insets {
+            let resp = ui
+                .checkbox(&mut self.prototile_insets, "prototile insets")
+                .on_hover_text(
+                    "Inside each parent tile of the shaped Nonperiodic cards, draw \
+                     the substitution children's outlines at child scale in violet — \
+                     the canvas twin of --prototile-insets (same dissection model \
+                     as the SVG). Shown only when the card's prototile_insets hook \
+                     places children.",
+                );
+            self.toggle_rects
+                .push(("prototile insets".to_string(), resp.rect));
+        }
+    }
+
+    /// The Render color-mode drop-down (left margin): the eleven
+    /// [`ColorMode::ALL`] options in a combo box, selected by the live
+    /// canvas mode. Picking one drives the same [`set_preview_mode`]
+    /// funnel as the Browse preview row (canvas recolor + preview
+    /// override in lockstep). Records the combo rect for the headless
+    /// layout test.
+    pub(super) fn draw_color_mode_dropdown(&mut self, ui: &mut egui::Ui) {
+        let before = self.app.color_mode;
+        let mut picked = before;
+        let resp = egui::ComboBox::from_id_salt("render_color_mode")
+            .selected_text(before.label())
+            // Height fits all eleven modes without scrolling (the
+            // default 200 px combo height clipped the last option).
+            .height(300.0)
+            .show_ui(ui, |ui| {
+                for m in ColorMode::ALL {
+                    ui.selectable_value(&mut picked, m, m.label());
+                }
+            });
+        self.color_mode_combo_rect = Some(resp.response.rect);
+        if picked != before {
+            self.set_preview_mode(Some(picked));
+        }
     }
 
     /// The full-width tab band: one selectable label per category in
@@ -1600,7 +1691,8 @@ impl GuiApp {
 
     /// Select a tiling from the card grid: the app selection plus the
     /// active tab's selection memory, then enter Render mode (the
-    /// full-window canvas), with the params panel re-expanded — the
+    /// canvas beside the left control margin), with the left-margin
+    /// Set Details section re-expanded — the
     /// TUI's `open_render` (cursor kept in sync so `Esc` returns to
     /// this card).
     pub(super) fn select_card(&mut self, id: &str) {
@@ -1612,7 +1704,7 @@ impl GuiApp {
         self.exp_render = None;
         self.clear_exp_flags();
         self.mode = GuiMode::Render;
-        self.params_open = true;
+        self.details_open = true;
     }
 
     /// Switch the active tab, restoring that tab's remembered card
@@ -2825,11 +2917,11 @@ impl GuiApp {
     /// does not drive this plan (δ still drives the wall-map arms — the
     /// construction render, the fused weaves, the decoration render —
     /// through `strapwork`/`strapwork_delta_deg` state, untouched). The
-    /// band width is the w85-derived default
-    /// [`tess_core::strapwork::bands_default_band_w`] (the Wichmann W85
-    /// strap width:spine proportion, the measured window's midpoint
-    /// 0.126, of the EDGE map's mean spine length — the base tiling's
-    /// own edge scale). The base tiling stays visible between the bands
+    /// band width is the base-edge default
+    /// [`tess_core::strapwork::bands_default_band_w`] (BAND_EDGE_RATIO
+    /// 0.16 × the EDGE map's mean base-edge length — the base tiling's
+    /// own edge scale, so dense patterns get proportionally narrower
+    /// ribbons). The base tiling stays visible between the bands
     /// — the canvas keeps its base layer underneath and paints the bands
     /// on top. Every refusal is honest: a non-islamic card, a built-in
     /// strapwork card (user ruling 2026-12-17 — the card draws its own
@@ -2939,7 +3031,12 @@ impl GuiApp {
     }
 
     pub(super) fn draw_canvas(&mut self, ctx: &egui::Context) {
+        // No central-panel frame margin: the canvas fills the area the
+        // top strip and left control margin leave, right to the window
+        // edge (the draw paints its own background over the whole rect,
+        // so the default panel padding would only waste render space).
         let (painter, response, rect) = egui::CentralPanel::default()
+            .frame(egui::Frame::none())
             .show(ctx, |ui| {
                 let rect = ui.max_rect();
                 let resp = ui.interact(rect, ui.id().with("canvas"), egui::Sense::drag());
@@ -3026,7 +3123,7 @@ impl GuiApp {
             let tiling_id = self.app.selected_id().to_string();
             // Honest capability detection from the freshly regenerated
             // result (zero new trait API — E3). Cached on the entry so
-            // the render bar's second row reads one stored record; a
+            // the left control margin reads one stored record; a
             // regeneration refreshes it by construction (same key).
             let caps = self.capabilities(&result, &tiling_id);
             if selection_or_params_changed {

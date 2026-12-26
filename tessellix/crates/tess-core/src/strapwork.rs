@@ -3325,44 +3325,75 @@ pub fn plan_decoration_medallion(
 
 // ---------------------------------------------------- strapwork bands v2 --
 
-/// The w85 width:spine ratio (strapwork bands v3, W1), measured on the
-/// baked strap faces of the Wichmann W85 panel (`w85-zoom.svg`: the 0.3×
-/// zoom whose viewport spans one lattice constant, 285.7 ≈ 283.92; the
-/// card's own constants: strap 9 on L = 283.92, `docs/tilings/girih-w85.md`).
-/// The elongated strap faces are width-9 ribbons (2.70 SVG units at the
-/// 0.3× scale) whose straight runs (spines) measure 23.029 SVG units =
-/// 76.8 card units:
+/// The bands width proportion of the base edge scale (bands v8,
+/// default width): [`bands_default_band_w`] = this ×
+/// [`mean_edge_length`] — the ribbon width is a fixed fraction of the
+/// mean base polygon edge length of the wall set the bands run along.
 ///
-/// * the doc anchor 9/76.8 = 2.70/23.029 ≈ 0.117 — the perpendicular
-///   width over the spine (the hexagonal strap face's long sides);
-/// * the min-vertex metric 3.118/23.029 ≈ 0.135 — the face's slanted end
-///   side over the same spine.
+/// Calibration (measured on the visually approved base-edge cards at the
+/// canonical anchor): the reviewed ribbons sit at 0.143–0.162 of the mean
+/// edge — pic-4-8-8 0.158, pic-3-6-3-6 0.157, pic-3-12-12 0.143,
+/// kisrhombille 0.162, kuniform-n13 0.149 — so 0.16 reproduces their
+/// reviewed ribbon weights unchanged.
 ///
-/// The measured window [0.117, 0.135] brackets the two metrics; the
-/// landed constant is the window's midpoint. [`bands_default_band_w`]
-/// applies it to the wall map's own spine scale — the mean straight-run
-/// length of the strands the bands actually run along — so a band reads
-/// against its host the way a W85 strap reads against its grid: width and
-/// spine scale together, the proportion IS the constant, at any host
-/// scale or contact angle. (The pre-v3 law anchored the lattice-pitch
-/// ratio 9/283.92 ≈ 0.0317 to the host's mean tile edge — ~4× too thin
-/// against the baked strap's own width:spine; the spine anchor
-/// reproduces the baked proportion, 0.117–0.135.)
-pub const BAND_SPINE_RATIO_W85: f64 = 0.126;
+/// History: bands v3 (W1) anchored the width to the Wichmann W85 panel's
+/// baked strap width:spine midpoint (`BAND_SPINE_RATIO_W85 = 0.126`) ×
+/// [`mean_strap_spine`]. On EDGE-wall maps that spine statistic is not a
+/// stable edge scale: its runs telescope through corners and odd-pair
+/// junctions and count a stop-less closed ring as one whole-perimeter
+/// run, so the mean spine measured 1.2–8× the mean base edge across the
+/// registry (e.g. najm template 8.0×, hankin motif khatam 5.3×), inflating
+/// the default width to 0.4–1.0× the median edge on dense Islamic cards
+/// (and up to 3.4× on isohedral cards) while the approved pic cards sat
+/// near 0.16. The base edge is the segment the ribbon actually follows,
+/// so the law anchors there: width and edge scale together, the
+/// proportion IS the constant, at any host scale or contact angle.
+pub const BAND_EDGE_RATIO: f64 = 0.16;
 
-/// The bands default band width (bands v3, W1): [`BAND_SPINE_RATIO_W85`] ×
-/// the mean wall-map SPINE length — the mean straight-run length over the
-/// strands the bands actually run along (see [`mean_strap_spine`]). The
-/// statistic is computed on the bands map (odd junctions paired,
-/// [`OddMode::Pair`]) — the same strands the plan draws — from the walls
-/// themselves, so it tracks the rendered geometry at any view. Pure
-/// function of the walls, deterministic; no walls (or no strands) falls
-/// back to the historical 0.1 (no walls ⇒ no bands ⇒ the value is inert
-/// there anyway).
+/// The bands default band width (bands v8): [`BAND_EDGE_RATIO`] × the
+/// mean base-edge length ([`mean_edge_length`]) of the wall set — the
+/// ribbon's own scale anchor. Dense patterns (many short ray/sliver
+/// edges) get proportionally narrower ribbons than coarse substrates at
+/// the same host scale; the proportion to the pattern's edge scale is
+/// constant. Pure function of the walls, deterministic; no usable walls
+/// (empty or all-degenerate) falls back to the historical 0.1 (no walls
+/// ⇒ no bands ⇒ the value is inert there anyway).
 pub fn bands_default_band_w(walls: &[Wall]) -> f64 {
-    match mean_strap_spine(walls) {
-        Some(spine) if spine > 0.0 => BAND_SPINE_RATIO_W85 * spine,
+    match mean_edge_length(walls) {
+        Some(edge) if edge.is_finite() && edge > 0.0 => BAND_EDGE_RATIO * edge,
         _ => 0.1,
+    }
+}
+
+/// The mean base-edge length of the wall set: the arithmetic mean of
+/// segment lengths over the walls whose endpoints are distinct on the
+/// map's 1e-6 key grid (the same degenerate skip [`build_map_with`]
+/// applies), so the statistic tracks the walls the bands actually draw.
+/// Deterministic, scale-covariant (2× walls ⇒ 2× mean), view-independent
+/// when fed the canonical ring's raw walls ([`bands_default_band_w`]).
+/// `None` for an empty or all-degenerate wall set (the width law then
+/// falls back to the historical 0.1).
+///
+/// The bands width law ([`bands_default_band_w`]) is
+/// [`BAND_EDGE_RATIO`] × this: the rendered width:edge proportion IS the
+/// constant at any host scale or contact angle.
+pub fn mean_edge_length(walls: &[Wall]) -> Option<f64> {
+    let mut sum = 0.0f64;
+    let mut n = 0usize;
+    for w in walls {
+        if key_pt(w.a) == key_pt(w.b) {
+            continue;
+        }
+        let len = (w.b - w.a).length();
+        if len.is_finite() && len > 0.0 {
+            sum += len;
+            n += 1;
+        }
+    }
+    if n == 0 {
+        None
+    } else {
+        Some(sum / n as f64)
     }
 }
 
@@ -3373,16 +3404,16 @@ pub fn bands_default_band_w(walls: &[Wall]) -> f64 {
 /// [`walk_one`] records a visit) — plus the run-outs from the strand ends
 /// to the first/last stop. A stop-less open strand is one run; a
 /// stop-less closed strand is the whole cycle. Corners and odd junctions
-/// do NOT split runs: the band follows them, and the strap's straight
-/// spine (what the width law calibrates against) is measured junction to
-/// junction. Deterministic: the walk's own vertex order, plain sums.
+/// do NOT split runs: the walk follows them.
 ///
-/// Public because it is the wall map's own scale metric: the bands width
-/// law ([`bands_default_band_w`]) is [`BAND_SPINE_RATIO_W85`] × this, so
-/// the rendered width:spine proportion IS the constant at any host scale
-/// or contact angle — the quantity the W85 bake calibration pins.
-/// `None` for an empty map or a strand-less map (the width law then
-/// falls back to the historical 0.1).
+/// DIAGNOSTIC ONLY since bands v8: this statistic is NOT the default
+/// width anchor ([`bands_default_band_w`] now scales by
+/// [`mean_edge_length`]). The run telescopes through corners and odd-pair
+/// junctions and counts a stop-less closed ring as its whole perimeter,
+/// so on edge-wall maps it can measure 1.2–8× the mean base edge and
+/// inflated the old width law on dense patterns. Kept public as the
+/// wall-map's own strand-run metric; deterministic (walk order, plain
+/// sums). `None` for an empty map or a strand-less map.
 pub fn mean_strap_spine(walls: &[Wall]) -> Option<f64> {
     let m = build_map_with(walls, OddMode::Pair);
     if m.pts.is_empty() {
@@ -4752,12 +4783,13 @@ struct CanonCensus {
 /// Build the canonical census from the canonical wall set and the world
 /// lattice `(l1, l2)`. `walls` is the crossing-split canonical wall set
 /// (the census graph); `raw_walls` is the same canonical ring's edge map
-/// BEFORE the crossing split, used ONLY for the W85 band-width anchor
-/// ([`mean_strap_spine`] × [`BAND_SPINE_RATIO_W85`], falling back to 0.1
-/// for an empty spine): the SAME documented law and wall-map quantity
-/// as the window-local path, evaluated on the fixed canonical ring so the
-/// width cannot drift with the view. `explicit_band_w`
-/// is the user's `--band-width` override (used verbatim).
+/// BEFORE the crossing split, used ONLY for the default band-width
+/// anchor ([`bands_default_band_w`]: [`BAND_EDGE_RATIO`] ×
+/// [`mean_edge_length`], falling back to 0.1 for an empty wall set): the
+/// SAME documented law and wall-map quantity as the window-local path,
+/// evaluated on the fixed canonical ring so the width cannot drift with
+/// the view. `explicit_band_w` is the user's `--band-width` override
+/// (used verbatim).
 fn build_canonical_census(
     walls: &[Wall],
     raw_walls: &[Wall],
@@ -4776,23 +4808,15 @@ fn build_canonical_census(
     let (crossings, _syn_counts, _n_j2) = torus_crossings(&tor, &tor_strands, &at);
     let (comp, ok) = torus_parity_consistent(&tor_strands, &crossings);
     let classes = torus_classes(&tor_strands);
-    // W85 anchor: apply the documented `bands_default_band_w` law
-    // (`BAND_SPINE_RATIO_W85` × `mean_strap_spine`, same function as the
-    // window-local path) to the canonical RAW ring wall set instead of
-    // the window's edge map. The canonical ring is a fixed function of
-    // the lattice and params (never the view), so the anchor is
-    // view-invariant. The planar raw wall map is the same map the
-    // documented law was calibrated on (the torus-folded spine is a
-    // different quantity: folded vertex classes over-count Joint stops
-    // across lattice images and shrink the anchor ~40-60%, eroding the
-    // core below AA resolution at gate substrates).
-    let spine = mean_strap_spine(raw_walls);
-    let band_w = explicit_band_w.unwrap_or_else(|| {
-        match spine {
-            Some(s) if s > 0.0 => BAND_SPINE_RATIO_W85 * s,
-            _ => 0.1,
-        }
-    });
+    // Canonical width anchor: the documented `bands_default_band_w` law
+    // (`BAND_EDGE_RATIO` × mean base-edge length, same function as the
+    // window-local path) applied to the canonical RAW ring wall set
+    // instead of the window's edge map. The canonical ring is a fixed
+    // function of the lattice and params (never the view), so the anchor
+    // is view-invariant. (The torus-folded edge measure is a different
+    // quantity — lattice-image folding over-counts stops/edges — so the
+    // anchor uses the planar raw ring, exactly the documented law.)
+    let band_w = explicit_band_w.unwrap_or_else(|| bands_default_band_w(raw_walls));
     // Woven crossing census: a crossing counts as woven (break geometry
     // exists) exactly when the break law would emit a break at it —
     // non-tangential directions, and the cover-law clamp policy did not
@@ -5048,9 +5072,9 @@ fn split_all_crossings(walls: &[Wall]) -> Vec<Wall> {
 ///   the lattice torus ([`build_canonical_census`]). The torus census
 ///   supplies the region-invariant design decisions: the weave regime,
 ///   the per-cell layering/census counts (strands, woven crossings, flush
-///   joins, caps, crossings, polar fallback), the canonical W85 band
-///   width anchor ([`mean_strap_spine`] on the canonical raw ring ×
-///   [`BAND_SPINE_RATIO_W85`]),
+///   joins, caps, crossings, polar fallback), the canonical band width
+///   anchor ([`bands_default_band_w`] on the canonical raw ring's mean
+///   base-edge length × [`BAND_EDGE_RATIO`]),
 ///   and the canonical strand classes (mapped onto the local clipped
 ///   strands by edge/vertex voting). The rendered geometry is still the
 ///   local clipped plan ([`plan_decoration_bands_with_canon`]): walls
@@ -5059,7 +5083,7 @@ fn split_all_crossings(walls: &[Wall]) -> Vec<Wall> {
 /// * **Non-periodic cards** fall back to the region-local plan with the
 ///   same stray/trim fixes (no canonical census; verdict/counts local).
 ///
-/// An explicit `--band-width` override wins over the canonical W85 anchor
+/// An explicit `--band-width` override wins over the canonical anchor
 /// and is used verbatim (the canonical census still computes with that
 /// width so its counts stay the pattern's own); absent, the canonical
 /// anchor replaces the window's edge-map width.
@@ -9363,32 +9387,35 @@ mod tests {
             assert_eq!(s.visits.len(), 2, "each grid line crosses 2 interior vertices");
         }
         // The plan closes the loop: the bands plan on the edge walls is
-        // Ok, the verdict is honest, and the width law reads the EDGE
-        // spines. Mean-spine derivation on this host (structure verified
-        // by full strand dump — see .scratch/bandv4/REPORT.md): 4 open
-        // grid-line strands × 3 unit runs (run-out + Joint-to-Joint +
-        // run-out) = 12 unit runs, plus the closed joint-less boundary
-        // ring = 1 run, over 13 runs. The ring run is 11 unit segments +
-        // the closing rim edge (1) = 12 — the total is the ideal
-        // 24/13. The closing edge is `seg(s.pts[np-1], s.pts[0])`: the
-        // v5 fix for the bandv4-flagged follow-up — the pre-v5 code
-        // passed STRAND POSITIONS to a closure expecting MAP indices
-        // (`seg(np - 1, 0)`), which on this map measured
-        // dist(map[0], map[11]) = √13 instead of the rim edge 1, and on
-        // any map whose closed strand walks more vertices than the map
-        // holds (a self-crossing cycle — e.g. tetrakis-square's default
-        // view) indexed OUT OF BOUNDS and panicked.
+        // Ok, the verdict is honest, and the default width law reads the
+        // EDGE scale (mean base-edge length, bands v8) while the strand
+        // spine stays a diagnostic metric. Mean-spine derivation on this
+        // host (structure verified by full strand dump — see
+        // .scratch/bandv4/REPORT.md): 4 open grid-line strands × 3 unit
+        // runs (run-out + Joint-to-Joint + run-out) = 12 unit runs, plus
+        // the closed joint-less boundary ring = 1 run, over 13 runs. The
+        // ring run is 11 unit segments + the closing rim edge (1) = 12 —
+        // the total is the ideal 24/13. The closing edge is
+        // `seg(s.pts[np-1], s.pts[0])`: the v5 fix for the bandv4-flagged
+        // follow-up — the pre-v5 code passed STRAND POSITIONS to a
+        // closure expecting MAP indices (`seg(np - 1, 0)`), which on
+        // this map measured dist(map[0], map[11]) = √13 instead of the
+        // rim edge 1, and on any map whose closed strand walks more
+        // vertices than the map holds (a self-crossing cycle — e.g.
+        // tetrakis-square's default view) indexed OUT OF BOUNDS and
+        // panicked.
         let region = BBox::new(pt(-1.0, -1.0), pt(4.0, 4.0));
         let bw = bands_default_band_w(&ws);
+        let edge = mean_edge_length(&ws).expect("edge map has walls");
+        assert!(
+            (bw - BAND_EDGE_RATIO * edge).abs() < 1e-12,
+            "the width law rides the mean base edge: {bw} vs {edge}"
+        );
         let spine = mean_strap_spine(&ws).expect("edge map has strands");
         let run_sum = 24.0; // 12 grid-line runs + 12 ring segments (11 + the closing rim edge)
         assert!(
             (spine - run_sum / 13.0).abs() < 1e-12,
-            "mean edge spine: {spine}"
-        );
-        assert!(
-            (bw - BAND_SPINE_RATIO_W85 * spine).abs() < 1e-12,
-            "the width law rides the edge spines: {bw} vs {spine}"
+            "mean edge spine (diagnostic): {spine}"
         );
         let plan = plan_decoration_bands(&ws, bw, &region).expect("bands on the edge graph");
         assert!(plan.bands.is_some(), "the bands verdict is present");
@@ -9447,36 +9474,38 @@ mod tests {
         );
     }
 
-    /// The bands-v3 W1 default: the w85 width:spine window's midpoint
-    /// constant applied to the wall map's mean SPINE length — the mean
-    /// straight-run over the strands the bands actually run along — so
-    /// the proportion IS the constant at any host scale or contact
-    /// angle. The empty-walls host falls back to the historical 0.1
-    /// (inert: no walls ⇒ no bands).
+    /// The bands-v8 default: the base-edge ratio constant applied to the
+    /// wall set's mean base-edge length — so the rendered width:edge
+    /// proportion IS the constant at any host scale or contact angle,
+    /// and dense patterns with short edges get proportionally narrower
+    /// ribbons. The empty/degenerate wall host falls back to the
+    /// historical 0.1 (inert: no walls ⇒ no bands).
     #[test]
-    fn bands_default_width_is_the_w85_proportion() {
-        // The constant sits in the measured w85 window [9/76.8,
-        // 3.118/23.029] ≈ [0.117, 0.135] — the doc anchor (the strap's
-        // perpendicular width over its spine) to the min-vertex metric
-        // (the face's slanted end side over the same spine). It IS the
-        // window's midpoint.
+    fn bands_default_width_is_the_edge_scale_proportion() {
+        // The constant sits in the measured approved-card window
+        // [0.143, 0.162] (pic-4-8-8 0.158, pic-3-6-3-6 0.157,
+        // pic-3-12-12 0.143, kisrhombille 0.162, kuniform-n13 0.149) —
+        // the reviewed ribbon weights. 0.16 is the rounded centre.
         assert!(
-            (BAND_SPINE_RATIO_W85 - 0.5 * (9.0 / 76.8 + 3.118 / 23.029)).abs() < 1e-3,
-            "the constant is the measured window's midpoint: {BAND_SPINE_RATIO_W85}"
+            (BAND_EDGE_RATIO - 0.16).abs() < 1e-12,
+            "the landed constant: {BAND_EDGE_RATIO}"
         );
         assert!(
-            BAND_SPINE_RATIO_W85 >= 9.0 / 76.8 && BAND_SPINE_RATIO_W85 <= 3.118 / 23.029,
-            "the constant is inside the measured window: {BAND_SPINE_RATIO_W85}"
+            BAND_EDGE_RATIO >= 0.143 && BAND_EDGE_RATIO <= 0.162,
+            "the constant is inside the approved-card window: {BAND_EDGE_RATIO}"
         );
-        // The law reproduces exactly on a real map: bw / mean-spine ==
-        // the constant (the width:spine window holds by construction).
+        // The law reproduces exactly on a real map: bw / mean-edge ==
+        // the constant (the width:edge proportion holds by construction).
         let ws = walls(&square_grid(3), 45.0);
         let bw = bands_default_band_w(&ws);
-        let spine = mean_strap_spine(&ws).expect("the square map has strands");
-        assert!((bw / spine - BAND_SPINE_RATIO_W85).abs() < 1e-12, "{bw} / {spine}");
+        let edge = mean_edge_length(&ws).expect("the square map has edges");
+        assert!(
+            (bw / edge - BAND_EDGE_RATIO).abs() < 1e-12,
+            "{bw} / {edge}"
+        );
         // Zoom-invariance: scaling every wall coordinate by 2× doubles
-        // both the spine and the default width — the proportion is
-        // scale-free (the same look at any view scale).
+        // both the mean edge length and the default width — the
+        // proportion is scale-free (the same look at any view scale).
         let big: Vec<Wall> = ws
             .iter()
             .map(|w| Wall {
@@ -9487,11 +9516,28 @@ mod tests {
         let bw2 = bands_default_band_w(&big);
         assert!((bw2 - 2.0 * bw).abs() < 1e-9, "{bw2} vs {bw}");
         assert!(
-            (bw2 / mean_strap_spine(&big).unwrap() - BAND_SPINE_RATIO_W85).abs() < 1e-12,
+            (bw2 / mean_edge_length(&big).unwrap() - BAND_EDGE_RATIO).abs() < 1e-12,
             "the proportion is scale-free"
         );
+        // Wall-order and permutation invariance follows from the plain
+        // arithmetic mean; reversed walls produce the same width.
+        let mut rev = ws.clone();
+        rev.reverse();
+        assert!((bands_default_band_w(&rev) - bw).abs() < 1e-12);
         // The empty host: the documented inert fallback.
         assert!((bands_default_band_w(&[]) - 0.1).abs() < 1e-15);
+        // Degenerate walls (endpoints collapsing on the map's 1e-6 key
+        // grid) are skipped exactly as build_map_with skips them, so a
+        // sub-grid stub cannot drag the mean down.
+        let mut with_degenerate = ws.clone();
+        with_degenerate.push(Wall {
+            a: pt(0.0, 0.0),
+            b: pt(1e-9, -2e-9),
+        });
+        assert!(
+            (bands_default_band_w(&with_degenerate) - bw).abs() < 1e-12,
+            "a sub-grid degenerate wall must not move the edge scale"
+        );
     }
 
     // ─────────────── bands v3, W2 — odd-junction pairing ───────────────

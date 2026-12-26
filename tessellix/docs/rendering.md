@@ -134,16 +134,24 @@ stderr note and the GUI canvas note carry the SOURCE-TAGGED verdict
 from `edge_bands_annotation` ("edge bands (base polygon edges) —
 interlace / flat (no woven crossings), …", the same layering facts).
 
-Band width: `--band-w` when given; absent, the **w85-derived default**
-(`bands_default_band_w`): the Wichmann W85 panel's strap width:spine
-proportion, measured on the baked strap faces of the W85 panel — the
-perpendicular width over the spine (the doc anchor 9/76.8 ≈ 0.117) to
-the min-vertex metric (3.118/23.029 ≈ 0.135) — so the landed constant is
-the window's midpoint 0.126, applied to the edge graph's own SPINE scale
-(the mean straight-run length of the strands the bands actually run
-along — the base polygon edges under v4). Width and spine scale
-together, so a band reads against its host the way a W85 strap reads
-against its grid, at any host scale.
+Band width: `--band-w` when given; absent, the **base-edge default**
+(`bands_default_band_w`, bands v8): `BAND_EDGE_RATIO = 0.16` × the wall
+set's mean base-edge length (`mean_edge_length`, the arithmetic mean over
+the unique base polygon edges — the segments the ribbons actually follow).
+0.16 is the proportion measured on the reviewed base-edge cards
+(pic-4-8-8 0.158, pic-3-6-3-6 0.157, pic-3-12-12 0.143, kisrhombille
+0.162, kuniform-n13 0.149), so their ribbon weights stay as reviewed.
+Width and edge scale together at any host scale, so dense patterns (many
+short ray/sliver edges) get proportionally narrower ribbons than coarse
+substrates at the same host scale.
+*History:* bands v3 anchored the default to the Wichmann W85 panel's
+strap width:spine midpoint (0.126) × `mean_strap_spine` (the wall map's
+mean straight-run). On edge-wall maps that run telescopes through corners
+and odd-pair junctions and counts a stop-less closed ring as its whole
+perimeter, measuring 1.2–8× the mean base edge — the old default inflated
+to 0.4–1.0× the median edge on dense Islamic cards (up to 3.4× on
+isohedral cards). `mean_strap_spine` remains a public diagnostic metric,
+not the width anchor.
 
 The strand-class palette (`--palette`, `svg::band_paint_rgb`) recolours
 the band fills and over-strand patches by crossing component: strands

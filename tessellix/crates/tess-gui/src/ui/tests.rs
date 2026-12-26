@@ -85,7 +85,7 @@
         super::GuiApp {
             app,
             mode: super::GuiMode::Browse,
-            params_open: true,
+            details_open: true,
             meta: None,
             render_cache: None,
             render_cache_misses: 0,
@@ -130,6 +130,9 @@
             center_input: String::new(),
             center_set_rect: None,
             toggle_rects: Vec::new(),
+            render_bar_rect: None,
+            render_left_rect: None,
+            color_mode_combo_rect: None,
             param_widgets: Vec::new(),
             // The async fields stay in their test defaults: no pending
             // tab load (the fixture tabs above are already loaded) and
@@ -1751,7 +1754,7 @@
         // Clicking a card enters Render mode with the panel expanded.
         gui.select_card(first_id);
         assert_eq!(gui.mode, super::GuiMode::Render);
-        assert!(gui.params_open);
+        assert!(gui.details_open);
         assert_eq!(gui.app.selected_id(), first_id);
 
         // Walk forward: the selection and the tab memory follow.
@@ -2422,7 +2425,11 @@
         let (want_bands, want_sides, want_quads, want_patches, want_over, want_trims) = drawable(plan);
         assert_eq!(want_bands, 7, "one band fill per surviving strand (the \
              three split contacts turn 3 strands into 7 sub-strands)");
-        assert_eq!(want_trims, 1, "one trim-exposure patch (stage 3)");
+        assert_eq!(
+            want_trims, 0,
+            "zero trim-exposure patches at the narrower base-edge default width (bands v8): \
+             no trimmed slab exposes paper under the slimmer ribbon"
+        );
         assert!(want_bands > 0, "the patch card's view must place bands");
 
         assert_eq!(
@@ -3409,8 +3416,8 @@
 
     /// The band paints `default` plus the eleven [`ColorMode::ALL`] labels
     /// and records twelve hit rects — the same option list as the
-    /// Render detail panel through the shared `mode_selector_row`
-    /// (whose render variant, without `include_default`, pins eleven).
+    /// Render drop-down through the shared `mode_selector_row`
+    /// (whose render-style variant, without `include_default`, pins eleven).
     #[test]
     fn preview_mode_row_lists_default_plus_eleven_modes() {
         use tess_core::view::ColorMode;
@@ -3745,10 +3752,30 @@
         let ectx = egui::Context::default();
         let out = detail_view_pass(&mut gui, &ectx, screen, None);
         let text = painted_text(&out.shapes).join("\n");
-        assert!(text.contains("prototiles: not declared"), "square missing prototiles line: {text:?}");
-        assert!(text.contains("tile set: not declared"), "square missing tile-set line: {text:?}");
-        assert!(text.contains("vertex config: 4⁴"), "square missing vertex config: {text:?}");
-        assert!(text.contains("doc: docs/tilings/square.md"), "doc path missing: {text:?}");
+        assert!(
+            text.contains("prototiles:\nnot declared"),
+            "square missing prototiles label/value lines: {text:?}"
+        );
+        assert!(
+            text.contains("tile set:\nnot declared"),
+            "square missing tile-set label/value lines: {text:?}"
+        );
+        assert!(
+            text.contains("vertex config:\n4⁴"),
+            "square missing vertex config label/value lines: {text:?}"
+        );
+        assert!(
+            text.contains("doc:\ndocs/tilings/square.md"),
+            "doc label/value missing: {text:?}"
+        );
+        assert!(
+            text.contains("wallpaper group:\np4m") && text.contains("lattice:\nsquare"),
+            "square missing symmetry readout label/value lines: {text:?}"
+        );
+        assert!(
+            text.contains("parameters:\n2 declared"),
+            "square missing parameter-count label/value lines: {text:?}"
+        );
         assert!(!text.contains("source:"), "square declares no source; got a source line: {text:?}");
         assert!(!text.contains("substitution depth"), "square has no depth param; got a depth row: {text:?}");
         assert!(!text.contains("islamic family"), "square is not Islamic; got the F3 block: {text:?}");
@@ -3763,16 +3790,25 @@
         let ectx = egui::Context::default();
         let out = detail_view_pass(&mut gui, &ectx, screen, None);
         let text = painted_text(&out.shapes).join("\n");
-        assert!(text.contains("prototiles: 3"), "girih-decagon-patch missing prototiles: {text:?}");
         assert!(
-            text.contains("tile set: girih decagon + bow-tie closed-cluster infill"),
-            "girih-decagon-patch missing tile set: {text:?}"
+            text.contains("prototiles:\n3"),
+            "girih-decagon-patch missing prototiles label/value: {text:?}"
         );
-        assert!(text.contains("source: Lu & Steinhardt (2007)"), "source/year line wrong: {text:?}");
-        assert!(text.contains("doc: docs/tilings/girih-decagon-patch.md"), "doc path missing: {text:?}");
         assert!(
-            text.contains("islamic family: §2 — Girih tiles · docs/families/islamic.md"),
-            "F3 section line missing: {text:?}"
+            text.contains("tile set:\ngirih decagon + bow-tie closed-cluster infill"),
+            "girih-decagon-patch missing tile-set label/value: {text:?}"
+        );
+        assert!(
+            text.contains("source:\nLu & Steinhardt (2007)"),
+            "source/year label/value lines wrong: {text:?}"
+        );
+        assert!(
+            text.contains("doc:\ndocs/tilings/girih-decagon-patch.md"),
+            "doc path label/value missing: {text:?}"
+        );
+        assert!(
+            text.contains("islamic family:\n§2 — Girih tiles · docs/families/islamic.md"),
+            "F3 section label/value lines missing: {text:?}"
         );
         assert!(
             !text.contains("θK/δ:"),
@@ -3787,21 +3823,55 @@
         gui.select_card("glb-binary-n7");
         let text = detail_view_text(&mut gui, screen);
         assert!(
-            text.contains("parameters: 3 declared"),
-            "glb-binary-n7 (3 params) missing the PART 3 reference: {text:?}"
+            text.contains("parameters:\n3 declared"),
+            "glb-binary-n7 (3 params) missing the PART 3 label/value lines: {text:?}"
         );
-        assert!(text.contains("substitution depth"), "missing depth stepper: {text:?}");
+        assert!(
+            !text.contains("edit in the left margin"),
+            "PART 3 no longer references the editors inline: {text:?}"
+        );
+        assert!(
+            !text.contains("substitution depth"),
+            "the depth stepper moved to the left control margin: {text:?}"
+        );
+    }
+
+    /// One headless egui pass of the left control margin's production
+    /// content (`draw_render_controls`: parameters + depth stepper,
+    /// display toggles, color-mode drop-down, view center), optionally
+    /// injecting a primary-button click (hovered first).
+    fn controls_pass(
+        gui: &mut super::GuiApp,
+        ectx: &egui::Context,
+        screen: egui::Rect,
+        click_at: Option<egui::Pos2>,
+    ) -> egui::FullOutput {
+        let events = click_at.map(click_at_events).unwrap_or_default();
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            events,
+            ..Default::default()
+        };
+        ectx.run(input, |ectx| {
+            egui::CentralPanel::default().show(ectx, |ui| gui.draw_render_controls(ui));
+        })
+    }
+
+    fn controls_text(gui: &mut super::GuiApp, screen: egui::Rect) -> String {
+        let ectx = egui::Context::default();
+        let out = controls_pass(gui, &ectx, screen, None);
+        painted_text(&out.shapes).join("\n")
     }
 
     #[test]
-    fn detail_view_depth_stepper_click_advances_param_via_shared_funnel() {
+    fn left_controls_depth_stepper_click_advances_param_via_shared_funnel() {
         use tess_tilings::families::quasiperiodic::glb_binary_n7::DEPTH_ID;
         let screen = detail_screen();
         let mut gui = fresh_gui();
         gui.select_card("glb-binary-n7");
         let ectx = egui::Context::default();
         // Pass 1: paint and locate the "+" button galley.
-        let out = detail_view_pass(&mut gui, &ectx, screen, None);
+        let out = controls_pass(&mut gui, &ectx, screen, None);
         assert_eq!(
             gui.app.param_value(DEPTH_ID).and_then(|v| v.as_i64()),
             Some(0),
@@ -3809,7 +3879,7 @@
         );
         let plus = galley_rect(&out, "+").expect("+ button galley painted");
         // Pass 2: a real headless click on "+".
-        detail_view_pass(&mut gui, &ectx, screen, Some(plus.center()));
+        controls_pass(&mut gui, &ectx, screen, Some(plus.center()));
         assert_eq!(
             gui.app.param_value(DEPTH_ID).and_then(|v| v.as_i64()),
             Some(1),
@@ -3818,13 +3888,20 @@
     }
 
     #[test]
-    fn detail_view_depth_stepper_present_for_golden_bee() {
+    fn left_controls_depth_stepper_present_for_golden_bee() {
         let screen = detail_screen();
         let mut gui = fresh_gui();
         gui.select_card("golden-bee");
-        let text = detail_view_text(&mut gui, screen);
-        assert!(text.contains("substitution depth"), "golden-bee missing depth stepper: {text:?}");
-        assert!(text.contains("parameters: 3 declared"), "golden-bee missing PART 3: {text:?}");
+        let controls = controls_text(&mut gui, screen);
+        assert!(
+            controls.contains("substitution depth"),
+            "golden-bee missing depth stepper in left controls: {controls:?}"
+        );
+        let detail = detail_view_text(&mut gui, screen);
+        assert!(
+            detail.contains("parameters:\n3 declared"),
+            "golden-bee missing PART 3 label/value lines: {detail:?}"
+        );
     }
 
     #[test]
@@ -3833,10 +3910,13 @@
         let mut gui = fresh_gui();
         gui.select_card("pic-4-8-8");
         let text = detail_view_text(&mut gui, screen);
-        assert!(text.contains("θK/δ: θK 45°"), "pic-4-8-8 missing verbatim contact angle: {text:?}");
         assert!(
-            text.contains("islamic family: §3 — Hankin constructions"),
-            "pic-4-8-8 missing section label: {text:?}"
+            text.contains("θK/δ:\nθK 45°"),
+            "pic-4-8-8 missing contact-angle label/value lines: {text:?}"
+        );
+        assert!(
+            text.contains("islamic family:\n§3 — Hankin constructions"),
+            "pic-4-8-8 missing section label/value lines: {text:?}"
         );
         assert!(text.contains("docs/families/islamic.md"), "family doc cross-link missing: {text:?}");
     }
@@ -3850,8 +3930,8 @@
         gui.select_card("hexagram");
         let text = detail_view_text(&mut gui, screen);
         assert!(
-            text.contains("islamic family: §1 — Classic compositions"),
-            "hexagram missing section label: {text:?}"
+            text.contains("islamic family:\n§1 — Classic compositions"),
+            "hexagram missing section label/value lines: {text:?}"
         );
         assert!(text.contains("docs/families/islamic.md"), "family doc cross-link missing: {text:?}");
         assert!(!text.contains("θK/δ:"), "hexagram declares no contact angle; got a placeholder: {text:?}");
@@ -4126,8 +4206,8 @@
         let screen = detail_screen();
         let detail = detail_view_text(&mut gui, screen);
         assert!(
-            detail.contains("source: Lu & Steinhardt (2007)"),
-            "detail view must still paint the source line: {detail:?}"
+            detail.contains("source:\nLu & Steinhardt (2007)"),
+            "detail view must still paint the source label/value lines: {detail:?}"
         );
     }
 
@@ -4267,7 +4347,7 @@
         assert_eq!(gui.mode, super::GuiMode::Render, "Enter opens the cursor card");
         assert_eq!(gui.app.selected_id(), ids[1], "Enter opens the cursor, not the neighbor");
         assert_eq!(gui.tab_selected[gui.active_tab].as_deref(), Some(ids[1]));
-        assert!(gui.params_open, "opening re-expands the params panel, like a click");
+        assert!(gui.details_open, "opening re-expands the details panel, like a click");
 
         // Back to Browse (Escape, no focus), move, open with Space.
         kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Escape, egui::Modifiers::NONE)]);
@@ -4622,6 +4702,10 @@
     /// `preview_row_pass` precedent: the three events land in one pass
     /// and `clicked()` fires).
     fn click_at(pos: egui::Pos2) -> Vec<egui::Event> {
+        click_at_events(pos)
+    }
+
+    fn click_at_events(pos: egui::Pos2) -> Vec<egui::Event> {
         vec![
             egui::Event::PointerMoved(pos),
             egui::Event::PointerButton {
@@ -5119,17 +5203,20 @@
 
 
     // -----------------------------------------------------------------
-    // Render-pane overlay visibility, stale-toggle reset, second-row
-    // placement, and the compound Hankin θ sliders (2026-12-12 render-
-    // pane fix). All headless and programmatic: the emitted widget rects
-    // and the `param_widgets` diagnostics are the evidence, never a
-    // visual screenshot.
+    // Render-pane overlay visibility, stale-toggle reset, left-margin
+    // placement (2026-12-25 Render reorg: controls and the bottom-anchored
+    // Set Details section moved to the left margin, single-row navigation
+    // top strip, no bottom strip), and the compound Hankin θ sliders
+    // (2026-12-12 render-pane fix). All
+    // headless and programmatic: the emitted widget rects and the
+    // `param_widgets` diagnostics are the evidence, never a visual
+    // screenshot.
     // -----------------------------------------------------------------
 
-    /// The overlay labels emitted by the SECOND render row, in
+    /// The overlay labels emitted by the left control margin, in
     /// declaration order — after TWO passes: pass 1 regenerates the
-    /// canvas (caps land on the cache), pass 2 reads them into the row
-    /// (`current_caps` withholds the stale-cache frame).
+    /// canvas (caps land on the cache), pass 2 reads them into the
+    /// margin (`current_caps` withholds the stale-cache frame).
     fn emitted_toggles(gui: &mut super::GuiApp, screen: egui::Rect) -> Vec<String> {
         pane_out(gui, &egui::Context::default(), screen, Vec::new());
         pane_out(gui, &egui::Context::default(), screen, Vec::new());
@@ -5157,7 +5244,7 @@
             v
         };
 
-        // Periodic square: all five inert — no second row, no checkbox.
+        // Periodic square: all five inert — no toggles in the left margin, no checkbox.
         gui.select_card("square");
         let got = emitted_toggles(&mut gui, screen);
         assert!(got.is_empty(), "square must hide every overlay toggle: {got:?}");
@@ -5236,7 +5323,7 @@
         // Built-in strapwork card (user ruling 2026-12-17): girih-star-
         // cross draws its own interlace as emitted ink tiles — the caps
         // law withholds the bands toggle entirely (the card has no other
-        // overlay capability, so the second row is not emitted at all).
+        // overlay capability, so no toggle is emitted at all).
         gui.select_card("girih-star-cross");
         let got = emitted_toggles(&mut gui, screen);
         assert!(got.is_empty(), "a built-in strapwork card hides every overlay toggle: {got:?}");
@@ -5251,7 +5338,7 @@
     /// cleared when the selection moves to the square — the regeneration
     /// detects the new result's capabilities and resets the stale fields,
     /// so no hidden state survives into a card that cannot honor it (and
-    /// the second row disappears with it).
+    /// the left-margin toggles disappear with it).
     #[test]
     fn switching_from_hat_to_square_resets_stale_overlay_toggles() {
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
@@ -5292,33 +5379,244 @@
         );
     }
 
-    /// Row placement: the overlay checkboxes live on the SECOND top row,
-    /// beneath the back/prev/next/params/center/zoom/reset strip. The
-    /// recorded rects prove the geometry: every toggle rect starts below
-    /// the row-one `⌖ set` button's bottom edge (no overlap with the
-    /// name label or the zoom cluster).
+    /// Layout reorg pins: the top margin is ONE navigation row (no
+    /// redundant titlebar or `tessellix` heading, identifier painted
+    /// once and centered bold); the left margin holds the configurable
+    /// controls with the Set Details section anchored at its bottom
+    /// (label/value on separate lines); the canvas spans the remaining
+    /// area to the window bottom (no bottom strip).
     #[test]
-    fn render_toggles_second_row_below_the_zoom_row() {
+    fn render_controls_live_in_left_margin_below_top_navigation() {
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
         let mut gui = fresh_gui();
         gui.select_card("hat");
-        pane_out(&mut gui, &egui::Context::default(), screen, Vec::new());
-        pane_out(&mut gui, &egui::Context::default(), screen, Vec::new());
-        let row_one = gui
-            .center_set_rect
-            .expect("the row-one center-set button records its rect");
-        assert_eq!(gui.toggle_rects.len(), 2, "hat emits its two overlays");
-        for (label, rect) in &gui.toggle_rects {
+        // One context across both passes: the first measures the
+        // bottom-anchored details panel, the second paints its full
+        // content.
+        let ectx = egui::Context::default();
+        pane_out(&mut gui, &ectx, screen, Vec::new());
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        let bar = gui.render_bar_rect.expect("top navigation strip rect recorded");
+        let left = gui.render_left_rect.expect("left control margin rect recorded");
+        assert!(
+            left.min.y >= bar.max.y - 0.5,
+            "left margin ({left:?}) starts below the top strip ({bar:?})"
+        );
+        assert!(
+            left.min.x <= bar.min.x + 0.5,
+            "left margin sits at the window's left edge: left={left:?} bar={bar:?}"
+        );
+        let canvas = gui.canvas_rect.expect("canvas rect recorded");
+        assert!(
+            left.max.x <= canvas.min.x + 1.0,
+            "canvas ({canvas:?}) begins at/right of the left margin ({left:?})"
+        );
+        assert!(
+            canvas.max.y >= screen.max.y - 1.0,
+            "no bottom strip remains: canvas reaches the window bottom ({canvas:?})"
+        );
+        assert!(
+            canvas.max.x >= screen.max.x - 1.0,
+            "no right gutter: canvas reaches the window's right edge ({canvas:?})"
+        );
+        let center = gui.center_set_rect.expect("center-set button rect recorded");
+        let combo = gui.color_mode_combo_rect.expect("color-mode drop-down rect recorded");
+        for (label, rect) in [
+            ("view center set button", center),
+            ("color-mode drop-down", combo),
+        ]
+        .into_iter()
+        .chain(gui.toggle_rects.iter().map(|(l, r)| (l.as_str(), *r)))
+        {
             assert!(
-                rect.min.y > row_one.max.y,
-                "{label} rect {rect:?} must sit in the second row below row one ({row_one:?})"
+                rect.min.x >= left.min.x - 0.5 && rect.max.x <= left.max.x + 0.5,
+                "{label} {rect:?} must live inside the left margin {left:?}"
+            );
+            assert!(
+                rect.min.y >= bar.max.y - 0.5,
+                "{label} {rect:?} must not sit in the top navigation strip {bar:?}"
             );
         }
-        // And the two rects are side by side on that one row (same band).
-        let ys: Vec<f32> = gui.toggle_rects.iter().map(|(_, r)| r.min.y).collect();
+        assert_eq!(gui.toggle_rects.len(), 2, "hat emits its two overlays");
+        // The two checkboxes stack vertically in the left margin.
+        let a = gui.toggle_rects[0].1;
+        let b = gui.toggle_rects[1].1;
         assert!(
-            ys.windows(2).all(|w| (w[0] - w[1]).abs() < 0.5),
-            "both overlay checkboxes share the second-row band: {ys:?}"
+            a.max.y <= b.min.y + 0.5 || b.max.y <= a.min.y + 0.5,
+            "left-margin checkboxes stack one per row: {a:?} {b:?}"
+        );
+
+        let text = painted_text(&out.shapes).join("\n");
+        let rects = painted_text_rects(&out.shapes);
+        let texts = painted_text(&out.shapes);
+        // Top row labels: About, back, prev/next, details, reset, zoom;
+        // the old duplicate titlebar/heading is gone.
+        for needle in ["About", "← back", "◀", "▶", "details ▾", "⟲ reset", "Parameters", "Color mode"] {
+            assert!(text.contains(needle), "render pass missing {needle:?}: {text:?}");
+        }
+        assert!(
+            !text.contains("tessellix"),
+            "redundant tessellix heading still painted: {text:?}"
+        );
+        assert!(
+            !text.contains("params ▾") && !text.contains("params ▴"),
+            "the old params toggle must be renamed details: {text:?}"
+        );
+        // The set identifier paints EXACTLY once (no duplicate titlebar).
+        let name = gui.app.tiling().name();
+        let n_name = texts.iter().filter(|t| t.as_str() == name).count();
+        assert_eq!(n_name, 1, "set identifier painted {n_name} times: {texts:?}");
+        let name_rect = rects
+            .iter()
+            .zip(texts.iter())
+            .find(|(_, t)| t.as_str() == name)
+            .map(|(r, _)| *r)
+            .expect("identifier painted");
+        assert!(
+            name_rect.min.y >= bar.min.y - 0.5 && name_rect.max.y <= bar.max.y + 0.5,
+            "identifier sits in the top strip: {name_rect:?} vs {bar:?}"
+        );
+        assert!(
+            (name_rect.center().x - screen.center().x).abs() < 140.0,
+            "identifier is centered between the navigation clusters: {:?} vs screen {:?}",
+            name_rect.center().x,
+            screen.center().x
+        );
+
+        // Set Details lives in the left margin, anchored at its bottom,
+        // with label/value lines separate.
+        let heading = rects
+            .iter()
+            .zip(texts.iter())
+            .find(|(_, t)| t.as_str() == "Set Details")
+            .map(|(r, _)| *r)
+            .expect("Set Details heading painted");
+        assert!(
+            heading.min.x >= left.min.x - 0.5 && heading.max.x <= left.max.x + 0.5,
+            "Set Details heading {heading:?} must live inside the left margin {left:?}"
+        );
+        assert!(
+            heading.min.y > center.max.y,
+            "Set Details sits below the controls: heading {heading:?}, center {center:?}"
+        );
+        for (needle, label, value) in [
+            ("wallpaper group:", "wallpaper group:", "p1"),
+            ("prototiles:", "prototiles:", "1"),
+            ("vertex config:", "vertex config:", "not declared"),
+        ] {
+            assert!(
+                text.contains(&format!("{label}\n{value}")),
+                "missing separate label/value lines {needle:?}: {text:?}"
+            );
+        }
+        let group_rect = rects
+            .iter()
+            .zip(texts.iter())
+            .find(|(_, t)| t.as_str() == "wallpaper group:")
+            .map(|(r, _)| *r)
+            .expect("symmetry label painted");
+        assert!(
+            group_rect.min.x >= left.min.x - 0.5 && group_rect.max.x <= left.max.x + 0.5,
+            "symmetry readout must live inside the left margin: {group_rect:?}"
+        );
+        // Bottom-justified: the last detail value ends near the left
+        // panel's bottom edge (nested bottom panel anchor).
+        let param_val = rects
+            .iter()
+            .zip(texts.iter())
+            .find(|(_, t)| t.as_str() == "2 declared")
+            .map(|(r, _)| *r)
+            .expect("parameter-count value painted");
+        assert!(
+            left.max.y - param_val.max.y < 40.0,
+            "Set Details is anchored at the left margin bottom: value {param_val:?} vs left {left:?}"
+        );
+    }
+
+    /// The top-bar `details` toggle shows/hides ONLY the bottom-anchored
+    /// Set Details section of the left margin; the other left-margin
+    /// controls stay painted either way.
+    #[test]
+    fn details_toggle_shows_and_hides_left_set_details() {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+        gui.select_card("square");
+        let ectx = egui::Context::default();
+        // Two warm passes: the first measures the nested bottom panel,
+        // the second paints its full content.
+        let _ = pane_out(&mut gui, &ectx, screen, Vec::new());
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        let text = painted_text(&out.shapes).join("\n");
+        assert!(gui.details_open, "details start open on Render entry");
+        assert!(text.contains("Set Details"), "left section missing its heading: {text:?}");
+        assert!(text.contains("wallpaper group:"), "left section missing symmetry readout: {text:?}");
+        let toggle = galley_rect(&out, "details ▾").expect("top-bar details toggle painted");
+        let _ = pane_out(&mut gui, &ectx, screen, click_at(toggle.center()));
+        assert!(!gui.details_open, "details click collapses the Set Details section");
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        let text = painted_text(&out.shapes).join("\n");
+        assert!(!text.contains("Set Details"), "collapsed details still painted: {text:?}");
+        assert!(!text.contains("wallpaper group:"), "collapsed details still painted symmetry: {text:?}");
+        assert!(text.contains("Parameters"), "left controls survive collapse: {text:?}");
+        assert!(text.contains("Color mode"), "left controls survive collapse: {text:?}");
+        let reopen = galley_rect(&out, "details ▴").expect("details toggle relabelled after collapse");
+        let _ = pane_out(&mut gui, &ectx, screen, click_at(reopen.center()));
+        assert!(gui.details_open, "details click re-expands the Set Details section");
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        let text = painted_text(&out.shapes).join("\n");
+        assert!(text.contains("Set Details"), "reopened details missing heading: {text:?}");
+        assert!(text.contains("vertex config:"), "reopened details missing set facts: {text:?}");
+    }
+
+    /// The Render color-mode drop-down: the combo trigger shows the live
+    /// mode, opens the eleven-mode popup, and picking a mode drives the
+    /// shared `set_preview_mode` funnel (canvas mode + preview override).
+    #[test]
+    fn color_mode_dropdown_picks_mode_through_shared_funnel() {
+        use tess_core::view::ColorMode;
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+        gui.select_card("square");
+        let ectx = egui::Context::default();
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        let current = gui.app.color_mode;
+        let text = painted_text(&out.shapes).join("\n");
+        assert!(
+            text.contains(current.label()),
+            "combo trigger must show the live mode {:?}: {text:?}",
+            current.label()
+        );
+        let combo = gui.color_mode_combo_rect.expect("color-mode combo rect recorded");
+        // Open the popup (click hovers + presses + releases in one pass).
+        let _ = pane_out(&mut gui, &ectx, screen, click_at(combo.center()));
+        // Read the open popup's option galleys.
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        let texts = painted_text(&out.shapes);
+        let rects = painted_text_rects(&out.shapes);
+        for m in ColorMode::ALL {
+            assert!(
+                texts.iter().any(|t| t == m.label()),
+                "open drop-down missing mode {:?}: {texts:?}",
+                m.label()
+            );
+        }
+        let target = ColorMode::Role;
+        let option = rects
+            .iter()
+            .zip(texts.iter())
+            .find(|(_, t)| t.as_str() == target.label())
+            .map(|(r, _)| *r)
+            .expect("target mode option painted");
+        pane_out(&mut gui, &ectx, screen, click_at(option.center()));
+        assert_eq!(gui.app.color_mode, target, "dropdown click sets the canvas mode");
+        assert_eq!(gui.preview_mode, Some(target), "dropdown click sets the preview override");
+        // The closed trigger now shows the selected mode.
+        let out = pane_out(&mut gui, &ectx, screen, Vec::new());
+        let text = painted_text(&out.shapes).join("\n");
+        assert!(
+            text.contains(target.label()),
+            "combo trigger must show the picked mode {:?}: {text:?}",
+            target.label()
         );
     }
 

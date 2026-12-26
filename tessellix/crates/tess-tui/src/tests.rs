@@ -1108,9 +1108,10 @@ fn strapwork_bands_on_state_band_renders_and_honest_verdicts() {
     // → FLAT. Round-7 canonical plan: the verdict/counts are the
     // canonical per-cell torus census (1 strand, 0 woven crossings,
     // 2 flush joins, 0 caps), region-invariant; the rendered geometry
-    // stays the local clipped plan at the canonical W85 band width
-    // anchor (0.525 vs the window-local 0.592, ratio 0.887), whose
-    // trim fixpoint leaves 319 surviving band fills / 638 side lines.
+    // stays the local clipped plan at the canonical base-edge width
+    // anchor (0.16 × mean base edge 1.0 = 0.16 world units, bands v8),
+    // whose trim fixpoint leaves 322 surviving band fills / 644 side
+    // lines.
     // Exit 0, the honest verdict, never a silent fallback.
     let path = std::env::temp_dir()
         .join(format!("tess_tui_bands_shesh_{}.svg", std::process::id()));
@@ -1133,8 +1134,8 @@ fn strapwork_bands_on_state_band_renders_and_honest_verdicts() {
         "the band card's canonical per-cell torus census (round-7): \
          1 strand, 2 flush joins, 0 capped: {note:?}"
     );
-    assert_eq!(deco_count(&svg, "band"), 319, "one band fill per surviving local clipped strand at the canonical band width");
-    assert_eq!(deco_count(&svg, "side"), 638, "the surviving strands' two offset side lines each");
+    assert_eq!(deco_count(&svg, "band"), 322, "one band fill per surviving local clipped strand at the canonical band width");
+    assert_eq!(deco_count(&svg, "side"), 644, "the surviving strands' two offset side lines each");
     assert_eq!(deco_count(&svg, "break"), 0, "zero woven crossings");
     let _ = std::fs::remove_file(&path);
     assert!(!path.exists(), "cleanup");
@@ -1329,19 +1330,18 @@ fn palette_mode_pins_and_two_tone_containment() {
     // CLI refuses the mode on it.)
     let base = ["--tiling", "zellij-vcvc-filler-patch", "--strapwork-bands"];
     let classic = export_svg("palette_bands_absent", &base, &[]);
-    // RE-DERIVED at the round-8 cover-fix tip, then AGAIN at the round-9
-    // Bad-junction wedge tip: the bands pipeline moved (cover law +
-    // displaced re-registration + max-perp pairing + angular wedge joins)
-    // — the card's patch/junction geometry changes while the element count
-    // and coordinate widths hold (the wedge join drops one duplicate vertex
-    // byte: 18232 -> 18231) and only the content hash moves. The shesh-band
-    // census below (329 fills, tone split, zero paper breaks) and the
-    // strict c1/c5 pins are unchanged.
-    assert_eq!(classic.len(), 18231, "classic byte length (the v7 regime comment + layering facts; re-derived at the round-9 junction-wedge tip)");
+    // RE-DERIVED at the round-8 cover-fix tip, AGAIN at the round-9
+    // Bad-junction wedge tip, and AGAIN at the bands-v8 base-edge width
+    // law (the default band width is 0.16 × the mean base edge instead of
+    // the old spine-derived width — the ribbon geometry changes on every
+    // bands card; the element counts hold: 7 bands + 19 patches on this
+    // card, 322 band fills on shesh). Re-derived values below from the
+    // current binary; the strict c1/c5 pins are unchanged.
+    assert_eq!(classic.len(), 18115, "classic byte length (bands v8 base-edge default width)");
     assert_eq!(
         fnv1a64(classic.as_bytes()),
-        13957041462785766301,
-        "classic band-capture pin (bands edge bands, re-derived at the round-9 junction-wedge tip)"
+        17612319987857469061,
+        "classic band-capture pin (bands v8 base-edge default width)"
     );
     let classic_x = export_svg("palette_bands_classic", &base, &["--palette", "classic"]);
     assert_eq!(classic_x, classic, "--palette classic == flag absent, byte-for-byte");
@@ -1356,7 +1356,7 @@ fn palette_mode_pins_and_two_tone_containment() {
     // The arm census on the shesh band card (round-7 canonical plan):
     // the canonical torus census has ONE strand class (the single
     // per-cell orbit), and every local clipped strand maps to it —
-    // classic paints all 319 band fills ochre (class 0); invert swaps
+    // classic paints all 322 band fills ochre (class 0); invert swaps
     // that arm EXACTLY PER FILL to lapis; mono-ochre collapses every
     // fill to ochre. No mode invents a tone or paints the paper arm
     // onto a band (the bands law has none), and the break quads stay
@@ -1367,7 +1367,7 @@ fn palette_mode_pins_and_two_tone_containment() {
     let si = export_svg("palette_bands_shesh_invert", &sbase, &["--palette", "invert"]);
     let sm = export_svg("palette_bands_shesh_mono", &sbase, &["--palette", "mono-ochre"]);
     let (c, i, m) = (fills(&sc), fills(&si), fills(&sm));
-    assert_eq!(c.len(), 319, "319 edge-band fills (canonical-plan trimmed local geometry)");
+    assert_eq!(c.len(), 322, "322 edge-band fills (canonical-plan trimmed local geometry at the bands v8 base-edge width)");
     assert_eq!(i.len(), c.len(), "the swap preserves the fill count");
     assert_eq!(m.len(), c.len());
     let ochre = "198,138,61";
@@ -1382,7 +1382,7 @@ fn palette_mode_pins_and_two_tone_containment() {
             _ => "226,213,186",
         }
     };
-    assert_eq!(c.iter().filter(|f| *f == &ochre).count(), 319, "classic arm 0: all fills ochre (one canonical strand class)");
+    assert_eq!(c.iter().filter(|f| *f == &ochre).count(), 322, "classic arm 0: all fills ochre (one canonical strand class)");
     assert_eq!(c.iter().filter(|f| *f == &lapis).count(), 0, "no lapis fill under classic");
     assert_eq!(c.iter().filter(|f| *f == &bone).count(), 0, "no bone fill under classic");
     for (cf, if_) in c.iter().zip(&i) {

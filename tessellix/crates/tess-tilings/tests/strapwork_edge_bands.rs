@@ -345,6 +345,96 @@ fn bandv5_diagnostic_eight_cards() {
     }
 }
 
+/// The bands-v8 default width acceptance (user width verdict): the
+/// default ribbon width is a fixed proportion of the base edge scale —
+/// `plan.band_w == BAND_EDGE_RATIO (0.16) × mean_edge_length(canonical raw
+/// walls)` — so the flagged dense cards (the 2026-12-25 width verdict:
+/// hankin rosette/motifs khatam, hex motifs, ah-hsq, the interior-gated
+/// dodecagon θ-fields, tricolor ah-dod-b, najm template 44) no longer
+/// get inflated ribbons: width stays at or below 0.25 × the median base
+/// edge (pre-fix they ran 0.26–1.01 × median edge, with the motif and
+/// rosette cards swallowing their fine faces). The approved reference
+/// cards land on the same 0.16 proportion.
+#[test]
+fn band_width_is_the_base_edge_proportion_on_flagged_cards() {
+    use tess_core::params::ParamSet;
+    use tess_core::strapwork::{
+        edge_walls, mean_edge_length, plan_decoration_bands_for_tiling,
+        BAND_EDGE_RATIO,
+    };
+    let reg = tess_tilings::registry();
+    let flagged = [
+        "hankin-4-8-8-rosette",
+        "hankin-4-8-8-motifs",
+        "hankin-hex-motifs",
+        "ah-hsq-60-60",
+        "ah-dod-5",
+        "ah-dod-b-5",
+        "ah-dod-b-tri-20-30-45",
+        "najm-44-3e-0-0-a",
+    ];
+    let refs = ["pic-4-8-8", "pic-3-6-3-6", "pic-3-12-12"];
+    // Canonical k=1 ring (same bbox machinery the canonical census builds):
+    // the raw wall set whose mean edge the canonical anchor reads.
+    fn canon_walls(
+        t: &dyn Tiling,
+        params: &ParamSet,
+        res: &tess_core::TilingResult,
+    ) -> Option<Vec<Wall>> {
+        let [l1, l2] = res.periodic?;
+        let mut lo = Vec2::new(f64::INFINITY, f64::INFINITY);
+        let mut hi = Vec2::new(f64::NEG_INFINITY, f64::NEG_INFINITY);
+        for i in -1..=1 {
+            for j in -1..=1 {
+                let p = l1 * (i as f64) + l2 * (j as f64);
+                lo.x = lo.x.min(p.x);
+                lo.y = lo.y.min(p.y);
+                hi.x = hi.x.max(p.x);
+                hi.y = hi.y.max(p.y);
+            }
+        }
+        let cr = BBox::new(lo, hi);
+        let cres = t.generate(params, &Query { region: cr });
+        if cres.message.is_none() && !cres.tiles.is_empty() {
+            Some(edge_walls(&cres.tiles))
+        } else {
+            None
+        }
+    }
+    for id in flagged.iter().chain(refs.iter()) {
+        let t = reg
+            .iter()
+            .find(|t| t.id() == *id)
+            .unwrap_or_else(|| panic!("card {id} not in the registry"));
+        let params = default_params(t);
+        let region = default_region(&params);
+        let res = t.generate(&params, &Query { region });
+        assert!(res.message.is_none(), "{id}: default generation refused");
+        let raw = canon_walls(t, &params, &res)
+            .unwrap_or_else(|| panic!("{id}: canonical ring refused/absent"));
+        let mean = mean_edge_length(&raw).expect("canonical walls carry edges");
+        let mut lens: Vec<f64> = raw.iter().map(|w| (w.b - w.a).length()).collect();
+        lens.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let median = lens[lens.len() / 2];
+        let plan = plan_decoration_bands_for_tiling(t, &params, &res, &region, None)
+            .unwrap_or_else(|e| panic!("{id}: bands plan refused: {e:?}"));
+        assert!(
+            (plan.band_w - BAND_EDGE_RATIO * mean).abs() < 1e-12,
+            "{id}: default width {:.5} is not the base-edge proportion {} × mean edge {:.5}",
+            plan.band_w,
+            BAND_EDGE_RATIO,
+            mean
+        );
+        assert!(
+            plan.band_w / median <= 0.25,
+            "{id}: default width {:.5} exceeds 0.25 × median edge {:.5} (ratio {:.3})",
+            plan.band_w,
+            median,
+            plan.band_w / median
+        );
+    }
+}
+
 /// The v5 D1 acceptance: ZERO orphan stroke tips across the whole
 /// registry — no band side-stroke endpoint of any card lies strictly
 /// inside a foreign band's fill polygon (the protrusion metric; pre-fix

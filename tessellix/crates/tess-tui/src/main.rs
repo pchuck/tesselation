@@ -46,7 +46,7 @@
 //!                                  decoration / bands layer (default
 //!                                  0.1 at scale 1; under
 //!                                  --strapwork-bands, absent → the
-//!                                  w85-derived default
+//!                                  base-edge default
 //!                                  bands_default_band_w)
 //!     [--motif NAME]               §22e motif record layer: fuse the motif's
 //!                                  monster medallion figure at every tiling
@@ -489,7 +489,7 @@ struct ExportArgs {
     /// Whether `--band-w` was explicitly passed on the CLI (the
     /// `scale: Option<f64>` "flag absent" contract, bool form). The
     /// bands carrier reads it to choose between the explicit width and
-    /// the w85-derived default (`bands_default_band_w`); the strict
+    /// the base-edge default (`bands_default_band_w`); the strict
     /// decoration paths ignore it (their default stays the historical
     /// 0.1).
     band_w_explicit: bool,
@@ -577,11 +577,10 @@ struct ExportArgs {
     /// bands are δ-free); when both are given the bands ride the edge
     /// walls and δ drives only the construction-line layer. It is a
     /// byte no-op when absent (off-state byte identity is the acceptance
-    /// contract). Band width: `--band-w` when given, else the w85-derived
-    /// default (`bands_default_band_w` — the Wichmann W85 strap
-    /// width:spine proportion, the measured window's midpoint 0.126, of
-    /// the EDGE map's mean spine length — the base tiling's own edge
-    /// scale); an invalid band width fails through the same
+    /// contract). Band width: `--band-w` when given, else the base-edge
+    /// default (`bands_default_band_w` — BAND_EDGE_RATIO 0.16 × the EDGE
+    /// map's mean base-edge length — the base tiling's own edge scale);
+    /// an invalid band width fails through the same
     /// `DecorationError` channel as `--decoration`: no SVG, exit 1 —
     /// there is no silent fallback.
     strapwork_bands: bool,
@@ -1817,10 +1816,10 @@ fn export(args: &[String]) -> Result<(), String> {
         // between the bands — in this SVG export the paper shows through
         // (the decoration render is paper + decoration only); the GUI
         // canvas keeps its base layer underneath. Band width: explicit
-        // `--band-w` wins; absent, the w85-derived default
-        // (`bands_default_band_w` — the Wichmann W85 strap width:spine
-        // proportion, BAND_SPINE_RATIO_W85 × the EDGE map's mean spine
-        // length — the base tiling's own edge scale). The `--palette`
+        // `--band-w` wins; absent, the base-edge default
+        // (`bands_default_band_w` — BAND_EDGE_RATIO 0.16 × the EDGE
+        // map's mean base-edge length — the base tiling's own edge
+        // scale). The `--palette`
         // modes recolour the strand classes
         // (`svg::band_paint_rgb_mode`); the common single-weave map is
         // one class, so classic reads as the uniform ochre W85 strap.

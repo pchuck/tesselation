@@ -16,19 +16,28 @@
 //!   behind the `!ctx.wants_keyboard_input()` guard (the `+`/`−`
 //!   pattern): while a text field owns the keyboard nothing moves
 //!   and every character types through.
-//! * **Render** — the whole window is the canvas (drag-pan,
-//!   wheel-zoom) with a top strip (`← back`, `◀`/`▶` prev/next in the
-//!   tab order, a params toggle, the G2a `center X,Y` field + `⌖ set`
+//! * **Render** — the canvas (drag-pan, wheel-zoom) fills the area to
+//!   the right of a fixed left control margin to the window bottom. The
+//!   single-row top navigation strip carries, on the left, `About`,
+//!   `← back`, `◀`/`▶` prev/next in the tab order and the `details`
+//!   toggle; in the center, the bold set identifier; and on the right,
+//!   the zoom cluster `− [nnn%] +` (percentage label doubles as
+//!   zoom-reset) plus `⟲ reset`. The left margin carries the
+//!   use-configurable controls: the tiling parameters (scale/rotation
+//!   and θ/angle sliders when declared, plus the substitution-depth
+//!   stepper), capability-gated display toggles (strapwork bands etc.),
+//!   the color-mode drop-down, and the G2a `center X,Y` field + `⌖ set`
 //!   (the GUI twin of the export's `--center`: a user-SPECIFIED
 //!   viewport center written straight to `viewport.center`, never a
-//!   `reset_view`/hook re-seed), a zoom cluster `− [nnn%] +` whose
-//!   percentage label doubles as zoom-reset, reset) and a collapsible
-//!   bottom panel holding the params, color mode, and symmetry
-//!   readout. The `+`/`−` keys zoom around the canvas center (wheel
-//!   anchors at the cursor). Escape or `← back` returns to Browse
-//!   exactly as left (same tab + selection); the Escape/arrow walk
-//!   keys share the same text-field guard as Browse (mid-edit
-//!   arrows move the field's cursor, not the tiling).
+//!   `reset_view`/hook re-seed). The `details` toggle shows/hides a
+//!   **Set Details** section anchored at the bottom of the left margin
+//!   (symmetry/basis readout + the selected card's metadata, each name
+//!   and value on separate lines). No bottom strip: the canvas reaches
+//!   the window bottom. The `+`/`−` keys zoom around the canvas center
+//!   (wheel anchors at the cursor). Escape or `← back` returns to Browse
+//!   exactly as left (same tab + selection); the Escape/arrow walk keys
+//!   share the same text-field guard as Browse (mid-edit arrows move the
+//!   field's cursor, not the tiling).
 //! * **Physical zoom controls** — the wheel/pinch gestures don't
 //!   arrive on every desktop (virtual/X11 sessions can strip them), so
 //!   both modes carry clickable `−`/`+` buttons: the Render strip
@@ -88,10 +97,11 @@ pub struct GuiApp {
     /// Current mode: Browse (full-window grid) or Render (full-window
     /// canvas of the selected tiling).
     mode: GuiMode,
-    /// Render mode: the collapsible params/color-mode/symmetry panel
-    /// is shown. Expanded by default on every entry to Render (the
-    /// user can collapse it; the next entry re-expands it).
-    params_open: bool,
+    /// Render mode: the collapsible bottom-anchored "Set Details"
+    /// section of the left control margin is shown. Expanded by default
+    /// on every entry to Render (the user can collapse it with the
+    /// top-bar `details` toggle; the next entry re-expands it).
+    details_open: bool,
     /// Cached render-panel metadata: (tiling id, params fingerprint,
     /// symmetry, periodic basis). Regenerated only when the tiling or its
     /// parameter values change — never per frame — so panel rendering
@@ -247,7 +257,7 @@ pub struct GuiApp {
     /// selector): `None` = each card previews in its tiling's own
     /// default preview mode (the historical behavior); `Some(m)` =
     /// every preview renders in `m`. One shared state with the Render
-    /// detail selector — both selectors write through
+    /// color-mode drop-down — both selectors write through
     /// [`GuiApp::set_preview_mode`], which also drives `app.color_mode`
     /// (the canvas's live mode), so Browse→Render and Render→Browse
     /// stay in sync. `select_id` resets `app.color_mode` to the
@@ -396,14 +406,25 @@ pub struct GuiApp {
     #[cfg_attr(not(test), allow(dead_code))]
     center_set_rect: Option<egui::Rect>,
     /// Diagnostics for the headless overlay tests: the `(label, rect)`
-    /// pairs emitted by the last render-bar pass's SECOND row (the
-    /// toggle row below `render_bar`). Cleared at the top of
-    /// `draw_render`, pushed per emitted checkbox — a toggle whose
-    /// capability is false never appears here (visibility matrix
-    /// evidence) and row placement is the rect's `min.y` beneath the
-    /// row-one widgets (`center_set_rect`). Production never reads it.
+    /// pairs emitted by the last render-controls pass (the left
+    /// margin). Cleared at the top of `draw_render`, pushed per emitted
+    /// checkbox — a toggle whose capability is false never appears here
+    /// (visibility matrix evidence); placement is asserted against
+    /// `render_left_rect`. Production never reads it.
     #[cfg_attr(not(test), allow(dead_code))]
     toggle_rects: Vec<(String, egui::Rect)>,
+    /// Diagnostics for the headless layout tests: the rects of the top
+    /// navigation strip (`render_bar`) and the left control margin,
+    /// recorded by the last `draw_render` pass. Production never reads
+    /// them (the `card_rects` precedent).
+    #[cfg_attr(not(test), allow(dead_code))]
+    render_bar_rect: Option<egui::Rect>,
+    #[cfg_attr(not(test), allow(dead_code))]
+    render_left_rect: Option<egui::Rect>,
+    /// Diagnostics for the headless color-mode drop-down test: the
+    /// trigger combo's rect recorded by the last pass.
+    #[cfg_attr(not(test), allow(dead_code))]
+    color_mode_combo_rect: Option<egui::Rect>,
     /// Diagnostics for the headless θ-slider test: one entry per
     /// parameter editor emitted by the last `draw_params` pass —
     /// `(id, widget, min, max, step)`, `widget` ∈ `{"slider",
