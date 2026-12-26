@@ -329,7 +329,9 @@ the canvas.
   (expanded by default on entry): the symmetry readout (wallpaper
   group, lattice kind, basis vectors, notes) and the card metadata
   (prototiles, tile set, vertex config, source, doc path, parameter
-  count, Islamic family block), each name and value on its own line —
+  count, Islamic family block); the section headers are bold and slightly
+  larger, the subtitle names are bold, and each value shares its name's
+  line when the pair fits (otherwise the value drops below the label) —
   the readout is cached per tiling + parameter values and refreshed
   through a tiny fixed probe region, so panel rendering never triggers
   view-sized tile generation. **Escape** and `← back` both return to

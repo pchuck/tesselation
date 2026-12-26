@@ -3744,6 +3744,27 @@
             .map(|(r, _)| *r)
     }
 
+    /// The first painted text format whose galley text is exactly `want`
+    /// (font size and resolved color — strong text carries
+    /// `visuals.strong_text_color()`, plain text the placeholder that
+    /// resolves to the normal text color). Walks shapes like
+    /// [`painted_text`].
+    fn galley_format(out: &egui::FullOutput, want: &str) -> Option<egui::TextFormat> {
+        fn walk(shape: &egui::Shape, want: &str) -> Option<egui::TextFormat> {
+            match shape {
+                egui::Shape::Text(ts) if ts.galley.text() == want => ts
+                    .galley
+                    .job
+                    .sections
+                    .first()
+                    .map(|s| s.format.clone()),
+                egui::Shape::Vec(inner) => inner.iter().find_map(|s| walk(s, want)),
+                _ => None,
+            }
+        }
+        out.shapes.iter().find_map(|cs| walk(&cs.shape, want))
+    }
+
     #[test]
     fn detail_view_paints_part1_and_part2_for_known_card() {
         let screen = detail_screen();
@@ -3775,6 +3796,39 @@
         assert!(
             text.contains("parameters:\n2 declared"),
             "square missing parameter-count label/value lines: {text:?}"
+        );
+        // 2026-12-26 readability ruling: headers bold + slightly larger,
+        // subtitle labels bold, and a label/value pair shares one line
+        // when the pair fits (square's `wallpaper group: p4m`).
+        let header = galley_format(&out, "Set Details").expect("Set Details format");
+        let strong = header.color;
+        assert!(header.font_id.size > 14.0, "Set Details header larger than body: {:?}", header.font_id);
+        assert_eq!(header.font_id.size, 16.0, "section header size");
+        for subtitle in [
+            "wallpaper group:",
+            "lattice:",
+            "prototiles:",
+            "tile set:",
+            "vertex config:",
+            "doc:",
+            "parameters:",
+        ] {
+            let fmt = galley_format(&out, subtitle)
+                .unwrap_or_else(|| panic!("missing subtitle format {subtitle:?}"));
+            assert_eq!(fmt.color, strong, "subtitle {subtitle:?} must be bold (strong color)");
+            assert!(fmt.font_id.size < header.font_id.size, "subtitle {subtitle:?} stays body-size");
+        }
+        let value = galley_format(&out, "p4m").expect("p4m value format");
+        assert_ne!(value.color, strong, "detail value must stay normal (not bold)");
+        let label_rect = galley_rect(&out, "wallpaper group:").expect("wallpaper group label rect");
+        let value_rect = galley_rect(&out, "p4m").expect("p4m value rect");
+        assert!(
+            value_rect.min.y <= label_rect.max.y && label_rect.min.y <= value_rect.max.y,
+            "wallpaper group: p4m must share one line when space allows: {label_rect:?} {value_rect:?}"
+        );
+        assert!(
+            value_rect.min.x >= label_rect.max.x - 0.5,
+            "inline value sits to the right of its label: {label_rect:?} {value_rect:?}"
         );
         assert!(!text.contains("source:"), "square declares no source; got a source line: {text:?}");
         assert!(!text.contains("substitution depth"), "square has no depth param; got a depth row: {text:?}");
@@ -5449,6 +5503,48 @@
         let text = painted_text(&out.shapes).join("\n");
         let rects = painted_text_rects(&out.shapes);
         let texts = painted_text(&out.shapes);
+        // 2026-12-26 readability ruling: all four left-margin section
+        // headers paint bold at 16 px (body 14); subtitle labels bold;
+        // label/value pairs inline when space allows and wrap below
+        // otherwise.
+        let strong = galley_format(&out, "Set Details")
+            .expect("Set Details header format")
+            .color;
+        for header in ["Parameters", "Color mode", "View", "Set Details"] {
+            let fmt = galley_format(&out, header)
+                .unwrap_or_else(|| panic!("missing header format {header:?}"));
+            assert_eq!(fmt.color, strong, "header {header:?} must be bold (strong color)");
+            assert_eq!(fmt.font_id.size, 16.0, "header {header:?} must be 16 px (body 14)");
+        }
+        for subtitle in ["wallpaper group:", "lattice:", "notes:", "prototiles:", "tile set:", "vertex config:"] {
+            let fmt = galley_format(&out, subtitle)
+                .unwrap_or_else(|| panic!("missing subtitle format {subtitle:?}"));
+            assert_eq!(fmt.color, strong, "subtitle {subtitle:?} must be bold");
+            assert!(fmt.font_id.size < 16.0, "subtitle {subtitle:?} stays body-size");
+        }
+        let p1 = galley_format(&out, "p1").expect("p1 value format");
+        assert_ne!(p1.color, strong, "detail value must stay normal (not bold)");
+        let group_label = galley_rect(&out, "wallpaper group:").expect("group label rect");
+        let group_value = galley_rect(&out, "p1").expect("p1 value rect");
+        assert!(
+            group_value.min.y <= group_label.max.y && group_label.min.y <= group_value.max.y,
+            "wallpaper group: p1 must share one line in the 252 px margin: {group_label:?} {group_value:?}"
+        );
+        assert!(
+            group_value.min.x >= group_label.max.x - 0.5,
+            "inline value sits right of its label: {group_label:?} {group_value:?}"
+        );
+        let notes_label = galley_rect(&out, "notes:").expect("notes label rect");
+        let notes_value = rects
+            .iter()
+            .zip(texts.iter())
+            .find(|(_, t)| t.starts_with("aperiodic;"))
+            .map(|(r, _)| *r)
+            .expect("notes value rect");
+        assert!(
+            notes_value.min.y >= notes_label.max.y - 0.5,
+            "a value with no room drops below its label: notes {notes_label:?} vs {notes_value:?}"
+        );
         // Top row labels: About, back, prev/next, details, reset, zoom;
         // the old duplicate titlebar/heading is gone.
         for needle in ["About", "← back", "◀", "▶", "details ▾", "⟲ reset", "Parameters", "Color mode"] {

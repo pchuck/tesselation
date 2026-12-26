@@ -1058,12 +1058,61 @@ impl GuiApp {
         true
     }
 
+    /// Gap between an inline subtitle label and its value (a compact
+    /// space, not egui's default 8 px widget spacing).
+    const DETAIL_INLINE_GAP: f32 = 4.0;
+
+    /// Section header in the Render left margin: bold and slightly
+    /// larger than body text (2026-12-26 readability ruling).
+    fn section_header(ui: &mut egui::Ui, text: &str) {
+        ui.label(
+            egui::RichText::new(text)
+                .strong()
+                .size(Self::SECTION_HEADER_SIZE),
+        );
+    }
+
+    /// One `name: value` row of the Set Details section. The label is
+    /// bold; when the whole pair fits on one line inside the available
+    /// width it paints inline (`wallpaper group: p4m`), otherwise the
+    /// value drops to its own line below the label.
+    fn detail_kv(ui: &mut egui::Ui, label: &str, value: &str) {
+        let font_id = egui::TextStyle::Body.resolve(ui.style());
+        let measure = |text: &str| -> f32 {
+            ui.fonts(|f| {
+                f.layout(
+                    text.to_owned(),
+                    font_id.clone(),
+                    egui::Color32::PLACEHOLDER,
+                    f32::INFINITY,
+                )
+                .size()
+                .x
+            })
+        };
+        let fits_inline =
+            measure(label) + Self::DETAIL_INLINE_GAP + measure(value) <= ui.available_width();
+        if fits_inline {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = Self::DETAIL_INLINE_GAP;
+                ui.label(egui::RichText::new(label).strong());
+                ui.label(value);
+            });
+        } else {
+            ui.label(egui::RichText::new(label).strong());
+            ui.label(value);
+        }
+    }
+
     /// The set details block, anchored at the bottom of the Render
     /// left control margin as its own section (toggled by the top-bar
     /// `details` button; no new `RenderKey`). The symmetry readout sits
-    /// at the top of the section, then the card metadata; every name
-    /// and value pair paints on separate lines (label line, value
-    /// line) per the 2026-12-25 layout ruling:
+    /// at the top of the section, then the card metadata. Per the
+    /// 2026-12-26 readability ruling: section headers are bold and
+    /// slightly larger than body text, the subtitle labels are bold,
+    /// and a label/value pair paints on ONE line when both fit in the
+    /// available width (e.g. `wallpaper group: p4m`), otherwise the
+    /// value drops onto its own line below the label.
     ///
     /// * symmetry readout — wallpaper group, lattice kind, basis
     ///   vectors (when periodic), notes (when declared); cached per
@@ -1077,13 +1126,8 @@ impl GuiApp {
     /// * F3 — Islamic family cards only: the library section key
     ///   derived by [`tess_core::browse::islamic_section_key`] and the
     ///   θK/δ contact angle (only when declared).
-    fn detail_kv(ui: &mut egui::Ui, label: &str, value: &str) {
-        ui.label(label);
-        ui.label(value);
-    }
-
     pub(super) fn draw_detail_view(&mut self, ui: &mut egui::Ui) {
-        ui.label(egui::RichText::new("Set Details").strong());
+        Self::section_header(ui, "Set Details");
 
         // === symmetry readout (same cached metadata source). ===
         let meta_lines: Vec<(String, String)> = {
@@ -1349,6 +1393,10 @@ impl GuiApp {
     /// Width of the left control margin in the Render view.
     pub(super) const RENDER_LEFT_PANEL_W: f32 = 252.0;
 
+    /// Size of the Render margin section headers (body text is 14;
+    /// slightly larger and bold per the 2026-12-26 readability ruling).
+    pub(super) const SECTION_HEADER_SIZE: f32 = 16.0;
+
     /// The left control margin's content: tiling parameters (scale /
     /// rotation and θ/angle sliders when the card declares them, plus
     /// the substitution-depth stepper), the capability-gated display
@@ -1360,10 +1408,10 @@ impl GuiApp {
         ui.separator();
         self.draw_render_toggles(ui);
         ui.separator();
-        ui.label(egui::RichText::new("Color mode").strong());
+        Self::section_header(ui, "Color mode");
         self.draw_color_mode_dropdown(ui);
         ui.separator();
-        ui.label(egui::RichText::new("View").strong());
+        Self::section_header(ui, "View");
         // G2a — the GUI twin of the export's `--center`: a user-specified
         // viewport center next to the canvas (the drag-pan and `⟲ reset`
         // stay as they are; this is the THIRD center writer and the only
@@ -4146,7 +4194,7 @@ impl GuiApp {
         // θ-slider diagnostics: refreshed every pass so tests see exactly
         // the widgets this card emitted.
         self.param_widgets.clear();
-        ui.label("Parameters");
+        Self::section_header(ui, "Parameters");
         let specs = self.app.tiling().params();
         if specs.is_empty() {
             ui.label("(none)");
