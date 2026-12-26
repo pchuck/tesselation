@@ -76,7 +76,7 @@ impl GuiApp {
         Self {
             app,
             mode: GuiMode::Browse,
-            details_open: true,
+            left_pane_open: true,
             meta: None,
             render_cache: None,
             render_cache_misses: 0,
@@ -511,7 +511,7 @@ impl GuiApp {
                 .err();
         self.exp_render = Some(self.exp_cursor);
         self.mode = GuiMode::Render;
-        self.details_open = true;
+        self.left_pane_open = true;
     }
 
     /// Apply the entry's flags to the live render state (the pane
@@ -1104,9 +1104,9 @@ impl GuiApp {
         }
     }
 
-    /// The set details block, anchored at the bottom of the Render
-    /// left control margin as its own section (toggled by the top-bar
-    /// `details` button; no new `RenderKey`). The symmetry readout sits
+    /// The set details block, anchored in the Render left control pane
+    /// above the bottom `About` button (shown with the pane itself via
+    /// the top-bar `Left Pane` toggle; no new `RenderKey`). The symmetry readout sits
     /// at the top of the section, then the card metadata. Per the
     /// 2026-12-26 readability ruling: section headers are bold and
     /// slightly larger than body text, the subtitle labels are bold,
@@ -1210,16 +1210,19 @@ impl GuiApp {
     }
 
     /// Render mode: Escape/arrow handling, the single-row top
-    /// navigation strip (left: About / back / prev / next / details;
-    /// centered bold set identifier; right: zoom cluster + reset), the
-    /// left control margin (parameters, display toggles, color-mode
-    /// drop-down, view center, and the bottom-anchored instantaneous
-    /// set details section), and the canvas filling the remaining
-    /// space.
+    /// navigation strip (left: back / prev / next / zoom cluster
+    /// `−`/label/`+` / Left Pane toggle; centered bold set identifier),
+    /// the left control pane when open (parameters, display toggles,
+    /// color-mode drop-down, view center, Reset section, bottom-anchored
+    /// Set Details, and the About button at the pane bottom), and the
+    /// canvas filling the remaining space (the whole window below the
+    /// top strip when the left pane is toggled off).
     pub(super) fn draw_render(&mut self, ctx: &egui::Context) {
-        // Overlay-visibility diagnostics: cleared at the top so the rect
-        // list describes exactly this pass's emitted checkboxes.
+        // Diagnostics are refreshed every pass (the pane can be hidden).
         self.toggle_rects.clear();
+        self.render_left_rect = None;
+        self.center_set_rect = None;
+        self.color_mode_combo_rect = None;
         // Escape returns to Browse exactly as left (same tab +
         // selection), and Left/Right walk the tab order (the TUI's
         // render-mode prev/next). All three sit behind the Browse
@@ -1255,22 +1258,14 @@ impl GuiApp {
         }
 
         egui::TopBottomPanel::top("render_bar").show(ctx, |ui| {
-            self.render_bar_rect = Some(ui.max_rect());
+            let bar_rect = ui.max_rect();
+            self.render_bar_rect = Some(bar_rect);
+            let mut cluster_right = bar_rect.min.x;
             ui.horizontal(|ui| {
-                // Left cluster: About, back, prev/next, details toggle.
-                // Non-focusable About button (same ODM-1 reason as the
-                // Browse titlebar): mouse-only, never enters the focus
-                // chain ahead of the keyboard guard.
-                if ui.add(egui::Button::new("About").sense(egui::Sense {
-                    click: true,
-                    drag: false,
-                    focusable: false,
-                }))
-                .clicked()
-                {
-                    self.about_open = !self.about_open;
-                }
-                ui.separator();
+                // Left cluster: back, prev/next, zoom cluster, Left Pane
+                // toggle. Physical zoom cluster (wheel/pinch don't arrive
+                // on every desktop): −/+ step around the canvas center,
+                // the percentage label doubles as zoom-reset.
                 if ui.button("← back").clicked() {
                     self.mode = GuiMode::Browse;
                     // Same pane pairing as Escape.
@@ -1284,108 +1279,128 @@ impl GuiApp {
                 if ui.button("▶").clicked() {
                     self.walk_render(1);
                 }
-                let details_label = if self.details_open { "details ▾" } else { "details ▴" };
-                if ui.button(details_label).clicked() {
-                    self.details_open = !self.details_open;
+                ui.separator();
+                if ui.button("−").clicked() {
+                    self.zoom_by_step(-1);
                 }
+                if ui
+                    .button(self.zoom_label())
+                    .on_hover_text("reset zoom to 100%")
+                    .clicked()
+                {
+                    self.zoom_reset();
+                }
+                if ui.button("+").clicked() {
+                    self.zoom_by_step(1);
+                }
+                ui.separator();
+                let pane_label = if self.left_pane_open {
+                    "Left Pane ▾"
+                } else {
+                    "Left Pane ▴"
+                };
+                if ui.button(pane_label).clicked() {
+                    self.left_pane_open = !self.left_pane_open;
+                }
+                cluster_right = ui.min_rect().max.x;
+            });
 
-                // Right cluster (right-justified zoom + reset) plus the
-                // centered bold set identifier in the remaining middle
-                // span between the clusters.
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("⟲ reset").clicked() {
-                        self.app.reset_view();
-                    }
-                    ui.separator();
-                    // Physical zoom cluster (wheel/pinch don't arrive on
-                    // every desktop): +/− step around the canvas center,
-                    // the percentage label doubles as zoom-reset.
-                    if ui.button("+").clicked() {
-                        self.zoom_by_step(1);
-                    }
-                    if ui
-                        .button(self.zoom_label())
-                        .on_hover_text("reset zoom to 100%")
-                        .clicked()
-                    {
-                        self.zoom_reset();
-                    }
-                    if ui.button("−").clicked() {
-                        self.zoom_by_step(-1);
-                    }
-                    ui.with_layout(
-                        egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
-                        |ui| {
-                            let visuals = ui.visuals();
-                            let mut job = egui::text::LayoutJob::default();
-                            let name_fmt = egui::TextFormat {
-                                font_id: egui::FontId::proportional(16.0),
-                                color: visuals.strong_text_color(),
-                                ..Default::default()
-                            };
-                            job.append(self.app.tiling().name(), 0.0, name_fmt.clone());
-                            // The honest no-status-line adjustment: a
-                            // pane-opened render marks itself yellow
-                            // beside the bold identifier, and a named
-                            // `--param` error rides the marker (this bar
-                            // is the GUI's status line — the pane's
-                            // detail card is hidden while the render is
-                            // open): a named param error is never a
-                            // silent subset.
-                            if let Some(i) = self.exp_render {
-                                if let Some(e) = tess_core::experimental::entries().get(i) {
-                                    job.append(
-                                        &format!("  [EXPERIMENTAL {}]", e.id),
-                                        0.0,
-                                        egui::TextFormat {
-                                            font_id: egui::FontId::proportional(14.0),
-                                            color: egui::Color32::from_rgb(255, 200, 60),
-                                            ..Default::default()
-                                        },
-                                    );
-                                    if let Some(err) = &self.exp_param_err {
-                                        job.append(
-                                            &format!("  param error: {err}"),
-                                            0.0,
-                                            egui::TextFormat {
-                                                font_id: egui::FontId::proportional(14.0),
-                                                color: egui::Color32::from_rgb(230, 80, 80),
-                                                ..Default::default()
-                                            },
-                                        );
-                                    }
-                                }
-                            }
-                            ui.label(job);
+            // The bold set identifier is painted truly centered on the
+            // window (the right-hand reset moved into the left pane's
+            // Reset section below View), shifted right only when a
+            // long name would collide with the left navigation cluster.
+            let visuals = ui.visuals();
+            let mut job = egui::text::LayoutJob::default();
+            let name_fmt = egui::TextFormat {
+                font_id: egui::FontId::proportional(16.0),
+                color: visuals.strong_text_color(),
+                ..Default::default()
+            };
+            job.append(self.app.tiling().name(), 0.0, name_fmt.clone());
+            // The honest no-status-line adjustment: a pane-opened render
+            // marks itself yellow beside the bold identifier, and a named
+            // `--param` error rides the marker (this bar is the GUI's
+            // status line — the pane's detail card is hidden while the
+            // render is open): a named param error is never a silent
+            // subset.
+            if let Some(i) = self.exp_render {
+                if let Some(e) = tess_core::experimental::entries().get(i) {
+                    job.append(
+                        &format!("  [EXPERIMENTAL {}]", e.id),
+                        0.0,
+                        egui::TextFormat {
+                            font_id: egui::FontId::proportional(14.0),
+                            color: egui::Color32::from_rgb(255, 200, 60),
+                            ..Default::default()
                         },
                     );
-                });
-            });
+                    if let Some(err) = &self.exp_param_err {
+                        job.append(
+                            &format!("  param error: {err}"),
+                            0.0,
+                            egui::TextFormat {
+                                font_id: egui::FontId::proportional(14.0),
+                                color: egui::Color32::from_rgb(230, 80, 80),
+                                ..Default::default()
+                            },
+                        );
+                    }
+                }
+            }
+            let galley = ui.fonts(|f| f.layout_job(job));
+            let size = galley.size();
+            let clear_x = cluster_right + 8.0;
+            let mut x = bar_rect.center().x - size.x / 2.0;
+            if x < clear_x {
+                x = clear_x;
+            }
+            let right_limit = bar_rect.max.x - 8.0 - size.x;
+            if x > right_limit {
+                x = right_limit.max(clear_x);
+            }
+            let y = bar_rect.center().y - size.y / 2.0;
+            ui.painter().galley(egui::pos2(x, y), galley, visuals.text_color());
         });
 
-        // The left control margin: use-configurable controls fill the
-        // upper part (scrollable on short windows); when details is on,
-        // the Set Details section is anchored at the bottom of the
-        // margin as its own panel section. The bottom of the window is
-        // therefore all canvas.
-        egui::SidePanel::left("render_controls")
-            .resizable(false)
-            .exact_width(Self::RENDER_LEFT_PANEL_W)
-            .show(ctx, |ui| {
-                self.render_left_rect = Some(ui.max_rect());
-                if self.details_open {
+        // The left control pane (visible unless toggled off by the
+        // top-bar `Left Pane` control): configurable controls fill the
+        // upper scrollable part, Set Details is anchored above the
+        // bottom edge, and the About button sits at the very bottom.
+        if self.left_pane_open {
+            egui::SidePanel::left("render_controls")
+                .resizable(false)
+                .exact_width(Self::RENDER_LEFT_PANEL_W)
+                .show(ctx, |ui| {
+                    self.render_left_rect = Some(ui.max_rect());
+                    // About pinned at the bottom edge of the left pane
+                    // (non-focusable: mouse-only, never enters the focus
+                    // chain ahead of the keyboard guard).
+                    egui::TopBottomPanel::bottom("render_left_about")
+                        .resizable(false)
+                        .show_inside(ui, |ui| {
+                            if ui
+                                .add(egui::Button::new("About").sense(egui::Sense {
+                                    click: true,
+                                    drag: false,
+                                    focusable: false,
+                                }))
+                                .clicked()
+                            {
+                                self.about_open = !self.about_open;
+                            }
+                        });
                     egui::TopBottomPanel::bottom("render_left_details")
                         .resizable(false)
                         .show_inside(ui, |ui| {
                             self.draw_detail_view(ui);
                         });
-                }
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        self.draw_render_controls(ui);
-                    });
-            });
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            self.draw_render_controls(ui);
+                        });
+                });
+        }
 
         self.draw_canvas(ctx);
     }
@@ -1397,11 +1412,14 @@ impl GuiApp {
     /// slightly larger and bold per the 2026-12-26 readability ruling).
     pub(super) const SECTION_HEADER_SIZE: f32 = 16.0;
 
-    /// The left control margin's content: tiling parameters (scale /
+    /// The left control pane's content: tiling parameters (scale /
     /// rotation and θ/angle sliders when the card declares them, plus
     /// the substitution-depth stepper), the capability-gated display
     /// toggles (strapwork bands and the other overlays), the color-mode
-    /// drop-down, and the G2a view-center field.
+    /// drop-down, the G2a view-center field, and the Reset section
+    /// (returns the viewport pan/zoom, every declared parameter, the
+    /// color mode, the display toggles and the center field to their
+    /// defaults).
     pub(super) fn draw_render_controls(&mut self, ui: &mut egui::Ui) {
         self.draw_params(ui);
         self.draw_depth_stepper(ui);
@@ -1413,7 +1431,7 @@ impl GuiApp {
         ui.separator();
         Self::section_header(ui, "View");
         // G2a — the GUI twin of the export's `--center`: a user-specified
-        // viewport center next to the canvas (the drag-pan and `⟲ reset`
+        // viewport center next to the canvas (the drag-pan and `Reset All`
         // stay as they are; this is the THIRD center writer and the only
         // user-SPECIFIED one). Both commit paths land in
         // [`GuiApp::apply_center_input`] — a direct `viewport.center`
@@ -1437,6 +1455,19 @@ impl GuiApp {
                 self.apply_center_input();
             }
         });
+        ui.separator();
+        Self::section_header(ui, "Reset");
+        if ui
+            .button("Reset All")
+            .on_hover_text(
+                "reset everything on this card to defaults: pan and zoom, \
+                 every parameter (scale, rotation, θ/angle, substitution depth, ...), \
+                 color mode, display toggles, and the center field",
+            )
+            .clicked()
+        {
+            self.reset_all();
+        }
     }
 
     /// The substitution-depth stepper for tilings declaring a depth-kind
@@ -1752,7 +1783,7 @@ impl GuiApp {
         self.exp_render = None;
         self.clear_exp_flags();
         self.mode = GuiMode::Render;
-        self.details_open = true;
+        self.left_pane_open = true;
     }
 
     /// Switch the active tab, restoring that tab's remembered card
@@ -2518,11 +2549,34 @@ impl GuiApp {
     }
 
     /// Reset the zoom to the construction baseline (the zoom label's
-    /// 100%); the center is untouched (⟲ reset re-centers).
+    /// 100%); the center is untouched (Reset All re-centers too).
     pub(super) fn zoom_reset(&mut self) {
         if self.zoom_default > 0.0 {
             self.app.viewport.zoom = self.zoom_default;
         }
+    }
+
+    /// Reset everything on the selected card to defaults — the left
+    /// pane's **Reset → Reset All** button: viewport center (the tiling's
+    /// `default_view_center` hook or origin, via [`App::reset_view`])
+    /// and zoom (the construction baseline), every declared parameter
+    /// (scale, rotation, θ/angle, substitution depth, ...; the live
+    /// param set is overwritten with `default_for` values), the color
+    /// mode (clearing any preview override through
+    /// [`GuiApp::set_preview_mode`] so canvas and previews return to
+    /// the tiling's default), all flag-derived display toggles and
+    /// pane-carried render state ([`GuiApp::clear_exp_flags`]), and the
+    /// typed center field text.
+    pub(super) fn reset_all(&mut self) {
+        self.app.reset_view();
+        self.zoom_reset();
+        let specs: &'static [tess_core::params::ParamSpec] = self.app.tiling().params();
+        for spec in specs {
+            self.app.set_param_value(spec.id, spec.default_value());
+        }
+        self.set_preview_mode(None);
+        self.clear_exp_flags();
+        self.center_input.clear();
     }
 
     /// The G2a apply (the center field's two commit paths — the `set`

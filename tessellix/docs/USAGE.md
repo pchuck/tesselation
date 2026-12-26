@@ -306,27 +306,31 @@ the canvas.
   tab's remembered selection — even when the pane's Enter had moved the
   selection onto another tab's tiling.
 - **Render mode** — the canvas fills the area beside a fixed left
-  control margin to the window bottom (drag to pan, scroll to zoom
-  anchored at the cursor). A single-row top navigation strip offers, on
-  the left, `About`, `← back`, `◀`/`▶` prev/next (walking the current
-  tab's order, wrapping) and the `details` toggle; in the center, the
-  bold set identifier; and on the right, the zoom cluster (`−` / live
-  zoom-percentage / `+`, where clicking the percentage resets 100%) and
-  `⟲ reset`. The window title already names the app (no redundant
-  "tessellix" heading). The `+`/`−` keys zoom by the same step around
-  the canvas center (so zoom works without wheel/pinch gestures, which
-  some desktops strip). The left margin holds the use-configurable
-  controls: the tiling parameter editors (scale / rotation, and bounded
-  θ/angle sliders when the card declares them, plus the substitution
-  depth stepper where declared), the capability-gated display toggles
-  (`strapwork bands` plus `large-tile outline`, `highlight reflected`,
-  `tile marks`, `prototile insets` where applicable — mirroring the
-  export-side flags on the canvas), the color-mode drop-down (single /
-  pattern / proto / gray / pattern-gray / shape / role / metatile /
-  orientation / level / orbit), and the view center field + `⌖ set`
-  (the GUI twin of `--center`). The `details` toggle shows/hides a
-  **Set Details** section anchored at the bottom of the left margin
-  (expanded by default on entry): the symmetry readout (wallpaper
+  control pane (when shown) to the window edges (drag to pan, scroll to
+  zoom anchored at the cursor). A single-row top navigation strip offers,
+  left to right: `← back`, `◀`/`▶` prev/next (walking the current tab's
+  order, wrapping), the zoom cluster (`−` / live zoom-percentage / `+`,
+  where clicking the percentage resets 100%), the `Left Pane` toggle,
+  and the bold set identifier centered in the remaining span. The window
+  title already names the app (no redundant "tessellix" heading). The `+`/`−` keys zoom by the same step
+  around the canvas center (so zoom works without wheel/pinch gestures,
+  which some desktops strip). The `Left Pane` toggle shows/hides the
+  whole left pane (open by default on entry); when hidden, the canvas
+  fills the window below the top strip. The left pane holds the
+  use-configurable controls: the tiling parameter editors (scale /
+  rotation, and bounded θ/angle sliders when the card declares them,
+  plus the substitution depth stepper where declared), the
+  capability-gated display toggles (`strapwork bands` plus `large-tile
+  outline`, `highlight reflected`, `tile marks`, `prototile insets`
+  where applicable — mirroring the export-side flags on the canvas), the
+  color-mode drop-down (single / pattern / proto / gray / pattern-gray /
+  shape / role / metatile / orientation / level / orbit), and the view
+  center field + `⌖ set` (the GUI twin of `--center`). Below View, the
+  **Reset** section holds the `Reset All` button: it resets everything on
+  the current card back to defaults — pan and zoom, every declared
+  parameter (scale, rotation, θ/angle, substitution depth, ...), the
+  color mode, the display toggles, and the center field. Below those, the
+  **Set Details** section: the symmetry readout (wallpaper
   group, lattice kind, basis vectors, notes) and the card metadata
   (prototiles, tile set, vertex config, source, doc path, parameter
   count, Islamic family block); the section headers are bold and slightly
@@ -334,7 +338,8 @@ the canvas.
   line when the pair fits (otherwise the value drops below the label) —
   the readout is cached per tiling + parameter values and refreshed
   through a tiny fixed probe region, so panel rendering never triggers
-  view-sized tile generation. **Escape** and `← back` both return to
+  view-sized tile generation. The `About` button is pinned at the bottom
+  edge of the left pane, below Set Details. **Escape** and `← back` both return to
   Browse exactly as left (same tab + selection). The tiling is
   regenerated for the current viewport on every frame; if the view
   would exceed the tile budget (250 000 tiles), a "too many tiles for

@@ -17,23 +17,27 @@
 //!   pattern): while a text field owns the keyboard nothing moves
 //!   and every character types through.
 //! * **Render** — the canvas (drag-pan, wheel-zoom) fills the area to
-//!   the right of a fixed left control margin to the window bottom. The
-//!   single-row top navigation strip carries, on the left, `About`,
-//!   `← back`, `◀`/`▶` prev/next in the tab order and the `details`
-//!   toggle; in the center, the bold set identifier; and on the right,
-//!   the zoom cluster `− [nnn%] +` (percentage label doubles as
-//!   zoom-reset) plus `⟲ reset`. The left margin carries the
-//!   use-configurable controls: the tiling parameters (scale/rotation
-//!   and θ/angle sliders when declared, plus the substitution-depth
-//!   stepper), capability-gated display toggles (strapwork bands etc.),
-//!   the color-mode drop-down, and the G2a `center X,Y` field + `⌖ set`
+//!   the right of the left control pane (when visible) to the window
+//!   edges. The single-row top navigation strip carries, left to right:
+//!   `← back`, `◀`/`▶` prev/next in the tab order, the zoom cluster
+//!   `− [nnn%] +` (percentage label doubles as zoom-reset), the
+//!   `Left Pane` toggle, and the bold set identifier (centered in the
+//!   remaining span). The left pane carries the use-configurable
+//!   controls: the tiling parameters (scale/rotation and θ/angle sliders
+//!   when declared, plus the substitution-depth stepper),
+//!   capability-gated display toggles (strapwork bands etc.), the
+//!   color-mode drop-down, and the G2a `center X,Y` field + `⌖ set`
 //!   (the GUI twin of the export's `--center`: a user-SPECIFIED
 //!   viewport center written straight to `viewport.center`, never a
-//!   `reset_view`/hook re-seed). The `details` toggle shows/hides a
-//!   **Set Details** section anchored at the bottom of the left margin
-//!   (symmetry/basis readout + the selected card's metadata, each name
-//!   and value on separate lines). No bottom strip: the canvas reaches
-//!   the window bottom. The `+`/`−` keys zoom around the canvas center
+//!   `reset_view`/hook re-seed); the **Reset** section below View with
+//!   the `Reset All` button (resets pan/zoom, every declared parameter,
+//!   the color mode, display toggles and the center field to defaults);
+//!   the **Set Details** section (symmetry/basis readout + card metadata,
+//!   bold subtitle labels with values inline when space allows) sits
+//!   above the `About` button pinned at the pane's bottom edge. The
+//!   `Left Pane` toggle shows/hides the whole pane — when hidden, the
+//!   canvas fills the window below the top strip. No bottom strip: the
+//!   canvas reaches the window bottom. The `+`/`−` keys zoom around the canvas center
 //!   (wheel anchors at the cursor). Escape or `← back` returns to Browse
 //!   exactly as left (same tab + selection); the Escape/arrow walk keys
 //!   share the same text-field guard as Browse (mid-edit arrows move the
@@ -97,11 +101,11 @@ pub struct GuiApp {
     /// Current mode: Browse (full-window grid) or Render (full-window
     /// canvas of the selected tiling).
     mode: GuiMode,
-    /// Render mode: the collapsible bottom-anchored "Set Details"
-    /// section of the left control margin is shown. Expanded by default
-    /// on every entry to Render (the user can collapse it with the
-    /// top-bar `details` toggle; the next entry re-expands it).
-    details_open: bool,
+    /// Render mode: whether the left control pane is visible. Open by
+    /// default on every entry to Render; the top-bar `Left Pane` toggle
+    /// hides/shows the whole pane (controls, Set Details, About button).
+    /// When hidden, the canvas fills the window below the top strip.
+    left_pane_open: bool,
     /// Cached render-panel metadata: (tiling id, params fingerprint,
     /// symmetry, periodic basis). Regenerated only when the tiling or its
     /// parameter values change — never per frame — so panel rendering
@@ -247,8 +251,9 @@ pub struct GuiApp {
     zoom_default: f64,
     /// The About panel is open: app name + version, the data
     /// attributions rendered content draws on, and the pointer at the
-    /// per-tiling source docs. Toggled by the Shift+H key and the
-    /// title-bar About button; closed by Shift+H again or the panel's
+    /// per-tiling source docs. Toggled by the Shift+H key and the About
+    /// button (Browse title bar / Render left pane bottom); closed by
+    /// Shift+H again or the panel's
     /// × button (lowercase `h` belongs to the Browse cursor — the
     /// G4 walk, see [`GuiApp::browse_keys`]). Purely an overlay — it
     /// enters no RenderKey/cache key.
@@ -396,8 +401,8 @@ pub struct GuiApp {
     /// canvas. Applied only through [`GuiApp::apply_center_input`],
     /// which writes `app.viewport.center` directly (pan semantics) —
     /// never `select_id` / `reset_view` / the `default_view_center`
-    /// hook (the M220 invariant: only `App::new` and `⟲ reset`
-    /// re-seed the camera). Enter while the field is focused, or the
+    /// hook (the M220 invariant: only `App::new` and the `Reset All`
+    /// button re-seed the camera). Enter while the field is focused, or the
     /// adjacent `set` button, are the two commit paths.
     center_input: String,
     /// Diagnostics for the headless center-control test: the `set`

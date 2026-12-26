@@ -85,7 +85,7 @@
         super::GuiApp {
             app,
             mode: super::GuiMode::Browse,
-            details_open: true,
+            left_pane_open: true,
             meta: None,
             render_cache: None,
             render_cache_misses: 0,
@@ -1416,6 +1416,122 @@
         assert_eq!(gui.zoom_label(), "100%");
     }
 
+    /// The Reset section's Reset All button action: restores everything on
+    /// the selected card to defaults — pan (the tiling's
+    /// `default_view_center` hook or origin) and zoom (construction
+    /// baseline), every declared parameter (scale/rotation, θ/angle,
+    /// substitution depth, ...), the color mode (clearing the preview
+    /// override), all display toggles + flag-derived render state, and
+    /// the typed center field text.
+    #[test]
+    fn reset_all_restores_view_params_color_and_toggles_to_defaults() {
+        use tess_core::params::{ParamId, ParamValue};
+        use tess_core::view::ColorMode;
+
+        let mut gui = fresh_gui();
+        // Square: the shared similarity params (scale + rotation).
+        gui.select_card("square");
+        let default_color = gui.app.tiling().default_color_mode();
+        let scale = ParamId::new("scale");
+        let rotation = ParamId::new("rotation");
+        gui.app.set_param_value(scale, ParamValue::Float(2.5));
+        gui.app.set_param_value(rotation, ParamValue::Angle(35.0));
+        gui.app.viewport.center = tess_core::Vec2::new(4.0, -3.0);
+        gui.app.viewport.zoom = 123.0;
+        gui.set_preview_mode(Some(ColorMode::Gray));
+        gui.highlight_reflected = true;
+        gui.large_tile_outline = true;
+        gui.tile_marks = true;
+        gui.prototile_insets = true;
+        gui.strapwork_bands = true;
+        gui.strapwork_delta_deg = 0.0;
+        gui.strapwork_palette = tess_core::svg::Palette::Invert;
+        gui.dual_overlay = true;
+        gui.center_input = "4,-3".to_string();
+        assert_eq!(gui.app.param_value(scale), Some(ParamValue::Float(2.5)));
+        assert_eq!(gui.app.param_value(rotation), Some(ParamValue::Angle(35.0)));
+        assert_eq!(gui.app.viewport.center, tess_core::Vec2::new(4.0, -3.0));
+        assert_eq!(gui.app.viewport.zoom, 123.0);
+        assert_eq!(gui.preview_mode, Some(ColorMode::Gray));
+        assert_eq!(gui.app.color_mode, ColorMode::Gray);
+
+        gui.reset_all();
+        assert_eq!(
+            gui.app.viewport.center,
+            gui.app
+                .tiling()
+                .default_view_center()
+                .map(|(x, y)| tess_core::Vec2::new(x, y))
+                .unwrap_or(tess_core::Vec2::ZERO),
+            "Reset All re-centers the viewport through the default_view_center hook"
+        );
+        assert_eq!(gui.app.viewport.zoom, 60.0, "Reset All restores the construction zoom");
+        assert_eq!(gui.zoom_label(), "100%");
+        assert_eq!(gui.app.param_value(scale), Some(ParamValue::Float(1.0)));
+        assert_eq!(gui.app.param_value(rotation), Some(ParamValue::Angle(0.0)));
+        assert_eq!(gui.preview_mode, None, "the preview override clears");
+        assert_eq!(gui.app.color_mode, default_color, "color mode returns to the card default");
+        assert!(!gui.highlight_reflected);
+        assert!(!gui.large_tile_outline);
+        assert!(!gui.tile_marks);
+        assert!(!gui.prototile_insets);
+        assert!(!gui.strapwork_bands);
+        assert_eq!(gui.strapwork_delta_deg, super::STRAPWORK_BANDS_GUI_DELTA_DEG);
+        assert_eq!(gui.strapwork_palette, tess_core::svg::Palette::Classic);
+        assert!(!gui.dual_overlay);
+        assert!(gui.center_input.is_empty(), "the typed center field clears");
+        assert_eq!(gui.mode, super::GuiMode::Render, "Reset All stays in Render");
+        assert_eq!(gui.app.selected_id(), "square", "Reset All keeps the selected card");
+
+        // Set-specific params: ah-oct-25 declares θ (`theta`, default
+        // 25°) — Reset All returns it to the default and resets every
+        // other declared param of the card too.
+        gui.select_card("ah-oct-25");
+        let default_color = gui.app.tiling().default_color_mode();
+        let theta = ParamId::new("theta");
+        let specs: &'static [tess_core::params::ParamSpec] = gui.app.tiling().params();
+        let theta_spec = specs
+            .iter()
+            .find(|s| s.id == theta)
+            .expect("ah-oct-25 declares the theta parameter");
+        let theta_default = theta_spec.default_value();
+        gui.app.set_param_value(theta, ParamValue::Float(60.0));
+        for spec in specs {
+            let stepped = spec.step_by(spec.default_value(), 1);
+            gui.app.set_param_value(spec.id, stepped);
+        }
+        assert_ne!(
+            gui.app.param_value(theta),
+            Some(theta_default),
+            "theta moved off its default before Reset All"
+        );
+        gui.app.viewport.center = tess_core::Vec2::new(-2.0, 5.0);
+        gui.app.viewport.zoom = 90.0;
+        gui.set_preview_mode(Some(ColorMode::Gray));
+        gui.strapwork_bands = true;
+        gui.center_input = "-2,5".to_string();
+        gui.reset_all();
+        for spec in specs {
+            assert_eq!(
+                gui.app.param_value(spec.id),
+                Some(spec.default_value()),
+                "param {} returns to its default after Reset All",
+                spec.id
+            );
+        }
+        assert_eq!(
+            gui.app.param_value(theta),
+            Some(theta_default),
+            "theta snaps back to the card default (25° on ah-oct-25)"
+        );
+        assert_eq!(gui.app.viewport.zoom, 60.0);
+        assert_eq!(gui.app.viewport.center, tess_core::Vec2::ZERO);
+        assert_eq!(gui.app.color_mode, default_color);
+        assert_eq!(gui.preview_mode, None);
+        assert!(!gui.strapwork_bands);
+        assert!(gui.center_input.is_empty());
+    }
+
     /// A real headless pass at a zoomed card size: every card
     /// allocates the zoomed cell (width = the pass's column width,
     /// height = [`super::card_total_h`] of the zoomed preview), and
@@ -1754,7 +1870,7 @@
         // Clicking a card enters Render mode with the panel expanded.
         gui.select_card(first_id);
         assert_eq!(gui.mode, super::GuiMode::Render);
-        assert!(gui.details_open);
+        assert!(gui.left_pane_open);
         assert_eq!(gui.app.selected_id(), first_id);
 
         // Walk forward: the selection and the tab memory follow.
@@ -4401,7 +4517,7 @@
         assert_eq!(gui.mode, super::GuiMode::Render, "Enter opens the cursor card");
         assert_eq!(gui.app.selected_id(), ids[1], "Enter opens the cursor, not the neighbor");
         assert_eq!(gui.tab_selected[gui.active_tab].as_deref(), Some(ids[1]));
-        assert!(gui.details_open, "opening re-expands the details panel, like a click");
+        assert!(gui.left_pane_open, "opening re-expands the left pane, like a click");
 
         // Back to Browse (Escape, no focus), move, open with Space.
         kbd_pass(&mut gui, &ectx, screen, vec![key_ev(egui::Key::Escape, egui::Modifiers::NONE)]);
@@ -4627,7 +4743,7 @@
         assert_eq!(gui.render_cache_misses, base + 1, "the center enters the RenderKey: the canvas regenerates exactly once (the one-to-one cache trigger, not first-frame layout settling)");
 
         // The write is pan-shaped: zoom, selection and memory survive
-        // (M220: only App::new and ⟲ reset re-seed; select_id never
+        // (M220: only App::new and Reset All re-seed; select_id never
         // touches the camera).
         let zoom = gui.app.viewport.zoom;
         let selected = gui.app.selected_id().to_string();
@@ -5433,20 +5549,22 @@
         );
     }
 
-    /// Layout reorg pins: the top margin is ONE navigation row (no
-    /// redundant titlebar or `tessellix` heading, identifier painted
-    /// once and centered bold); the left margin holds the configurable
-    /// controls with the Set Details section anchored at its bottom
-    /// (label/value on separate lines); the canvas spans the remaining
-    /// area to the window bottom (no bottom strip).
+    /// Layout reorg pins: the top margin is ONE navigation row ordered
+    /// `← back`, prev/next, zoom `−`/label/`+`, `Left Pane` toggle,
+    /// centered bold identifier (no redundant titlebar or `tessellix`
+    /// heading and no reset — it moved into the left pane's Reset
+    /// section below View); the left pane holds the configurable
+    /// controls, Reset, Set Details, and the `About` button at its
+    /// bottom; the canvas spans the remaining area to the window edges
+    /// (no bottom strip).
     #[test]
     fn render_controls_live_in_left_margin_below_top_navigation() {
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
         let mut gui = fresh_gui();
         gui.select_card("hat");
         // One context across both passes: the first measures the
-        // bottom-anchored details panel, the second paints its full
-        // content.
+        // bottom-anchored About/details panels, the second paints
+        // their full content.
         let ectx = egui::Context::default();
         pane_out(&mut gui, &ectx, screen, Vec::new());
         let out = pane_out(&mut gui, &ectx, screen, Vec::new());
@@ -5475,9 +5593,12 @@
         );
         let center = gui.center_set_rect.expect("center-set button rect recorded");
         let combo = gui.color_mode_combo_rect.expect("color-mode drop-down rect recorded");
+        let reset_rect = galley_rect(&out, "Reset All")
+            .expect("Reset All button painted in the left pane");
         for (label, rect) in [
             ("view center set button", center),
             ("color-mode drop-down", combo),
+            ("Reset All button", reset_rect),
         ]
         .into_iter()
         .chain(gui.toggle_rects.iter().map(|(l, r)| (l.as_str(), *r)))
@@ -5510,7 +5631,7 @@
         let strong = galley_format(&out, "Set Details")
             .expect("Set Details header format")
             .color;
-        for header in ["Parameters", "Color mode", "View", "Set Details"] {
+        for header in ["Parameters", "Color mode", "View", "Reset", "Set Details"] {
             let fmt = galley_format(&out, header)
                 .unwrap_or_else(|| panic!("missing header format {header:?}"));
             assert_eq!(fmt.color, strong, "header {header:?} must be bold (strong color)");
@@ -5545,9 +5666,13 @@
             notes_value.min.y >= notes_label.max.y - 0.5,
             "a value with no room drops below its label: notes {notes_label:?} vs {notes_value:?}"
         );
-        // Top row labels: About, back, prev/next, details, reset, zoom;
-        // the old duplicate titlebar/heading is gone.
-        for needle in ["About", "← back", "◀", "▶", "details ▾", "⟲ reset", "Parameters", "Color mode"] {
+        // Top row labels: back, prev/next, zoom cluster, Left Pane
+        // toggle; About and reset moved out of the top bar into the
+        // left pane. Parameters and Color mode stay in the left pane.
+        for needle in [
+            "← back", "◀", "▶", "−", "100%", "+", "Left Pane ▾",
+            "Parameters", "Color mode", "Reset", "Reset All",
+        ] {
             assert!(text.contains(needle), "render pass missing {needle:?}: {text:?}");
         }
         assert!(
@@ -5556,8 +5681,45 @@
         );
         assert!(
             !text.contains("params ▾") && !text.contains("params ▴"),
-            "the old params toggle must be renamed details: {text:?}"
+            "the old params toggle must be renamed Left Pane: {text:?}"
         );
+        // The old About button left the top bar and now anchors the
+        // bottom edge of the left pane.
+        let about_rect = galley_rect(&out, "About").expect("About button painted");
+        let param_val_rect = rects
+            .iter()
+            .zip(texts.iter())
+            .find(|(_, t)| t.as_str() == "2 declared")
+            .map(|(r, _)| *r)
+            .expect("parameter-count value painted");
+        assert!(
+            about_rect.min.x >= left.min.x - 0.5 && about_rect.max.x <= left.max.x + 0.5,
+            "About must live inside the left pane: {about_rect:?} vs {left:?}"
+        );
+        assert!(
+            about_rect.min.y >= bar.max.y - 0.5 && about_rect.min.y > param_val_rect.max.y,
+            "About moves below the top strip and below Set Details: {about_rect:?} {param_val_rect:?}"
+        );
+        assert!(
+            left.max.y - about_rect.max.y < 30.0,
+            "About is anchored at the bottom of the left pane: {about_rect:?} vs {left:?}"
+        );
+        // Top-bar ordering, left to right: back, prev/next, zoom −/%/+,
+        // Left Pane toggle, tiling identifier (no reset in the top bar).
+        let top_centers: Vec<(&str, f32)> = [
+            "← back", "◀", "▶", "−", "100%", "+", "Left Pane ▾",
+        ]
+        .iter()
+        .map(|label| (*label, galley_rect(&out, label).unwrap_or_else(|| panic!("missing top-bar galley {label:?}")).center().x))
+        .collect();
+        for pair in top_centers.windows(2) {
+            assert!(
+                pair[0].1 < pair[1].1,
+                "top-bar order wrong: {:?} should sit left of {:?}",
+                pair[0],
+                pair[1]
+            );
+        }
         // The set identifier paints EXACTLY once (no duplicate titlebar).
         let name = gui.app.tiling().name();
         let n_name = texts.iter().filter(|t| t.as_str() == name).count();
@@ -5578,6 +5740,32 @@
             name_rect.center().x,
             screen.center().x
         );
+        let pane_toggle = galley_rect(&out, "Left Pane ▾").expect("Left Pane toggle rect");
+        assert!(
+            pane_toggle.center().x < name_rect.center().x,
+            "tiling identifier sits after the Left Pane toggle: {pane_toggle:?} {name_rect:?}"
+        );
+        // Reset lives in the left pane below the View section: the
+        // reset button is below the View center controls, above Set
+        // Details, and clear of the top strip.
+        let view_header = galley_rect(&out, "View").expect("View header rect");
+        let reset_header = galley_rect(&out, "Reset").expect("Reset header rect");
+        assert!(
+            reset_header.min.y > view_header.min.y,
+            "Reset section sits below View: {reset_header:?} {view_header:?}"
+        );
+        assert!(
+            reset_rect.min.y > center.max.y,
+            "reset button sits below the View section: {reset_rect:?} {center:?}"
+        );
+        assert!(
+            reset_rect.min.x >= left.min.x - 0.5 && reset_rect.max.x <= left.max.x + 0.5,
+            "reset button lives inside the left pane: {reset_rect:?} {left:?}"
+        );
+        assert!(
+            reset_rect.min.y >= bar.max.y - 0.5,
+            "reset button is no longer in the top strip: {reset_rect:?} {bar:?}"
+        );
 
         // Set Details lives in the left margin, anchored at its bottom,
         // with label/value lines separate.
@@ -5594,6 +5782,10 @@
         assert!(
             heading.min.y > center.max.y,
             "Set Details sits below the controls: heading {heading:?}, center {center:?}"
+        );
+        assert!(
+            heading.min.y > reset_rect.max.y,
+            "Set Details sits below the Reset section: heading {heading:?}, reset {reset_rect:?}"
         );
         for (needle, label, value) in [
             ("wallpaper group:", "wallpaper group:", "p1"),
@@ -5615,53 +5807,78 @@
             group_rect.min.x >= left.min.x - 0.5 && group_rect.max.x <= left.max.x + 0.5,
             "symmetry readout must live inside the left margin: {group_rect:?}"
         );
-        // Bottom-justified: the last detail value ends near the left
-        // panel's bottom edge (nested bottom panel anchor).
-        let param_val = rects
-            .iter()
-            .zip(texts.iter())
-            .find(|(_, t)| t.as_str() == "2 declared")
-            .map(|(r, _)| *r)
-            .expect("parameter-count value painted");
+        // Set Details sits above the bottom-anchored About button.
         assert!(
-            left.max.y - param_val.max.y < 40.0,
-            "Set Details is anchored at the left margin bottom: value {param_val:?} vs left {left:?}"
+            param_val_rect.max.y < about_rect.min.y,
+            "Set Details sits above the bottom-anchored About button: {param_val_rect:?} {about_rect:?}"
         );
     }
 
-    /// The top-bar `details` toggle shows/hides ONLY the bottom-anchored
-    /// Set Details section of the left margin; the other left-margin
-    /// controls stay painted either way.
+    /// The top-bar `Left Pane` toggle shows/hides the WHOLE left pane
+    /// (controls, Set Details, About); when hidden the canvas expands to
+    /// fill the window below the top strip, and the toggle remains in the
+    /// top bar to bring it back.
     #[test]
-    fn details_toggle_shows_and_hides_left_set_details() {
+    fn left_pane_toggle_hides_and_shows_the_left_sidebar() {
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
         let mut gui = fresh_gui();
         gui.select_card("square");
         let ectx = egui::Context::default();
-        // Two warm passes: the first measures the nested bottom panel,
-        // the second paints its full content.
+        // Two warm passes: the first measures the nested bottom panels,
+        // the second paints their full content.
         let _ = pane_out(&mut gui, &ectx, screen, Vec::new());
         let out = pane_out(&mut gui, &ectx, screen, Vec::new());
         let text = painted_text(&out.shapes).join("\n");
-        assert!(gui.details_open, "details start open on Render entry");
-        assert!(text.contains("Set Details"), "left section missing its heading: {text:?}");
-        assert!(text.contains("wallpaper group:"), "left section missing symmetry readout: {text:?}");
-        let toggle = galley_rect(&out, "details ▾").expect("top-bar details toggle painted");
+        assert!(gui.left_pane_open, "left pane starts open on Render entry");
+        for needle in [
+            "Set Details", "wallpaper group:", "Parameters", "Color mode",
+            "View", "About",
+        ] {
+            assert!(text.contains(needle), "open left pane missing {needle:?}: {text:?}");
+        }
+        let open_canvas = gui.canvas_rect.expect("open canvas rect");
+        assert!(
+            open_canvas.min.x >= super::GuiApp::RENDER_LEFT_PANEL_W - 1.0,
+            "open left pane pushes the canvas right: {open_canvas:?}"
+        );
+        let toggle = galley_rect(&out, "Left Pane ▾").expect("top-bar Left Pane toggle painted");
         let _ = pane_out(&mut gui, &ectx, screen, click_at(toggle.center()));
-        assert!(!gui.details_open, "details click collapses the Set Details section");
+        assert!(!gui.left_pane_open, "Left Pane click hides the pane");
         let out = pane_out(&mut gui, &ectx, screen, Vec::new());
         let text = painted_text(&out.shapes).join("\n");
-        assert!(!text.contains("Set Details"), "collapsed details still painted: {text:?}");
-        assert!(!text.contains("wallpaper group:"), "collapsed details still painted symmetry: {text:?}");
-        assert!(text.contains("Parameters"), "left controls survive collapse: {text:?}");
-        assert!(text.contains("Color mode"), "left controls survive collapse: {text:?}");
-        let reopen = galley_rect(&out, "details ▴").expect("details toggle relabelled after collapse");
+        for needle in [
+            "Set Details", "wallpaper group:", "Parameters", "Color mode",
+            "View", "About", "Left Pane ▾",
+        ] {
+            assert!(!text.contains(needle), "hidden left pane still painted {needle:?}: {text:?}");
+        }
+        assert!(gui.render_left_rect.is_none(), "hidden pane records no left rect");
+        let hidden_canvas = gui.canvas_rect.expect("hidden-pane canvas rect");
+        assert!(
+            hidden_canvas.min.x <= 0.5,
+            "hidden pane lets the canvas reach the window's left edge: {hidden_canvas:?}"
+        );
+        assert!(
+            hidden_canvas.max.x >= screen.max.x - 1.0 && hidden_canvas.max.y >= screen.max.y - 1.0,
+            "hidden pane canvas fills to the window edges: {hidden_canvas:?}"
+        );
+        assert!(
+            hidden_canvas.width() > open_canvas.width() + 200.0,
+            "hidden pane gives the tiling the pane's space: {hidden_canvas:?} vs {open_canvas:?}"
+        );
+        let reopen = galley_rect(&out, "Left Pane ▴").expect("Left Pane toggle relabelled when hidden");
         let _ = pane_out(&mut gui, &ectx, screen, click_at(reopen.center()));
-        assert!(gui.details_open, "details click re-expands the Set Details section");
+        assert!(gui.left_pane_open, "Left Pane click reopens the pane");
         let out = pane_out(&mut gui, &ectx, screen, Vec::new());
         let text = painted_text(&out.shapes).join("\n");
-        assert!(text.contains("Set Details"), "reopened details missing heading: {text:?}");
-        assert!(text.contains("vertex config:"), "reopened details missing set facts: {text:?}");
+        for needle in ["Set Details", "vertex config:", "Parameters", "About"] {
+            assert!(text.contains(needle), "reopened pane missing {needle:?}: {text:?}");
+        }
+        let reopened_canvas = gui.canvas_rect.expect("reopened canvas rect");
+        assert!(
+            reopened_canvas.min.x >= super::GuiApp::RENDER_LEFT_PANEL_W - 1.0,
+            "reopened pane pushes the canvas right again: {reopened_canvas:?}"
+        );
     }
 
     /// The Render color-mode drop-down: the combo trigger shows the live
