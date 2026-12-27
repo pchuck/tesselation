@@ -6175,19 +6175,23 @@ fn plan_decoration_bands_with_canon(
     // as the odd-pairing tie-break).
     let mut handled_multi: HashSet<usize> = HashSet::new();
     for (ci, &(v, s1, p1, s2, p2)) in crossings.iter().enumerate() {
-        // Unified multi-pass joint treatment (round-8 follow-up): a vertex
-        // carrying >=2 surviving synthetic crossings is a multi-strand
-        // crossing (e.g. the 4-pass star centres of khatam-girih) where
-        // pairwise breaks overlap: every pair's patch was centred on the
-        // same vertex, so differently coloured patch rectangles collided
-        // and both over strands' side lines crossed unwoven. Treat the
-        // whole joint as ONE top-over-all weave: pick a deterministic TOP
-        // pass (canonical line-angle order, travel-direction-independent),
-        // cut every other pass where it passes under the top footprint,
-        // and paint ONE top cover patch + ONE set of top over lines. The
-        // erase quads are vertex-centred (no displacement/overlap) and
-        // the single patch covers their union (tmax = max cover length).
-        if ci >= n_j2 && syn_at_v[ci - n_j2] >= 2 {
+        // Unified multi-pass joint treatment (round-8 follow-up): a Joint
+        // vertex carrying ANY surviving synthetic crossing has >=3 visits
+        // (the synthetic census pairs k>=3 visits; a k=3 joint keeps only
+        // its single most-perpendicular pair after the collinear dedupe,
+        // so the UNPAIRED visit used to be ignored — its fill/side ink
+        // crossed the paired patch unwoven and the patch was sized for the
+        // pair only). Treat the WHOLE joint — every visit at `at[v]`,
+        // including the unpaired ones — as ONE top-over-all weave: pick a
+        // deterministic TOP pass (canonical line-angle order, travel-
+        // direction-independent), cut every other pass where it passes
+        // under the top footprint, and paint ONE top cover patch + ONE set
+        // of top over lines. The erase quads are vertex-centred (no
+        // displacement/overlap) and the single patch covers their union
+        // (tmax = max cover length over every under visit). Self-visits
+        // (same strand) and tangential passes relative to the top are
+        // skipped; the line-angle sort tie-breaks deterministically.
+        if ci >= n_j2 && syn_at_v[ci - n_j2] >= 1 {
             if !handled_multi.insert(v) {
                 continue;
             }
@@ -6300,21 +6304,13 @@ fn plan_decoration_bands_with_canon(
         } else {
             (vi1, vi2, s2)
         };
-        // Round-7 weave fix: displace the synthetic break point along the
-        // UNDER strand ONLY at a joint carrying ≥2 surviving synthetic
-        // crossings (distinct geometric X's — their break quads overlap near
-        // v and must separate; the spec's displaced-break splitting). A
-        // single-crossing joint keeps the break vertex-centred. J2 crossings
-        // stay vertex-centred (byte-identical). Round-8 cover fix: the erase
-        // quad keeps the displaced centre (it rides the under strand), but
-        // break_at re-registers the patch + over lines about the projection
-        // of `center` onto the TRUE over axis (through m.pts[v] along vo.dir),
-        // so the over band is painted exactly where it actually runs.
-        let center = if ci >= n_j2 && syn_at_v[ci - n_j2] >= 2 {
-            m.pts[v] + vu.dir * (JOINT_BREAK_SHIFT * d)
-        } else {
-            m.pts[v]
-        };
+        // J2 crossings stay vertex-centred (byte-identical). The round-7
+        // displacement gate for joints carrying ≥2 synthetic crossings is
+        // retired: every synthetic crossing now rides the unified top-over-all
+        // treatment above (one vertex-centred quad set + one patch per joint,
+        // with the patch covering the whole union), so this exact-pair path
+        // only sees the vertex-centred J2 X's.
+        let center = m.pts[v];
         match break_at_detailed(center, m.pts[v], vu, vo, d, lh) {
             BreakOutcome::Break(quad, patch, lines) => {
                 plan.break_quads.push(quad);
@@ -11148,10 +11144,15 @@ mod tests {
         assert_eq!(plan, again, "the bands plan is deterministic");
     }
 
-    /// The k=3 joint: only ONE pair breaks (⌊3/2⌋ = 1 synthetic crossing);
-    /// the leftover pass stays continuous — no break is emitted for it.
+    /// The k=3 joint (unified top-over-all weave): the synthetic census
+    /// still records ONE unordered pair (⌊3/2⌋ = 1 crossing), but the joint
+    /// is rendered as ONE top-over-all weave including the unpaired visit —
+    /// the deterministic TOP pass (greatest line angle mod pi: the 120°
+    /// arm) cuts BOTH other passes at vertex-centred erase quads, ONE top
+    /// patch covers their union at the cover-law length, and ONE set of top
+    /// over lines is registered on the top axis.
     #[test]
-    fn bands_k3_joint_weaves_one_break_leftover_continuous() {
+    fn bands_k3_joint_unified_top_over_all_weave() {
         let h = 2.0 * (3.0f64.sqrt() / 2.0);
         let ws = vec![
             Wall { a: pt(-2.0, 0.0), b: pt(2.0, 0.0) },
@@ -11159,28 +11160,68 @@ mod tests {
             Wall { a: pt(-1.0, h), b: pt(1.0, -h) },
         ];
         let region = BBox::new(pt(-3.0, -3.0), pt(3.0, 3.0));
-        let plan = plan_decoration_bands(&ws, 0.12, &region).expect("bands on the k3 cross");
+        let band_w = 0.12;
+        let plan = plan_decoration_bands(&ws, band_w, &region).expect("bands on the k3 cross");
         assert_eq!(plan.bands_crossings, 1, "one synthetic crossing at the k=3 joint");
-        assert_eq!(plan.break_quads.len(), 1, "the paired passes weave");
-        assert_eq!(plan.bands_fallback, 0);
-        // The leftover pass stays continuous: 1 crossing in, 1 break out —
-        // no break geometry exists for the unpaired pass.
-        // Single-crossing joint → the break stays VERTEX-CENTRED (the
-        // displacement gates on ≥2 distinct X's at the joint): the erase
-        // centroid sits exactly at the origin, and the patch registers on
-        // the over band.
-        let cen = |q: &Vec<Vec2>| q.iter().fold(Vec2::ZERO, |acc, p| acc + *p) * 0.25;
-        assert!(
-            cen(&plan.break_quads[0]).length() < 1e-9,
-            "the single break is vertex-centred, not displaced: {:?}",
-            plan.break_quads[0]
+        assert_eq!(
+            plan.break_quads.len(),
+            2,
+            "the top pass cuts BOTH under passes (the unpaired visit is treated)"
         );
+        assert_eq!(plan.break_patch.len(), 1, "one unified top patch");
+        assert_eq!(plan.over_lines.len(), 1, "one set of top over lines");
+        assert_eq!(plan.patch_classes.len(), 1, "one patch class, parallel to patches");
+        assert_eq!(plan.bands_fallback, 0);
+        // Vertex-centred erase quads (no displacement at a unified joint).
+        let cen = |q: &Vec<Vec2>| q.iter().fold(Vec2::ZERO, |acc, p| acc + *p) * 0.25;
+        for q in &plan.break_quads {
+            assert!(cen(q).length() < 1e-9, "vertex-centred erase quad: {:?}", cen(q));
+        }
+        let patch = &plan.break_patch[0];
+        assert!(cen(patch).length() < 1e-9, "patch centred on the joint vertex");
+        // Patch axis = top strand (120° line: dir (0.5, -√3/2)); the two
+        // under passes sit at ±60° from it so both carry the same cover
+        // obligation t_cover = (hu + d·|cos 60°|)/sin 60°, hu = d + lh.
+        let d = band_w / 2.0;
+        let lh = LINE_FRAC * band_w / 2.0;
+        let hu = d + lh;
+        let t_cover = (hu + d * 0.5) / (3.0f64.sqrt() / 2.0);
+        let e = patch[1] - patch[0];
+        let t_emit = e.length() / 2.0;
+        assert!(
+            (t_emit - t_cover).abs() < 1e-9,
+            "unified patch meets the cover law: t_emit={t_emit:.9} t_cover={t_cover:.9}"
+        );
+        let t_o = pt(e.x / e.length(), e.y / e.length());
+        let e2 = patch[2] - patch[1];
+        let n_o = pt(e2.x / e2.length(), e2.y / e2.length());
+        assert!(
+            (e2.length() / 2.0 - hu).abs() < 1e-9,
+            "patch half-width is hu = d + lh (covers the side-line stroke)"
+        );
+        let la = {
+            let a = fa(t_o.y, t_o.x);
+            if a >= std::f64::consts::PI { a - std::f64::consts::PI } else { a }
+        };
+        assert!(
+            (la - 2.0 * std::f64::consts::PI / 3.0).abs() < 0.01,
+            "patch long axis is the top 120° line (got {la:.3} rad)"
+        );
+        // Obligation (a): every erase-quad corner lies inside the unified patch.
+        for q in &plan.break_quads {
+            for c in q {
+                assert!(
+                    c.dot(n_o).abs() <= hu + 1e-9 && c.dot(t_o).abs() <= t_emit + 1e-9,
+                    "erase-quad corner {c:?} escapes the unified patch"
+                );
+            }
+        }
         let note = bands_annotation(&plan).expect("the interlace verdict");
         assert!(
-            !note.contains("drawn continuous"),
-            "every crossing broke: {note:?}"
+            note.contains("3 strands · 2 woven crossings"),
+            "verdict reflects both unified breaks: {note:?}"
         );
-        let again = plan_decoration_bands(&ws, 0.12, &region).expect("determinism");
+        let again = plan_decoration_bands(&ws, band_w, &region).expect("determinism");
         assert_eq!(plan, again, "the bands plan is deterministic");
     }
 
