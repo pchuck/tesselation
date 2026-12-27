@@ -1919,7 +1919,12 @@ can be adopted independently through the standard checklist.
 > medallion concept. Certification anchors: WIS/3.12.12 interstitial
 > closure, khatam {8/2}@45° segment-multiset identity, M172 δ=60
 > pass/δ=30 named fail. Nested medallions + field tower = §10 backlog.
-> Implementation queued (strong tier).
+> ✅ Implementation landed (**M206**, 2026-11-27; motif carriers
+> **M228**) — see the design doc §12 implementation record for the
+> shipped shape, the two honest gate-truth blockers, and the open
+> follow-ups (M172 blocker-1 resolution (ii); nested-medallion
+> closure). The §12 header's original "M203" tag was a pre-assignment
+> placeholder — the ledger number is M206.
 
 The program the foundation has been building toward: high-degree
 medallions (hexagrams {6/2}, dodecagrams {12/4}, rosettes, n-pointed

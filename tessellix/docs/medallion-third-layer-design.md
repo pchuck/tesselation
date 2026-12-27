@@ -410,7 +410,13 @@ carrier's family/per-tiling docs gain the usual rows. Tier: worker
 (standard plumbing) with a strong review pass on A2's segment-
 multiset identity. Effort: S–M. No UI changes (F8 + defaults).
 
-## 12. Implementation record (M203, landed)
+## 12. Implementation record (M206, landed)
+
+> Ledger note (M429): this section's header originally read "M203" —
+> a pre-assignment placeholder from the design era. The M-number is
+> assigned by the orchestrator at integration; the ledger truth is
+> **M206** (M203 is the E8/E11 user-review text batch). The record
+> body below is unchanged.
 
 Landed shape vs this plan: `tess-core` gained `Tiling::suppressed_seeds`
 / `Tiling::extra_walls` defaults, `walls_layered`,

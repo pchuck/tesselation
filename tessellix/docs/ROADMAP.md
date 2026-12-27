@@ -24,8 +24,15 @@ complementary strap pattern. Full dossier in
   the same `Vec<Wall>` before `build_map`; suppression by seed;
   continuity law `θ_record = d·180/n = δ` free via M163; surface =
   `extra_walls`/`suppressed_seeds` default-empty hooks +
-  `walls_layered`; tess-core stays medallion-free. Implementation
-  queued (strong tier).
+  `walls_layered`; tess-core stays medallion-free. ✅ Implementation
+  landed (**M206**, strong tier, 2026-11-27): `walls_layered(extra)`
+  fused map + `--medallion-weave` CLI + the M172 carrier; honest gate
+  truth at both classic δ (design doc §12 — no single δ closes the
+  generic M172 weave; the named-record error IS the shipped state);
+  motif carriers **M228** (`--motif`, Ammann-Beenker + Penrose). Open
+  follow-ups: M172 blocker-1 resolution (ii) — per-face reflex-hexagon
+  chords (unproven, needs its own derivation) — and nested-medallion
+  closure (§10, blocker 2).
   ✅ M174 sprint 1: WIS substrate + inference engine landed
   (6480/6480 exhaustive fills, 0 invalid; freedom `Report` output
   feeds 24e); M158 reproduced from the general path, M161 staged
