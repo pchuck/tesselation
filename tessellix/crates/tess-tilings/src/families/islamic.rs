@@ -72,6 +72,7 @@ pub mod hankin_dod_rescue;
 pub mod hankin_dec_field;
 pub mod khatam_girih;
 pub mod dodecagon_hexagram_honeycomb;
+pub mod khatam_ring;
 pub mod najm;
 pub mod najm_63_motifs;
 pub mod rosette_transform;
@@ -158,6 +159,7 @@ family_built! {
         fn built_hexagram() = Hexagram(hexagram::HexagramTiling);
         fn built_khatam_girih() = Lattice(khatam_girih::khatam_girih());
         fn built_dodecagon_hexagram_honeycomb() = Lattice(dodecagon_hexagram_honeycomb::dodecagon_hexagram_honeycomb());
+        fn built_khatam_ring_4_8_8() = Lattice(khatam_ring::khatam_ring());
         fn built_girih_w85() = Lattice(girih_w85::girih_w85());
         fn built_girih_shesh_band() = Lattice(girih::girih_shesh_band());
         fn built_girih_star_cross() = Lattice(girih_sc::girih_star_cross());
@@ -263,6 +265,7 @@ pub(crate) const TILINGS: &[(&str, &str, fn() -> Built)] = &[
     ("hexagram", "hexagram", built_hexagram),
     ("khatam-girih", "khatam-girih", built_khatam_girih),
     ("dodecagon-hexagram-honeycomb", "dodecagon-hexagram-honeycomb", built_dodecagon_hexagram_honeycomb),
+    ("khatam-ring-4-8-8", "khatam-ring-4-8-8", built_khatam_ring_4_8_8),
     ("girih-w85", "girih-w85", built_girih_w85),
     ("girih-shesh-band", "girih", built_girih_shesh_band),
     ("girih-star-cross", "girih-sc", built_girih_star_cross),
@@ -813,6 +816,14 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             tile_set: Some("dodecagon + hexagram + interstice hexagon"),
             ..TilingClass::EMPTY
         },
+        "khatam-ring-4-8-8" => TilingClass {
+            families: &[FAMILY_ISLAMIC],
+            method: Some("medallion composition on a periodic net (24d)"),
+            base_tiling: Some("4.8.8"),
+            star_type: Some("{8/2}"),
+            tile_set: Some("khatam octagon + interstice square"),
+            ..TilingClass::EMPTY
+        },
         "najm-63-2e-0-3e-ac" => TilingClass {
             families: &[FAMILY_ISLAMIC],
             method: Some("Najm template"),
@@ -951,6 +962,7 @@ pub(crate) const LATTICE_ORDER: &[&str] = &[
     "pic-square-45",
     "khatam-girih",
     "dodecagon-hexagram-honeycomb",
+    "khatam-ring-4-8-8",
     "hankin-4-8-8-rosette",
     "hankin-4-6-12",
     "hankin-hex-two-point",
@@ -1027,13 +1039,13 @@ mod census {
         // T-9: rosette-transform-penrose and rosette-transform-ammann-
         // beenker register only with quasiperiodic on (cross-family
         // substrate coupling), so the census count tracks the feature
-        // pair; under default features (quasiperiodic on) this is 69
+        // pair; under default features (quasiperiodic on) this is 70
         // (the ungated rosette-transform-trihexagonal and
         // zellij-vcvc-filler-patch cards count in both configurations).
         #[cfg(feature = "quasiperiodic")]
-        const EXPECTED_LEN: usize = 69;
+        const EXPECTED_LEN: usize = 70;
         #[cfg(not(feature = "quasiperiodic"))]
-        const EXPECTED_LEN: usize = 67;
+        const EXPECTED_LEN: usize = 68;
         assert_eq!(
             r.len(),
             EXPECTED_LEN,

@@ -1436,6 +1436,14 @@ mod tests {
         //  tab 68 -> 55, built-ins 307 -> 294, memberships 402 -> 389,
         //  lattice class 161 -> 138 (the ten converted cards leave
         //  `LATTICE_ORDER`; islamic LATTICE_ORDER 63 -> 40).
+        //  M430 khatam-ring-4-8-8 landing (2026-12-27, 24d companion
+        //  instance — the M53 {8/2} octagon medallion ring on the
+        //  4.8.8 net + the 45-degree square interstice class + the
+        //  medallion weave row; the weave CLOSES at the record angle
+        //  delta=45, all four styles pass): islamic family 69 -> 70,
+        //  Islamic tab 55 -> 56, built-ins 294 -> 295, memberships
+        //  389 -> 390 (primary tab only — no secondary category;
+        //  PER_TAB_SIZES index 6 only).
         let sizes: Vec<usize> = tabs.iter().map(|t| t.cards.len()).collect();
         assert_eq!(
             sizes,
@@ -4097,11 +4105,11 @@ mod strapwork_bands_on_state_census {
         BBox::new(Vec2::new(-r, -r), Vec2::new(r, r))
     }
 
-    /// The islamic family census — 69 ids (registration order within
+    /// The islamic family census — 70 ids (registration order within
     /// the ah-oct run matters only to the docs; this list is sorted
     /// before comparison), drift-guarded against
-    /// the live registry by `scope_gate_covers_exactly_the_69_islamic_ids`).
-    const ISLAMIC_IDS: [&str; 69] = [
+    /// the live registry by `scope_gate_covers_exactly_the_70_islamic_ids`).
+    const ISLAMIC_IDS: [&str; 70] = [
         "star-cross",
         "star-cross-8-2",
         "girih-shesh-band",
@@ -4144,6 +4152,7 @@ mod strapwork_bands_on_state_census {
         "ah-col-35-60",
         "khatam-girih",
         "dodecagon-hexagram-honeycomb",
+        "khatam-ring-4-8-8",
         "najm-63-2e-0-3e-ac",
         "najm-63-motifs",
         "najm-44-3e-0-0-a",
@@ -4426,7 +4435,7 @@ mod strapwork_bands_on_state_census {
     /// is declared only through `FAMILY_ISLAMIC` in islamic.rs's arms
     /// and the classify helpers).
     #[test]
-    fn scope_gate_covers_exactly_the_69_islamic_ids() {
+    fn scope_gate_covers_exactly_the_70_islamic_ids() {
         let registry = crate::tests::test_registry();
         for id in ISLAMIC_IDS {
             assert!(
@@ -4434,7 +4443,7 @@ mod strapwork_bands_on_state_census {
                 "census id missing from the live registry: {id}"
             );
         }
-        assert_eq!(ISLAMIC_IDS.len(), 69);
+        assert_eq!(ISLAMIC_IDS.len(), 70);
         let live: std::collections::BTreeSet<String> = registry
             .iter()
             .filter(|t| crate::classify::islamic_scope(t.id()))

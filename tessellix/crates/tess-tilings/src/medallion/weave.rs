@@ -89,6 +89,15 @@ pub fn medallion_layer_specs() -> &'static [MedallionLayerSpec] {
             ),
         },
         MedallionLayerSpec {
+            tiling_id: "khatam-ring-4-8-8",
+            record: "M53 {8/2} khatam octagon \u{2295} interstice square (24d instance 2)",
+            absorption: "LandingIdentity",
+            suppressed: &[0],
+            motif: None,
+            extra: crate::families::islamic::khatam_ring::medallion_extra_walls,
+            interstitial: None,
+        },
+        MedallionLayerSpec {
             tiling_id: "girih-quasiperiodic",
             record: "P1 {10/3} decagon rosette medallion (Darb-i-Imam interleave)",
             absorption: "LandingIdentity",

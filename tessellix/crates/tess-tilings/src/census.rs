@@ -21,24 +21,24 @@
 //! README/INDEX/TAXONOMY prose).
 
 /// The number of built-in tilings in the registry (`registry().len()`).
-pub const REGISTRY_SIZE: usize = 294;
+pub const REGISTRY_SIZE: usize = 295;
 
 /// The number of tab memberships: one per card in its primary tab plus
 /// one per declared secondary category
 /// (`Σ over browse tabs of cards.len()`).
-pub const TAB_MEMBERSHIPS: usize = 389;
+pub const TAB_MEMBERSHIPS: usize = 390;
 
 /// The per-tab card counts, in `TilingCategory::ALL` (canonical
 /// browse-tab) order: Uniform, Two-Uniform, Laves (Duals & variants),
 /// Wallpaper, Pentagon types, Isohedral, Islamic, Arrangements (Bonds &
 /// dissections), Quasiperiodic, Aperiodic, Nonperiodic, Experimental.
-pub const PER_TAB_SIZES: [usize; 12] = [12, 20, 112, 17, 15, 81, 55, 8, 23, 6, 25, 15];
+pub const PER_TAB_SIZES: [usize; 12] = [12, 20, 112, 17, 15, 81, 56, 8, 23, 6, 25, 15];
 
 /// The number of per-tiling documents (`docs/tilings/*.md`) — exactly
 /// one per registered tiling (guarded by
 /// `tiling_docs_metadata_tokens_match_registry` and the `docs/INDEX.md`
 /// per-tiling-documents count pin).
-pub const TILING_DOC_FILES: usize = 294;
+pub const TILING_DOC_FILES: usize = 295;
 
 #[cfg(test)]
 mod tests {

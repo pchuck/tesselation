@@ -1219,15 +1219,15 @@
     /// (120x90): probe → shrink-retry window → raster → texture
     /// handle. Generation must not panic, and exactly one texture
     /// handle must be cached per registry id. The count assert is
-    /// pinned to 294, so a registry change fails loudly right here.
+    /// pinned to 295, so a registry change fails loudly right here.
     #[test]
     fn card_generation_sweep_covers_full_registry() {
         let registry = shared_registry().clone();
         let ids: Vec<&'static str> = registry.iter().map(|t| t.id()).collect();
         assert_eq!(
             ids.len(),
-            294,
-            "sweep must enumerate the full registry — {} ids, expected 294",
+            295,
+            "sweep must enumerate the full registry — {} ids, expected 295",
             ids.len()
         );
 
@@ -4110,10 +4110,10 @@
     #[test]
     fn islamic_section_keys_partition_the_registry() {
         // The tess-core derivation must partition the live islamic-family
-        // cards exactly — the full 69-card family across the five
-        // sections (classic 11 / girih 9 / hankin 40 / najm 5 / andritz
-        // 4), and the 55 primary-Islamic cards on the Islamic tab across
-        // the four on-tab sections (classic 6 / girih 6 / hankin 38 /
+        // cards exactly — the full 70-card family across the five
+        // sections (classic 12 / girih 9 / hankin 40 / najm 5 / andritz
+        // 4), and the 56 primary-Islamic cards on the Islamic tab across
+        // the four on-tab sections (classic 7 / girih 6 / hankin 38 /
         // najm 5). Live-registry counterpart of the tess-core fixture
         // tests; the label the F3 block prints can never drift from the
         // section the browse grid sorts under. The 2026-12-15 wave-2
@@ -4126,7 +4126,7 @@
             .copied()
             .filter(|id| tess_tilings::islamic_scope(id))
             .collect();
-        assert_eq!(islamic.len(), 69, "expected 69 islamic-family tilings");
+        assert_eq!(islamic.len(), 70, "expected 70 islamic-family tilings");
 
         // Full-family partition over the live browse model: every
         // Islamic-family card, wherever its primary tab is (the 14
@@ -4141,7 +4141,7 @@
             .flat_map(|t| t.cards.iter())
             .filter(|c| c.class.in_family(tess_core::classify::FAMILY_ISLAMIC))
             .collect();
-        assert_eq!(islamic_cards.len(), 69, "the browse model carries all 69 islamic cards");
+        assert_eq!(islamic_cards.len(), 70, "the browse model carries all 70 islamic cards");
         let mut browse_ids: Vec<&'static str> = islamic_cards.iter().map(|c| c.id).collect();
         let mut sorted_live = islamic.clone();
         sorted_live.sort_unstable();
@@ -4154,12 +4154,12 @@
         for c in &islamic_cards {
             *counts.entry(tess_core::browse::islamic_section_key(c)).or_insert(0) += 1;
         }
-        assert_eq!(counts.get("§1 — Classic compositions"), Some(&11), "§1 must hold 11 ids");
+        assert_eq!(counts.get("§1 — Classic compositions"), Some(&12), "§1 must hold 12 ids");
         assert_eq!(counts.get("§2 — Girih tiles"), Some(&9), "§2 must hold 9 ids");
         assert_eq!(counts.get("§3 — Hankin constructions"), Some(&40), "§3 must hold 40 ids");
         assert_eq!(counts.get("§4 — Najm templates"), Some(&5), "§4 must hold 5 ids");
         assert_eq!(counts.get("Andritz σ-frame walks"), Some(&4), "Andritz must hold 4 ids");
-        assert_eq!(counts.values().sum::<usize>(), 69, "full family partitions to 69");
+        assert_eq!(counts.values().sum::<usize>(), 70, "full family partitions to 70");
 
         // On-tab partition over the Islamic tab alone: the 14 off-tab
         // family members (incl. rosette-transform-penrose, the two
@@ -4173,17 +4173,17 @@
             .iter()
             .find(|t| t.category == tess_core::TilingCategory::Islamic)
             .expect("Islamic tab exists");
-        assert_eq!(isl.cards.len(), 55, "the Islamic tab holds the 55 primary-Islamic cards");
+        assert_eq!(isl.cards.len(), 56, "the Islamic tab holds the 56 primary-Islamic cards");
         let mut on_counts: std::collections::BTreeMap<&'static str, usize> = std::collections::BTreeMap::new();
         for c in &isl.cards {
             *on_counts.entry(tess_core::section_key(tess_core::TilingCategory::Islamic, c)).or_insert(0) += 1;
         }
-        assert_eq!(on_counts.get("§1 — Classic compositions"), Some(&6), "on-tab §1");
+        assert_eq!(on_counts.get("§1 — Classic compositions"), Some(&7), "on-tab §1");
         assert_eq!(on_counts.get("§2 — Girih tiles"), Some(&6), "on-tab §2");
         assert_eq!(on_counts.get("§3 — Hankin constructions"), Some(&38), "on-tab §3");
         assert_eq!(on_counts.get("§4 — Najm templates"), Some(&5), "on-tab §4");
         assert_eq!(on_counts.len(), 4, "on-tab has exactly four sections (Andritz is off-tab only)");
-        assert_eq!(on_counts.values().sum::<usize>(), 55, "on-tab partitions to 55");
+        assert_eq!(on_counts.values().sum::<usize>(), 56, "on-tab partitions to 56");
     }
 
     // ---- E13: citations move to the detail view -------------------------

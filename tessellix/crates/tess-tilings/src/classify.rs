@@ -290,6 +290,6 @@ mod tests {
                 count += 1;
             }
         }
-        assert_eq!(count, 69, "the islamic scope carries the 69-card census");
+        assert_eq!(count, 70, "the islamic scope carries the 70-card census");
     }
 }
