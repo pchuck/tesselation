@@ -6162,10 +6162,12 @@ fn plan_decoration_bands_with_canon(
     // instead of refusing the whole weave).
     let (seed, fallback) = solve_component_parity(&crossings, strands.len());
     // Continuous-crossing side trims (the under-ink fix): every clamped
-    // crossing records the plan-order pair (lower, higher, crossing point);
-    // the side trim runs after phase 3 (post-compaction) — see
-    // [`trim_side_continuous`]. Window-edge T-junctions (within the band
-    // margin of the clipped region) keep the phase-3 foot treatment.
+    // crossing records the pair to cut — (lower, higher, crossing point)
+    // for the J2 exact-pair path, (under, TOP) for the unified
+    // top-over-all joints; the side trim runs after phase 3
+    // (post-compaction) — see [`trim_side_continuous`]. Window-edge
+    // T-junctions (within the band margin of the clipped region) keep the
+    // phase-3 foot treatment.
     let mut cont_clamps: Vec<ContinuousClamp> = Vec::new();
     let trimmed_region = region.padding(-(CONTINUOUS_TRIM_REGION_MARGIN * band_w));
     // The breaks: at every 2-strand crossing the geometry allows, the
@@ -6232,12 +6234,39 @@ fn plan_decoration_bands_with_canon(
                 if us == top_s {
                     continue;
                 }
-                if let Some((quad, patch, _lines)) = break_at(m.pts[v], m.pts[v], vu, vo, d, lh) {
-                    let t = (patch[1] - patch[0]).length() / 2.0;
-                    if t > tmax {
-                        tmax = t;
+                match break_at_detailed(m.pts[v], m.pts[v], vu, vo, d, lh) {
+                    BreakOutcome::Break(quad, patch, _lines) => {
+                        let t = (patch[1] - patch[0]).length() / 2.0;
+                        if t > tmax {
+                            tmax = t;
+                        }
+                        quads.push(quad);
                     }
-                    quads.push(quad);
+                    BreakOutcome::Clamped => {
+                        // Clamp-skipped under pass at the unified joint:
+                        // drawn continuous, so the under strand's side ink
+                        // crosses the top footprint uncut. Record the
+                        // continuous side trim exactly like the J2
+                        // exact-pair path (same sin floor, same
+                        // trimmed-region guard — window-edge junctions keep
+                        // the phase-3 foot treatment). The UNDER strand is
+                        // `lo`: its side lines are what the top band covers;
+                        // the top axis rides the TOP strand's travel
+                        // direction. (The J2 path records plan-order pairs;
+                        // here the woven over/under IS the top/under
+                        // relation the trim must cut.)
+                        let sin = vu.dir.cross(vo.dir).abs();
+                        let p = m.pts[v];
+                        if sin >= CONTINUOUS_TRIM_MIN_SIN && trimmed_region.contains_point(p) {
+                            cont_clamps.push(ContinuousClamp {
+                                lo: us,
+                                hi: top_s,
+                                p,
+                                t_o: vo.dir,
+                            });
+                        }
+                    }
+                    BreakOutcome::Tangential => {}
                 }
             }
             if tmax > 0.0 {
@@ -6539,7 +6568,18 @@ fn plan_decoration_bands_with_canon(
     let mut side_clamps: Vec<Vec<(Vec2, Vec2)>> = vec![Vec::new(); strands.len()];
     for c in &cont_clamps {
         if c.lo < strands.len() && c.hi < strands.len() && c.lo != c.hi {
-            side_clamps[c.lo].push((c.p, c.t_o));
+            let v = &mut side_clamps[c.lo];
+            // Dedupe: a strand visiting the same joint twice (both passes
+            // clamped) would record the identical pair twice; the trim's
+            // interval merge would absorb it, but keep the stream exact.
+            if !v.iter().any(|&(q, t)| {
+                (q.x - c.p.x).abs() < 1e-12
+                    && (q.y - c.p.y).abs() < 1e-12
+                    && (t.x - c.t_o.x).abs() < 1e-12
+                    && (t.y - c.t_o.y).abs() < 1e-12
+            }) {
+                v.push((c.p, c.t_o));
+            }
         }
     }
     let cont_stream = if side_clamps.iter().any(|v| !v.is_empty()) {
@@ -8062,11 +8102,14 @@ fn clipped_over_line_to_side(
 /// lines redrawn through the patch.
 ///
 /// One clamp-skipped crossing recorded in phase 2 for the continuous
-/// side trim: `lo` is the plan-order-lower strand (its fills and side
-/// lines paint first — under), `hi` the plan-order-higher strand (painted
-/// last — over), `p` the crossing point on the over axis, and `t_o` the
-/// over-axis unit direction (the higher strand's travel direction at the
-/// crossing).
+/// side trim: `lo` is the strand whose side lines the trim cuts — the J2
+/// exact-pair path records the plan-order-lower strand (its fills and
+/// side lines paint first — under), the unified top-over-all joint
+/// records the woven UNDER strand (the one whose ink the top patch
+/// covers); `hi` is its partner (J2: the plan-order-higher strand,
+/// unified: the TOP strand), `p` the crossing point on the over axis,
+/// and `t_o` the over-axis unit direction (the higher/TOP strand's
+/// travel direction at the crossing).
 #[derive(Clone, Copy)]
 struct ContinuousClamp {
     lo: usize,
@@ -11221,6 +11264,127 @@ mod tests {
             note.contains("3 strands · 2 woven crossings"),
             "verdict reflects both unified breaks: {note:?}"
         );
+        let again = plan_decoration_bands(&ws, band_w, &region).expect("determinism");
+        assert_eq!(plan, again, "the bands plan is deterministic");
+    }
+
+    /// The unified k≥3 joint's CLAMPED under pass records the continuous
+    /// side trim (the M428 §8 gap fix): the J2 exact-pair path records a
+    /// [`ContinuousClamp`] for every budget-clamped crossing, but the
+    /// unified top-over-all branch used to collapse `BreakOutcome::Clamped`
+    /// to "no break" and record NOTHING — the under strand's side ink
+    /// crossed the top band's fill uncut. Geometry: three straight strands
+    /// through one Joint vertex — A (0°), B (30°), and TOP C (the 120°
+    /// line, an OPEN strand whose near foot sits 0.2 from the joint, so
+    /// the top visit's clamp cap = 0.2). t_cover(A→C) = (hu + d·cos60°)/
+    /// sin60° ≈ 0.1150 > 0.48·0.2 = 0.096 → A CLAMPS (sin 60° ≥ the 0.3
+    /// continuous-trim floor; the joint is interior to the trimmed
+    /// region); t_cover(B→C) = hu/sin90° = 0.0696 < 0.096 → B WEAVES.
+    /// Post-fix A's two side polylines are cut across the top strip (4
+    /// side rings instead of 2) and no surviving A-side ink lies strictly
+    /// inside C's band fill.
+    #[test]
+    fn bands_k3_joint_clamped_under_records_continuous_trim() {
+        let h = 2.0 * (3.0f64.sqrt() / 2.0); // √3: B's 30° endpoints (±√3, ±1)
+        let ws = vec![
+            Wall { a: pt(-2.0, 0.0), b: pt(2.0, 0.0) },
+            Wall { a: pt(-h, -1.0), b: pt(h, 1.0) },
+            // TOP C: the 120° line through the joint, open foot 0.2 away.
+            Wall { a: pt(-1.0, h), b: pt(0.1, -0.1 * h) },
+        ];
+        let region = BBox::new(pt(-3.0, -3.0), pt(3.0, 3.0));
+        let band_w = 0.12;
+        let plan = plan_decoration_bands(&ws, band_w, &region)
+            .expect("bands on the clamped k3 cross");
+        assert_eq!(plan.bands_crossings, 1, "one synthetic crossing at the k=3 joint");
+        // Only B weaves: A's pass is clamp-skipped (no quad, no patch).
+        assert_eq!(plan.break_quads.len(), 1, "only the 30° under pass weaves");
+        assert_eq!(plan.break_patch.len(), 1, "one unified top patch (B's cover)");
+        assert_eq!(plan.over_lines.len(), 1);
+        assert_eq!(plan.bands_fallback, 0);
+        let note = bands_annotation(&plan).expect("the interlace verdict");
+        assert!(
+            note.contains("3 strands · 1 woven crossings · 0 flush joins"),
+            "verdict reflects the single woven pass: {note:?}"
+        );
+        // Strand indices via probe points strictly inside each band away
+        // from the joint: A's band at (1, 0.03), B's at (√3/2, 1/2), C's
+        // at (−1/2, √3/2) (one unit along C's axis from the joint).
+        let find = |p: Vec2| -> usize {
+            (0..plan.band_fills.len())
+                .find(|&bi| {
+                    let (outer, hole) = &plan.band_fills[bi];
+                    strictly_inside_fill(p, outer, hole.as_ref())
+                })
+                .unwrap_or_else(|| panic!("no fill contains {p:?}"))
+        };
+        let s_a = find(pt(1.0, 0.03));
+        let s_b = find(pt(3.0f64.sqrt() / 2.0, 0.5));
+        let s_c = find(pt(-0.5, 3.0f64.sqrt() / 2.0));
+        assert_ne!(s_a, s_b);
+        assert_ne!(s_a, s_c);
+        assert_ne!(s_b, s_c);
+        // The cut: the clamped under (A) owns 4 side rings (both sides cut
+        // into fragments across the top strip); the woven under (B) and
+        // the TOP (C) keep their two uncut sides.
+        let rings_of = |si: usize| plan.side_owners.iter().filter(|&&o| o == si).count();
+        assert_eq!(rings_of(s_a), 4, "the clamped under's sides are cut into fragments");
+        assert_eq!(rings_of(s_b), 2, "the woven under is not side-trimmed");
+        assert_eq!(rings_of(s_c), 2, "the top is not side-trimmed");
+        // The cut is real: no surviving A-side ink lies strictly inside
+        // the TOP band's fill (pre-fix the uncut side lines ran straight
+        // through it).
+        let (top_outer, top_hole) = &plan.band_fills[s_c];
+        let top_extra: &[Vec<Vec2>] = plan
+            .band_holes
+            .get(s_c)
+            .map(|h| h.as_slice())
+            .unwrap_or(&[]);
+        for (ri, (ring, closed)) in plan.side_lines.iter().enumerate() {
+            if plan.side_owners.get(ri).copied() != Some(s_a) {
+                continue;
+            }
+            let n = ring.len();
+            let segs = if *closed { n } else { n.saturating_sub(1) };
+            for k in 0..segs {
+                let (a, b) = (ring[k], ring[(k + 1) % n]);
+                for i in 0..=16 {
+                    let p = a + (b - a) * (i as f64 / 16.0);
+                    let mut inside = pip_ring(p, top_outer);
+                    if let Some(h) = top_hole {
+                        inside ^= pip_ring(p, h);
+                    }
+                    for h in top_extra {
+                        inside ^= pip_ring(p, h);
+                    }
+                    assert!(
+                        !inside,
+                        "A-side ink {p:?} lies inside the top band fill — the clamp trim did not cut it"
+                    );
+                }
+            }
+        }
+        // No orphan tips anywhere (the D1 acceptance metric): every open
+        // side-ring endpoint is strictly inside NO foreign fill.
+        for (ri, (ring, closed)) in plan.side_lines.iter().enumerate() {
+            if *closed || ring.len() < 2 {
+                continue;
+            }
+            let si = plan.side_owners.get(ri).copied().unwrap_or(ri / 2);
+            for tip in [ring[0], *ring.last().unwrap()] {
+                for (bi, (outer, hole)) in plan.band_fills.iter().enumerate() {
+                    if bi == si {
+                        continue;
+                    }
+                    assert!(
+                        !strictly_inside_fill(tip, outer, hole.as_ref()),
+                        "orphan side tip s{si}@({:.4},{:.4}) strictly inside fill {bi}",
+                        tip.x,
+                        tip.y
+                    );
+                }
+            }
+        }
         let again = plan_decoration_bands(&ws, band_w, &region).expect("determinism");
         assert_eq!(plan, again, "the bands plan is deterministic");
     }
