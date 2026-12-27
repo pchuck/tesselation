@@ -737,6 +737,18 @@ pub const BREAK_GAP: f64 = 0.3;
 /// under strap's colour showed on top. Raising the budget from 0.45 to
 /// 0.48 weaves those crossings with the over strand's patch class.
 pub const BREAK_CLAMP_BUDGET: f64 = 0.48;
+/// Continuous-crossing side trim (the under-ink fix): minimum crossing
+/// angle sine. A clamp-skipped crossing shallower than this keeps its
+/// continuous render (the chord the trim would cut is 2·(d+lh)/sin ≥
+/// 6.7·(d+lh) and shreds the under band's side lines); crossings at
+/// sin ≥ this get the plan-lower strand's side polylines cut across the
+/// over band (`[`trim_side_continuous`]). The same floor [`break_at`]
+/// uses for a tangential crossing (sin < 1e-3) is a different regime.
+const CONTINUOUS_TRIM_MIN_SIN: f64 = 0.3;
+/// Continuous-crossing side trim: crossings closer than this many band
+/// widths to the clipped plan region's border are window-edge junctions
+/// (the phase-3 foot trim's territory) and are left to it.
+const CONTINUOUS_TRIM_REGION_MARGIN: f64 = 1.0;
 /// Round-7 weave fix (k-point displaced-break splitting): at a Joint
 /// vertex carrying k≥3 strand passes, the canonical angular pairing
 /// emits ⌊k/2⌋ synthetic binary crossings (collapsed to the distinct
@@ -947,6 +959,14 @@ pub struct DecorationPlan {
     /// Strand offset boundary polylines (left, then right of travel),
     /// plus whether the strand is a closed cycle.
     pub side_lines: Vec<(Vec<Vec2>, bool)>,
+    /// Per-side owner: the [`band_fills`](Self::band_fills) index of the
+    /// strand that owns each [`side_lines`](Self::side_lines) entry,
+    /// parallel to it. Empty on strict decoration plans (which never
+    /// split a side polyline, so the legacy convention of two entries
+    /// per strand, `entry / 2`, holds). Bands plans always fill it —
+    /// the identity mapping when no side was split — so the orphan-
+    /// stroke-tip metric can attribute split fragments correctly.
+    pub side_owners: Vec<usize>,
     /// Band fill outlines: (outer loop, inner hole for closed strands).
     pub band_fills: Vec<(Vec<Vec2>, Option<Vec<Vec2>>)>,
     /// Extra EVEN-ODD subpaths for OPEN band fills, parallel to
@@ -6141,6 +6161,13 @@ fn plan_decoration_bands_with_canon(
     // the deterministic polar-angle fallback for all its crossings
     // instead of refusing the whole weave).
     let (seed, fallback) = solve_component_parity(&crossings, strands.len());
+    // Continuous-crossing side trims (the under-ink fix): every clamped
+    // crossing records the plan-order pair (lower, higher, crossing point);
+    // the side trim runs after phase 3 (post-compaction) — see
+    // [`trim_side_continuous`]. Window-edge T-junctions (within the band
+    // margin of the clipped region) keep the phase-3 foot treatment.
+    let mut cont_clamps: Vec<ContinuousClamp> = Vec::new();
+    let trimmed_region = region.padding(-(CONTINUOUS_TRIM_REGION_MARGIN * band_w));
     // The breaks: at every 2-strand crossing the geometry allows, the
     // over/under from the component's parity seed — or the polar-angle
     // fallback where the component contradicts (the greater polar angle
@@ -6288,29 +6315,50 @@ fn plan_decoration_bands_with_canon(
         } else {
             m.pts[v]
         };
-        if let Some((quad, patch, lines)) = break_at(center, m.pts[v], vu, vo, d, lh) {
-            plan.break_quads.push(quad);
-            plan.break_patch.push(patch);
-            // Round-9 stray-over-line fix: clip each over line to the over
-            // strand's true side-polyline reach through the crossing.
-            let pc = m.pts[v];
-            let t_o = vo.dir;
-            let n_o = Vec2::new(-t_o.y, t_o.x);
-            let half_t = (lines[0].1 - lines[0].0).length() / 2.0;
-            let mut clipped = lines;
-            for (li, sign) in [(0usize, 1.0f64), (1, -1.0)] {
-                let side_idx = 2 * over_idx + if sign > 0.0 { 0 } else { 1 };
-                if let Some(seg) = clipped_over_line_to_side(
-                    pc, t_o, n_o, &sides[side_idx].0, d, sign, half_t,
-                ) {
-                    clipped[li] = seg;
+        match break_at_detailed(center, m.pts[v], vu, vo, d, lh) {
+            BreakOutcome::Break(quad, patch, lines) => {
+                plan.break_quads.push(quad);
+                plan.break_patch.push(patch);
+                // Round-9 stray-over-line fix: clip each over line to the over
+                // strand's true side-polyline reach through the crossing.
+                let pc = m.pts[v];
+                let t_o = vo.dir;
+                let n_o = Vec2::new(-t_o.y, t_o.x);
+                let half_t = (lines[0].1 - lines[0].0).length() / 2.0;
+                let mut clipped = lines;
+                for (li, sign) in [(0usize, 1.0f64), (1, -1.0)] {
+                    let side_idx = 2 * over_idx + if sign > 0.0 { 0 } else { 1 };
+                    if let Some(seg) = clipped_over_line_to_side(
+                        pc, t_o, n_o, &sides[side_idx].0, d, sign, half_t,
+                    ) {
+                        clipped[li] = seg;
+                    }
+                }
+                plan.over_lines.push(clipped);
+                plan.patch_classes.push(classes[over_idx]);
+                if fallback[s1] {
+                    plan.bands_fallback += 1;
                 }
             }
-            plan.over_lines.push(clipped);
-            plan.patch_classes.push(classes[over_idx]);
-            if fallback[s1] {
-                plan.bands_fallback += 1;
+            BreakOutcome::Clamped => {
+                // Clamp-skipped crossing: drawn continuous, so the lower
+                // strand's dark side stroke crosses the higher band's fill
+                // uncut. Record the plan-order pair for the continuous side
+                // trim (interior crossings at a readable angle only:
+                // window-edge junctions stay with phase 3, and a shallow
+                // chord 2·(d+lh)/sin would shred the under side lines).
+                let sin = vu.dir.cross(vo.dir).abs();
+                let p = m.pts[v];
+                if s1 != s2 && sin >= CONTINUOUS_TRIM_MIN_SIN && trimmed_region.contains_point(p) {
+                    let (lo, hi, t_o) = if s1 < s2 {
+                        (s1, s2, vi2.dir)
+                    } else {
+                        (s2, s1, vi1.dir)
+                    };
+                    cont_clamps.push(ContinuousClamp { lo, hi, p, t_o });
+                }
             }
+            BreakOutcome::Tangential => {}
         }
     }
     // The regime (v6 law): the map weaves iff at least one break generated;
@@ -6484,7 +6532,46 @@ fn plan_decoration_bands_with_canon(
         &classes,
         band_w / 6.0,
     );
+    // Continuous-crossing side trim (the under-ink fix): runs AFTER the
+    // phase-3 fixpoint so the cut endpoints are tested against the FINAL
+    // fills (the trim's own acceptance predicate) and never disturb the
+    // foot treatment. For every recorded clamp-skipped crossing, the plan-
+    // lower strand's two side polylines are cut across the over band's
+    // stroke-spanning strip (see `trim_side_continuous` and
+    // `ContinuousClamp`); every surviving fragment is attributed to its
+    // strand in `side_owners`.
+    let mut side_clamps: Vec<Vec<(Vec2, Vec2)>> = vec![Vec::new(); strands.len()];
+    for c in &cont_clamps {
+        if c.lo < strands.len() && c.hi < strands.len() && c.lo != c.hi {
+            side_clamps[c.lo].push((c.p, c.t_o));
+        }
+    }
+    let cont_stream = if side_clamps.iter().any(|v| !v.is_empty()) {
+        let fill_boxes: Vec<(Vec2, Vec2)> = cur_fills.iter().map(fill_bbox).collect();
+        let mut rings: Vec<&[Vec2]> = Vec::new();
+        let mut boxes: Vec<(Vec2, Vec2)> = Vec::new();
+        let mut owners: Vec<usize> = Vec::new();
+        for (bi, fill) in cur_fills.iter().enumerate() {
+            if !alive[bi] {
+                continue;
+            }
+            let (lo, hi) = ring_bbox(&fill.0);
+            rings.push(&fill.0);
+            boxes.push((lo, hi));
+            owners.push(bi);
+            if let Some(h) = &fill.1 {
+                let (lo, hi) = ring_bbox(h);
+                rings.push(h);
+                boxes.push((lo, hi));
+                owners.push(bi);
+            }
+        }
+        Some((fill_boxes, rings, boxes, owners))
+    } else {
+        None
+    };
     let mut out_sides: Vec<(Vec<Vec2>, bool)> = Vec::with_capacity(n_side_cap);
+    let mut out_owners: Vec<usize> = Vec::with_capacity(n_side_cap);
     let mut out_fills: Vec<(Vec<Vec2>, Option<Vec<Vec2>>)> = Vec::with_capacity(n_fill_cap);
     let mut out_holes: Vec<Vec<Vec<Vec2>>> = Vec::with_capacity(n_fill_cap);
     let mut out_classes: Vec<u8> = Vec::with_capacity(n_fill_cap);
@@ -6492,8 +6579,37 @@ fn plan_decoration_bands_with_canon(
         if !alive[si] {
             continue; // deleted: the renderers skip deleted geometry
         }
-        out_sides.push(cur_sides[2 * si].clone());
-        out_sides.push(cur_sides[2 * si + 1].clone());
+        if side_clamps[si].is_empty() {
+            out_sides.push(cur_sides[2 * si].clone());
+            out_owners.push(si);
+            out_sides.push(cur_sides[2 * si + 1].clone());
+            out_owners.push(si);
+        } else {
+            let (fill_boxes, rings, boxes, owners) = cont_stream
+                .as_ref()
+                .expect("stream built when any side has clamps");
+            for side_i in 0..2 {
+                let (ring, closed) = &cur_sides[2 * si + side_i];
+                let frags = trim_side_continuous(
+                    ring,
+                    *closed,
+                    si,
+                    &side_clamps[si],
+                    d,
+                    lh,
+                    &cur_fills,
+                    fill_boxes,
+                    &alive,
+                    rings,
+                    boxes,
+                    owners,
+                );
+                for (r, c) in frags {
+                    out_sides.push((r, c));
+                    out_owners.push(si);
+                }
+            }
+        }
         let mut fill = cur_fills[si].clone();
         let mut holes: Vec<Vec<Vec2>> = Vec::new();
         // Open fills: a raw `left + rev(right)` ring can self-intersect
@@ -6525,6 +6641,7 @@ fn plan_decoration_bands_with_canon(
         }
     }
     plan.side_lines = out_sides;
+    plan.side_owners = out_owners;
     plan.band_fills = out_fills;
     plan.band_holes = out_holes;
     plan.band_classes = out_classes;
@@ -7250,6 +7367,481 @@ fn first_border_crossing(
     None
 }
 
+// ───────── v8 continuous-crossing side trim (the under-ink fix) ─────────
+
+/// Parameterized side polyline for the continuous-crossing trim. An open
+/// polyline covers `[0, len]` with segments `pts[i] → pts[i+1]`; a closed
+/// ring's segments wrap (`pts[n-1] → pts[0]`) and its arclength is cyclic
+/// modulo `len`. `cum[i]` is the cumulative length at vertex `i`, with
+/// `cum[nseg] == len` (`nseg = n − 1` open, `n` closed).
+struct SidePoly<'a> {
+    pts: &'a [Vec2],
+    closed: bool,
+    cum: Vec<f64>,
+    len: f64,
+}
+
+impl<'a> SidePoly<'a> {
+    fn new(pts: &'a [Vec2], closed: bool) -> Self {
+        let n = pts.len();
+        let nseg = if closed { n } else { n.saturating_sub(1) };
+        let mut cum = Vec::with_capacity(nseg + 1);
+        cum.push(0.0);
+        for i in 0..nseg {
+            let a = pts[i];
+            let b = pts[(i + 1) % n];
+            cum.push(cum[i] + (b - a).length());
+        }
+        let len = cum[nseg];
+        Self {
+            pts,
+            closed,
+            cum,
+            len,
+        }
+    }
+
+    fn nseg(&self) -> usize {
+        self.cum.len() - 1
+    }
+
+    fn seg(&self, i: usize) -> (Vec2, Vec2) {
+        let n = self.pts.len();
+        (self.pts[i], self.pts[(i + 1) % n])
+    }
+
+    /// Point at unwrapped arclength `s`: open clamped to `[0, len]`,
+    /// closed taken modulo `len`.
+    fn at(&self, s: f64) -> Vec2 {
+        if self.len <= 0.0 {
+            return self.pts[0];
+        }
+        let s = if self.closed {
+            s.rem_euclid(self.len)
+        } else {
+            s.clamp(0.0, self.len)
+        };
+        let i = self
+            .cum
+            .partition_point(|&c| c <= s)
+            .saturating_sub(1)
+            .min(self.nseg() - 1);
+        let den = self.cum[i + 1] - self.cum[i];
+        let t = if den > 0.0 {
+            ((s - self.cum[i]) / den).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let (a, b) = self.seg(i);
+        a + (b - a) * t
+    }
+
+    /// Original vertices whose unwrapped arclength lies strictly inside
+    /// `(a, b)` (closed rings repeat every `len`), in traversal order.
+    fn vertices_between(&self, a: f64, b: f64) -> Vec<Vec2> {
+        const TOL: f64 = 1e-12;
+        let reps: &[i32] = if self.closed { &[-1, 0, 1] } else { &[0] };
+        let mut hits: Vec<(f64, Vec2)> = Vec::new();
+        for &r in reps {
+            let off = r as f64 * self.len;
+            for (k, &p) in self.pts.iter().enumerate() {
+                let pos = self.cum[k] + off;
+                if pos > a + TOL && pos < b - TOL {
+                    hits.push((pos, p));
+                }
+            }
+        }
+        hits.sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap_or(std::cmp::Ordering::Equal));
+        hits.into_iter().map(|(_, p)| p).collect()
+    }
+
+    /// The sub-polyline of the unwrapped arc `[a, b]` (endpoints included,
+    /// original interior vertices kept, consecutive duplicates dropped).
+    fn sub(&self, a: f64, b: f64) -> Vec<Vec2> {
+        const TOL: f64 = 1e-12;
+        let mut out: Vec<Vec2> = Vec::new();
+        out.push(self.at(a));
+        for p in self.vertices_between(a, b) {
+            if (p - *out.last().unwrap()).length() > TOL {
+                out.push(p);
+            }
+        }
+        let pb = self.at(b);
+        if (pb - *out.last().unwrap()).length() > TOL {
+            out.push(pb);
+        }
+        out
+    }
+}
+
+/// All border-crossing arclength events of the side polyline `poly` with
+/// the foreign alive fill rings in the union stream (`stream_rings` /
+/// `stream_boxes` / `stream_owners`; the owner's own rings are skipped).
+/// Events are in `[0, len]` (a closed ring's wrap lands at `0`/`len`).
+fn side_ring_events(
+    poly: &SidePoly<'_>,
+    stream_rings: &[&[Vec2]],
+    stream_boxes: &[(Vec2, Vec2)],
+    stream_owners: &[usize],
+    owner: usize,
+) -> Vec<f64> {
+    let mut events: Vec<f64> = Vec::new();
+    for i in 0..poly.nseg() {
+        let (p0, p1) = poly.seg(i);
+        let d1 = p1 - p0;
+        let slo = Vec2::new(p0.x.min(p1.x), p0.y.min(p1.y));
+        let shi = Vec2::new(p0.x.max(p1.x), p0.y.max(p1.y));
+        for (ri, ring) in stream_rings.iter().enumerate() {
+            if stream_owners[ri] == owner {
+                continue;
+            }
+            let n = ring.len();
+            if n < 2 {
+                continue;
+            }
+            let (rlo, rhi) = stream_boxes[ri];
+            if shi.x < rlo.x || slo.x > rhi.x || shi.y < rlo.y || slo.y > rhi.y {
+                continue;
+            }
+            for j in 0..n {
+                let (q0, q1) = (ring[j], ring[(j + 1) % n]);
+                let d2 = q1 - q0;
+                let den = d1.cross(d2);
+                if den.abs() < 1e-12 {
+                    continue;
+                }
+                let r = q0 - p0;
+                let t = r.cross(d2) / den;
+                let u = r.cross(d1) / den;
+                if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u) {
+                    events.push(poly.cum[i] + t * (poly.cum[i + 1] - poly.cum[i]));
+                }
+            }
+        }
+    }
+    events.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    events.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    events
+}
+
+/// The trim/acceptance predicate: `pt` lies strictly inside NO foreign
+/// ALIVE fill (the phase-3 [`first_border_crossing`] union-exit test —
+/// the same test the registry orphan-stroke-tip metric runs, so a cut
+/// endpoint accepted here cannot be flagged there).
+fn point_clean_of_foreign_fills(
+    pt: Vec2,
+    fills: &[(Vec<Vec2>, Option<Vec<Vec2>>)],
+    fill_boxes: &[(Vec2, Vec2)],
+    alive: &[bool],
+    owner: usize,
+) -> bool {
+    for (bi, fill) in fills.iter().enumerate() {
+        if bi == owner || !alive[bi] {
+            continue;
+        }
+        let (lo, hi) = fill_boxes[bi];
+        if pt.x < lo.x || pt.x > hi.x || pt.y < lo.y || pt.y > hi.y {
+            continue;
+        }
+        if strictly_inside_fill(pt, &fill.0, fill.1.as_ref()) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Continuous-crossing side trim (the under-ink fix) for ONE side
+/// polyline `ring` of strand `owner`: `clamps` are that strand's recorded
+/// clamp-skipped crossings as `(p, t_o)` — crossing point and over-axis
+/// unit direction (the higher strand's travel direction).
+///
+/// At a clamp-skipped crossing no erase quad and no over patch exist, and
+/// the side strokes paint AFTER every fill: the lower strand's dark side
+/// stroke runs raw across the higher band's fill. The trim cuts the
+/// lower strand's side polyline along the chord inside the higher band's
+/// stroke-spanning strip `|lat_o| ≤ d + lh` (so the round cap of the cut
+/// stroke end sinks dark-on-dark into the higher band's own side stroke);
+/// each cut end then walks outward to the first UNION-EXIT border
+/// crossing of the foreign alive fills (the phase-3 trim's own law, so
+/// every new fragment endpoint is clean for the orphan-stroke-tip
+/// metric). Events are found in the polyline's arclength parameter;
+/// chord intervals from several clamps are merged before cutting.
+///
+/// Returns the surviving fragments in traversal order: an untouched
+/// polyline keeps its `closed` flag; a cut polyline's fragments are open;
+/// a polyline swallowed by the foreign union yields none. Deterministic
+/// and plan-order driven (the plan-lower strand is the under pass — the
+/// same order the fills paint in).
+fn trim_side_continuous(
+    ring: &[Vec2],
+    closed: bool,
+    owner: usize,
+    clamps: &[(Vec2, Vec2)],
+    d: f64,
+    lh: f64,
+    fills: &[(Vec<Vec2>, Option<Vec<Vec2>>)],
+    fill_boxes: &[(Vec2, Vec2)],
+    alive: &[bool],
+    stream_rings: &[&[Vec2]],
+    stream_boxes: &[(Vec2, Vec2)],
+    stream_owners: &[usize],
+) -> Vec<(Vec<Vec2>, bool)> {
+    if clamps.is_empty() || ring.len() < 2 {
+        return vec![(ring.to_vec(), closed)];
+    }
+    let poly = SidePoly::new(ring, closed);
+    let len = poly.len;
+    if !(len > 1e-12) {
+        return vec![(ring.to_vec(), closed)];
+    }
+    let hu = d + lh;
+    let events_all = side_ring_events(&poly, stream_rings, stream_boxes, stream_owners, owner);
+    let clean = |pt: Vec2| point_clean_of_foreign_fills(pt, fills, fill_boxes, alive, owner);
+    let mut intervals: Vec<(f64, f64)> = Vec::new();
+    let mut whole = false;
+    for &(p, t_o) in clamps {
+        let n_o = Vec2::new(-t_o.y, t_o.x);
+        // Nearest arclength on this side polyline to the crossing point.
+        let mut best = (f64::INFINITY, 0usize, 0.0f64);
+        for i in 0..poly.nseg() {
+            let (a, b) = poly.seg(i);
+            let ab = b - a;
+            let l2 = ab.dot(ab);
+            let t = if l2 > 0.0 {
+                ((p - a).dot(ab) / l2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let q = a + ab * t;
+            let dist = (q - p).length();
+            if dist < best.0 {
+                best = (dist, i, t);
+            }
+        }
+        let s_star = poly.cum[best.1] + best.2 * (poly.cum[best.1 + 1] - poly.cum[best.1]);
+        // Strip-boundary events |lat_o| = hu along the polyline (lat_o is
+        // linear on each straight segment).
+        let mut cuts: Vec<f64> = Vec::new();
+        for i in 0..poly.nseg() {
+            let (a, b) = poly.seg(i);
+            let la = (a - p).dot(n_o);
+            let lb = (b - p).dot(n_o);
+            let den = lb - la;
+            if den.abs() <= 1e-15 {
+                continue;
+            }
+            for target in [-hu, hu] {
+                let t = (target - la) / den;
+                if t > 0.0 && t < 1.0 {
+                    cuts.push(poly.cum[i] + t * (poly.cum[i + 1] - poly.cum[i]));
+                }
+            }
+        }
+        cuts.sort_by(|x, y| x.partial_cmp(y).unwrap_or(std::cmp::Ordering::Equal));
+        cuts.dedup_by(|x, y| (*x - *y).abs() < 1e-9);
+        // Candidate inside-strip intervals: a closed ring's wrap interval
+        // ends at cuts[0] + len; an open polyline includes its two ends;
+        // no boundary event at all means the polyline is wholly in/out.
+        let mut cands: Vec<(f64, f64)> = Vec::new();
+        if cuts.is_empty() {
+            let lat = (poly.at(s_star) - p).dot(n_o).abs();
+            if lat <= hu {
+                cands.push((0.0, len));
+            }
+        } else if closed {
+            for k in 0..cuts.len() {
+                let c0 = cuts[k];
+                let c1 = if k + 1 < cuts.len() {
+                    cuts[k + 1]
+                } else {
+                    cuts[0] + len
+                };
+                cands.push((c0, c1));
+            }
+        } else {
+            let mut bounds = vec![0.0];
+            bounds.extend_from_slice(&cuts);
+            bounds.push(len);
+            for k in 0..bounds.len() - 1 {
+                cands.push((bounds[k], bounds[k + 1]));
+            }
+        }
+        // Pick the inside-strip interval nearest `s_star` (cyclic distance).
+        let mut chosen: Option<(f64, f64)> = None;
+        let mut best_dist = f64::INFINITY;
+        for (c0, c1) in cands {
+            if c1 - c0 <= 1e-12 {
+                continue;
+            }
+            let pm = poly.at(0.5 * (c0 + c1));
+            if (pm - p).dot(n_o).abs() > hu + 1e-9 {
+                continue;
+            }
+            let mut d_cyc = f64::INFINITY;
+            let shifts: &[f64] = if closed { &[-len, 0.0, len] } else { &[0.0] };
+            for &sh in shifts {
+                let (a, b) = (c0 + sh, c1 + sh);
+                let dd = if s_star < a {
+                    a - s_star
+                } else if s_star > b {
+                    s_star - b
+                } else {
+                    0.0
+                };
+                if dd < d_cyc {
+                    d_cyc = dd;
+                }
+            }
+            if d_cyc < best_dist {
+                best_dist = d_cyc;
+                chosen = Some((c0, c1));
+            }
+        }
+        let Some((c0, c1)) = chosen else { continue };
+        if c1 - c0 >= len - 1e-9 {
+            continue; // wholly inside the opposing strip: leave the side
+        }
+        // Union-exit extension outward from both chord ends. Only the
+        // events one full cycle away are candidates for a closed ring;
+        // an open polyline's remaining end is the terminal candidate.
+        let scan_exit = |from: f64, rightward: bool| -> Option<f64> {
+            let reach = if closed {
+                len
+            } else if rightward {
+                len - from
+            } else {
+                from
+            };
+            let mut cand: Vec<f64> = Vec::new();
+            let shifts: &[f64] = if closed { &[-len, 0.0, len] } else { &[0.0] };
+            for &e in &events_all {
+                for &sh in shifts {
+                    let v = e + sh;
+                    let ok = if rightward {
+                        v > from + 1e-12 && v <= from + reach + 1e-12
+                    } else {
+                        v < from - 1e-12 && v >= from - reach - 1e-12
+                    };
+                    if ok {
+                        cand.push(v);
+                    }
+                }
+            }
+            cand.sort_by(|a, b| {
+                if rightward {
+                    a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
+                } else {
+                    b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal)
+                }
+            });
+            cand.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+            for v in cand {
+                if clean(poly.at(v)) {
+                    return Some(v);
+                }
+            }
+            None
+        };
+        let lhs = if clean(poly.at(c0)) {
+            c0
+        } else if let Some(v) = scan_exit(c0, false) {
+            v
+        } else if closed {
+            c0 - len
+        } else {
+            0.0
+        };
+        let rhs = if clean(poly.at(c1)) {
+            c1
+        } else if let Some(v) = scan_exit(c1, true) {
+            v
+        } else if closed {
+            c1 + len
+        } else {
+            len
+        };
+        if rhs - lhs >= len - 1e-9 {
+            whole = true;
+            break;
+        }
+        let l = lhs.rem_euclid(len);
+        let r = l + (rhs - lhs);
+        if r <= len + 1e-9 {
+            intervals.push((l, r.min(len)));
+        } else {
+            intervals.push((l, len));
+            intervals.push((0.0, (r - len).min(len)));
+        }
+    }
+    if whole {
+        return Vec::new();
+    }
+    if intervals.is_empty() {
+        return vec![(ring.to_vec(), closed)];
+    }
+    intervals.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    let mut merged: Vec<(f64, f64)> = Vec::new();
+    for (l, r) in intervals {
+        let l = l.clamp(0.0, len);
+        let r = r.clamp(0.0, len);
+        if r - l <= 1e-12 {
+            continue;
+        }
+        if let Some(last) = merged.last_mut() {
+            if l <= last.1 + 1e-9 {
+                last.1 = last.1.max(r);
+                continue;
+            }
+        }
+        merged.push((l, r));
+    }
+    if merged.is_empty() {
+        return vec![(ring.to_vec(), closed)];
+    }
+    if merged.len() == 1 && merged[0].0 <= 1e-9 && merged[0].1 >= len - 1e-9 {
+        return Vec::new();
+    }
+    let mut out: Vec<(Vec<Vec2>, bool)> = Vec::new();
+    if closed {
+        let m = merged.len();
+        for k in 0..m {
+            let a = merged[k].1;
+            let b = if k + 1 < m {
+                merged[k + 1].0
+            } else {
+                merged[0].0 + len
+            };
+            if b - a > 1e-9 {
+                let frag = poly.sub(a, b);
+                if frag.len() >= 2 {
+                    out.push((frag, false));
+                }
+            }
+        }
+    } else {
+        let mut prev = 0.0;
+        for &(l, r) in &merged {
+            if l - prev > 1e-9 {
+                let frag = poly.sub(prev, l);
+                if frag.len() >= 2 {
+                    out.push((frag, false));
+                }
+            }
+            prev = r;
+        }
+        if len - prev > 1e-9 {
+            let frag = poly.sub(prev, len);
+            if frag.len() >= 2 {
+                out.push((frag, false));
+            }
+        }
+    }
+    if out.is_empty() {
+        return Vec::new();
+    }
+    out
+}
+
 /// Preconditions for interlace (§3.7.3): the core map must be 2/4-valent
 /// with straight pairing (Kaplan's regime), every core crossing crossed by
 /// exactly two strand passes, and the alternation system must be
@@ -7472,6 +8064,38 @@ fn clipped_over_line_to_side(
 /// (over footprint inset by the break gap); patch = the over band segment
 /// covering it at the cover-law length; over lines = the over strand's side
 /// lines redrawn through the patch.
+///
+/// One clamp-skipped crossing recorded in phase 2 for the continuous
+/// side trim: `lo` is the plan-order-lower strand (its fills and side
+/// lines paint first — under), `hi` the plan-order-higher strand (painted
+/// last — over), `p` the crossing point on the over axis, and `t_o` the
+/// over-axis unit direction (the higher strand's travel direction at the
+/// crossing).
+#[derive(Clone, Copy)]
+struct ContinuousClamp {
+    lo: usize,
+    hi: usize,
+    p: Vec2,
+    t_o: Vec2,
+}
+
+/// The outcome distinguishes the two skip reasons the continuous-crossing
+/// side trim cares about: a [`BreakOutcome::Clamped`] crossing has the
+/// geometry for a break but not the length (`t_cover` exceeds the budget
+/// inside `cap`) and is drawn continuous with under-ink crossing the over
+/// fill; a [`BreakOutcome::Tangential`] crossing is degenerate (sin below
+/// 1e-3 or a collinear frame) and is left continuous as before.
+enum BreakOutcome {
+    /// A woven break: (erase quad, over patch, over-line segments).
+    Break(Vec<Vec2>, Vec<Vec2>, [(Vec2, Vec2); 2]),
+    /// Tangential or degenerate crossing (never a clamp-skip) — draw continuous.
+    Tangential,
+    /// Clamp-skipped crossing (`t_cover > BREAK_CLAMP_BUDGET · cap`) —
+    /// [`plan_decoration_bands_with_canon`] records these for the
+    /// continuous-crossing side trim.
+    Clamped,
+}
+
 fn break_at(
     center: Vec2,
     over_anchor: Vec2,
@@ -7480,11 +8104,25 @@ fn break_at(
     d: f64,
     lh: f64,
 ) -> Option<(Vec<Vec2>, Vec<Vec2>, [(Vec2, Vec2); 2])> {
+    match break_at_detailed(center, over_anchor, vu, vo, d, lh) {
+        BreakOutcome::Break(quad, patch, lines) => Some((quad, patch, lines)),
+        _ => None,
+    }
+}
+
+fn break_at_detailed(
+    center: Vec2,
+    over_anchor: Vec2,
+    vu: &Visit,
+    vo: &Visit,
+    d: f64,
+    lh: f64,
+) -> BreakOutcome {
     let (t_u, t_o) = (vu.dir, vo.dir);
     let sin = t_u.cross(t_o).abs();
     let cos = t_u.dot(t_o);
     if sin < 1e-3 {
-        return None; // tangential crossing: draw continuous
+        return BreakOutcome::Tangential; // tangential crossing: draw continuous
     }
     let gap = BREAK_GAP * d;
     let hu = d + lh; // under-strip half-width (covers the side-line stroke)
@@ -7494,7 +8132,7 @@ fn break_at(
     // Solve [n_u; n_o] p = (A, B) for the strip intersection corners.
     let det = n_u.x * n_o.y - n_o.x * n_u.y;
     if det.abs() < 1e-6 {
-        return None;
+        return BreakOutcome::Tangential;
     }
     let solve = |a: f64, b: f64| Vec2::new((a * n_o.y - b * n_u.y) / det, (b * n_u.x - a * n_o.x) / det);
     let q = center;
@@ -7524,11 +8162,11 @@ fn break_at(
     // continuous, the same degenerate treatment as a tangential crossing.
     let cap = vo.dprev.min(vo.dnext);
     if cap.is_finite() && cap > 0.0 && BREAK_CLAMP_BUDGET * cap < t_cover {
-        return None;
+        return BreakOutcome::Clamped;
     }
     let t = t_cover;
     if t <= 0.0 {
-        return None;
+        return BreakOutcome::Tangential;
     }
     // Re-register the patch + over lines about the projection of `center`
     // onto the true over axis (a displaced break's quad rides the under
@@ -7544,7 +8182,7 @@ fn break_at(
         (pc + t_o * (-t) + n_o * d, pc + t_o * t + n_o * d),
         (pc + t_o * (-t) - n_o * d, pc + t_o * t - n_o * d),
     ];
-    Some((quad, patch, lines))
+    BreakOutcome::Break(quad, patch, lines)
 }
 
 #[cfg(test)]
@@ -9120,10 +9758,29 @@ mod tests {
         );
         assert_eq!(plan.bands_crossings, 8, "the census keeps the 8 X pass-throughs");
         assert!(!plan.band_fills.is_empty(), "the strands still carry band fills");
+        // v8 continuous-crossing side trim (the under-ink fix): clamp-
+        // skipped crossings are drawn continuous, so the plan-lower
+        // strand's dark side stroke ran raw across the plan-higher
+        // band's fill. Those crossings now cut the lower strand's side
+        // polylines across the over band's stroke-spanning strip and
+        // walk each cut end out to the foreign-fill union border — the
+        // surviving side lines are FRAGMENTS (24 entries over the 8
+        // strands' 16 original sides; the 8 crossed lower sides split
+        // once each), attributed to their strands by the parallel
+        // `side_owners`.
         assert_eq!(
             plan.side_lines.len(),
-            2 * plan.band_fills.len(),
-            "two side lines per surviving strand"
+            24,
+            "the clamped crossings' side trim splits the lower strands' sides into fragments"
+        );
+        assert_eq!(
+            plan.side_owners.len(),
+            plan.side_lines.len(),
+            "one owner per side entry, parallel to side_lines"
+        );
+        assert!(
+            plan.side_owners.iter().all(|&o| o < plan.band_fills.len()),
+            "every side fragment belongs to a surviving band fill"
         );
         assert_eq!(plan.band_classes.len(), plan.band_fills.len(), "one class per band");
         assert_eq!(

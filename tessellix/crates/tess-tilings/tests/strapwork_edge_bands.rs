@@ -118,17 +118,20 @@ fn tip_strictly_inside(
 /// round-5 defect class: an ending strap's butt cap + side strokes sitting
 /// on a host band instead of terminating flush under it.
 ///
-/// `plan.side_lines` carries two rings per strand (left, then right of
-/// travel — [`tess_core::strapwork::plan_decoration_bands`] pushes them in
-/// strand order), so ring `r` belongs to strand `r / 2`; closed rings have
-/// no endpoints. Returns `(strand, tip)` pairs, in ring order.
+/// `plan.side_lines` carries two rings per strand in strand order (left,
+/// then right of travel), and bands plans add the parallel
+/// [`DecorationPlan::side_owners`] (the owning strand of each entry) since
+/// the continuous-crossing trim may split a side polyline into fragments.
+/// When `side_owners` is empty (strict decoration plans, never fragmented)
+/// ring `r` belongs to strand `r / 2`. Closed rings have no endpoints.
+/// Returns `(strand, tip)` pairs, in ring order.
 pub fn orphan_stroke_tips(plan: &DecorationPlan) -> Vec<(usize, Vec2)> {
     let mut out = Vec::new();
     for (ri, (ring, closed)) in plan.side_lines.iter().enumerate() {
         if *closed || ring.len() < 2 {
             continue;
         }
-        let si = ri / 2;
+        let si = plan.side_owners.get(ri).copied().unwrap_or(ri / 2);
         for tip in [ring[0], *ring.last().unwrap()] {
             for (bi, (outer, hole)) in plan.band_fills.iter().enumerate() {
                 if bi == si {
