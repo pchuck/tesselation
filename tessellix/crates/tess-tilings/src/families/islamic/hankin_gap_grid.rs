@@ -82,7 +82,7 @@ pub fn cells(g: f64, theta_e_deg: f64, delta: f64) -> (Vec<Cell>, OutwardGapRepo
     hankin::build_cells_outward_gap_grid(&[&TILE_0], &[theta_e_deg], delta, lattice(g), KMAX)
 }
 
-fn card(cells: Vec<Cell>, report: &OutwardGapReport, g: f64, theta_e_deg: f64, delta: f64) -> LatticeTiling {
+fn assert_gates(report: &OutwardGapReport, g: f64, theta_e_deg: f64, delta: f64) {
     assert!(
         report.complete_interior && report.interior_stranded == 0,
         "{ID}: outward gap-grid pairing incomplete at (g={g}, theta={theta_e_deg}, delta={delta})"
@@ -93,6 +93,14 @@ fn card(cells: Vec<Cell>, report: &OutwardGapReport, g: f64, theta_e_deg: f64, d
         area = report.area_sum,
         det = report.det
     );
+}
+
+fn card(cells: Vec<Cell>, report: &OutwardGapReport, g: f64, theta_e_deg: f64, delta: f64) -> LatticeTiling {
+    assert_gates(report, g, theta_e_deg, delta);
+    assemble(cells, g)
+}
+
+fn assemble(cells: Vec<Cell>, g: f64) -> LatticeTiling {
     LatticeTiling {
         id: ID,
         name: "Spaced-hexagon Hankin gap-grid (g=1, θ=45°, δ=0.25)",
@@ -111,10 +119,24 @@ fn card(cells: Vec<Cell>, report: &OutwardGapReport, g: f64, theta_e_deg: f64, d
     }
 }
 
+/// Cached default-point cells: built (with the construction
+/// gates asserted) once per process; subsequent default
+/// constructions are a small `Vec<Cell>` clone instead of a
+/// ~0.12 s entry re-run (see PERF-PROTOTYPE.md). Parameterised
+/// variants are never cached.
+fn default_cells() -> &'static [Cell] {
+    use std::sync::OnceLock;
+    static DEFAULT: OnceLock<Vec<Cell>> = OnceLock::new();
+    DEFAULT.get_or_init(|| {
+        let (cells, report) = cells(GAP, THETA_E_DEG, DELTA);
+        assert_gates(&report, GAP, THETA_E_DEG, DELTA);
+        cells
+    })
+}
+
 /// The certified default card: `g = 1.0`, `θ = 45°`, `δ = 0.25`.
 pub fn hankin_hex_gap_grid() -> LatticeTiling {
-    let (cells, report) = cells(GAP, THETA_E_DEG, DELTA);
-    card(cells, &report, GAP, THETA_E_DEG, DELTA)
+    assemble(default_cells().to_vec(), GAP)
 }
 
 /// Prototype card at other construction parameters (e.g. other
@@ -348,6 +370,19 @@ mod tests {
         let hex2: Vec<_> = r2.tiles.iter().filter(|tl| tl.poly.contains(Vec2::ZERO)).collect();
         assert_eq!(hex2.len(), 1);
         assert!((hex2[0].poly.area().abs() - 4.0 * HEX_AREA).abs() < 1e-9);
+    }
+
+    /// Cache parity: the cached default construction is
+    /// byte-identical (vertex bytes + seeds) to a fresh entry run.
+    #[test]
+    fn cached_default_matches_fresh() {
+        let (fresh, _) = cells(GAP, THETA_E_DEG, DELTA);
+        let cached = hankin_hex_gap_grid().cells;
+        assert_eq!(fresh.len(), cached.len());
+        for (a, b) in fresh.iter().zip(cached.iter()) {
+            assert_eq!(a.poly.pts, b.poly.pts);
+            assert_eq!(a.seed, b.seed);
+        }
     }
 
     /// Metadata / lattice contract: id, category, similarity params,

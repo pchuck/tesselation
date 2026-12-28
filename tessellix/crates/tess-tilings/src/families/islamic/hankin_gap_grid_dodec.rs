@@ -94,16 +94,7 @@ pub fn cells_square(g: f64, theta_e_deg: f64, delta: f64) -> (Vec<Cell>, Outward
     hankin::build_cells_outward_gap_grid(&[&TILE_DOD], &[theta_e_deg], delta, lattice_square(g), KMAX)
 }
 
-fn card(
-    cells: Vec<Cell>,
-    report: &OutwardGapReport,
-    lat: [Vec2; 2],
-    g: f64,
-    theta_e_deg: f64,
-    delta: f64,
-    group: WallpaperGroup,
-    lattice_kind: LatticeKind,
-) -> LatticeTiling {
+fn assert_gates(report: &OutwardGapReport, g: f64, theta_e_deg: f64, delta: f64) {
     assert!(
         report.complete_interior && report.interior_stranded == 0,
         "{ID}: outward gap-grid pairing incomplete at (g={g}, theta={theta_e_deg}, delta={delta})"
@@ -114,6 +105,28 @@ fn card(
         area = report.area_sum,
         det = report.det
     );
+}
+
+fn card(
+    cells: Vec<Cell>,
+    report: &OutwardGapReport,
+    lat: [Vec2; 2],
+    g: f64,
+    theta_e_deg: f64,
+    delta: f64,
+    group: WallpaperGroup,
+    lattice_kind: LatticeKind,
+) -> LatticeTiling {
+    assert_gates(report, g, theta_e_deg, delta);
+    assemble(cells, lat, group, lattice_kind)
+}
+
+fn assemble(
+    cells: Vec<Cell>,
+    lat: [Vec2; 2],
+    group: WallpaperGroup,
+    lattice_kind: LatticeKind,
+) -> LatticeTiling {
     LatticeTiling {
         id: ID,
         name: "Spaced-dodecagon Hankin gap-grid (g=0.6, θ=45°, δ=0)",
@@ -132,11 +145,30 @@ fn card(
     }
 }
 
+/// Cached default-point cells: built (with the construction gates
+/// asserted) once per process; subsequent default constructions
+/// are a small `Vec<Cell>` clone instead of a ~0.41 s entry
+/// re-run (see PERF-PROTOTYPE.md). Parameterised variants are
+/// never cached.
+fn default_cells() -> &'static [Cell] {
+    use std::sync::OnceLock;
+    static DEFAULT: OnceLock<Vec<Cell>> = OnceLock::new();
+    DEFAULT.get_or_init(|| {
+        let (cells, report) = cells(GAP, THETA_E_DEG, DELTA);
+        assert_gates(&report, GAP, THETA_E_DEG, DELTA);
+        cells
+    })
+}
+
 /// The certified default card: triangular lattice, `g = 0.6`,
 /// `θ = 45°`, `δ = 0`.
 pub fn hankin_dod_gap_grid() -> LatticeTiling {
-    let (cells, report) = cells(GAP, THETA_E_DEG, DELTA);
-    card(cells, &report, lattice(GAP), GAP, THETA_E_DEG, DELTA, WallpaperGroup::P6m, LatticeKind::Hexagonal)
+    assemble(
+        default_cells().to_vec(),
+        lattice(GAP),
+        WallpaperGroup::P6m,
+        LatticeKind::Hexagonal,
+    )
 }
 
 /// Prototype card at other construction parameters on the triangular
@@ -146,14 +178,30 @@ pub fn hankin_dod_gap_grid_with_params(g: f64, theta_e_deg: f64, delta: f64) -> 
     card(cells, &report, lattice(g), g, theta_e_deg, delta, WallpaperGroup::P6m, LatticeKind::Hexagonal)
 }
 
+// Cached square-lattice cells (certified default point only).
+fn square_cells() -> &'static [Cell] {
+    use std::sync::OnceLock;
+    static SQ: OnceLock<Vec<Cell>> = OnceLock::new();
+    SQ.get_or_init(|| {
+        let (cells, report) = cells_square(GAP, THETA_E_DEG, DELTA);
+        assert_gates(&report, GAP, THETA_E_DEG, DELTA);
+        cells
+    })
+}
+
 /// Certified square-lattice card: `g = 0.6`, `θ = 45°`, `δ = 0`
 /// (12 orbits, incl. the 16-gon corner interstice `3.856461709`).
 /// Symmetry measured as `P4m` (90° rotation + both mirror families
 /// preserve the rep set modulo the square lattice — see
-/// `measured_symmetry_square`).
+/// `measured_symmetry_square`). Cells are cached (see
+/// `default_cells`).
 pub fn hankin_dod_gap_grid_square() -> LatticeTiling {
-    let (cells, report) = cells_square(GAP, THETA_E_DEG, DELTA);
-    card(cells, &report, lattice_square(GAP), GAP, THETA_E_DEG, DELTA, WallpaperGroup::P4m, LatticeKind::Square)
+    assemble(
+        square_cells().to_vec(),
+        lattice_square(GAP),
+        WallpaperGroup::P4m,
+        LatticeKind::Square,
+    )
 }
 
 /// Centred-square lattice half-step for vertex gap `v`: the nearest
@@ -204,6 +252,17 @@ pub fn cells_centred() -> (Vec<Cell>, OutwardGapReport) {
     )
 }
 
+// Cached centred-square cells (certified row only).
+fn centred_cells() -> &'static [Cell] {
+    use std::sync::OnceLock;
+    static CT: OnceLock<Vec<Cell>> = OnceLock::new();
+    CT.get_or_init(|| {
+        let (cells, report) = cells_centred();
+        assert_gates(&report, 0.6, 40.0, 0.0);
+        cells
+    })
+}
+
 /// Certified centred-square card: θ = 40°, δ = 0, vertex gap 0.6
 /// (24 orbits: 2× 24-gon, 2× 8-gon 3.038383, 8× 8-gon 0.806910,
 /// 4× 8-gon 0.532588, 8× 4-gon 0.349323). Symmetry measured as
@@ -212,15 +271,11 @@ pub fn cells_centred() -> (Vec<Cell>, OutwardGapReport) {
 /// centre set is the rotated square lattice with primitive basis
 /// `(s, s)`, `(s, −s)`, so the kind is `Square` even though the
 /// culling basis stays `(2s, 0)`, `(0, 2s)` with two templates.
+/// Cells are cached (see `default_cells`).
 pub fn hankin_dod_gap_grid_centred() -> LatticeTiling {
-    let (cells, report) = cells_centred();
-    card(
-        cells,
-        &report,
+    assemble(
+        centred_cells().to_vec(),
         lattice_centred(),
-        0.6,
-        40.0,
-        0.0,
         WallpaperGroup::P4m,
         LatticeKind::Square,
     )
@@ -376,6 +431,22 @@ mod tests {
         assert!((basis[1].y - 3.751666049839540).abs() < 1e-12);
         assert!((basis[0].cross(basis[1]) - 16.252407940936120).abs() < 1e-12);
         assert_eq!(t.cells.len(), 12);
+    }
+
+    /// Cache parity: every cached default construction is
+    /// byte-identical (vertex bytes + seeds) to a fresh entry run.
+    #[test]
+    fn cached_defaults_match_fresh() {
+        let check = |fresh: Vec<Cell>, cached: Vec<Cell>| {
+            assert_eq!(fresh.len(), cached.len());
+            for (a, b) in fresh.iter().zip(cached.iter()) {
+                assert_eq!(a.poly.pts, b.poly.pts);
+                assert_eq!(a.seed, b.seed);
+            }
+        };
+        check(cells(GAP, THETA_E_DEG, DELTA).0, hankin_dod_gap_grid().cells);
+        check(cells_square(GAP, THETA_E_DEG, DELTA).0, hankin_dod_gap_grid_square().cells);
+        check(cells_centred().0, hankin_dod_gap_grid_centred().cells);
     }
 
     /// Alternate certified rows: the square-lattice variant
