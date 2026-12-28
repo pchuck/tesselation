@@ -1675,6 +1675,48 @@ fn walk_one(
     }
 }
 
+/// Window-edge cap honesty: mark the stub-terminated arcs of every open
+/// strand so the break cap law ignores them. The clip border (region ±
+/// [`CLIP_PAD`]) is the view's own edge: a strand ending there is a clip
+/// stub, not a strap end, and the cap (`cap = dprev.min(dnext)` — the
+/// nearest NEIGHBOURING CROSSING along the over strand) has nothing to
+/// measure there: no crossing sits past a stub, and a patch protruding
+/// past it leaves the rendered view (≤ [`CLIP_PAD`] beyond the border).
+/// Left unmarked, a first/last visit whose dprev/dnext runs to a stub
+/// carries a cap of ~CLIP_PAD·√2 instead of the true neighbouring-
+/// crossing distance, and every genuine crossing at such a joint is
+/// clamp-skipped — the under side-line ink crosses the top band's fill
+/// unbroken. (Measured 2026-12-27: all 264 clamp-skipped unders on the
+/// five originals' 132 window-edge joints are stub arcs — zero genuine
+/// neighbours — and 110/132 of those joints expose the ink inside the
+/// top footprint at 3200px.)
+///
+/// Exits NOT on the clip border keep their cap: a protrusion past a
+/// genuine interior strap end IS visible (the round-8 clamp policy's
+/// home turf — [`break_at_detailed`]). Runs on the POST-split strands:
+/// bandsplit recomputes dprev/dnext piecewise, and the pieces' head/tail
+/// ends ARE the parent's stub ends, so the position test is exact there
+/// too. A zero arc (a synthetic cut-end visit at the piece end) is left
+/// alone — cap = 0 already means "no clamp" there, and marking it ∞
+/// could newly clamp the crossing.
+fn mark_clip_stub_caps(strands: &mut [Strand], m: &WallMap, region: &BBox) {
+    for s in strands.iter_mut() {
+        if s.closed || s.visits.is_empty() {
+            continue;
+        }
+        let (Some(&head), Some(&tail)) = (s.pts.first(), s.pts.last()) else {
+            continue;
+        };
+        if on_clip_border(m.pts[head], region) && s.visits[0].dprev > 0.0 {
+            s.visits[0].dprev = f64::INFINITY;
+        }
+        let last = s.visits.len() - 1;
+        if on_clip_border(m.pts[tail], region) && s.visits[last].dnext > 0.0 {
+            s.visits[last].dnext = f64::INFINITY;
+        }
+    }
+}
+
 // ------------------------------------------------------ vertex splitting --
 
 /// The piece set replacing the walked strands at a self-contact vertex
@@ -3644,6 +3686,12 @@ pub fn edge_bands_annotation(plan: &DecorationPlan) -> Option<String> {
     Some(s)
 }
 
+/// The clip pad (world units) [`clip_walls_to_region`] expands the region
+/// by before trimming walls: every foot/slab stays within region +
+/// CLIP_PAD of the view, and a strand end on that border is a CLIP STUB —
+/// the window's own edge, not a strap end ([`mark_clip_stub_caps`]).
+const CLIP_PAD: f64 = 5e-4;
+
 /// Round-7 stray root fix: clip every wall piece to the plan region BEFORE
 /// the wall map is built. The tiles a generator emits intersect the region
 /// with a halo: at deep zoom the halo edges can run far off-canvas, so a
@@ -3665,7 +3713,6 @@ fn clip_walls_to_region(walls: &[Wall], region: &BBox) -> Vec<Wall> {
     // odd-pairing stitch unrelated torus strands at the rim (class flips).
     // The pad bounds every foot/slab to region + CLIP_PAD (≤ 0.001 world
     // units beyond the view — sub-pixel at every zoom, no stray).
-    const CLIP_PAD: f64 = 5e-4;
     let region = &BBox::new(
         Vec2::new(region.min.x - CLIP_PAD, region.min.y - CLIP_PAD),
         Vec2::new(region.max.x + CLIP_PAD, region.max.y + CLIP_PAD),
@@ -3705,6 +3752,24 @@ fn clip_walls_to_region(walls: &[Wall], region: &BBox) -> Vec<Wall> {
         out.push(Wall { a: pa, b: pb });
     }
     out
+}
+
+/// True when `p` lies on the clip border — the region expanded by
+/// [`CLIP_PAD`], the box [`clip_walls_to_region`] trims to. The clip sets
+/// a stub endpoint by `a + d·t` with `t` placing it exactly on the border
+/// line, and the map's grid merge ([`GRID`] cells, coordinate-averaging)
+/// can shift a merged stub by at most a cell diagonal (~1.4e-6); the
+/// tolerance sits ~50× below [`CLIP_PAD`] — a genuine region-border
+/// vertex is 5e-4 away from the clip line — and far above that drift. A
+/// vertex within it of the border IS effectively on it: anything past
+/// such an end leaves the rendered view.
+fn on_clip_border(p: Vec2, region: &BBox) -> bool {
+    const EPS: f64 = 1e-5;
+    let on = |c: f64, line: f64| (c - line).abs() < EPS;
+    on(p.x, region.min.x - CLIP_PAD)
+        || on(p.x, region.max.x + CLIP_PAD)
+        || on(p.y, region.min.y - CLIP_PAD)
+        || on(p.y, region.max.y + CLIP_PAD)
 }
 
 /// Round-7 canonical plan: fold a world point into the fundamental
@@ -6025,8 +6090,11 @@ fn plan_decoration_bands_with_canon(
     // pre-union is retired with the law). Zero-repeat cards: identity
     // (byte-identical).
     let split = split_repeated_vertices(&m, &walked);
-    let strands = split.strands;
+    let mut strands = split.strands;
     let at = split.at;
+    // Window-edge cap honesty: stub-terminated arcs stop capping the
+    // break law (see [`mark_clip_stub_caps`]).
+    mark_clip_stub_caps(&mut strands, &m, region);
     let d = band_w / 2.0;
     let lh = line_w / 2.0;
     // Round-7 weave fix: synthetic binary crossings at the k≥3 Joint
@@ -8199,6 +8267,9 @@ fn break_at_detailed(
     // guards against (a break that cannot cover is worse than no break). When
     // `t_cover > BREAK_CLAMP_BUDGET · cap`, SKIP the break — draw that crossing
     // continuous, the same degenerate treatment as a tangential crossing.
+    // A stub-terminated arc is ∞ ([`mark_clip_stub_caps`]): the window edge
+    // carries no neighbouring crossing to collide with, and a patch
+    // protruding past it leaves the view — `is_finite` drops that side.
     let cap = vo.dprev.min(vo.dnext);
     if cap.is_finite() && cap > 0.0 && BREAK_CLAMP_BUDGET * cap < t_cover {
         return BreakOutcome::Clamped;
@@ -9770,43 +9841,70 @@ mod tests {
     /// boundary points — the exit1/d2c regime the STRICT gates refuse):
     /// the bands entry does NOT refuse. The view region is the inner
     /// `sq_core4(3)` core; the round-7 stray clip cuts the base walls to
-    /// that region BEFORE the map/walk, so the crossing visits near the
-    /// view rim carry small arc caps along their over strands. Under the
-    /// round-8 cover law the clamp policy skips those breaks (drawn
-    /// continuous, no break geometry), so the census keeps the crossings
-    /// (8) but weaves none: regime FLAT, total = census, and the
-    /// continuous rider names every skipped crossing. The vertex
+    /// that region BEFORE the map/walk, so EVERY strand end of this host
+    /// sits on the clip border — the census's 8 X pass-throughs each ride
+    /// a 2-visit strand whose over side carries one stub arc and one
+    /// genuine 0.366 neighbour arc (the chord lattice admits only 30°
+    /// and 90° crossings; hu = 1.16·d at LINE_FRAC = 0.16).
+    ///
+    /// The stub arcs no longer cap the break law
+    /// ([`mark_clip_stub_caps`], the 132-joint window-edge artifact
+    /// class): the cap is the min of the two arcs, so the stub side drops
+    /// out (∞) and the genuine 0.366 neighbour governs. The two crossing
+    /// families split on the round-8 cover law against 0.48·0.366 =
+    /// 0.176: the four 90° crossings (t_cover = hu = 0.0696) WEAVE —
+    /// four erase quads + patches + over line sets, regime Interlace —
+    /// while the four 30° crossings (t_cover = 0.2431) still clamp-skip:
+    /// a full patch there would run into the neighbouring crossing's
+    /// patch (0.243 + 0.243 > 0.366), the clamp policy's home case. The
+    /// four clamped crossings are the interior ones (the cont_clamps
+    /// gate keeps the window-edge junctions out of the continuous side
+    /// trim): each cuts BOTH side polylines of its plan-lower strand
+    /// across the over strip — 8 of the 16 sides split, 24 surviving
+    /// fragments, attributed by the parallel `side_owners`. The vertex
     /// treatment still trims the T-end stubs flush and caps the dangling
     /// ends; caps + flush joins account for every end of every SURVIVING
     /// open strand (two per strand — deleted strands contribute nothing).
-    /// (Re-derived at the M404 rebase: before the round-8 clamp-skip the
-    /// clamped patches were emitted and the regime was Interlace; with
-    /// the clip + the skip the honest regime on this view is Flat.)
+    /// (Re-derived 2026-12-27 with the stub-cap fix: before it every
+    /// rim crossing's cap was the ~CLIP_PAD·√2 stub arc, all 8 clamped,
+    /// regime Flat; the M404 rebase had it Flat under the round-8
+    /// clamp-skip, and pre-round-8 it was Interlace with 8 clamped
+    /// patches emitted.)
     #[test]
-    fn bands_generic_delta_clamps_continuous() {
+    fn bands_generic_delta_stubs_weave_dense_clamps_continuous() {
         let ws = walls(&square_grid(3), 30.0);
         let plan =
             plan_decoration_bands(&ws, 0.12, &sq_core4(3)).expect("bands render the generic δ");
         eprintln!("bandv5 δ=30 summary={:?}", plan_summary(&plan));
         eprintln!("bandv5 δ=30 crossings={} note={:?}", plan.bands_crossings, bands_annotation(&plan));
-        assert_eq!(plan.bands, Some(BandsMode::Flat));
+        assert_eq!(
+            plan.bands,
+            Some(BandsMode::Interlace),
+            "the four 90° stub-cap crossings weave: the regime is no longer Flat"
+        );
         assert!(plan.faces.is_empty(), "bands paint no faces");
-        assert!(
-            plan.break_quads.is_empty(),
-            "round-8 clamp skip: every crossing's patch cap is below the cover law"
+        assert_eq!(
+            plan.break_quads.len(),
+            4,
+            "the four 90° crossings emit erase quads (t_cover = hu = 0.0696 ≤ 0.48·0.366); \
+             pre-fix all 8 were stub-clamped"
         );
         assert_eq!(plan.bands_crossings, 8, "the census keeps the 8 X pass-throughs");
         assert!(!plan.band_fills.is_empty(), "the strands still carry band fills");
         // v8 continuous-crossing side trim (the under-ink fix): clamp-
         // skipped crossings are drawn continuous, so the plan-lower
         // strand's dark side stroke ran raw across the plan-higher
-        // band's fill. Those crossings now cut the lower strand's side
+        // band's fill. Those crossings cut the lower strand's side
         // polylines across the over band's stroke-spanning strip and
         // walk each cut end out to the foreign-fill union border — the
         // surviving side lines are FRAGMENTS (24 entries over the 8
-        // strands' 16 original sides; the 8 crossed lower sides split
-        // once each), attributed to their strands by the parallel
-        // `side_owners`.
+        // strands' 16 original sides; the 4 interior clamps' 8 lower
+        // sides split once each), attributed to their strands by the
+        // parallel `side_owners`. The count is UNCHANGED by the stub-cap
+        // fix: the 4 crossings that flipped to woven were window-edge
+        // junctions the cont_clamps gate never recorded; the 4 clamped
+        // ones are the same interior genuine-cap clamps as before (their
+        // cap is now the real 0.366 neighbour, not the stub arc).
         assert_eq!(
             plan.side_lines.len(),
             24,
@@ -9838,13 +9936,13 @@ mod tests {
         );
         let note = bands_annotation(&plan).expect("the verdict");
         assert!(
-            note.starts_with("flat bands — "),
+            note.starts_with("interlace bands — "),
             "the verdict names the regime: {note:?}"
         );
+        let continuous = plan.bands_crossings - plan.break_quads.len();
         assert!(
             note.contains(&format!(
-                "· {} crossings drawn continuous (no break geometry)",
-                plan.bands_crossings
+                "· {continuous} crossings drawn continuous (no break geometry)"
             )),
             "the continuous rider names every skipped crossing: {note:?}"
         );
@@ -10706,6 +10804,80 @@ mod tests {
             break_at(Vec2::ZERO, Vec2::ZERO, &vu, &vo_open, d, lh).expect("emits");
         let t_emit = (patch[1] - patch[0]).length() / 2.0;
         assert!(t_emit >= hu - 1e-9, "the emitted patch meets the cover law: {t_emit} ≥ {hu}");
+    }
+
+    /// Window-edge cap honesty (the 132-joint artifact class, measured
+    /// 2026-12-27): a strand ending on the CLIP border is a stub, not a
+    /// strap end — its arc must not cap the break law. Scenario 1: region
+    /// [-3,3]²; the 45° diagonal D crosses the deg-6 joint J = (-3,0) on
+    /// the left border with BOTH ends clipped to border stubs (the NW stub
+    /// sits 7.07e-4 from J, the SE stub the mirror). The vertical V and
+    /// the anti-diagonal A cross at J. The top pass is D (greatest line
+    /// angle); pre-fix its first visit's dprev (and last visit's dnext) ran
+    /// to the stub arc, so cap = CLIP_PAD·√2 ≈ 7.07e-4 and BOTH unders were
+    /// clamp-skipped — raw under-ink across the top fill (the artifact;
+    /// 110/132 real window-edge joints exposed it at 3200px). Post-fix
+    /// both arcs are ∞: the cap is unbounded and the weave emits at the
+    /// cover law. Scenario 2 (contrast, same joint shape): the top pass
+    /// ends at a GENUINE interior exit 0.127 past the joint — that cap
+    /// still clamps (0.48·0.127 = 0.061 < both t_covers): the fix narrows
+    /// the clamp to stubs, it does not abolish it.
+    #[test]
+    fn bands_clip_stub_ends_do_not_cap_the_break() {
+        let region = BBox::new(pt(-3.0, -3.0), pt(3.0, 3.0));
+        let d = 0.06;
+        let lh = LINE_FRAC * (2.0 * d) / 2.0;
+        let hu = d + lh;
+        // -- scenario 1: both ends of the top pass are clip stubs --
+        // D: (-3.5, 0.5) → (3.5, -6.5) clips to stub (-3.0005, 0.0005) → J
+        // → stub (0.0005, -3.0005); V and A cross at J = (-3, 0).
+        let ws = vec![
+            Wall { a: pt(-3.5, 0.5), b: pt(3.5, -6.5) },
+            Wall { a: pt(-3.0, -2.0), b: pt(-3.0, 2.0) },
+            Wall { a: pt(-3.5, -0.5), b: pt(0.0, 3.0) },
+        ];
+        let plan = plan_decoration_bands(&ws, 2.0 * d, &region).expect("bands on the stub joint");
+        assert_eq!(
+            plan.break_quads.len(),
+            2,
+            "both unders at the stub joint get erase quads (pre-fix: 0 — both clamp-skipped)"
+        );
+        assert_eq!(plan.break_patch.len(), 1, "ONE unified top patch covers the union");
+        assert_eq!(plan.over_lines.len(), 1, "ONE set of top over lines");
+        assert_eq!(plan.bands, Some(BandsMode::Interlace), "the stub joint weaves");
+        // Patch half-length = the cover law at the V×D crossing (sin = |cos|
+        // = 1/√2); the A×D crossing (t_cover = hu) rides inside the union.
+        let t_cover = (hu + d * std::f64::consts::FRAC_1_SQRT_2) * std::f64::consts::SQRT_2;
+        let t_emit = (plan.break_patch[0][1] - plan.break_patch[0][0]).length() / 2.0;
+        assert!(
+            (t_emit - t_cover).abs() < 1e-9,
+            "patch half-length = cover law: {t_emit} vs {t_cover}"
+        );
+        // The patch's backward end protrudes PAST the NW stub — outside the
+        // region: that is exactly why the stub side never caps (the view
+        // clips it away).
+        let xmin = plan.break_patch[0].iter().fold(f64::INFINITY, |a, p| a.min(p.x));
+        assert!(
+            xmin < region.min.x - CLIP_PAD,
+            "the patch protrudes past the stub, outside the rendered view: xmin={xmin}"
+        );
+
+        // -- scenario 2 (contrast): a genuine dense end still clamps --
+        // D3 ends at the genuine exit (-2.99, 0.09), 0.09·√2 = 0.1273 past
+        // J' = (-2.9, 0); the cap is real: 0.48·0.1273 = 0.0611 < both
+        // t_covers (hu = 0.0696 and 0.1584) → both unders clamp-skip.
+        let ws2 = vec![
+            Wall { a: pt(-2.99, 0.09), b: pt(0.1, -3.0) },
+            Wall { a: pt(-2.9, -2.0), b: pt(-2.9, 2.0) },
+            Wall { a: pt(-3.4, -0.5), b: pt(0.1, 3.0) },
+        ];
+        let plan2 =
+            plan_decoration_bands(&ws2, 2.0 * d, &region).expect("bands on the genuine joint");
+        assert!(
+            plan2.break_quads.is_empty(),
+            "a genuine interior exit 0.127 past the joint still clamps (round-8 policy)"
+        );
+        assert_eq!(plan2.bands, Some(BandsMode::Flat), "no break anywhere: flat regime");
     }
 
     /// Round-8 follow-up (multi-pass joint unification) at the PLAN level:
