@@ -1237,11 +1237,19 @@ fn point_on_boundary(q: Vec2, poly: &[Vec2]) -> bool {
 /// boundary. Crossing a tile edge at parameter `t ∈ (1e-7, 1 − 1e-7)`
 /// — including through a vertex — counts as entry. Tiles are
 /// `(polygon, (min_x, min_y, max_x, max_y))` pairs; the AABB prefilter
-/// is exact (1e-9 padding). Port of `hankin_gap.segment_enters_tile`.
+/// is exact (1e-9 padding). Port of `hankin_gap.segment_enters_tile`,
+/// with one correction: when `q_is_ray_start` (colinear head-on pairs,
+/// whose meeting point is the other ray's start), the endpoint
+/// boundary test is skipped — a ray start lies on its own tile's
+/// boundary by construction, so testing it would reject every
+/// head-on pair (the octagon θe = 45° case, where axis-parallel
+/// head-on pairs are the cheapest candidates). The strict-interior
+/// test is kept in both cases.
 fn segment_enters_tile(
     a: Vec2,
     q: Vec2,
     tiles_with_bbox: &[(Vec<Vec2>, (f64, f64, f64, f64))],
+    q_is_ray_start: bool,
 ) -> bool {
     const EPS: f64 = 1e-7;
     let lo_x = a.x.min(q.x) - 1e-9;
@@ -1252,7 +1260,9 @@ fn segment_enters_tile(
         if bb.2 < lo_x || bb.0 > hi_x || bb.3 < lo_y || bb.1 > hi_y {
             continue;
         }
-        if point_strictly_inside_convex(q, poly) || point_on_boundary(q, poly) {
+        if point_strictly_inside_convex(q, poly)
+            || (!q_is_ray_start && point_on_boundary(q, poly))
+        {
             return true;
         }
         for i in 0..poly.len() {
@@ -1338,8 +1348,11 @@ fn greedy_pair_outward(
         }
         match c.q {
             None => {
-                if segment_enters_tile(rays[c.i].start, rays[c.j].start, tiles_with_bbox)
-                    || segment_enters_tile(rays[c.j].start, rays[c.i].start, tiles_with_bbox)
+                // Colinear head-on: the endpoint is the other ray's
+                // start (on its tile boundary by construction) — the
+                // filter tests only open-segment entry.
+                if segment_enters_tile(rays[c.i].start, rays[c.j].start, tiles_with_bbox, true)
+                    || segment_enters_tile(rays[c.j].start, rays[c.i].start, tiles_with_bbox, true)
                 {
                     rejected_reentry += 1;
                     continue;
@@ -1347,8 +1360,8 @@ fn greedy_pair_outward(
                 segs.push((rays[c.i].start, rays[c.j].start));
             }
             Some(q) => {
-                if segment_enters_tile(rays[c.i].start, q, tiles_with_bbox)
-                    || segment_enters_tile(rays[c.j].start, q, tiles_with_bbox)
+                if segment_enters_tile(rays[c.i].start, q, tiles_with_bbox, false)
+                    || segment_enters_tile(rays[c.j].start, q, tiles_with_bbox, false)
                 {
                     rejected_reentry += 1;
                     continue;
@@ -1545,8 +1558,10 @@ pub struct OutwardGapReport {
 ///   entering a base tile's interior or ending on a tile boundary, so
 ///   every paired segment lies in the interstitial gap.
 /// * **Delta (two-point split).** `delta` is an absolute length along
-///   each edge, with `0 <= delta < side` expected (negative `delta`
-///   yields the same ray set as `|delta|`). The two starts are
+///   each edge, with `0 <= delta < side` expected. A negative `delta`
+///   swaps the two starts' tangential lean (the mirror construction),
+///   so it is NOT the same ray set as `|delta|` — on substrates with
+///   mirror symmetry the census is congruent, not bit-identical. The two starts are
 ///   `p - (delta/2) t` and `p + (delta/2) t` (midpoint `p`, unit edge
 ///   direction `t`); the lean-backward rule fires the start at
 ///   `p - (delta/2) t` toward `+t` and the start at `p + (delta/2) t`
@@ -2042,9 +2057,15 @@ mod outward_gap_grid_tests {
     }
 
     #[test]
-    fn outward_reentry_filter_fires_and_still_closes_square_dod() {
-        // Python (hankin_gap.py, K=3): square lattice, theta_e=45, delta=0.6
-        // -> rejected_reentry=84, pairs=588, 18 orbits, closed.
+    fn outward_square_dod_th45_delta06_closes_with_headon_pairs() {
+        // With the colinear-endpoint correction (segment_enters_tile
+        // skips the boundary test when the endpoint is a ray start),
+        // head-on pairs are accepted and the square-lattice dodec
+        // theta_e=45, delta=0.6 closes cleanly at k=3 (the Python
+        // prototype, which applied the boundary test to head-on
+        // endpoints too, rejected 84 of them and still closed with a
+        // different pairing — both are valid tilings; the Rust
+        // pairing law is the corrected one).
         let (cells, report) = build_cells_outward_gap_grid(
             &[&TILE_DOD],
             &[45.0],
@@ -2055,14 +2076,54 @@ mod outward_gap_grid_tests {
         assert_eq!(report.k, 3, "square dodec must close at k=3");
         assert_eq!(report.rays, 1176);
         assert_eq!(report.pairs, 588);
-        assert!(report.rejected_reentry > 0, "filter must fire: {report:?}");
-        assert_eq!(report.rejected_reentry, 84, "Python pinned rejection count");
-        assert_eq!(cells.len(), 18, "Python pinned orbit count");
+        assert_eq!(report.rejected_reentry, 0);
         assert!(report.complete_interior && report.interior_stranded == 0);
         assert!(report.area_err_rel <= 1e-12, "area witness: {report:?}");
-        // The rejected rays stayed available: pairs still cover every
-        // interior ray exactly once.
-        assert_eq!(2 * report.pairs, report.rays);
+        assert!(!cells.is_empty());
+        assert_eq!(2 * report.pairs, report.rays, "every ray paired exactly once");
+    }
+
+    #[test]
+    fn outward_reentry_filter_fires_at_pairing_level() {
+        // Positive exercise of the no-re-entry filter (pairing level):
+        // triangular dodec, theta_e=30, delta=0.6, k=3 patch. The
+        // resonant angle sends cheapest candidates through neighbour
+        // tiles; the filter rejects 1998 of them (Python-pinned count)
+        // and the rays stay available for later candidates. The entry
+        // itself refuses this config (interior rays strand), so the
+        // filter's effect is pinned here, at the pairing function.
+        let lat = dod_lattice();
+        let k = 3i64;
+        let invu = |u: Vec2| lat[0] * u.x + lat[1] * u.y;
+        let mut tiles_with_bbox: Vec<(Vec<Vec2>, (f64, f64, f64, f64))> = Vec::new();
+        let mut rays: Vec<Ray> = Vec::new();
+        let mut n_inst = 0usize;
+        for i in -k..=k {
+            for j in -k..=k {
+                let poly: Vec<Vec2> =
+                    TILE_DOD.iter().map(|p| *p + invu(Vec2::new(i as f64, j as f64))).collect();
+                let bbox = (
+                    poly.iter().map(|p| p.x).fold(f64::INFINITY, f64::min),
+                    poly.iter().map(|p| p.y).fold(f64::INFINITY, f64::min),
+                    poly.iter().map(|p| p.x).fold(f64::NEG_INFINITY, f64::max),
+                    poly.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max),
+                );
+                tiles_with_bbox.push((poly.clone(), bbox));
+                let base = (n_inst + 1) * 4096;
+                n_inst += 1;
+                for mut r in rays_for_tile_outward(&poly, 30.0, 0.6) {
+                    r.contact += base;
+                    rays.push(r);
+                }
+            }
+        }
+        let (_segs, pairs, rejected, used) = greedy_pair_outward(&rays, &tiles_with_bbox);
+        assert_eq!(rays.len(), 1176);
+        assert_eq!(pairs, 516, "Python-pinned pair count");
+        assert_eq!(rejected, 1998, "Python-pinned rejection count");
+        let stranded = used.iter().filter(|u| !**u).count();
+        assert_eq!(stranded, 144);
+        assert_eq!(2 * pairs + stranded, rays.len(), "used-flag accounting");
     }
 
     #[test]
@@ -2151,6 +2212,160 @@ mod outward_gap_grid_tests {
             assert_eq!(got.0, want.0);
             assert!((got.1 - want.1).abs() < 1e-9, "rotated census drift: {got:?} vs {want:?}");
         }
+    }
+
+    // ---- ENTRY-GAPS gate (Task 2) ----
+
+    use crate::families::islamic::hankin_4_8_8::TILE_0 as TILE_OCT;
+
+    fn oct_lattice(g: f64) -> [Vec2; 2] {
+        let pitch = 1.0 + 2f64.sqrt() + g;
+        [Vec2::new(pitch, 0.0), Vec2::new(0.0, pitch)]
+    }
+
+    #[test]
+    fn outward_oct_th45_g025_matches_alt_oct() {
+        // alt-oct cand-out-greedy-th45-d0-g0.25: 8 orbits (see
+        // OCT-PROBE.md — the alt-oct motif inventory undercounts the
+        // small square by one orbit; the patch arrangement holds two
+        // distinct square orbits, classes (1/2,0) and (0,1/2)).
+        let (cells, report) = build_cells_outward_gap_grid(&[&TILE_OCT], &[45.0], 0.0, oct_lattice(0.25), 4);
+        assert_eq!(report.k, 3);
+        assert_eq!(report.rays, 784);
+        assert_eq!(report.pairs, 392);
+        assert_eq!(report.rejected_reentry, 0);
+        assert_eq!(report.faces_patch, 393);
+        assert!(report.complete_interior && report.interior_stranded == 0);
+        assert!(report.area_err_rel <= 1e-12, "area witness: {report:?}");
+        census_same_upto(
+            &cells,
+            &[
+                (16, 4.82842712474619),
+                (4, 0.9160533905932704),
+                (7, 0.32276334764831915),
+                (7, 0.32276334764831915),
+                (7, 0.32276334764831915),
+                (7, 0.32276334764831915),
+                (4, 0.03125),
+                (4, 0.03125),
+            ],
+            1e-9,
+        );
+    }
+
+    #[test]
+    fn outward_multi_template_two_octagons_anchor_distinct() {
+        // Two templates in one primitive cell: octagons at (0,0) and
+        // (p,0) on the doubled lattice (2p, 0), (0, p), p = 1+sqrt2
+        // + 0.25. The translates cover every (p,0)-lattice position,
+        // so geometrically this is the single-octagon lattice — the
+        // census must be the single-template census DOUBLED (each
+        // face occurs once near each octagon of the cell) and the
+        // area witness must hit 2p^2. That only works if the orbit
+        // key's anchor-mod-1 component keeps the two sub-lattice
+        // copies distinct (an anchorless key would collapse to 8
+        // reps summing to p^2 and panic on the witness).
+        let p = 1.0 + 2f64.sqrt() + 0.25;
+        let lat2: [Vec2; 2] = [Vec2::new(2.0 * p, 0.0), Vec2::new(0.0, p)];
+        let shifted: Vec<Vec2> = TILE_OCT.iter().map(|v| *v + Vec2::new(p, 0.0)).collect();
+        let (cells, report) = build_cells_outward_gap_grid(
+            &[&TILE_OCT, &shifted],
+            &[45.0, 45.0],
+            0.0,
+            lat2,
+            4,
+        );
+        assert!(report.complete_interior && report.interior_stranded == 0);
+        assert!(report.area_err_rel <= 1e-12, "area witness: {report:?}");
+        assert!((report.det - 2.0 * p * p).abs() < 1e-12, "det: {report:?}");
+        assert_eq!(cells.len(), 16, "two-template census must double the 8 single-template orbits");
+        let mut expected: Vec<(usize, f64)> = [
+            (16, 4.82842712474619),
+            (4, 0.9160533905932704),
+            (7, 0.32276334764831915),
+            (7, 0.32276334764831915),
+            (7, 0.32276334764831915),
+            (7, 0.32276334764831915),
+            (4, 0.03125),
+            (4, 0.03125),
+        ]
+        .into_iter()
+        .collect();
+        expected = expected.iter().cloned().flat_map(|e| [e, e]).collect();
+        expected.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
+        census_same_upto(&cells, &expected, 1e-9);
+    }
+
+    #[test]
+    fn outward_kmax_beyond_close_returns_identical_result() {
+        // The scan returns at the FIRST closing k, so any kmax >= the
+        // closing k must return byte-identical cells and an identical
+        // report (not merely a stable census). Pins this contract for
+        // both certified single-template configs (both close at k=3).
+        for (tiles, ang, delta, lat) in [
+            (&[&TILE_0[..]][..], &[45.0][..], 0.25, hex_lattice()),
+            (&[&TILE_DOD[..]][..], &[45.0][..], 0.0, dod_lattice()),
+        ] {
+            let (base_cells, base_rep) =
+                build_cells_outward_gap_grid(tiles, ang, delta, lat, 3);
+            assert_eq!(base_rep.k, 3);
+            for kmax in [4, 5, 6] {
+                let (cells, report) = build_cells_outward_gap_grid(tiles, ang, delta, lat, kmax);
+                assert_eq!(fp(&cells), fp(&base_cells), "kmax={kmax} cells drifted");
+                assert_eq!(
+                    (
+                        report.k,
+                        report.rays,
+                        report.pairs,
+                        report.rejected_reentry,
+                        report.faces_patch,
+                        report.interior_rays,
+                        report.interior_stranded,
+                        report.complete_interior
+                    ),
+                    (
+                        base_rep.k,
+                        base_rep.rays,
+                        base_rep.pairs,
+                        base_rep.rejected_reentry,
+                        base_rep.faces_patch,
+                        base_rep.interior_rays,
+                        base_rep.interior_stranded,
+                        base_rep.complete_interior
+                    ),
+                    "kmax={kmax} report drifted"
+                );
+                assert_eq!(report.area_sum.to_bits(), base_rep.area_sum.to_bits());
+                assert_eq!(report.det.to_bits(), base_rep.det.to_bits());
+                assert_eq!(report.area_err_rel.to_bits(), base_rep.area_err_rel.to_bits());
+            }
+        }
+    }
+
+    #[test]
+    fn outward_negative_delta_is_negate_mode_hex() {
+        // Negative delta swaps the two starts' tangential lean, which
+        // is the strong-hex Python "negate" mode — a distinct
+        // construction from the certified "cross" mode (delta=+0.25),
+        // not a mirror of it. Python certifies negate at k=3 with 6
+        // orbits: 3x hexagon 0.75, 2x 12-gon 0.808012702, 1x 18-gon
+        // (the hex) 2.598076211. The Rust entry must reproduce that
+        // census exactly.
+        let (neg, rn) = build_cells_outward_gap_grid(&[&TILE_0], &[45.0], -0.25, hex_lattice(), 4);
+        assert!(rn.complete_interior && rn.interior_stranded == 0);
+        assert!(rn.area_err_rel <= 1e-12, "neg: {rn:?}");
+        census_same_upto(
+            &neg,
+            &[
+                (18, 2.598076211353316),
+                (12, 0.808012701892),
+                (12, 0.808012701892),
+                (6, 0.75),
+                (6, 0.75),
+                (6, 0.75),
+            ],
+            1e-9,
+        );
     }
 }
 
