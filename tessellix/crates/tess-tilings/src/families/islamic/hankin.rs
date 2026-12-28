@@ -1531,27 +1531,76 @@ pub struct OutwardGapReport {
 /// extended-ray semantics of [`build_cells_ray_lines`], which fires
 /// both directions and drops tile boundaries.
 ///
-/// Certification, mirroring the prototype: the patch radius grows
-/// `k = 3..=kmax`; one representative per lattice orbit is kept (faces
-/// with all vertices in `[-(k-1), k-1)^2` in lattice coordinates,
-/// keyed by the minimal relative ring **plus** the anchor's fractional
-/// part modulo 1 — the anchor component keeps orbits distinct when
-/// several templates share one primitive cell), and the closing patch
-/// must satisfy the area witness `Σ orbit areas = |det|` to 1e-12
-/// relative **and** interior pairing completeness (every ray of an
-/// instance with `|i|, |j| <= k - 2` paired). A configuration that
-/// never closes within `kmax`, or whose closing patch strands an
-/// interior ray, panics loudly — never bypassed.
+/// ## Public contract
 ///
-/// Templates must be convex and CCW (the re-entry filter's interior
-/// test is the convex half-plane test). Seeds are assigned by
-/// congruence clustering (vertex count + area within 1e-9) in
-/// `face_cmp` first-appearance order over the sorted representatives —
-/// the engine convention; it need not match the area-descending seeds
-/// used by the Python `CELLS.md` table. `theta_e` is the per-template
-/// field angle from the outward normal; `delta` is the two-point split
-/// (absolute length along the edge), `0 <= delta < side`. Determinism:
-/// pure function of the inputs over sorted structures.
+/// * **Angle convention.** `theta_e[c]` is the angle of class `c`'s
+///   rays from the **outward** edge normal: `theta_e = 0` shoots
+///   straight out along the normal, `theta_e -> 90 deg` grazes along
+///   the edge (Kaplan's angle to the edge line is `90 - theta_e`).
+///   The outward normal is the right-hand normal of the CCW edge
+///   direction.
+/// * **Outward-only rule.** Only the two outward continuations of each
+///   edge are fired; no inward ray is ever generated. The
+///   no-re-entry filter additionally forbids any paired leg from
+///   entering a base tile's interior or ending on a tile boundary, so
+///   every paired segment lies in the interstitial gap.
+/// * **Delta (two-point split).** `delta` is an absolute length along
+///   each edge, with `0 <= delta < side` expected (negative `delta`
+///   yields the same ray set as `|delta|`). The two starts are
+///   `p - (delta/2) t` and `p + (delta/2) t` (midpoint `p`, unit edge
+///   direction `t`); the lean-backward rule fires the start at
+///   `p - (delta/2) t` toward `+t` and the start at `p + (delta/2) t`
+///   toward `-t` (both with `+cos(theta_e)` along the outward normal),
+///   so at `delta > 0` the two same-edge rays cross in the gap
+///   ("cross" mode), and at `delta = 0` both start at the midpoint
+///   and diverge.
+/// * **Lattice semantics.** A cell-space point `p` is addressed by
+///   fractional coordinates `u` with `p = u.x * a1 + u.y * a2`. Each
+///   template is replicated at every integer translate
+///   `m * a1 + n * a2` for `(m, n)` in the patch box; the gap enters
+///   only through the basis choice (e.g. pitch `2a + g` for a
+///   dodecagon of apothem `a`). Templates need not sit at the origin
+///   and several templates may share one primitive cell; same-contact
+///   (same instance, same edge) rays never pair.
+/// * **`kmax` and closing scan.** The patch radius scans
+///   `k = 3..=kmax` and the entry returns at the **first** `k` whose
+///   orbit census satisfies both gates below. `kmax < 3` panics.
+///   `report.k` records the closing radius; a configuration that
+///   closes at `k = 3` returns identically for every larger `kmax`.
+/// * **Panic vs report.** This entry has no error channel: bad inputs
+///   (mismatched field length, degenerate basis, `kmax < 3`,
+///   non-CCW or non-convex template — see Preconditions) and
+///   non-closure panic with messages prefixed `hankin:`, consistent
+///   with the sibling entries. On return, `report.complete_interior`
+///   is always `true`, `report.interior_stranded == 0`, and
+///   `report.area_err_rel <= 1e-12`; `report.rejected_reentry`
+///   reports how many otherwise-selected candidates the re-entry
+///   filter excluded (their rays stayed available for later
+///   candidates).
+/// * **Orbit representatives and anchors.** One representative per
+///   lattice orbit is emitted: faces whose vertices all lie in
+///   `[-(k-1), k-1)^2` in lattice coordinates, deduplicated by the
+///   minimal cyclic ring of 1e-6-quantized lattice coordinates
+///   **relative to an anchor vertex, plus the anchor's fractional
+///   part modulo 1**. The anchor component is essential when several
+///   templates share a primitive cell: two congruent faces at
+///   different sub-cell positions have the same relative ring but
+///   different anchors and are distinct lattice orbits.
+/// * **Preconditions.** Every template must be CCW and strictly
+///   convex (all successive edge turns `> TOL`) — asserted up front.
+///   The re-entry filter's interior test is the convex half-plane
+///   test, so non-convex templates are unsupported (asserted, not
+///   silently mis-handled). Gaps between instances are the caller's
+///   responsibility: templates that overlap or touch are not
+///   rejected, but the construction's meaning (every edge facing
+///   interstitial space) is void.
+/// * **Seeds.** Congruence clustering (vertex count + area within
+///   1e-9) in `face_cmp` first-appearance order over the sorted
+///   representatives — the engine convention; it need not match the
+///   area-descending seeds of the Python `CELLS.md` tables.
+/// * **Determinism.** Pure function of the inputs over sorted
+///   structures; repeated calls are bit-identical (seed and vertex
+///   bytes).
 pub fn build_cells_outward_gap_grid(
     tiles: &[&[Vec2]],
     theta_e: &[f64],
@@ -1568,6 +1617,28 @@ pub fn build_cells_outward_gap_grid(
     let [l1, l2] = lattice;
     let det = l1.cross(l2);
     assert!(det.abs() > 1e-12, "hankin: degenerate lattice basis");
+    // Template preconditions (see the contract above): CCW and
+    // strictly convex, so the outward normal and the convex interior
+    // test used by the re-entry filter are well-defined.
+    for tile in tiles {
+        assert!(
+            tile.len() >= 3,
+            "hankin: outward gap-grid template needs at least 3 vertices"
+        );
+        assert!(
+            shoelace(tile) > TOL,
+            "hankin: outward gap-grid templates must be CCW"
+        );
+        for i in 0..tile.len() {
+            let a = tile[i];
+            let b = tile[(i + 1) % tile.len()];
+            let c = tile[(i + 2) % tile.len()];
+            assert!(
+                (b - a).cross(c - b) > TOL,
+                "hankin: outward gap-grid templates must be strictly convex"
+            );
+        }
+    }
     let uof = |p: Vec2| Vec2::new(p.cross(l2) / det, l1.cross(p) / det);
     let invu = |u: Vec2| l1 * u.x + l2 * u.y;
 
@@ -1781,6 +1852,305 @@ mod outward_gap_grid_tests {
         assert_eq!(cells.len(), 12, "Python-certified two-point orbit count");
         assert!(report.complete_interior && report.interior_stranded == 0);
         assert!(report.area_err_rel <= 1e-12, "area witness: {report:?}");
+    }
+
+    // ---- Hardening gate (OUTWARD-HARDENING.md) ----
+
+    use crate::families::islamic::hankin_hex::TILE_0;
+
+    fn hex_lattice() -> [Vec2; 2] {
+        let s = 1.0 + 1.0 / 3f64.sqrt();
+        [
+            Vec2::new(1.5 * s, 3f64.sqrt() / 2.0 * s),
+            Vec2::new(0.0, 3f64.sqrt() * s),
+        ]
+    }
+
+    fn dod_square_lattice() -> [Vec2; 2] {
+        let apothem = 1.0 / (2.0 * (15f64.to_radians()).tan());
+        let pitch = 2.0 * apothem + 0.6;
+        [Vec2::new(pitch, 0.0), Vec2::new(0.0, pitch)]
+    }
+
+    fn fp(cells: &[Cell]) -> Vec<(u32, Vec<(i64, i64)>)> {
+        let mut v: Vec<(u32, Vec<(i64, i64)>)> = cells
+            .iter()
+            .map(|c| {
+                (
+                    c.seed,
+                    c.poly
+                        .pts
+                        .iter()
+                        .map(|p| ((p.x * 1e6).round() as i64, (p.y * 1e6).round() as i64))
+                        .collect(),
+                )
+            })
+            .collect();
+        v.sort();
+        v
+    }
+
+    fn rotated(p: Vec2, deg: f64) -> Vec2 {
+        let (s, c) = deg.to_radians().sin_cos();
+        Vec2::new(c * p.x - s * p.y, s * p.x + c * p.y)
+    }
+
+    fn census_same_upto(cells: &[Cell], expected: &[(usize, f64)], tol: f64) {
+        let c = census(cells);
+        assert_eq!(c.len(), expected.len(), "census length: {c:?} vs {expected:?}");
+        for (got, want) in c.iter().zip(expected.iter()) {
+            assert_eq!(got.0, want.0, "sides: {got:?} vs {want:?}");
+            assert!((got.1 - want.1).abs() < tol, "area: {got:?} vs {want:?}");
+        }
+    }
+
+    fn run_silenced<R>(f: impl FnOnce() -> R) -> Result<R, Box<dyn std::any::Any + Send>> {
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+        std::panic::set_hook(prev);
+        res
+    }
+
+    /// Panic payload as text (literal-only `panic!`/`assert!` give
+    /// `&str`; formatted ones give `String`).
+    fn panic_text(payload: &Box<dyn std::any::Any + Send>) -> String {
+        if let Some(s) = payload.downcast_ref::<&str>() {
+            return (*s).to_string();
+        }
+        if let Some(s) = payload.downcast_ref::<String>() {
+            return s.clone();
+        }
+        String::new()
+    }
+
+    #[test]
+    fn outward_determinism_both_certified_configs() {
+        for (tiles, ang, delta, lat) in [
+            (&[&TILE_0[..]][..], &[45.0][..], 0.25, hex_lattice()),
+            (&[&TILE_DOD[..]][..], &[45.0][..], 0.0, dod_lattice()),
+        ] {
+            let (a, ra) = build_cells_outward_gap_grid(tiles, ang, delta, lat, 4);
+            let (b, rb) = build_cells_outward_gap_grid(tiles, ang, delta, lat, 4);
+            assert_eq!(fp(&a), fp(&b), "cell bytes drifted at delta={delta}");
+            assert_eq!(
+                (ra.k, ra.rays, ra.pairs, ra.rejected_reentry, ra.interior_rays),
+                (rb.k, rb.rays, rb.pairs, rb.rejected_reentry, rb.interior_rays),
+                "report drifted at delta={delta}"
+            );
+        }
+    }
+
+    #[test]
+    fn outward_k_convergence_hex_and_dod() {
+        // Hex: k=2 must refuse (the closing scan starts at 3); k>=3 all
+        // identical and identical to the Python certification.
+        let err = run_silenced(|| build_cells_outward_gap_grid(&[&TILE_0], &[45.0], 0.25, hex_lattice(), 2));
+        assert!(err.is_err(), "kmax=2 must panic (closing scan starts at k=3)");
+        let mut prev: Option<Vec<(usize, f64)>> = None;
+        for kmax in [3, 4, 5] {
+            let (cells, report) = build_cells_outward_gap_grid(&[&TILE_0], &[45.0], 0.25, hex_lattice(), kmax);
+            assert_eq!(report.k, 3, "hex must close at k=3 for kmax={kmax}");
+            assert!(report.complete_interior && report.interior_stranded == 0);
+            assert!(report.area_err_rel <= 1e-12, "kmax={kmax}: {report:?}");
+            let c = census(&cells);
+            assert_eq!(c.len(), 12);
+            if let Some(p) = &prev {
+                for (got, want) in c.iter().zip(p.iter()) {
+                    assert_eq!(got.0, want.0);
+                    assert!((got.1 - want.1).abs() < 1e-12, "kmax={kmax} census digits changed");
+                }
+            }
+            prev = Some(c);
+        }
+        // Dodec: closes at k=3 for every kmax in 3..=5, census stable.
+        prev = None;
+        for kmax in [3, 4, 5] {
+            let (cells, report) = build_cells_outward_gap_grid(&[&TILE_DOD], &[45.0], 0.0, dod_lattice(), kmax);
+            assert_eq!(report.k, 3, "dod must close at k=3 for kmax={kmax}");
+            assert!(report.complete_interior && report.interior_stranded == 0);
+            assert!(report.area_err_rel <= 1e-12, "kmax={kmax}: {report:?}");
+            let c = census(&cells);
+            assert_eq!(c.len(), 12);
+            if let Some(p) = &prev {
+                for (got, want) in c.iter().zip(p.iter()) {
+                    assert_eq!(got.0, want.0);
+                    assert!((got.1 - want.1).abs() < 1e-12, "kmax={kmax} census digits changed");
+                }
+            }
+            prev = Some(c);
+        }
+    }
+
+    #[test]
+    fn outward_delta_modes_hex_and_dod() {
+        // Hex cross mode (delta=0.25): full census.
+        let (cells, report) = build_cells_outward_gap_grid(&[&TILE_0], &[45.0], 0.25, hex_lattice(), 4);
+        assert_eq!(cells.len(), 12);
+        assert!(report.complete_interior && report.interior_stranded == 0);
+        assert!(report.area_err_rel <= 1e-12);
+        census_same_upto(
+            &cells,
+            &[
+                (18, 2.598076211353316),
+                (18, 1.464262701892),
+                (18, 1.464262701892),
+                (4, 0.28125),
+                (4, 0.28125),
+                (4, 0.28125),
+                (3, 0.015625),
+                (3, 0.015625),
+                (3, 0.015625),
+                (3, 0.015625),
+                (3, 0.015625),
+                (3, 0.015625),
+            ],
+            1e-9,
+        );
+        // Hex delta=0 (midpoint-diverge, no split): Python closes with
+        // 6 orbits (hex + 2 pockets + 3 quads, all rays paired).
+        let (cells0, report0) = build_cells_outward_gap_grid(&[&TILE_0], &[45.0], 0.0, hex_lattice(), 4);
+        assert_eq!(report0.k, 3);
+        assert!(report0.complete_interior && report0.interior_stranded == 0);
+        assert!(report0.area_err_rel <= 1e-12, "hex delta=0: {report0:?}");
+        census_same_upto(
+            &cells0,
+            &[
+                (12, 2.598076211353316),
+                (12, 1.183012701892),
+                (12, 1.183012701892),
+                (4, 0.5),
+                (4, 0.5),
+                (4, 0.5),
+            ],
+            1e-9,
+        );
+        // Dodec delta=0.6 at theta=45: NOT a certified config — Python
+        // (K=3) strands 36 interior rays (516 pairs, 15 orbits, area
+        // witness passes but interior completeness fails), so the
+        // Rust gate must refuse it at kmax=3 rather than return a
+        // truncated census. (The certified two-point case is
+        // theta=20, delta=0.6 — covered above and by the existing test.)
+        let err = run_silenced(|| {
+            build_cells_outward_gap_grid(&[&TILE_DOD], &[45.0], 0.6, dod_lattice(), 3)
+        });
+        assert!(err.is_err(), "dodec theta=45 delta=0.6 must refuse (interior stranded)");
+        assert!(
+            panic_text(&err.unwrap_err()).contains("interior pairing incomplete"),
+            "expected the interior-incompleteness panic"
+        );
+    }
+
+    #[test]
+    fn outward_reentry_filter_fires_and_still_closes_square_dod() {
+        // Python (hankin_gap.py, K=3): square lattice, theta_e=45, delta=0.6
+        // -> rejected_reentry=84, pairs=588, 18 orbits, closed.
+        let (cells, report) = build_cells_outward_gap_grid(
+            &[&TILE_DOD],
+            &[45.0],
+            0.6,
+            dod_square_lattice(),
+            4,
+        );
+        assert_eq!(report.k, 3, "square dodec must close at k=3");
+        assert_eq!(report.rays, 1176);
+        assert_eq!(report.pairs, 588);
+        assert!(report.rejected_reentry > 0, "filter must fire: {report:?}");
+        assert_eq!(report.rejected_reentry, 84, "Python pinned rejection count");
+        assert_eq!(cells.len(), 18, "Python pinned orbit count");
+        assert!(report.complete_interior && report.interior_stranded == 0);
+        assert!(report.area_err_rel <= 1e-12, "area witness: {report:?}");
+        // The rejected rays stayed available: pairs still cover every
+        // interior ray exactly once.
+        assert_eq!(2 * report.pairs, report.rays);
+    }
+
+    #[test]
+    fn outward_nonclosing_configuration_panics_loudly() {
+        // Triangular dodec, theta_e=65, delta=0: the theta>=65 holed-face
+        // regime — Python reports closed=False at every K tried, so the
+        // Rust entry must panic (not return a truncated census).
+        let lat = dod_lattice();
+        let err = run_silenced(|| build_cells_outward_gap_grid(&[&TILE_DOD], &[65.0], 0.0, lat, 4));
+        let payload = err.expect_err("theta=65 must not close within kmax=4");
+        let msg = panic_text(&payload);
+        assert!(
+            msg.starts_with("hankin:") && msg.contains("never closed"),
+            "panic message must be the documented non-closure one, got: {msg:?}"
+        );
+    }
+
+    #[test]
+    fn outward_template_validation_rejects_cw_and_concave() {
+        let lat = dod_lattice();
+        // Clockwise dodecagon (reversed vertex order).
+        let cw: Vec<Vec2> = TILE_DOD.iter().rev().copied().collect();
+        let err = run_silenced(|| build_cells_outward_gap_grid(&[&cw], &[45.0], 0.0, lat, 3));
+        assert!(err.is_err(), "CW template must panic");
+        let msg = panic_text(&err.unwrap_err());
+        assert!(msg.contains("must be CCW"), "got: {msg:?}");
+        // Concave CCW polygon (square with one vertex dented inward).
+        let concave: Vec<Vec2> = vec![
+            Vec2::new(0.0, 0.0),
+            Vec2::new(2.0, 0.0),
+            Vec2::new(1.0, 0.5),
+            Vec2::new(2.0, 2.0),
+            Vec2::new(0.0, 2.0),
+        ];
+        let err = run_silenced(|| build_cells_outward_gap_grid(&[&concave], &[45.0], 0.0, lat, 3));
+        assert!(err.is_err(), "concave template must panic");
+        let msg = panic_text(&err.unwrap_err());
+        assert!(msg.contains("strictly convex"), "got: {msg:?}");
+    }
+
+    #[test]
+    fn outward_isometry_hex_rot17_and_translated() {
+        let lat = hex_lattice();
+        let base = build_cells_outward_gap_grid(&[&TILE_0], &[45.0], 0.25, lat, 4);
+        let t_lat: [Vec2; 2] = [rotated(lat[0], 17.0), rotated(lat[1], 17.0)];
+        let t_hex: Vec<Vec2> = TILE_0.iter().map(|p| rotated(*p, 17.0)).collect();
+        let rot = build_cells_outward_gap_grid(&[&t_hex], &[45.0], 0.25, t_lat, 4);
+        assert_eq!(rot.1.k, base.1.k);
+        assert!(rot.1.complete_interior && rot.1.interior_stranded == 0);
+        assert!(rot.1.area_err_rel <= 1e-12, "rotated: {rot:?}");
+        assert_eq!(rot.0.len(), base.0.len());
+        let bc = census(&base.0);
+        let rc = census(&rot.0);
+        for (got, want) in rc.iter().zip(bc.iter()) {
+            assert_eq!(got.0, want.0);
+            assert!((got.1 - want.1).abs() < 1e-9, "rotated census drift: {got:?} vs {want:?}");
+        }
+        // Pure translation of the template (off-origin in-cell position).
+        let tr = Vec2::new(0.31, -0.17);
+        let shifted: Vec<Vec2> = TILE_0.iter().map(|p| *p + tr).collect();
+        let moved = build_cells_outward_gap_grid(&[&shifted], &[45.0], 0.25, lat, 4);
+        assert_eq!(moved.0.len(), base.0.len());
+        assert!(moved.1.complete_interior && moved.1.interior_stranded == 0);
+        assert!(moved.1.area_err_rel <= 1e-12, "translated: {moved:?}");
+        let mc = census(&moved.0);
+        for (got, want) in mc.iter().zip(bc.iter()) {
+            assert_eq!(got.0, want.0);
+            assert!((got.1 - want.1).abs() < 1e-9, "translated census drift: {got:?} vs {want:?}");
+        }
+    }
+
+    #[test]
+    fn outward_isometry_dod_rot30() {
+        let lat = dod_lattice();
+        let base = build_cells_outward_gap_grid(&[&TILE_DOD], &[45.0], 0.0, lat, 4);
+        let t_lat: [Vec2; 2] = [rotated(lat[0], 30.0), rotated(lat[1], 30.0)];
+        let t_dod: Vec<Vec2> = TILE_DOD.iter().map(|p| rotated(*p, 30.0)).collect();
+        let rot = build_cells_outward_gap_grid(&[&t_dod], &[45.0], 0.0, t_lat, 4);
+        assert_eq!(rot.1.k, base.1.k);
+        assert!(rot.1.complete_interior && rot.1.interior_stranded == 0);
+        assert!(rot.1.area_err_rel <= 1e-12, "rotated: {rot:?}");
+        assert_eq!(rot.0.len(), base.0.len());
+        let bc = census(&base.0);
+        let rc = census(&rot.0);
+        for (got, want) in rc.iter().zip(bc.iter()) {
+            assert_eq!(got.0, want.0);
+            assert!((got.1 - want.1).abs() < 1e-9, "rotated census drift: {got:?} vs {want:?}");
+        }
     }
 }
 
