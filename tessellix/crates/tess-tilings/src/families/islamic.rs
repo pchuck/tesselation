@@ -50,6 +50,9 @@ pub mod hankin_4_8_8;
 pub mod hankin_4_6_12;
 pub mod hankin_4_8_8_rosette_transform;
 pub mod hankin_hex;
+/// UNREGISTERED prototype: spaced-hexagon Hankin gap-grid card
+/// (`hankin-hex-gap-grid`) — no TILINGS row, census, or docs entry.
+pub mod hankin_gap_grid;
 pub mod hankin_hex_field;
 pub mod hankin_3_12_12;
 pub mod hankin_square_two_point;
