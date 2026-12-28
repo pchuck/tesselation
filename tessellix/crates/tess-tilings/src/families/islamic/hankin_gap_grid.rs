@@ -24,10 +24,11 @@
 //! `1.464262701892…` (the pocket remainder). The entry closes at
 //! `k = 3` with `interior_stranded = 0` and area witness ≤ 1e-15.
 //!
-//! Symmetry is **unmeasured** for this card: `declared_symmetry`
-//! reports the conservative `P1` placeholder on the hexagonal
-//! lattice (cf. the pre-measurement placeholder retracted in
-//! `hankin_oct_field_sp`), pending a grid-free measurement scan.
+//! Symmetry is **measured** (centroid-floor-normalised rep-set
+//! invariance under 60°/120° rotations and the x-axis mirror, modulo
+//! the lattice — see `measured_symmetry_p6m` in the tests) →
+//! `P6m` on the hexagonal lattice, extending the Python
+//! `FAMILY.md` 60°-rotation p6 closure test with the mirror.
 //! Category is `Experimental` (the M254 staging category for
 //! unproven/unconventional cards), and `params` expose only the
 //! similarity `scale`/`rotation` — `g`, `θ`, `δ` are construction-time
@@ -95,11 +96,11 @@ fn card(cells: Vec<Cell>, report: &OutwardGapReport, g: f64, theta_e_deg: f64, d
     LatticeTiling {
         id: ID,
         name: "Spaced-hexagon Hankin gap-grid (g=1, θ=45°, δ=0.25)",
-        description: "UNREGISTERED PROTOTYPE: spaced regular hexagons (side 1) on the triangular centre lattice with edge-to-edge gap g = 1.0, outward-only Hankin rays at θ = 45° from the outward normal, cross two-point split δ = 0.25 (12 orbit faces per cell: one hex 18-gon 2.598076, six triangles 0.015625, three quads 0.28125, two octadecagons 1.464263; Σ = |det| = 6.4641016151377535). Built with hankin::build_cells_outward_gap_grid (global greedy Kaplan pairing, no-re-entry filter), closing at k = 3 with no interior stranded rays. Symmetry unmeasured — P1 placeholder on the hexagonal lattice; Experimental category pending evaluation.",
+        description: "UNREGISTERED PROTOTYPE: spaced regular hexagons (side 1) on the triangular centre lattice with edge-to-edge gap g = 1.0, outward-only Hankin rays at θ = 45° from the outward normal, cross two-point split δ = 0.25 (12 orbit faces per cell: one hex 18-gon 2.598076, six triangles 0.015625, three quads 0.28125, two octadecagons 1.464263; Σ = |det| = 6.4641016151377535). Built with hankin::build_cells_outward_gap_grid (global greedy Kaplan pairing, no-re-entry filter), closing at k = 3 with no interior stranded rays. Symmetry measured as p6m on the hexagonal lattice (60°/120° rotation + x-mirror rep-set invariance); Experimental category pending evaluation.",
         lattice: lattice(g),
         cells,
         offset: Vec2::ZERO,
-        group: WallpaperGroup::P1,
+        group: WallpaperGroup::P6m,
         lattice_kind: LatticeKind::Hexagonal,
         category: TilingCategory::Experimental,
         secondary: &[],
@@ -143,6 +144,92 @@ mod tests {
             .collect();
         v.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
         v
+    }
+
+    // --- symmetry measurement (see `measured_symmetry_p6m`) ---
+    // Centroid-floor-normalised rep-set invariance: shift every rep
+    // by the lattice vector bringing its vertex-mean centroid into
+    // the fundamental parallelogram, key by rounded sorted vertices;
+    // an isometry preserves the tiling iff every transformed rep,
+    // likewise normalised, lands on a rep (bijection checked).
+    fn u_coords(p: Vec2, l: [Vec2; 2]) -> Vec2 {
+        let det = l[0].cross(l[1]);
+        Vec2::new(p.cross(l[1]) / det, l[0].cross(p) / det)
+    }
+
+    fn normalised_key(pts: &[Vec2], l: [Vec2; 2]) -> Vec<(i64, i64)> {
+        let cen = pts.iter().fold(Vec2::ZERO, |a, &p| a + p) / pts.len() as f64;
+        let u = u_coords(cen, l);
+        let shift = l[0] * u.x.floor() + l[1] * u.y.floor();
+        let mut v: Vec<(i64, i64)> = pts
+            .iter()
+            .map(|p| (( (p.x - shift.x) * 1e6).round() as i64, ((p.y - shift.y) * 1e6).round() as i64))
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// Key of `pts` shifted by the lattice vector (base + (di, dj)).
+    fn key_at(pts: &[Vec2], l: [Vec2; 2], base: (i64, i64), di: i64, dj: i64) -> Vec<(i64, i64)> {
+        let shift = l[0] * (base.0 + di) as f64 + l[1] * (base.1 + dj) as f64;
+        let mut v: Vec<(i64, i64)> = pts
+            .iter()
+            .map(|p| (((p.x - shift.x) * 1e6).round() as i64, ((p.y - shift.y) * 1e6).round() as i64))
+            .collect();
+        v.sort();
+        v
+    }
+
+    fn preserves(cells: &[Cell], l: [Vec2; 2], f: fn(Vec2) -> Vec2) -> bool {
+        let reps: Vec<Vec<(i64, i64)>> = cells.iter().map(|c| normalised_key(&c.poly.pts, l)).collect();
+        let mut seen = std::collections::HashSet::new();
+        for c in cells {
+            let moved: Vec<Vec2> = c.poly.pts.iter().map(|&p| f(p)).collect();
+            // Try the floor shift and its neighbours: a centroid
+            // sitting on a cell boundary (or a 1-ulp floor flip under
+            // the isometry) must still find its representative.
+            let cen = moved.iter().fold(Vec2::ZERO, |a, &p| a + p) / moved.len() as f64;
+            let u = u_coords(cen, l);
+            let base = (u.x.floor() as i64, u.y.floor() as i64);
+            let mut hit = None;
+            'outer: for di in -1..=1 {
+                for dj in -1..=1 {
+                    let k = key_at(&moved, l, base, di, dj);
+                    if reps.contains(&k) {
+                        hit = Some(k);
+                        break 'outer;
+                    }
+                }
+            }
+            let Some(k) = hit else { return false };
+            seen.insert(k);
+        }
+        seen.len() == cells.len()
+    }
+
+    fn rot60(p: Vec2) -> Vec2 {
+        Vec2::new(0.5 * p.x - 3f64.sqrt() / 2.0 * p.y, 3f64.sqrt() / 2.0 * p.x + 0.5 * p.y)
+    }
+    fn rot120(p: Vec2) -> Vec2 {
+        Vec2::new(-0.5 * p.x - 3f64.sqrt() / 2.0 * p.y, 3f64.sqrt() / 2.0 * p.x - 0.5 * p.y)
+    }
+    fn mirror_x(p: Vec2) -> Vec2 {
+        Vec2::new(p.x, -p.y)
+    }
+
+    /// Measured symmetry at the certified point: 60°/120° rotations
+    /// and the x-axis mirror all preserve the rep set modulo the
+    /// lattice (rotation lattice automorphism a1→a2, a2→a2−a1;
+    /// mirror a1→a1−a2, a2→−a2). Rotation + one mirror generate
+    /// D6 on the hexagonal lattice → p6m. This extends the Python
+    /// FAMILY.md 60°-rotation closure test with the mirror.
+    #[test]
+    fn measured_symmetry_p6m() {
+        let (cells, _) = cells(GAP, THETA_E_DEG, DELTA);
+        let l = lattice(GAP);
+        let (r60, r120, mir) = (preserves(&cells, l, rot60), preserves(&cells, l, rot120), preserves(&cells, l, mirror_x));
+        eprintln!("hex gap-grid symmetry: rot60={r60} rot120={r120} mirror_x={mir}");
+        assert!(r60 && r120 && mir, "expected p6m (rot60 && rot120 && mirror)");
     }
 
     /// The full certified census at the default point, from

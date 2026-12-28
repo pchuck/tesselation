@@ -53,6 +53,9 @@ pub mod hankin_hex;
 /// UNREGISTERED prototype: spaced-hexagon Hankin gap-grid card
 /// (`hankin-hex-gap-grid`) — no TILINGS row, census, or docs entry.
 pub mod hankin_gap_grid;
+/// UNREGISTERED prototype: spaced-dodecagon Hankin gap-grid card
+/// (`hankin-dod-gap-grid`) — no TILINGS row, census, or docs entry.
+pub mod hankin_gap_grid_dodec;
 pub mod hankin_hex_field;
 pub mod hankin_3_12_12;
 pub mod hankin_square_two_point;
