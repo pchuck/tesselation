@@ -63,6 +63,10 @@ pub mod hankin_gap_grid_oct;
 /// card (`hankin-hex-oriented-gap-grid`) — no TILINGS row, census,
 /// or docs entry.
 pub mod hankin_gap_grid_oriented;
+/// UNREGISTERED prototype: frontier uniform-member Hankin gap-grid
+/// cards (`hankin-*-uniform-gap-grid`) — no TILINGS row, census, or
+/// docs entry.
+pub mod hankin_gap_grid_uniform;
 pub mod hankin_hex_field;
 pub mod hankin_3_12_12;
 pub mod hankin_square_two_point;
