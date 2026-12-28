@@ -1174,6 +1174,616 @@ pub fn build_cells_with_segments(
     assemble_cells(all_faces, per_tile)
 }
 
+/// Two rays per CCW edge, fired along the **outward** normal (the
+/// negation of [`rays_for_tile`]'s inward normal), with the same
+/// two-point split and lean-backward rule: the ray from `p − (δ/2)t`
+/// heads toward `+t`, the ray from `p + (δ/2)t` toward `−t`, each making
+/// angle `theta_e_deg` with the outward normal. At `δ = 0` both rays
+/// share the edge midpoint and diverge; at `δ > 0` they cross in the
+/// gap (the two-point "cross" mode). `contact` is the local edge index;
+/// callers remap it to a per-instance unique id before pairing.
+fn rays_for_tile_outward(tile: &[Vec2], theta_e_deg: f64, delta: f64) -> Vec<Ray> {
+    let rad = theta_e_deg.to_radians();
+    let (st, ct) = rad.sin_cos();
+    let mut out = Vec::with_capacity(2 * tile.len());
+    for i in 0..tile.len() {
+        let a = tile[i];
+        let b = tile[(i + 1) % tile.len()];
+        let t = unit(b - a);
+        let n_out = Vec2::new(t.y, -t.x); // right of CCW edge = outward
+        let p = (a + b) / 2.0;
+        let off = t * (delta / 2.0);
+        out.push(Ray {
+            contact: i,
+            start: p - off,
+            dir: Vec2::new(st * t.x + ct * n_out.x, st * t.y + ct * n_out.y),
+        });
+        out.push(Ray {
+            contact: i,
+            start: p + off,
+            dir: Vec2::new(-st * t.x + ct * n_out.x, -st * t.y + ct * n_out.y),
+        });
+    }
+    out
+}
+
+/// Strict interior test for a **convex** CCW polygon (all edge crosses
+/// `> 1e-9`), as in the Python prototype's re-entry filter.
+fn point_strictly_inside_convex(q: Vec2, poly: &[Vec2]) -> bool {
+    (0..poly.len()).all(|i| {
+        let a = poly[i];
+        let b = poly[(i + 1) % poly.len()];
+        (b - a).cross(q - a) > 1e-9
+    })
+}
+
+/// Whether `q` lies on any polygon edge (within 1e-9·|edge| + 1e-12,
+/// parameter in `[−1e-9, 1 + 1e-9]`), as in the prototype.
+fn point_on_boundary(q: Vec2, poly: &[Vec2]) -> bool {
+    (0..poly.len()).any(|i| {
+        let a = poly[i];
+        let b = poly[(i + 1) % poly.len()];
+        let ab = b - a;
+        (ab.cross(q - a).abs() <= 1e-9 * ab.length() + 1e-12)
+            && {
+                let t = (q - a).dot(ab) / ab.dot(ab);
+                (-1e-9..=1.0 + 1e-9).contains(&t)
+            }
+    })
+}
+
+/// Gap-grid re-entry filter: segment `a → q` (start `a` itself excluded)
+/// must not enter the interior of any base tile, nor end on any tile
+/// boundary. Crossing a tile edge at parameter `t ∈ (1e-7, 1 − 1e-7)`
+/// — including through a vertex — counts as entry. Tiles are
+/// `(polygon, (min_x, min_y, max_x, max_y))` pairs; the AABB prefilter
+/// is exact (1e-9 padding). Port of `hankin_gap.segment_enters_tile`.
+fn segment_enters_tile(
+    a: Vec2,
+    q: Vec2,
+    tiles_with_bbox: &[(Vec<Vec2>, (f64, f64, f64, f64))],
+) -> bool {
+    const EPS: f64 = 1e-7;
+    let lo_x = a.x.min(q.x) - 1e-9;
+    let lo_y = a.y.min(q.y) - 1e-9;
+    let hi_x = a.x.max(q.x) + 1e-9;
+    let hi_y = a.y.max(q.y) + 1e-9;
+    for (poly, bb) in tiles_with_bbox {
+        if bb.2 < lo_x || bb.0 > hi_x || bb.3 < lo_y || bb.1 > hi_y {
+            continue;
+        }
+        if point_strictly_inside_convex(q, poly) || point_on_boundary(q, poly) {
+            return true;
+        }
+        for i in 0..poly.len() {
+            let edge = (poly[i], poly[(i + 1) % poly.len()]);
+            for (t, _u) in seg_params(&(a, q), &edge) {
+                if EPS < t && t < 1.0 - EPS {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Global greedy pairing of outward rays under the Kaplan cost law
+/// (`|a−q| + |b−q|`, colinear head-on cost `|a−b|`, same-contact never
+/// pairs, cost-quantized order), **plus** the gap-specific re-entry
+/// filter: a candidate is accepted only if neither leg enters a base
+/// tile (see [`segment_enters_tile`]); rejected candidates leave both
+/// rays available for later candidates. Returns the paired segments,
+/// the accepted pair count, the re-entry rejection count, and the
+/// per-ray used flags. Port of `hankin_gap.greedy_pair_outward` (the
+/// non-colinear cost is `t1 + t2` — directions are unit, so it equals
+/// `|a−q| + |b−q|`; the acceptance test rejects `t ≤ TOL`, as in the
+/// prototype).
+fn greedy_pair_outward(
+    rays: &[Ray],
+    tiles_with_bbox: &[(Vec<Vec2>, (f64, f64, f64, f64))],
+) -> (Vec<(Vec2, Vec2)>, usize, usize, Vec<bool>) {
+    let n = rays.len();
+    struct Cand {
+        cost: f64,
+        i: usize,
+        j: usize,
+        q: Option<Vec2>,
+    }
+    let mut cands: Vec<Cand> = Vec::new();
+    for i in 0..n {
+        for j in (i + 1)..n {
+            if rays[i].contact == rays[j].contact {
+                continue; // same edge of the same instance
+            }
+            let (a, d1) = (rays[i].start, rays[i].dir);
+            let (b, d2) = (rays[j].start, rays[j].dir);
+            if d1.cross(d2).abs() < TOL {
+                // colinear head-on only
+                if d1.cross(b - a).abs() < TOL && d1.dot(b - a) > TOL && d2.dot(a - b) > TOL {
+                    cands.push(Cand {
+                        cost: (b - a).length(),
+                        i,
+                        j,
+                        q: None,
+                    });
+                }
+                continue;
+            }
+            let det = d1.cross(d2);
+            if det.abs() < TOL {
+                continue; // parallel: no meeting
+            }
+            let ab = b - a;
+            let t1 = ab.cross(d2) / det;
+            let t2 = ab.cross(d1) / det;
+            if t1 <= TOL || t2 <= TOL {
+                continue; // crossing at (or before) a ray start
+            }
+            cands.push(Cand {
+                cost: t1 + t2,
+                i,
+                j,
+                q: Some(a + d1 * t1),
+            });
+        }
+    }
+    cands.sort_by_key(|c| ((c.cost / COST_QUANTUM).round() as i64, c.i, c.j));
+    let mut used = vec![false; n];
+    let mut segs = Vec::new();
+    let mut pairs = 0usize;
+    let mut rejected_reentry = 0usize;
+    for c in &cands {
+        if used[c.i] || used[c.j] {
+            continue;
+        }
+        match c.q {
+            None => {
+                if segment_enters_tile(rays[c.i].start, rays[c.j].start, tiles_with_bbox)
+                    || segment_enters_tile(rays[c.j].start, rays[c.i].start, tiles_with_bbox)
+                {
+                    rejected_reentry += 1;
+                    continue;
+                }
+                segs.push((rays[c.i].start, rays[c.j].start));
+            }
+            Some(q) => {
+                if segment_enters_tile(rays[c.i].start, q, tiles_with_bbox)
+                    || segment_enters_tile(rays[c.j].start, q, tiles_with_bbox)
+                {
+                    rejected_reentry += 1;
+                    continue;
+                }
+                for r in [&rays[c.i], &rays[c.j]] {
+                    if (q - r.start).length() > TOL {
+                        segs.push((r.start, q));
+                    }
+                }
+            }
+        }
+        used[c.i] = true;
+        used[c.j] = true;
+        pairs += 1;
+    }
+    (segs, pairs, rejected_reentry, used)
+}
+
+/// Planar arrangement of an explicit curve list (paired segments **plus**
+/// every base-tile boundary edge), bounded CCW faces only. The
+/// half-edge walk, splitting, duplicate-direction panic and `TOL`
+/// discipline are identical to [`arrangement_faces`] — the body is
+/// duplicated rather than refactored so the shipped single-tile
+/// arrangement stays byte-for-byte untouched.
+fn arrangement_faces_curves(curves_in: &[(Vec2, Vec2)]) -> Vec<Vec<Vec2>> {
+    let curves: Vec<(Vec2, Vec2)> = curves_in.to_vec();
+    let n = curves.len();
+    let mut params: Vec<Vec<f64>> = vec![Vec::new(); n];
+    for i in 0..n {
+        for j in (i + 1)..n {
+            for (t, u) in seg_params(&curves[i], &curves[j]) {
+                params[i].push(t);
+                params[j].push(u);
+            }
+        }
+    }
+
+    let mut pts_all: Vec<Vec2> = Vec::new();
+    let mut pieces: Vec<(usize, usize)> = Vec::new();
+    for (i, &(a, b)) in curves.iter().enumerate() {
+        let mut ts: Vec<f64> = params[i]
+            .iter()
+            .copied()
+            .filter(|t| *t > TOL && *t < 1.0 - TOL)
+            .collect();
+        ts.sort_by(f64::total_cmp);
+        ts.dedup_by(|x, y| (*x - *y).abs() < TOL);
+        let mut chain = vec![a];
+        for t in &ts {
+            chain.push(a + (b - a) * *t);
+        }
+        chain.push(b);
+        for w in chain.windows(2) {
+            let (p, q) = (w[0], w[1]);
+            if (q - p).length() < TOL {
+                continue;
+            }
+            let ai = add_pt(p, &mut pts_all);
+            let bi = add_pt(q, &mut pts_all);
+            pieces.push((ai, bi));
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut edges: Vec<(usize, usize)> = Vec::new();
+    for (ai, bi) in pieces {
+        if ai == bi {
+            continue;
+        }
+        let key = (ai.min(bi), ai.max(bi));
+        if seen.insert(key) {
+            edges.push(key);
+        }
+    }
+    // half-edge structure
+    let mut hedges: Vec<(usize, usize)> = Vec::with_capacity(2 * edges.len());
+    let mut out_h: Vec<Vec<(f64, usize)>> = vec![Vec::new(); pts_all.len()];
+    for &(ai, bi) in &edges {
+        let hid = hedges.len();
+        hedges.push((ai, bi));
+        hedges.push((bi, ai));
+        let a = pts_all[ai];
+        let b = pts_all[bi];
+        out_h[ai].push((f64::atan2(b.y - a.y, b.x - a.x), hid));
+        out_h[bi].push((f64::atan2(a.y - b.y, a.x - b.x), hid + 1));
+    }
+    for (v, lst) in out_h.iter_mut().enumerate() {
+        lst.sort_by(|x, y| x.0.total_cmp(&y.0));
+        for w in lst.windows(2) {
+            if w[1].0 - w[0].0 < TOL {
+                panic!("hankin: overlapping half-edges at {:?}", pts_all[v]);
+            }
+        }
+    }
+    // next half-edge: clockwise-most from the reverse direction (bounds
+    // the faces to the left of their half-edges)
+    let mut nxt = vec![0usize; hedges.len()];
+    for (hid, &(from, to)) in hedges.iter().enumerate() {
+        let rev_dir = f64::atan2(
+            pts_all[from].y - pts_all[to].y,
+            pts_all[from].x - pts_all[to].x,
+        );
+        let mut best: Option<(f64, usize)> = None;
+        for &(ang, oid) in &out_h[to] {
+            let mut d = rev_dir - ang;
+            if d <= TOL {
+                d += 2.0 * std::f64::consts::PI;
+            }
+            if best.is_none_or(|(bd, _)| d < bd) {
+                best = Some((d, oid));
+            }
+        }
+        nxt[hid] = best.expect("vertex with no outgoing half-edge").1;
+    }
+    let mut vis = vec![false; hedges.len()];
+    let mut faces = Vec::new();
+    for h0 in 0..hedges.len() {
+        if vis[h0] {
+            continue;
+        }
+        let mut cycle = Vec::new();
+        let mut h = h0;
+        while !vis[h] {
+            vis[h] = true;
+            cycle.push(h);
+            h = nxt[h];
+        }
+        let pts_f: Vec<Vec2> = cycle.iter().map(|&hh| pts_all[hedges[hh].0]).collect();
+        if shoelace(&pts_f) > TOL {
+            faces.push(pts_f);
+        }
+    }
+    faces
+}
+
+/// Report for [`build_cells_outward_gap_grid`]. Unlike [`HankinReport`]
+/// (whose `per_tile` is the per-tile inward scaffold), this reports the
+/// global outward construction directly: the area witness
+/// (`area_sum` of the orbit representatives vs `|det lattice|`) and the
+/// interior-completeness gate are the certification surface.
+#[derive(Clone, Copy, Debug)]
+pub struct OutwardGapReport {
+    /// Whether every ray of every instance with `|i|, |j| <= k - 2`
+    /// (in the closing patch) was paired.
+    pub complete_interior: bool,
+    /// Number of interior rays examined at the closing patch.
+    pub interior_rays: usize,
+    /// Interior rays left unpaired at the closing patch (0 on return).
+    pub interior_stranded: usize,
+    /// Total outward rays fired in the closing patch.
+    pub rays: usize,
+    /// Accepted greedy pairs in the closing patch.
+    pub pairs: usize,
+    /// Candidates rejected by the re-entry filter in the closing patch.
+    pub rejected_reentry: usize,
+    /// Bounded faces found in the closing-patch arrangement.
+    pub faces_patch: usize,
+    /// Closing patch radius `k`.
+    pub k: i64,
+    /// Sum of the orbit-representative areas (the area witness).
+    pub area_sum: f64,
+    /// `|det lattice|` — the fundamental-domain area the sum must hit.
+    pub det: f64,
+    /// `|area_sum - det| / det`.
+    pub area_err_rel: f64,
+}
+
+/// Outward-only gap-grid entry (additive; no existing entry is touched).
+///
+/// Spaced substrate: `tiles` are template polygons at arbitrary in-cell
+/// positions, replicated on `lattice` with a gap between instances, so
+/// every edge faces interstitial space. From every edge midpoint two
+/// rays are fired **outward only** (see [`rays_for_tile_outward`]) and
+/// paired globally under the Kaplan cost law with the no-re-entry
+/// filter of [`greedy_pair_outward`]. The multi-boundary arrangement
+/// keeps every base-tile boundary edge alongside the paired segments,
+/// so a base tile stays a single cell (with its sides split at the ray
+/// starts) and the paired rays bound the interstitial gap faces —
+/// the outward-only semantics of the Python prototype `hankin_gap.py`
+/// and of `CELLS.md` / `generate_patch.py`, as opposed to the
+/// extended-ray semantics of [`build_cells_ray_lines`], which fires
+/// both directions and drops tile boundaries.
+///
+/// Certification, mirroring the prototype: the patch radius grows
+/// `k = 3..=kmax`; one representative per lattice orbit is kept (faces
+/// with all vertices in `[-(k-1), k-1)^2` in lattice coordinates,
+/// keyed by the minimal relative ring **plus** the anchor's fractional
+/// part modulo 1 — the anchor component keeps orbits distinct when
+/// several templates share one primitive cell), and the closing patch
+/// must satisfy the area witness `Σ orbit areas = |det|` to 1e-12
+/// relative **and** interior pairing completeness (every ray of an
+/// instance with `|i|, |j| <= k - 2` paired). A configuration that
+/// never closes within `kmax`, or whose closing patch strands an
+/// interior ray, panics loudly — never bypassed.
+///
+/// Templates must be convex and CCW (the re-entry filter's interior
+/// test is the convex half-plane test). Seeds are assigned by
+/// congruence clustering (vertex count + area within 1e-9) in
+/// `face_cmp` first-appearance order over the sorted representatives —
+/// the engine convention; it need not match the area-descending seeds
+/// used by the Python `CELLS.md` table. `theta_e` is the per-template
+/// field angle from the outward normal; `delta` is the two-point split
+/// (absolute length along the edge), `0 <= delta < side`. Determinism:
+/// pure function of the inputs over sorted structures.
+pub fn build_cells_outward_gap_grid(
+    tiles: &[&[Vec2]],
+    theta_e: &[f64],
+    delta: f64,
+    lattice: [Vec2; 2],
+    kmax: i64,
+) -> (Vec<Cell>, OutwardGapReport) {
+    assert!(kmax >= 3, "hankin: closing patch must start at k = 3");
+    assert_eq!(
+        tiles.len(),
+        theta_e.len(),
+        "hankin: one field angle per substrate tile class"
+    );
+    let [l1, l2] = lattice;
+    let det = l1.cross(l2);
+    assert!(det.abs() > 1e-12, "hankin: degenerate lattice basis");
+    let uof = |p: Vec2| Vec2::new(p.cross(l2) / det, l1.cross(p) / det);
+    let invu = |u: Vec2| l1 * u.x + l2 * u.y;
+
+    for k in 3i64..=kmax {
+        // 1. Place the patch: every template at every lattice translate
+        //    in the ±k box. Collect tiles (for the arrangement and the
+        //    re-entry filter) and their outward rays (contact remapped
+        //    to a per-instance unique id).
+        let mut placed: Vec<Vec<Vec2>> = Vec::new();
+        let mut tiles_with_bbox: Vec<(Vec<Vec2>, (f64, f64, f64, f64))> = Vec::new();
+        let mut rays: Vec<Ray> = Vec::new();
+        let mut ray_instance: Vec<(i64, i64)> = Vec::new();
+        for i in -k..=k {
+            for j in -k..=k {
+                let tr = invu(Vec2::new(i as f64, j as f64));
+                for (tile, &t) in tiles.iter().zip(theta_e) {
+                    let poly: Vec<Vec2> = tile.iter().map(|p| *p + tr).collect();
+                    let bbox = (
+                        poly.iter().map(|p| p.x).fold(f64::INFINITY, f64::min),
+                        poly.iter().map(|p| p.y).fold(f64::INFINITY, f64::min),
+                        poly.iter().map(|p| p.x).fold(f64::NEG_INFINITY, f64::max),
+                        poly.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max),
+                    );
+                    tiles_with_bbox.push((poly.clone(), bbox));
+                    let base = (placed.len() + 1) * 4096; // per-instance contact space
+                    for mut r in rays_for_tile_outward(&poly, t, delta) {
+                        r.contact += base;
+                        rays.push(r);
+                        ray_instance.push((i, j));
+                    }
+                    placed.push(poly);
+                }
+            }
+        }
+        // 2. Global greedy pairing with the re-entry filter.
+        let (segs, pairs, rejected_reentry, used) =
+            greedy_pair_outward(&rays, &tiles_with_bbox);
+        // 3. Multi-boundary arrangement: paired segments plus every
+        //    base-tile boundary edge.
+        let mut curves: Vec<(Vec2, Vec2)> = segs;
+        for poly in &placed {
+            for e in 0..poly.len() {
+                curves.push((poly[e], poly[(e + 1) % poly.len()]));
+            }
+        }
+        let faces = arrangement_faces_curves(&curves);
+        // 4. One representative per lattice orbit (window + anchor key,
+        //    as in the prototype's `build_config`).
+        let mut reps: std::collections::BTreeMap<
+            (usize, (Vec<(i64, i64)>, (i64, i64))),
+            Vec<Vec2>,
+        > = std::collections::BTreeMap::new();
+        let lo = -(k - 1) as f64;
+        for f in &faces {
+            let us: Vec<Vec2> = f.iter().map(|p| uof(*p)).collect();
+            if !us.iter().all(|u| u.x >= lo && u.x < -lo && u.y >= lo && u.y < -lo) {
+                continue;
+            }
+            let n = f.len();
+            let mut best: Option<(Vec<(i64, i64)>, (i64, i64))> = None;
+            for a in 0..n {
+                let seq: Vec<(i64, i64)> = (0..n)
+                    .map(|jj| {
+                        let q = us[(a + jj) % n] - us[a];
+                        (
+                            (q.x * 1e6).round() as i64,
+                            (q.y * 1e6).round() as i64,
+                        )
+                    })
+                    .collect();
+                let anchor = (
+                    (us[a].x.rem_euclid(1.0) * 1e6).round() as i64 % 1_000_000,
+                    (us[a].y.rem_euclid(1.0) * 1e6).round() as i64 % 1_000_000,
+                );
+                let cand = (seq, anchor);
+                if best.as_ref().is_none_or(|b| cand < *b) {
+                    best = Some(cand);
+                }
+            }
+            reps.entry((n, best.unwrap())).or_insert_with(|| f.clone());
+        }
+        let area_sum: f64 = reps.values().map(|f| shoelace(f).abs()).sum();
+        if (area_sum - det.abs()).abs() <= 1e-12 * det.abs() {
+            let inner_lim = k - 2;
+            let interior_stranded = rays
+                .iter()
+                .zip(&used)
+                .zip(&ray_instance)
+                .filter(|((_, u), ij)| {
+                    !*u && ij.0.abs() <= inner_lim && ij.1.abs() <= inner_lim
+                })
+                .count();
+            assert!(
+                interior_stranded == 0,
+                "hankin: outward gap-grid interior pairing incomplete at closing \
+                 patch k = {k} ({interior_stranded} interior rays stranded)"
+            );
+            let interior_rays = ray_instance
+                .iter()
+                .filter(|ij| ij.0.abs() <= inner_lim && ij.1.abs() <= inner_lim)
+                .count();
+            let mut out: Vec<Vec<Vec2>> = reps.into_values().collect();
+            out.sort_by(|a, b| face_cmp(a, b));
+            // Seed assignment: congruence clustering, first-appearance
+            // order over the sorted representatives (engine convention).
+            let mut seen: Vec<(usize, f64)> = Vec::new();
+            let mut cells = Vec::new();
+            for f in &out {
+                let area = shoelace(f).abs();
+                let seed = seen
+                    .iter()
+                    .position(|(l, ar)| *l == f.len() && (ar - area).abs() < 1e-9)
+                    .unwrap_or_else(|| {
+                        seen.push((f.len(), area));
+                        seen.len() - 1
+                    });
+                cells.push(Cell {
+                    seed: seed as u32,
+                    poly: Polygon::from_slice(f),
+                });
+            }
+            return (
+                cells,
+                OutwardGapReport {
+                    complete_interior: true,
+                    interior_rays,
+                    interior_stranded,
+                    rays: rays.len(),
+                    pairs,
+                    rejected_reentry,
+                    faces_patch: faces.len(),
+                    k,
+                    area_sum,
+                    det: det.abs(),
+                    area_err_rel: (area_sum - det.abs()).abs() / det.abs(),
+                },
+            );
+        }
+    }
+    panic!("hankin: outward gap-grid orbits never closed to |det| within k = {kmax}")
+}
+
+#[cfg(test)]
+mod outward_gap_grid_tests {
+    //! Outward-only gap-grid gate: the two Python-certified dodecagon
+    //! configurations (`hankin_gap.py`, K = 3) through the Rust entry —
+    //! θe = 45°, δ = 0 (the `CELLS.md` census) and the two-point cross
+    //! mode θe = 20°, δ = 0.6 (12 orbits, area witness only).
+
+    use super::*;
+    use crate::families::islamic::hankin_dod_field::TILE_DOD;
+
+    fn dod_lattice() -> [Vec2; 2] {
+        let apothem = 1.0 / (2.0 * (15f64.to_radians()).tan());
+        let pitch = 2.0 * apothem + 0.6;
+        [
+            Vec2::new(pitch, 0.0),
+            Vec2::new(pitch / 2.0, pitch * 3f64.sqrt() / 2.0),
+        ]
+    }
+
+    fn census(cells: &[Cell]) -> Vec<(usize, f64)> {
+        let mut v: Vec<(usize, f64)> =
+            cells.iter().map(|c| (c.poly.len(), c.poly.area().abs())).collect();
+        v.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
+        v
+    }
+
+    #[test]
+    fn outward_dod_th45_delta0_matches_cells_census() {
+        let (cells, report) = build_cells_outward_gap_grid(
+            &[&TILE_DOD],
+            &[45.0],
+            0.0,
+            dod_lattice(),
+            4,
+        );
+        assert_eq!(cells.len(), 12, "CELLS.md orbit count");
+        assert!(report.complete_interior && report.interior_stranded == 0);
+        assert!(report.area_err_rel <= 1e-12, "area witness: {report:?}");
+        let c = census(&cells);
+        let expected: [(usize, f64); 12] = [
+            (24, 11.1961524227066),
+            (6, 0.767109261421),
+            (6, 0.767109261421),
+            (8, 0.497006165898),
+            (8, 0.497006165898),
+            (8, 0.497006165898),
+            (8, 0.497006165898),
+            (8, 0.497006165898),
+            (8, 0.497006165898),
+            (4, 0.18),
+            (4, 0.18),
+            (4, 0.18),
+        ];
+        for (got, want) in c.iter().zip(expected.iter()) {
+            assert_eq!(got.0, want.0, "sides mismatch: {got:?} vs {want:?}");
+            assert!((got.1 - want.1).abs() < 1e-9, "area mismatch: {got:?} vs {want:?}");
+        }
+    }
+
+    #[test]
+    fn outward_dod_th20_delta0p6_cross_mode_closes() {
+        let (cells, report) = build_cells_outward_gap_grid(
+            &[&TILE_DOD],
+            &[20.0],
+            0.6,
+            dod_lattice(),
+            4,
+        );
+        assert_eq!(cells.len(), 12, "Python-certified two-point orbit count");
+        assert!(report.complete_interior && report.interior_stranded == 0);
+        assert!(report.area_err_rel <= 1e-12, "area witness: {report:?}");
+    }
+}
+
 #[cfg(test)]
 mod abs_oracle {
     //! D9 ORACLE gate (absolute-geometry L1): the `Euclid` implementation
