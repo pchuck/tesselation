@@ -738,13 +738,25 @@ pub const BREAK_GAP: f64 = 0.3;
 /// 0.48 weaves those crossings with the over strand's patch class.
 pub const BREAK_CLAMP_BUDGET: f64 = 0.48;
 /// Continuous-crossing side trim (the under-ink fix): minimum crossing
-/// angle sine. A clamp-skipped crossing shallower than this keeps its
-/// continuous render (the chord the trim would cut is 2·(d+lh)/sin ≥
-/// 6.7·(d+lh) and shreds the under band's side lines); crossings at
-/// sin ≥ this get the plan-lower strand's side polylines cut across the
-/// over band (`[`trim_side_continuous`]). The same floor [`break_at`]
-/// uses for a tangential crossing (sin < 1e-3) is a different regime.
-const CONTINUOUS_TRIM_MIN_SIN: f64 = 0.3;
+/// angle sine for RECORDING a clamp-skipped crossing. The floor is the
+/// tangential regime's own bound ([`break_at_detailed`] returns
+/// [`BreakOutcome::Tangential`] below 1e-3), so every readable-angle
+/// clamp-skip — shallow ones included — records the under strand's side
+/// trim. Which TREATMENT applies is decided downstream: crossings at
+/// `sin ≥ CONTINUOUS_TRIM_DEEP_MIN_SIN` keep the byte-identical strip
+/// cut; shallower ones use the fill-hazard cut (only the side ink whose
+/// stroke actually touches the over band fill is removed, so the chord
+/// `2·(d+lh)/sin ≥ 6.7·(d+lh)` never shreds the under side lines).
+const CONTINUOUS_TRIM_MIN_SIN: f64 = 1e-3;
+/// Continuous-crossing side trim: minimum crossing angle sine for the
+/// strip treatment. A shallow clamp-skip (sin below this) has a strip
+/// chord `2·(d+lh)/sin ≥ 6.7·(d+lh)` — longer than the over band's
+/// footprint by far — and cutting that chord shreds the under side
+/// lines; it gets the fill-hazard treatment in [`trim_side_continuous`]
+/// instead (cut the side polyline only where its stroke — the side line
+/// dilated by the half stroke width `lh` — overlaps the over band's
+/// fill, then walk the cut ends to the foreign-fill union border).
+const CONTINUOUS_TRIM_DEEP_MIN_SIN: f64 = 0.3;
 /// Continuous-crossing side trim: crossings closer than this many band
 /// widths to the clipped plan region's border are window-edge junctions
 /// (the phase-3 foot trim's territory) and are left to it.
@@ -6674,6 +6686,58 @@ fn plan_decoration_bands_with_canon(
     } else {
         None
     };
+    // Shallow-vs-deep treatment metadata for the continuous side trim:
+    // parallel to `side_clamps` (same dedupe key and order), each entry
+    // carries the over strand (a fill slot) and the crossing sine. The
+    // sine is re-read from the strands' visits at the crossing point
+    // instead of threading a field through `ContinuousClamp` (so the
+    // record stays the plan-order pair the sibling landing dedupes on
+    // `(p, t_o)`). A self-visiting strand can carry several visits at
+    // one vertex; the MINIMUM sine is conservative — if any pass at the
+    // joint is shallow the pair takes the hazard treatment, which never
+    // shreds the side lines.
+    let side_meta: Vec<Vec<(usize, f64)>> = {
+        let mut meta: Vec<Vec<(usize, f64)>> = vec![Vec::new(); strands.len()];
+        let mut keys: Vec<Vec<(Vec2, Vec2)>> = vec![Vec::new(); strands.len()];
+        for c in &cont_clamps {
+            if c.lo >= strands.len() || c.hi >= strands.len() || c.lo == c.hi {
+                continue;
+            }
+            let ks = &mut keys[c.lo];
+            if ks.iter().any(|&(q, t)| {
+                (q.x - c.p.x).abs() < 1e-12
+                    && (q.y - c.p.y).abs() < 1e-12
+                    && (t.x - c.t_o.x).abs() < 1e-12
+                    && (t.y - c.t_o.y).abs() < 1e-12
+            }) {
+                continue;
+            }
+            ks.push((c.p, c.t_o));
+            let mut sin_min = f64::INFINITY;
+            for vi in &strands[c.lo].visits {
+                if (m.pts[vi.vtx] - c.p).length() <= 1e-9 {
+                    let s = vi.dir.cross(c.t_o).abs();
+                    if s < sin_min {
+                        sin_min = s;
+                    }
+                }
+            }
+            let sin = if sin_min.is_finite() { sin_min } else { 0.0 };
+            meta[c.lo].push((c.hi, sin));
+        }
+        meta
+    };
+    // Rendered fill geometry for the shallow-clamp hazard path, built
+    // once per plan when any recorded clamp is shallow (the deep strip
+    // path keeps the raw stream and its byte-identical output).
+    let has_shallow_clamp = side_meta
+        .iter()
+        .any(|v| v.iter().any(|&(_, sin)| sin < CONTINUOUS_TRIM_DEEP_MIN_SIN));
+    let render = if has_shallow_clamp {
+        Some(render_fills(&cur_fills, &alive, &strands))
+    } else {
+        None
+    };
     let mut out_sides: Vec<(Vec<Vec2>, bool)> = Vec::with_capacity(n_side_cap);
     let mut out_owners: Vec<usize> = Vec::with_capacity(n_side_cap);
     let mut out_fills: Vec<(Vec<Vec2>, Option<Vec<Vec2>>)> = Vec::with_capacity(n_fill_cap);
@@ -6699,6 +6763,7 @@ fn plan_decoration_bands_with_canon(
                     *closed,
                     si,
                     &side_clamps[si],
+                    &side_meta[si],
                     d,
                     lh,
                     &cur_fills,
@@ -6707,6 +6772,7 @@ fn plan_decoration_bands_with_canon(
                     rings,
                     boxes,
                     owners,
+                    render.as_ref(),
                 );
                 for (r, c) in frags {
                     out_sides.push((r, c));
@@ -7654,6 +7720,300 @@ fn point_clean_of_foreign_fills(
     true
 }
 
+/// Solve `c0 + c1·t ≤ 0` on `[lo, hi]`: the interval where a linear
+/// function is non-positive (`None` when it never is, or is all of
+/// `[lo, hi]` — the boundary of a half-plane clipped to a segment).
+fn linear_le(c0: f64, c1: f64, lo: f64, hi: f64) -> Option<(f64, f64)> {
+    if c1.abs() <= 1e-15 {
+        return if c0 <= 0.0 { Some((lo, hi)) } else { None };
+    }
+    let root = -c0 / c1;
+    if c1 > 0.0 {
+        // t ≤ root
+        if root < lo - 1e-15 {
+            None
+        } else {
+            Some((lo, root.min(hi)))
+        }
+    } else {
+        // t ≥ root
+        if root > hi + 1e-15 {
+            None
+        } else {
+            Some((root.max(lo), hi))
+        }
+    }
+}
+
+/// Parameters `t ∈ [0, 1]` on the segment `a + t·(b−a)` where the point
+/// lies within `r` of `center` (`|w + t·v|² ≤ r²`).
+fn seg_disk_t(a: Vec2, v: Vec2, qa: f64, center: Vec2, r: f64) -> Option<(f64, f64)> {
+    let w = a - center;
+    let qb = 2.0 * v.dot(w);
+    let qc = w.dot(w) - r * r;
+    let disc = qb * qb - 4.0 * qa * qc;
+    if disc < 0.0 {
+        return None;
+    }
+    let sq = disc.sqrt();
+    let t0 = (-qb - sq) / (2.0 * qa);
+    let t1 = (-qb + sq) / (2.0 * qa);
+    let lo = t0.max(0.0);
+    let hi = t1.min(1.0);
+    if hi > lo {
+        Some((lo, hi))
+    } else {
+        None
+    }
+}
+
+/// Parameters `t ∈ [0, 1]` on the side segment `a→b` whose point lies in
+/// the capsule of radius `r` around the fill-ring edge `e0→e1` — the
+/// Minkowski dilation of the edge by the stroke half-width `lh` (the
+/// slab between the edge endpoints' perpendiculars clipped to the edge,
+/// plus the two end disks). Up to three t-intervals.
+fn seg_capsule_t(a: Vec2, b: Vec2, e0: Vec2, e1: Vec2, r: f64, out: &mut Vec<(f64, f64)>) {
+    let v = b - a;
+    let qa = v.dot(v);
+    if qa < 1e-24 {
+        return;
+    }
+    let e = e1 - e0;
+    let l2 = e.dot(e);
+    if l2 < 1e-24 {
+        if let Some(iv) = seg_disk_t(a, v, qa, e0, r) {
+            out.push(iv);
+        }
+        return;
+    }
+    let el = l2.sqrt();
+    let u = Vec2::new(e.x / el, e.y / el);
+    let n = Vec2::new(-u.y, u.x);
+    let w = a - e0;
+    let f0 = w.dot(n);
+    let f1 = v.dot(n);
+    let g0 = w.dot(u);
+    let g1 = v.dot(u);
+    let f_hi = linear_le(f0 - r, f1, 0.0, 1.0); // f ≤ r
+    let f_lo = linear_le(-f0 - r, -f1, 0.0, 1.0); // -f ≤ r
+    let g_hi = linear_le(g0 - el, g1, 0.0, 1.0); // g ≤ el
+    let g_lo = linear_le(-g0, -g1, 0.0, 1.0); // 0 ≤ g
+    if let (Some(a1), Some(a2), Some(a3), Some(a4)) = (f_hi, f_lo, g_hi, g_lo) {
+        let lo = a1.0.max(a2.0).max(a3.0).max(a4.0);
+        let hi = a1.1.min(a2.1).min(a3.1).min(a4.1);
+        if hi > lo {
+            out.push((lo, hi));
+        }
+    }
+    for c in [e0, e1] {
+        if let Some(iv) = seg_disk_t(a, v, qa, c, r) {
+            out.push(iv);
+        }
+    }
+}
+
+/// Rendered fill geometry for the shallow-clamp hazard path: the output
+/// loop's regularization (open self-intersecting fills → boundary loops:
+/// outer plus extra holes) applied ahead of the trim, so the hazard
+/// region and the union-exit predicate measure the RENDERED fill — the
+/// geometry the orphan-stroke-tip metric checks — rather than the raw
+/// self-crossing ring (whose stray internal edges would poison the
+/// border-distance test and let a cut end stop inside the rendered fill).
+/// Cloned rings; built only when the plan carries a shallow clamp.
+struct RenderFills {
+    /// Per strand slot: (outer ring, hole rings); dead slots are empty.
+    fills: Vec<(Vec<Vec2>, Vec<Vec<Vec2>>)>,
+    fill_boxes: Vec<(Vec2, Vec2)>,
+    /// Flattened rendered-ring stream (all alive fills' outer + holes).
+    pool: Vec<Vec<Vec2>>,
+    boxes: Vec<(Vec2, Vec2)>,
+    owners: Vec<usize>,
+}
+
+fn render_fills(
+    fills: &[(Vec<Vec2>, Option<Vec<Vec2>>)],
+    alive: &[bool],
+    strands: &[Strand],
+) -> RenderFills {
+    let mut out = RenderFills {
+        fills: Vec::with_capacity(fills.len()),
+        fill_boxes: Vec::with_capacity(fills.len()),
+        pool: Vec::new(),
+        boxes: Vec::new(),
+        owners: Vec::new(),
+    };
+    for bi in 0..fills.len() {
+        if !alive[bi] {
+            out.fills.push((Vec::new(), Vec::new()));
+            out.fill_boxes.push((Vec2::new(f64::INFINITY, f64::INFINITY), Vec2::new(f64::NEG_INFINITY, f64::NEG_INFINITY)));
+            continue;
+        }
+        let (ref outer0, ref hole0) = fills[bi];
+        let (outer, holes): (Vec<Vec2>, Vec<Vec<Vec2>>) =
+            if !strands[bi].closed && hole0.is_none() {
+                match regularize_open_ring(outer0) {
+                    Some((o, hs)) => (o, hs),
+                    None => (outer0.clone(), Vec::new()),
+                }
+            } else {
+                (outer0.clone(), hole0.iter().cloned().collect())
+            };
+        let mut lo_pt = Vec2::new(f64::INFINITY, f64::INFINITY);
+        let mut hi_pt = Vec2::new(f64::NEG_INFINITY, f64::NEG_INFINITY);
+        for p in outer.iter().chain(holes.iter().flatten()) {
+            lo_pt.x = lo_pt.x.min(p.x);
+            lo_pt.y = lo_pt.y.min(p.y);
+            hi_pt.x = hi_pt.x.max(p.x);
+            hi_pt.y = hi_pt.y.max(p.y);
+        }
+        out.fill_boxes.push((lo_pt, hi_pt));
+        // Push this fill's rendered rings into the flattened stream.
+        let (rlo, rhi) = ring_bbox(&outer);
+        out.pool.push(outer.clone());
+        out.boxes.push((rlo, rhi));
+        out.owners.push(bi);
+        for h in &holes {
+            let (rlo, rhi) = ring_bbox(h);
+            out.pool.push(h.clone());
+            out.boxes.push((rlo, rhi));
+            out.owners.push(bi);
+        }
+        out.fills.push((outer, holes));
+    }
+    out
+}
+
+/// Raw even-odd containment against a rendered fill (outer XOR holes).
+fn rendered_contains(pt: Vec2, outer: &[Vec2], holes: &[Vec<Vec2>]) -> bool {
+    let mut inside = pip_ring(pt, outer);
+    for h in holes {
+        inside ^= pip_ring(pt, h);
+    }
+    inside
+}
+
+/// The trim/acceptance predicate over RENDERED fills: `pt` lies strictly
+/// inside NO foreign ALIVE rendered fill (outer XOR holes, with the
+/// border distance taken to all of the fill's rendered rings).
+fn point_clean_of_rendered_fills(
+    pt: Vec2,
+    rendered: &RenderFills,
+    alive: &[bool],
+    owner: usize,
+) -> bool {
+    for (bi, (outer, holes)) in rendered.fills.iter().enumerate() {
+        if bi == owner || !alive[bi] {
+            continue;
+        }
+        let (lo, hi) = rendered.fill_boxes[bi];
+        if pt.x < lo.x || pt.x > hi.x || pt.y < lo.y || pt.y > hi.y {
+            continue;
+        }
+        let mut inside = pip_ring(pt, outer);
+        for h in holes {
+            inside ^= pip_ring(pt, h);
+        }
+        if !inside {
+            continue;
+        }
+        let mut dmin = f64::INFINITY;
+        let n = outer.len();
+        for i in 0..n {
+            dmin = dmin.min(dist_pt_seg(pt, outer[i], outer[(i + 1) % n]));
+        }
+        for h in holes {
+            let m = h.len();
+            for i in 0..m {
+                dmin = dmin.min(dist_pt_seg(pt, h[i], h[(i + 1) % m]));
+            }
+        }
+        if dmin > TRIM_TIP_EPS {
+            return false;
+        }
+    }
+    true
+}
+
+/// Union-exit scan outward from `from` over border-crossing events
+/// `events`, stopping at the first event whose point is `clean`. Only the
+/// events one full cycle away are candidates for a closed ring; an open
+/// polyline's remaining end is the terminal candidate.
+fn scan_union_exit<F: Fn(Vec2) -> bool>(
+    poly: &SidePoly<'_>,
+    closed: bool,
+    events: &[f64],
+    clean: &F,
+    from: f64,
+    rightward: bool,
+) -> Option<f64> {
+    let len = poly.len;
+    let reach = if closed {
+        len
+    } else if rightward {
+        len - from
+    } else {
+        from
+    };
+    let mut cand: Vec<f64> = Vec::new();
+    let shifts: &[f64] = if closed { &[-len, 0.0, len] } else { &[0.0] };
+    for &e in events {
+        for &sh in shifts {
+            let v = e + sh;
+            let ok = if rightward {
+                v > from + 1e-12 && v <= from + reach + 1e-12
+            } else {
+                v < from - 1e-12 && v >= from - reach - 1e-12
+            };
+            if ok {
+                cand.push(v);
+            }
+        }
+    }
+    cand.sort_by(|a, b| {
+        if rightward {
+            a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
+        } else {
+            b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal)
+        }
+    });
+    cand.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    for v in cand {
+        if clean(poly.at(v)) {
+            return Some(v);
+        }
+    }
+    None
+}
+
+/// Extend a cut end at unwrapped arclength `v` outward to a clean point:
+/// `v` itself when clean, else the first union-exit event, else the
+/// polyline end (wrapped once for a closed ring).
+fn extend_cut_end<F: Fn(Vec2) -> bool>(
+    poly: &SidePoly<'_>,
+    closed: bool,
+    events: &[f64],
+    clean: &F,
+    v: f64,
+    rightward: bool,
+) -> f64 {
+    let len = poly.len;
+    if clean(poly.at(v)) {
+        v
+    } else if let Some(w) = scan_union_exit(poly, closed, events, clean, v, rightward) {
+        w
+    } else if closed {
+        if rightward {
+            v + len
+        } else {
+            v - len
+        }
+    } else if rightward {
+        len
+    } else {
+        0.0
+    }
+}
+
 /// Continuous-crossing side trim (the under-ink fix) for ONE side
 /// polyline `ring` of strand `owner`: `clamps` are that strand's recorded
 /// clamp-skipped crossings as `(p, t_o)` — crossing point and over-axis
@@ -7662,14 +8022,29 @@ fn point_clean_of_foreign_fills(
 /// At a clamp-skipped crossing no erase quad and no over patch exist, and
 /// the side strokes paint AFTER every fill: the lower strand's dark side
 /// stroke runs raw across the higher band's fill. The trim cuts the
-/// lower strand's side polyline along the chord inside the higher band's
-/// stroke-spanning strip `|lat_o| ≤ d + lh` (so the round cap of the cut
-/// stroke end sinks dark-on-dark into the higher band's own side stroke);
-/// each cut end then walks outward to the first UNION-EXIT border
+/// lower strand's side polyline with one of two treatments, chosen by the
+/// crossing angle sine in `clamp_meta` (parallel to `clamps`: the over
+/// strand's fill slot and the crossing sine):
+///
+/// * **deep** (`sin ≥ CONTINUOUS_TRIM_DEEP_MIN_SIN`): the byte-identical
+///   chord cut inside the higher band's stroke-spanning strip
+///   `|lat_o| ≤ d + lh` (so the round cap of the cut stroke end sinks
+///   dark-on-dark into the higher band's own side stroke);
+/// * **shallow** (`sin < CONTINUOUS_TRIM_DEEP_MIN_SIN`): the fill-hazard
+///   cut — only the side ink whose stroke actually touches the over
+///   band's fill, i.e. the points inside the fill OR within the stroke
+///   half-width `lh` of its ring (the capsule around every fill-ring
+///   edge and the fill interior itself). The deep chord at a shallow
+///   crossing is `2·(d+lh)/sin ≥ 6.7·(d+lh)` and shreds the side lines;
+///   the hazard region is exactly the exposed ink, so nothing outside the
+///   fill is cut except the stroke shell needed to seat the cut ends.
+///
+/// Each cut end then walks outward to the first UNION-EXIT border
 /// crossing of the foreign alive fills (the phase-3 trim's own law, so
 /// every new fragment endpoint is clean for the orphan-stroke-tip
 /// metric). Events are found in the polyline's arclength parameter;
-/// chord intervals from several clamps are merged before cutting.
+/// intervals from several clamps (both treatments) are merged before
+/// cutting.
 ///
 /// Returns the surviving fragments in traversal order: an untouched
 /// polyline keeps its `closed` flag; a cut polyline's fragments are open;
@@ -7681,6 +8056,7 @@ fn trim_side_continuous(
     closed: bool,
     owner: usize,
     clamps: &[(Vec2, Vec2)],
+    clamp_meta: &[(usize, f64)],
     d: f64,
     lh: f64,
     fills: &[(Vec<Vec2>, Option<Vec<Vec2>>)],
@@ -7689,6 +8065,7 @@ fn trim_side_continuous(
     stream_rings: &[&[Vec2]],
     stream_boxes: &[(Vec2, Vec2)],
     stream_owners: &[usize],
+    render: Option<&RenderFills>,
 ) -> Vec<(Vec<Vec2>, bool)> {
     if clamps.is_empty() || ring.len() < 2 {
         return vec![(ring.to_vec(), closed)];
@@ -7703,7 +8080,23 @@ fn trim_side_continuous(
     let clean = |pt: Vec2| point_clean_of_foreign_fills(pt, fills, fill_boxes, alive, owner);
     let mut intervals: Vec<(f64, f64)> = Vec::new();
     let mut whole = false;
-    for &(p, t_o) in clamps {
+    // Shallow clamps: the union of over fills whose fill-hazard applies.
+    let mut shallow_his: Vec<usize> = Vec::new();
+    for (idx, &(p, t_o)) in clamps.iter().enumerate() {
+        let (hi_idx, sin) = clamp_meta
+            .get(idx)
+            .copied()
+            .unwrap_or((usize::MAX, 0.0));
+        if sin < CONTINUOUS_TRIM_DEEP_MIN_SIN {
+            if hi_idx < fills.len()
+                && alive[hi_idx]
+                && hi_idx != owner
+                && !shallow_his.contains(&hi_idx)
+            {
+                shallow_his.push(hi_idx);
+            }
+            continue;
+        }
         let n_o = Vec2::new(-t_o.y, t_o.x);
         // Nearest arclength on this side polyline to the crossing point.
         let mut best = (f64::INFINITY, 0usize, 0.0f64);
@@ -7805,65 +8198,8 @@ fn trim_side_continuous(
         if c1 - c0 >= len - 1e-9 {
             continue; // wholly inside the opposing strip: leave the side
         }
-        // Union-exit extension outward from both chord ends. Only the
-        // events one full cycle away are candidates for a closed ring;
-        // an open polyline's remaining end is the terminal candidate.
-        let scan_exit = |from: f64, rightward: bool| -> Option<f64> {
-            let reach = if closed {
-                len
-            } else if rightward {
-                len - from
-            } else {
-                from
-            };
-            let mut cand: Vec<f64> = Vec::new();
-            let shifts: &[f64] = if closed { &[-len, 0.0, len] } else { &[0.0] };
-            for &e in &events_all {
-                for &sh in shifts {
-                    let v = e + sh;
-                    let ok = if rightward {
-                        v > from + 1e-12 && v <= from + reach + 1e-12
-                    } else {
-                        v < from - 1e-12 && v >= from - reach - 1e-12
-                    };
-                    if ok {
-                        cand.push(v);
-                    }
-                }
-            }
-            cand.sort_by(|a, b| {
-                if rightward {
-                    a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
-                } else {
-                    b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal)
-                }
-            });
-            cand.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
-            for v in cand {
-                if clean(poly.at(v)) {
-                    return Some(v);
-                }
-            }
-            None
-        };
-        let lhs = if clean(poly.at(c0)) {
-            c0
-        } else if let Some(v) = scan_exit(c0, false) {
-            v
-        } else if closed {
-            c0 - len
-        } else {
-            0.0
-        };
-        let rhs = if clean(poly.at(c1)) {
-            c1
-        } else if let Some(v) = scan_exit(c1, true) {
-            v
-        } else if closed {
-            c1 + len
-        } else {
-            len
-        };
+        let lhs = extend_cut_end(&poly, closed, &events_all, &clean, c0, false);
+        let rhs = extend_cut_end(&poly, closed, &events_all, &clean, c1, true);
         if rhs - lhs >= len - 1e-9 {
             whole = true;
             break;
@@ -7875,6 +8211,130 @@ fn trim_side_continuous(
         } else {
             intervals.push((l, len));
             intervals.push((0.0, (r - len).min(len)));
+        }
+    }
+    // Shallow-clamp fill-hazard treatment: the side polyline is cut where
+    // its stroke (radius lh) can touch the over band's RENDERED fill — the
+    // fill interior OR the capsule around any fill-ring edge — merged,
+    // then each cut end walks outward to the foreign-fill union border.
+    if !whole && !shallow_his.is_empty() {
+        let rendered = render.expect("rendered fills built when a shallow clamp is present");
+        let mut hi_rings: Vec<&[Vec2]> = Vec::new();
+        let mut hi_boxes: Vec<(Vec2, Vec2)> = Vec::new();
+        let mut hi_owners: Vec<usize> = Vec::new();
+        for &hi_idx in &shallow_his {
+            let (outer, holes) = &rendered.fills[hi_idx];
+            let (lo, hi_b) = ring_bbox(outer);
+            hi_rings.push(outer.as_slice());
+            hi_boxes.push((lo, hi_b));
+            hi_owners.push(hi_idx);
+            for h in holes {
+                let (lo, hi_b) = ring_bbox(h);
+                hi_rings.push(h.as_slice());
+                hi_boxes.push((lo, hi_b));
+                hi_owners.push(hi_idx);
+            }
+        }
+        // Raw fill-interior intervals: ring-crossing events against the
+        // over fills' rendered rings; a piece is inside when its midpoint
+        // is in any over fill (even-odd outer XOR holes).
+        let hazard_events = side_ring_events(&poly, &hi_rings, &hi_boxes, &hi_owners, owner);
+        let mut hz_raw: Vec<(f64, f64)> = Vec::new();
+        let mut bounds: Vec<f64> = Vec::with_capacity(hazard_events.len() + 2);
+        bounds.push(0.0);
+        bounds.extend_from_slice(&hazard_events);
+        bounds.push(len);
+        for k in 0..bounds.len().saturating_sub(1) {
+            let (a, b) = (bounds[k], bounds[k + 1]);
+            if b - a <= 1e-12 {
+                continue;
+            }
+            let pm = poly.at(0.5 * (a + b));
+            let inside_any = shallow_his.iter().any(|&hi_idx| {
+                let (outer, holes) = &rendered.fills[hi_idx];
+                rendered_contains(pm, outer, holes)
+            });
+            if inside_any {
+                hz_raw.push((a, b));
+            }
+        }
+        // Capsule intervals around every over fill's rendered ring edges
+        // (the stroke-width shell: side ink within lh of the fill boundary
+        // would paint over the fill, so it is exposed ink too).
+        let mut caps_t: Vec<(f64, f64)> = Vec::new();
+        for ring in hi_rings.iter() {
+            let n = ring.len();
+            if n < 2 {
+                continue;
+            }
+            for j in 0..n {
+                let (e0, e1) = (ring[j], ring[(j + 1) % n]);
+                let elo = Vec2::new(e0.x.min(e1.x), e0.y.min(e1.y));
+                let ehi = Vec2::new(e0.x.max(e1.x), e0.y.max(e1.y));
+                for i in 0..poly.nseg() {
+                    let (a, b) = poly.seg(i);
+                    // Cheap edge/side bounding-box reject (expanded by lh).
+                    if b.x.max(a.x) + lh < elo.x
+                        || a.x.min(b.x) - lh > ehi.x
+                        || b.y.max(a.y) + lh < elo.y
+                        || a.y.min(b.y) - lh > ehi.y
+                    {
+                        continue;
+                    }
+                    caps_t.clear();
+                    seg_capsule_t(a, b, e0, e1, lh, &mut caps_t);
+                    for &(t0, t1) in &caps_t {
+                        if t1 - t0 <= 1e-15 {
+                            continue;
+                        }
+                        let s0 = poly.cum[i] + t0 * (poly.cum[i + 1] - poly.cum[i]);
+                        let s1 = poly.cum[i] + t1 * (poly.cum[i + 1] - poly.cum[i]);
+                        if s1 - s0 > 1e-12 {
+                            hz_raw.push((s0.min(len), s1.min(len)));
+                        }
+                    }
+                }
+            }
+        }
+        // Merge the hazard intervals (touching within 1e-9) before the
+        // union-exit extension walks each end to a clean border point,
+        // tested against the rendered fill union (the orphan-tip metric's
+        // own geometry).
+        hz_raw.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        let mut hz: Vec<(f64, f64)> = Vec::new();
+        for (l0, r0) in hz_raw {
+            let l0 = l0.clamp(0.0, len);
+            let r0 = r0.clamp(0.0, len);
+            if r0 - l0 <= 1e-12 {
+                continue;
+            }
+            if let Some(last) = hz.last_mut() {
+                if l0 <= last.1 + 1e-9 {
+                    last.1 = last.1.max(r0);
+                    continue;
+                }
+            }
+            hz.push((l0, r0));
+        }
+        let all_h_rings: Vec<&[Vec2]> = rendered.pool.iter().map(|r| r.as_slice()).collect();
+        let h_events_all =
+            side_ring_events(&poly, &all_h_rings, &rendered.boxes, &rendered.owners, owner);
+        let clean_h = |pt: Vec2| point_clean_of_rendered_fills(pt, &rendered, alive, owner);
+        for (a, b) in hz {
+            let lhs = extend_cut_end(&poly, closed, &h_events_all, &clean_h, a, false);
+            let rhs = extend_cut_end(&poly, closed, &h_events_all, &clean_h, b, true);
+            if rhs - lhs >= len - 1e-9 {
+                whole = true;
+                break;
+            }
+            let l = lhs.rem_euclid(len);
+            let r = l + (rhs - lhs);
+            if r <= len + 1e-9 {
+                intervals.push((l, r.min(len)));
+            } else {
+                intervals.push((l, len));
+                intervals.push((0.0, (r - len).min(len)));
+            }
         }
     }
     if whole {
@@ -9989,6 +10449,93 @@ mod tests {
                 "the refusal names the requirement: {e}"
             );
         }
+    }
+
+    /// Shallow clamp-skipped crossings (sin below the strip floor
+    /// [`CONTINUOUS_TRIM_DEEP_MIN_SIN`]): the continuous side trim records
+    /// them (the recording floor is the tangential bound) but must NOT cut
+    /// the deep strip chord — at sin = sin(16°) ≈ 0.2756 on the δ = 8°
+    /// square host, the chord `2·(d+lh)/sin` would shred the under band's
+    /// sides. The fill-hazard treatment cuts only the side ink whose stroke
+    /// can touch the over band's fill, so the plan gains the few hazard
+    /// fragments and leaves no under-side ink visible inside a higher-order
+    /// fill (the defect class: 438 sampled hits at the strip-only floor).
+    #[test]
+    fn bands_shallow_clamp_uses_fill_hazard_trim() {
+        let ws = walls(&square_grid(3), 8.0);
+        let region = BBox::new(pt(0.5, 0.5), pt(2.5, 2.5));
+        let band_w = 0.12;
+        let plan =
+            plan_decoration_bands(&ws, band_w, &region).expect("bands render the δ=8° host");
+        assert_eq!(plan.bands, Some(BandsMode::Flat));
+        assert!(plan.break_quads.is_empty(), "no break geometry: every crossing is clamp-skipped");
+        assert_eq!(plan.bands_crossings, 28, "the census keeps the 28 pass-throughs");
+        assert_eq!(plan.band_fills.len(), 8, "8 strands");
+        // Four shallow crossings (sin 16° < 0.3) add their hazard fragments
+        // on top of the deep strip cuts: 24 strip-only rings → 28.
+        assert_eq!(
+            plan.side_lines.len(),
+            28,
+            "shallow clamp trims add hazard fragments (24 strip-only rings → 28)"
+        );
+        assert_eq!(plan.side_owners.len(), plan.side_lines.len());
+        assert!(plan.side_owners.iter().all(|&o| o < plan.band_fills.len()));
+        assert_eq!(plan.band_classes.len(), plan.band_fills.len());
+        assert_eq!(plan.band_holes.len(), plan.band_fills.len());
+        assert_eq!(plan.bands_caps + plan.bands_flush, 16, "every open end is treated");
+        // No surviving side-line ink lies inside a HIGHER-order band fill
+        // (the fills painted after the side's own band; the visible
+        // under-ink class). Dense grid sampling on every fragment.
+        let step = 0.004;
+        let nfills = plan.band_fills.len();
+        let mut visible_hi = 0usize;
+        for (ri, (ring, closed)) in plan.side_lines.iter().enumerate() {
+            let si = plan.side_owners.get(ri).copied().unwrap_or(ri / 2);
+            let m = ring.len();
+            let segs = if *closed { m } else { m.saturating_sub(1) };
+            for k in 0..segs {
+                let (a, b) = (ring[k], ring[(k + 1) % m]);
+                let seg_len = (b - a).length();
+                if seg_len <= 0.0 {
+                    continue;
+                }
+                let ns = (seg_len / step).ceil().max(1.0) as usize;
+                for i in 0..=ns {
+                    let p = a + (b - a) * (i as f64 / ns as f64);
+                    for bi in (si + 1)..nfills {
+                        let (outer, hole) = &plan.band_fills[bi];
+                        if strictly_inside_fill(p, outer, hole.as_ref()) {
+                            visible_hi += 1;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(visible_hi, 0, "no under-side ink inside a higher-order fill");
+        // No orphan tips: every open side fragment endpoint lies strictly
+        // inside NO foreign fill (the D1 acceptance metric).
+        for (ri, (ring, closed)) in plan.side_lines.iter().enumerate() {
+            if *closed || ring.len() < 2 {
+                continue;
+            }
+            let si = plan.side_owners.get(ri).copied().unwrap_or(ri / 2);
+            for tip in [ring[0], *ring.last().unwrap()] {
+                for (bi, (outer, hole)) in plan.band_fills.iter().enumerate() {
+                    if bi == si {
+                        continue;
+                    }
+                    assert!(
+                        !strictly_inside_fill(tip, outer, hole.as_ref()),
+                        "orphan side tip s{si}@({:.4},{:.4}) strictly inside fill {bi}",
+                        tip.x,
+                        tip.y
+                    );
+                }
+            }
+        }
+        let again = plan_decoration_bands(&ws, band_w, &region).expect("determinism");
+        assert_eq!(plan, again, "the bands plan is deterministic");
     }
 
     /// The empty-map contract, shared with the strict paths: no walls ⇒
