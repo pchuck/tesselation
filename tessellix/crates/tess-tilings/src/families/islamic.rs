@@ -50,23 +50,20 @@ pub mod hankin_4_8_8;
 pub mod hankin_4_6_12;
 pub mod hankin_4_8_8_rosette_transform;
 pub mod hankin_hex;
-/// UNREGISTERED prototype: spaced-hexagon Hankin gap-grid card
-/// (`hankin-hex-gap-grid`) — no TILINGS row, census, or docs entry.
+/// Spaced-grid Hankin gap-grid prototype constructors (engine-facing
+/// modules; the sixteen registered cards live in `hankin_gap_grid_cards`).
 pub mod hankin_gap_grid;
-/// UNREGISTERED prototype: spaced-dodecagon Hankin gap-grid card
-/// (`hankin-dod-gap-grid`) — no TILINGS row, census, or docs entry.
+/// Spaced-dodecagon Hankin gap-grid prototype constructors.
 pub mod hankin_gap_grid_dodec;
-/// UNREGISTERED prototype: spaced-octagon Hankin gap-grid card
-/// (`hankin-oct-gap-grid`) — no TILINGS row, census, or docs entry.
+/// Spaced-octagon Hankin gap-grid prototype constructor.
 pub mod hankin_gap_grid_oct;
-/// UNREGISTERED prototype: oriented spaced-hexagon Hankin gap-grid
-/// card (`hankin-hex-oriented-gap-grid`) — no TILINGS row, census,
-/// or docs entry.
+/// Oriented spaced-hexagon Hankin gap-grid prototype constructors.
 pub mod hankin_gap_grid_oriented;
-/// UNREGISTERED prototype: frontier uniform-member Hankin gap-grid
-/// cards (`hankin-*-uniform-gap-grid`) — no TILINGS row, census, or
-/// docs entry.
+/// Frontier uniform-member Hankin gap-grid prototype constructors.
 pub mod hankin_gap_grid_uniform;
+/// Registered spaced-grid Hankin gap-grid cards (16 Experimental-primary,
+/// Islamic-family cards from the `.scratch/hankin-gap-grid/` experiment).
+pub mod hankin_gap_grid_cards;
 pub mod hankin_hex_field;
 pub mod hankin_3_12_12;
 pub mod hankin_square_two_point;
@@ -117,7 +114,7 @@ pub mod rosette_transform_trihexagonal;
 family_built! {
     /// The family's constructor-result type — the [`TILINGS`] table stores
     /// constructor fn pointers, and this family mixes three constructor
-    /// shapes: the 40 lattice cards are [`LatticeTiling`] data tables; the
+    /// shapes: the 56 lattice cards are [`LatticeTiling`] data tables; the
     /// 14 direct unit-struct cards and the fifteen [`ah_param`] θ-field cards
     /// implement `Tiling` directly (no lattice table). The enum lets one
     /// table carry all of them without changing any constructor's
@@ -126,7 +123,7 @@ family_built! {
     /// change (the pentagons/arrangements precedent, extended to this
     /// family's three-shape mix).
     pub(crate) enum Built {
-        /// A periodic lattice data table (the 40 lattice cards).
+        /// A periodic lattice data table (the 56 lattice cards).
         Lattice(LatticeTiling),
         /// The zellige star-and-cross card (unit struct, {8/3}).
         StarCross(zellige::StarCrossTiling),
@@ -241,6 +238,22 @@ family_built! {
         #[cfg(feature = "quasiperiodic")]
         fn built_rosette_transform_ammann_beenker() = RosetteTransformAmmannBeenker(rosette_transform_ammann_beenker::RosetteTransformAmmannBeenkerTiling);
         fn built_rosette_transform_trihexagonal() = Lattice(rosette_transform_trihexagonal::rosette_transform_trihexagonal());
+        fn built_hankin_hex_gap_grid() = Lattice(hankin_gap_grid_cards::hankin_hex_gap_grid());
+        fn built_hankin_hex_gap_grid_d0() = Lattice(hankin_gap_grid_cards::hankin_hex_gap_grid_d0());
+        fn built_hankin_hex_gap_grid_g1p5_cross() = Lattice(hankin_gap_grid_cards::hankin_hex_gap_grid_g1p5_cross());
+        fn built_hankin_dod_gap_grid() = Lattice(hankin_gap_grid_cards::hankin_dod_gap_grid());
+        fn built_hankin_dod_gap_grid_sq() = Lattice(hankin_gap_grid_cards::hankin_dod_gap_grid_square());
+        fn built_hankin_dod_gap_grid_tri_g1() = Lattice(hankin_gap_grid_cards::hankin_dod_gap_grid_tri_g1());
+        fn built_hankin_dod_gap_grid_centred() = Lattice(hankin_gap_grid_cards::hankin_dod_gap_grid_centred());
+        fn built_hankin_oct_gap_grid() = Lattice(hankin_gap_grid_cards::hankin_oct_gap_grid());
+        fn built_hankin_oct_gap_grid_g1() = Lattice(hankin_gap_grid_cards::hankin_oct_gap_grid_g1());
+        fn built_hankin_hex_oriented_gap_grid() = Lattice(hankin_gap_grid_cards::hankin_hex_oriented_gap_grid());
+        fn built_hankin_hex_oriented_gap_grid_phi25() = Lattice(hankin_gap_grid_cards::hankin_hex_oriented_gap_grid_phi25());
+        fn built_hankin_hex_oriented_gap_grid_phi30_cross() = Lattice(hankin_gap_grid_cards::hankin_hex_oriented_gap_grid_phi30_cross());
+        fn built_hankin_hex_uniform_gap_grid() = Lattice(hankin_gap_grid_cards::hankin_hex_uniform_gap_grid());
+        fn built_hankin_oct_uniform_gap_grid() = Lattice(hankin_gap_grid_cards::hankin_oct_uniform_gap_grid());
+        fn built_hankin_dodec_tri_uniform_gap_grid() = Lattice(hankin_gap_grid_cards::hankin_dodec_tri_uniform_gap_grid());
+        fn built_hankin_dodec_sq_uniform_gap_grid() = Lattice(hankin_gap_grid_cards::hankin_dodec_sq_uniform_gap_grid());
     }
 
     register: for (_, _, make) in TILINGS binding make;
@@ -421,6 +434,27 @@ pub(crate) const TILINGS: &[(&str, &str, fn() -> Built)] = &[
     // (the substrate table is local), so ungated; Experimental-primary
     // staging (M371 lane): family Islamic, tab Experimental.
     ("rosette-transform-trihexagonal", "rosette-transform-trihexagonal", built_rosette_transform_trihexagonal),
+    // Spaced-grid Hankin gap-grid cards (2026-12-28 visual-evaluation
+    // candidates from the `.scratch/hankin-gap-grid/` experiment):
+    // sixteen Experimental-primary, Islamic-family cards built through the
+    // additive outward-only gap-grid entry `hankin::build_cells_outward_gap_grid`.
+    // All sixteen are LatticeTiling tables and are listed in LATTICE_ORDER.
+    ("hankin-hex-gap-grid", "hankin-hex-gap-grid", built_hankin_hex_gap_grid),
+    ("hankin-hex-gap-grid-d0-g1", "hankin-hex-gap-grid-d0-g1", built_hankin_hex_gap_grid_d0),
+    ("hankin-hex-gap-grid-g1p5-d0p45-cross", "hankin-hex-gap-grid-g1p5-d0p45-cross", built_hankin_hex_gap_grid_g1p5_cross),
+    ("hankin-dod-gap-grid", "hankin-dod-gap-grid", built_hankin_dod_gap_grid),
+    ("hankin-dod-gap-grid-sq", "hankin-dod-gap-grid-sq", built_hankin_dod_gap_grid_sq),
+    ("hankin-dod-gap-grid-tri-g1", "hankin-dod-gap-grid-tri-g1", built_hankin_dod_gap_grid_tri_g1),
+    ("hankin-dod-gap-grid-centred", "hankin-dod-gap-grid-centred", built_hankin_dod_gap_grid_centred),
+    ("hankin-oct-gap-grid", "hankin-oct-gap-grid", built_hankin_oct_gap_grid),
+    ("hankin-oct-gap-grid-g1", "hankin-oct-gap-grid-g1", built_hankin_oct_gap_grid_g1),
+    ("hankin-hex-oriented-gap-grid", "hankin-hex-oriented-gap-grid", built_hankin_hex_oriented_gap_grid),
+    ("hankin-hex-oriented-gap-grid-phi25", "hankin-hex-oriented-gap-grid-phi25", built_hankin_hex_oriented_gap_grid_phi25),
+    ("hankin-hex-oriented-gap-grid-phi30-cross", "hankin-hex-oriented-gap-grid-phi30-cross", built_hankin_hex_oriented_gap_grid_phi30_cross),
+    ("hankin-hex-uniform-gap-grid", "hankin-hex-uniform-gap-grid", built_hankin_hex_uniform_gap_grid),
+    ("hankin-oct-uniform-gap-grid", "hankin-oct-uniform-gap-grid", built_hankin_oct_uniform_gap_grid),
+    ("hankin-dodec-tri-uniform-gap-grid", "hankin-dodec-tri-uniform-gap-grid", built_hankin_dodec_tri_uniform_gap_grid),
+    ("hankin-dodec-sq-uniform-gap-grid", "hankin-dodec-sq-uniform-gap-grid", built_hankin_dodec_sq_uniform_gap_grid),
 ];
 
 /// The family's classification arms (see `crate::classify` for the
@@ -922,12 +956,46 @@ pub(crate) fn classification(id: &str) -> Option<TilingClass> {
             base_tiling: Some("3.6.3.6"),
             ..TilingClass::EMPTY
         },
+        // Spaced-grid Hankin gap-grid cards (16 Experimental-primary,
+        // Islamic-family cards; all route to the §3 Hankin constructions
+        // section via the "Hankin greedy inference" method). Each is a
+        // class-b creative composition using the additive outward-only
+        // gap-grid entry, unproven pending visual evaluation.
+        "hankin-hex-gap-grid" => hankin_greedy("6.6.6 (spaced, gap 1)", "θe 45°, δ = 0.25 cross", &[]),
+        "hankin-hex-gap-grid-d0-g1" => hankin_greedy("6.6.6 (spaced, gap 1)", "θe 57.526341°, δ = 0", &[]),
+        // The three P1 placeholder cards: the Experimental staging tab
+        // hides a P1 group as the nonperiodic placeholder (browse.rs
+        // card_meta_with), so their symmetry line states the periodic
+        // translational character instead of rendering empty.
+        "hankin-hex-gap-grid-g1p5-d0p45-cross" => TilingClass {
+            translational: Some("periodic"),
+            ..hankin_greedy("6.6.6 (spaced, gap 1.5)", "θe 56.970432°, δ = 0.45 cross", &[])
+        },
+        "hankin-dod-gap-grid" => hankin_greedy("12-gon (spaced, triangular, gap 0.6)", "θe 45°, δ = 0", &[]),
+        "hankin-dod-gap-grid-sq" => hankin_greedy("12-gon (spaced, square, gap 0.6)", "θe 45°, δ = 0", &[]),
+        "hankin-dod-gap-grid-tri-g1" => TilingClass {
+            translational: Some("periodic"),
+            ..hankin_greedy("12-gon (spaced, triangular, gap 1)", "θe 51.638034°, δ = 0", &[])
+        },
+        "hankin-dod-gap-grid-centred" => hankin_greedy("12-gon (spaced, centred-square, vertex gap 0.6)", "θe 40°, δ = 0", &[]),
+        "hankin-oct-gap-grid" => hankin_greedy("4.8.8 octagon grid (spaced, gap 0.25)", "θe 45°, δ = 0", &[]),
+        "hankin-oct-gap-grid-g1" => TilingClass {
+            translational: Some("periodic"),
+            ..hankin_greedy("4.8.8 octagon grid (spaced, gap 1)", "θe 45°, δ = 0", &[])
+        },
+        "hankin-hex-oriented-gap-grid" => hankin_greedy("6.6.6 (spaced, φ 20°)", "θe 61.2°, δ = 0", &[]),
+        "hankin-hex-oriented-gap-grid-phi25" => hankin_greedy("6.6.6 (spaced, φ 25°)", "θe 60.3°, δ = 0", &[]),
+        "hankin-hex-oriented-gap-grid-phi30-cross" => hankin_greedy("6.6.6 (spaced, φ 30°)", "θe 39°, δ = 0.25 cross", &[]),
+        "hankin-hex-uniform-gap-grid" => hankin_greedy("6.6.6 (spaced, gap 0.5)", "θe 45°, δ = 0", &[]),
+        "hankin-oct-uniform-gap-grid" => hankin_greedy("4.8.8 octagon grid (spaced, gap 0.5)", "θe 45°, δ = 0", &[]),
+        "hankin-dodec-tri-uniform-gap-grid" => hankin_greedy("12-gon (spaced, triangular, gap 0.5)", "θe 45°, δ = 0", &[]),
+        "hankin-dodec-sq-uniform-gap-grid" => hankin_greedy("12-gon (spaced, square, gap 0.5)", "θe 45°, δ = 0", &[]),
         _ => return None,
     })
 }
 
 /// The family's lattice-culling membership and order: the ids of the
-/// [`TILINGS`] rows that carry a `LatticeTiling` table (40 — the roster
+/// [`TILINGS`] rows that carry a `LatticeTiling` table (56 — the roster
 /// is feature-invariant: the two gated rosette rows are outside it), in
 /// the order the pre-X1 `lattice_tilings()` listed them.
 ///
@@ -993,6 +1061,22 @@ pub(crate) const LATTICE_ORDER: &[&str] = &[
     "ah-dod-tri-25-45-65",
     "ah-dod-b-tri-20-30-45",
     "rosette-transform-trihexagonal",
+    "hankin-hex-gap-grid",
+    "hankin-hex-gap-grid-d0-g1",
+    "hankin-hex-gap-grid-g1p5-d0p45-cross",
+    "hankin-dod-gap-grid",
+    "hankin-dod-gap-grid-sq",
+    "hankin-dod-gap-grid-tri-g1",
+    "hankin-dod-gap-grid-centred",
+    "hankin-oct-gap-grid",
+    "hankin-oct-gap-grid-g1",
+    "hankin-hex-oriented-gap-grid",
+    "hankin-hex-oriented-gap-grid-phi25",
+    "hankin-hex-oriented-gap-grid-phi30-cross",
+    "hankin-hex-uniform-gap-grid",
+    "hankin-oct-uniform-gap-grid",
+    "hankin-dodec-tri-uniform-gap-grid",
+    "hankin-dodec-sq-uniform-gap-grid",
 ];
 
 /// This family's entries for the global lattice-culling cross-check
@@ -1044,13 +1128,13 @@ mod census {
         // T-9: rosette-transform-penrose and rosette-transform-ammann-
         // beenker register only with quasiperiodic on (cross-family
         // substrate coupling), so the census count tracks the feature
-        // pair; under default features (quasiperiodic on) this is 69
+        // pair; under default features (quasiperiodic on) this is 85
         // (the ungated rosette-transform-trihexagonal and
         // zellij-vcvc-filler-patch cards count in both configurations).
         #[cfg(feature = "quasiperiodic")]
-        const EXPECTED_LEN: usize = 69;
+        const EXPECTED_LEN: usize = 85;
         #[cfg(not(feature = "quasiperiodic"))]
-        const EXPECTED_LEN: usize = 67;
+        const EXPECTED_LEN: usize = 83;
         assert_eq!(
             r.len(),
             EXPECTED_LEN,

@@ -7,8 +7,8 @@ the Experimental staging tab joined —: **Uniform** (12) · **Two-Uniform** (20
 **Duals & variants** (112) · **Wallpaper** (17) · **Pentagon
 Types** (15) · **Isohedral** (81) · **Islamic** (55) · **Bonds & dissections** (8) ·
 **Quasiperiodic** (23) · **Aperiodic** (6) · **Nonperiodic** (25) ·
-**Experimental** (15) —
-389 memberships over the 294 implemented tilings; the 95 extra are
+**Experimental** (31) —
+405 memberships over the 310 implemented tilings; the 95 extra are
 secondary memberships. (Counts at this commit; the per-tab figures
 are pinned by `registry_groups_are_complete_and_canonically_ordered`.)
 
@@ -26,7 +26,11 @@ are pinned by `registry_groups_are_complete_and_canonically_ordered`.)
   Experimental-primary pending user evaluation), plus the Kaplan
   rosette transform on the periodic trihexagonal (3.6.3.6) substrate
   (`rosette-transform-trihexagonal`, ungated, Experimental-primary
-  pending user evaluation), plus the ten uniform
+  pending user evaluation), plus the sixteen spaced-grid Hankin
+  gap-grid cards registered at M436 (16 Experimental-primary,
+  Islamic-*family* members via classify; hexagon / octagon / dodecagon
+  bases, oriented hexagon picks, and the four universal g = 0.5 members;
+  unproven pending user evaluation), plus the ten uniform
   star tilings of the G&S Table 12.3.1 / McNeill 22-form catalogue —
   `star-dodecagonal` (4*π/3), `star-octagonal` (4*π/4),
   `hexagram-hexagon-triangle` (3.6.6*π/3.6), `star-square-hexagon`

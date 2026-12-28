@@ -1222,15 +1222,15 @@
     /// (120x90): probe → shrink-retry window → raster → texture
     /// handle. Generation must not panic, and exactly one texture
     /// handle must be cached per registry id. The count assert is
-    /// pinned to 294, so a registry change fails loudly right here.
+    /// pinned to 310, so a registry change fails loudly right here.
     #[test]
     fn card_generation_sweep_covers_full_registry() {
         let registry = shared_registry().clone();
         let ids: Vec<&'static str> = registry.iter().map(|t| t.id()).collect();
         assert_eq!(
             ids.len(),
-            294,
-            "sweep must enumerate the full registry — {} ids, expected 294",
+            310,
+            "sweep must enumerate the full registry — {} ids, expected 310",
             ids.len()
         );
 
@@ -4132,22 +4132,22 @@
             .copied()
             .filter(|id| tess_tilings::islamic_scope(id))
             .collect();
-        assert_eq!(islamic.len(), 69, "expected 69 islamic-family tilings");
+        assert_eq!(islamic.len(), 85, "expected 85 islamic-family tilings");
 
         // Full-family partition over the live browse model: every
-        // Islamic-family card, wherever its primary tab is (the 14
+        // Islamic-family card, wherever its primary tab is (the 30
         // off-tab members sit under Quasiperiodic / Nonperiodic /
         // Experimental — the two spaced cards ah-oct-sp-* are
         // Experimental-primary since the CARD-11 landing, the
-        // trihexagonal rosette since its landing, pending user
-        // evaluation).
+        // trihexagonal rosette since its landing, and the sixteen M436
+        // gap-grid cards, pending user evaluation).
         let tabs = shared_tabs();
         let islamic_cards: Vec<&tess_core::CardMeta> = tabs
             .iter()
             .flat_map(|t| t.cards.iter())
             .filter(|c| c.class.in_family(tess_core::classify::FAMILY_ISLAMIC))
             .collect();
-        assert_eq!(islamic_cards.len(), 69, "the browse model carries all 69 islamic cards");
+        assert_eq!(islamic_cards.len(), 85, "the browse model carries all 85 islamic cards");
         let mut browse_ids: Vec<&'static str> = islamic_cards.iter().map(|c| c.id).collect();
         let mut sorted_live = islamic.clone();
         sorted_live.sort_unstable();
@@ -4162,16 +4162,16 @@
         }
         assert_eq!(counts.get("§1 — Classic compositions"), Some(&11), "§1 must hold 11 ids");
         assert_eq!(counts.get("§2 — Girih tiles"), Some(&9), "§2 must hold 9 ids");
-        assert_eq!(counts.get("§3 — Hankin constructions"), Some(&40), "§3 must hold 40 ids");
+        assert_eq!(counts.get("§3 — Hankin constructions"), Some(&56), "§3 must hold 56 ids");
         assert_eq!(counts.get("§4 — Najm templates"), Some(&5), "§4 must hold 5 ids");
         assert_eq!(counts.get("Andritz σ-frame walks"), Some(&4), "Andritz must hold 4 ids");
-        assert_eq!(counts.values().sum::<usize>(), 69, "full family partitions to 69");
+        assert_eq!(counts.values().sum::<usize>(), 85, "full family partitions to 85");
 
-        // On-tab partition over the Islamic tab alone: the 14 off-tab
+        // On-tab partition over the Islamic tab alone: the 30 off-tab
         // family members (incl. rosette-transform-penrose, the two
         // spaced cards ah-oct-sp-*, primary Experimental since the M254
-        // re-home / CARD-11 landing, the trihexagonal rosette, primary
-        // Experimental since its landing, and the three finite patches —
+        // re-home / CARD-11 landing, the trihexagonal rosette, the
+        // sixteen M436 gap-grid cards, and the three finite patches —
         // this zellij patch, the VCVC filler patch and the
         // girih-isfahan-portal — primary Nonperiodic) drop out, and the
         // Andritz section has no on-tab member.

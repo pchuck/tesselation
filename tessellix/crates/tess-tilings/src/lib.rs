@@ -1436,6 +1436,21 @@ mod tests {
         //  tab 68 -> 55, built-ins 307 -> 294, memberships 402 -> 389,
         //  lattice class 161 -> 138 (the ten converted cards leave
         //  `LATTICE_ORDER`; islamic LATTICE_ORDER 63 -> 40).
+        //  M436: spaced-grid Hankin gap-grid registration (2026-12-28,
+        //  orchestrator landing of the hankin-gap experiment branch
+        //  `hankin-gap-strong-dodec` @ 6337044 + 16 registered cards):
+        //  sixteen Experimental-primary, Islamic-family cards built on
+        //  the additive outward-only gap-grid entry
+        //  `hankin::build_cells_outward_gap_grid`; islamic family
+        //  69 -> 85, Islamic tab stays 55 (Experimental primary),
+        //  Experimental tab 15 -> 31, built-ins 294 -> 310,
+        //  memberships 389 -> 405, docs/tilings 294 -> 310, islamic
+        //  LATTICE_ORDER 40 -> 56, lattice class 138 -> 154 (all
+        //  sixteen are LatticeTilings). All sixteen route to §3 Hankin
+        //  constructions via the "Hankin greedy inference" method; the
+        //  three P1 placeholder cards declare translational
+        //  "periodic" so the Experimental symmetry line stays honest
+        //  (browse.rs hides P1 in that staging tab).
         let sizes: Vec<usize> = tabs.iter().map(|t| t.cards.len()).collect();
         assert_eq!(
             sizes,
@@ -3769,7 +3784,7 @@ mod lattice_culling_tests {
     /// This is the exact identity the doc-determinant pin
     /// (`doc_lattice_determinants_match_constructors`, end of `mod tests`)
     /// asserts against; this pin makes the per-cell-count × prototile-area half
-    /// permanent over the WHOLE data-table class (all 138 lattice tilings),
+    /// permanent over the WHOLE data-table class (all 154 lattice tilings),
     /// parameter-independently (the cell polygons and the basis live in cell
     /// space), instead of only at the two 42- and 27-doc doc-pin scopes.
     ///
@@ -3801,8 +3816,8 @@ mod lattice_culling_tests {
 
         assert_eq!(
             lattices.len(),
-            138,
-            "DESIGN.md claims \"All 138 lattice tilings\" — the lattice class enumerates {}",
+            154,
+            "DESIGN.md claims \"All 154 lattice tilings\" — the lattice class enumerates {}",
             lattices.len()
         );
         // Cross-check: the enumeration is a subset of the registry — every
@@ -4097,11 +4112,11 @@ mod strapwork_bands_on_state_census {
         BBox::new(Vec2::new(-r, -r), Vec2::new(r, r))
     }
 
-    /// The islamic family census — 69 ids (registration order within
+    /// The islamic family census — 85 ids (registration order within
     /// the ah-oct run matters only to the docs; this list is sorted
     /// before comparison), drift-guarded against
-    /// the live registry by `scope_gate_covers_exactly_the_69_islamic_ids`).
-    const ISLAMIC_IDS: [&str; 69] = [
+    /// the live registry by `scope_gate_covers_exactly_the_85_islamic_ids`).
+    const ISLAMIC_IDS: [&str; 85] = [
         "star-cross",
         "star-cross-8-2",
         "girih-shesh-band",
@@ -4171,6 +4186,25 @@ mod strapwork_bands_on_state_census {
         "ah-dec-72",
         "ah-dec-20-72",
         "ah-dec-k75",
+        // Spaced-grid Hankin gap-grid cards (M436, 2026-12-28): 16
+        // Experimental-primary, Islamic-family cards (gap-grid candidates
+        // from the `.scratch/hankin-gap-grid/` experiment).
+        "hankin-hex-gap-grid",
+        "hankin-hex-gap-grid-d0-g1",
+        "hankin-hex-gap-grid-g1p5-d0p45-cross",
+        "hankin-dod-gap-grid",
+        "hankin-dod-gap-grid-sq",
+        "hankin-dod-gap-grid-tri-g1",
+        "hankin-dod-gap-grid-centred",
+        "hankin-oct-gap-grid",
+        "hankin-oct-gap-grid-g1",
+        "hankin-hex-oriented-gap-grid",
+        "hankin-hex-oriented-gap-grid-phi25",
+        "hankin-hex-oriented-gap-grid-phi30-cross",
+        "hankin-hex-uniform-gap-grid",
+        "hankin-oct-uniform-gap-grid",
+        "hankin-dodec-tri-uniform-gap-grid",
+        "hankin-dodec-sq-uniform-gap-grid",
     ];
 
     /// The 4 ever-clean cards (TABLE.md §2) with every δ at which the
@@ -4421,12 +4455,12 @@ mod strapwork_bands_on_state_census {
     /// The mode's islamic scope gate — the authoritative
     /// `islamic_scope` predicate (the same `classify_into` check the
     /// CLI's named refusal (c) and the GUI's plan hook run, routed
-    /// through the shared helper) selects exactly the 69-card census —
+    /// through the shared helper) selects exactly the 85-card census —
     /// no other registry card claims the "Islamic" family (the string
     /// is declared only through `FAMILY_ISLAMIC` in islamic.rs's arms
     /// and the classify helpers).
     #[test]
-    fn scope_gate_covers_exactly_the_69_islamic_ids() {
+    fn scope_gate_covers_exactly_the_85_islamic_ids() {
         let registry = crate::tests::test_registry();
         for id in ISLAMIC_IDS {
             assert!(
@@ -4434,7 +4468,7 @@ mod strapwork_bands_on_state_census {
                 "census id missing from the live registry: {id}"
             );
         }
-        assert_eq!(ISLAMIC_IDS.len(), 69);
+        assert_eq!(ISLAMIC_IDS.len(), 85);
         let live: std::collections::BTreeSet<String> = registry
             .iter()
             .filter(|t| crate::classify::islamic_scope(t.id()))
@@ -4444,7 +4478,7 @@ mod strapwork_bands_on_state_census {
             ISLAMIC_IDS.iter().map(|s| s.to_string()).collect();
         assert_eq!(
             live, census,
-            "the islamic-scope gate drifted from the 69-card census"
+            "the islamic-scope gate drifted from the 85-card census"
         );
     }
 

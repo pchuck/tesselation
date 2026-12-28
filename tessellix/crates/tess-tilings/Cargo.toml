@@ -36,6 +36,34 @@ tess-core = { path = "../tess-core" }
 name = "ah_field_uniform_baseline"
 required-features = ["islamic"]
 
+# T-9 feature gate: the eight Hankin gap-grid probe/perf examples consume
+# the islamic Hankin engine (the experiment branch's probe surface); cargo
+# skips them when the feature is off.
+[[example]]
+name = "hankin_dod_probe"
+required-features = ["islamic"]
+[[example]]
+name = "hankin_family_probe"
+required-features = ["islamic"]
+[[example]]
+name = "hankin_frontier_probe"
+required-features = ["islamic"]
+[[example]]
+name = "hankin_hex_gap_probe"
+required-features = ["islamic"]
+[[example]]
+name = "hankin_oct_gap_probe"
+required-features = ["islamic"]
+[[example]]
+name = "hankin_oriented_perf_probe"
+required-features = ["islamic"]
+[[example]]
+name = "hankin_perf_probe"
+required-features = ["islamic"]
+[[example]]
+name = "hankin_uniform_perf_probe"
+required-features = ["islamic"]
+
 # T-5 perf guard: loops every family's `register`, so cargo skips the target
 # in partial-feature builds (T-9 matrix stays warning/error-free).
 [[test]]

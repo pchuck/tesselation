@@ -273,7 +273,7 @@ mod tests {
     /// The scope-helper agreement guard (review R8): `islamic_scope`
     /// must return exactly what the classification predicate returns
     /// for every registered tiling, and the islamic scope must carry
-    /// the 69-card census (the same number the lib.rs scope gate pins
+    /// the 85-card census (the same number the lib.rs scope gate pins
     /// against `ISLAMIC_IDS`).
     #[test]
     fn islamic_scope_agrees_with_the_classification_predicate() {
@@ -290,6 +290,6 @@ mod tests {
                 count += 1;
             }
         }
-        assert_eq!(count, 69, "the islamic scope carries the 69-card census");
+        assert_eq!(count, 85, "the islamic scope carries the 85-card census");
     }
 }

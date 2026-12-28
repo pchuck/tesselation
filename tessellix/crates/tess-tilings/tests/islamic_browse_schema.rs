@@ -19,9 +19,10 @@
 //! outranks a borrowed Hankin motif method), the first-appearance section
 //! order, and the contiguous on-tab runs.
 //!
-//! The pinned counts below track the live registry (69 family / 55 tab
-//! after the 2026-12-15 wave-2 consolidation) and are cross-guarded by
-//! the tess-tilings census `scope_gate_covers_exactly_the_69_islamic_ids`.
+//! The pinned counts below track the live registry (85 family / 55 tab
+//! after the 2026-12-15 wave-2 consolidation and the M436 gap-grid
+//! registration) and are cross-guarded by the tess-tilings census
+//! `scope_gate_covers_exactly_the_85_islamic_ids`.
 //! When an islamic landing changes the family, update both here and that
 //! census.
 
@@ -154,12 +155,16 @@ fn islamic_browse_schema_follows_live_classification() {
     );
 
     // ---- pinned counts (live registry; replaces the frozen 54/48/33) -----
-    // Family total: 69 Islamic-family cards (82 − the 13 wave-2 absorbs).
-    assert_eq!(cards.len(), 69, "the islamic family is 69 cards");
+    // Family total: 85 Islamic-family cards (69 + the 16 M436 gap-grid
+    // cards, all Experimental-primary).
+    assert_eq!(cards.len(), 85, "the islamic family is 85 cards");
     // Full-family section partition §1/§2/§3/§4/Andritz (the 13 absorbed
-    // θ-field cards were all §3 Hankin).
-    assert_eq!(full, [11, 9, 40, 5, 4], "full-family section partition");
-    // On-tab (Islamic tab) total + partition. Andritz has no on-tab member.
+    // θ-field cards were all §3 Hankin; the 16 M436 gap-grid cards are
+    // all §3 Hankin greedy inference).
+    assert_eq!(full, [11, 9, 56, 5, 4], "full-family section partition");
+    // On-tab (Islamic tab) total + partition. The 16 gap-grid cards are
+    // Experimental-primary, so the Islamic tab is unchanged; Andritz has
+    // no on-tab member.
     assert_eq!(isl.cards.len(), 55, "the Islamic tab is 55 cards");
     assert_eq!(on_tab, [6, 6, 38, 5, 0], "on-tab section partition");
     // On-tab sections appear in first-appearance order (Andritz is off-tab).

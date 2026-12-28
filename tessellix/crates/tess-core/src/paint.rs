@@ -478,6 +478,13 @@ const SHAPE_COLLINEAR_TOL: f64 = 1e-9;
 /// cards landed as closed, count-pinned `PALETTE_COLLISIONS` exemptions
 /// (shape_separation.rs — its sanction condition; M273 precedent) and
 /// this table is untouched byte-for-byte.
+///
+/// 2026-12-28: the M436 spaced-grid Hankin gap-grid registration reports
+/// within-capacity slot sharing on eight cards (regular-polygon folds and
+/// the two-shape dodecagon/oriented-hex orbit pairs). The table stays
+/// byte-for-byte untouched under the same M273/M377 precedent; the eight
+/// measured shared counts are pinned as closed `PALETTE_COLLISIONS`
+/// exemptions in shape_separation.rs.
 const SHAPE_SLOT_WEIGHTS: [u64; 48] = [
     7, 5, 7, 5, 7, 1, 6, 4, 4, 5, 3, 7, 4, 7, 6, 2, 3, 0, 5, 0, 0, 0, 4, 2,
     7, 4, 1, 7, 6, 1, 7, 1, 4, 1, 5, 6, 4, 0, 7, 3, 3, 6, 2, 3, 7, 1, 7, 4,

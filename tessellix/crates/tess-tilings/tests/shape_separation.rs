@@ -22,7 +22,7 @@
 //!   four DOD-RESCUE multi-class dodecagon fields, 11-16; and the
 //!   dec-rescue girih-decagon supercell ah-dec-20-72, 13) share tones
 //!   by construction;
-//! * the 66 tilings that collapsed under the old key are enumerated
+//! * the 74 tilings that collapsed under the old key are enumerated
 //!   with their old vertex-count class count and their new geometric
 //!   class count, which the sweep must reproduce exactly. The
 //!   2026-12-15 wave-2 consolidation removed 11 absorbed-register
@@ -175,13 +175,28 @@ fn shape_class_is_invariant_under_similarity_of_real_tiles() {
 /// ah-dec-k85, ah-3col-30-45-60, ah-col-20-80, ah-dec-20, ah-dec-45,
 /// ah-dec-85, ah-dod-16, ah-dod-72): 77 → 66. The surviving parametric
 /// cards' default registers are byte-identical to their landed
-/// registers, so their rows measure unchanged.
-const COLLAPSED: [(&str, usize, usize); 66] = [
+/// registers, so their rows measure unchanged. The M436 spaced-grid
+/// Hankin gap-grid registration adds eight collapsing rows: the hex rows
+/// (hex-gap-grid 3 → 4; d0 2 → 3; g1.5 cross 3 → 4; hex uniform 2 → 3),
+/// the dodecagon square/centred rows and the dodecagon-square uniform
+/// row (3 old over 5 geometric classes), and the oriented phi 30 cross
+/// row (3 → 4) — measured 2026-12-28 in this file's preview pipeline.
+const COLLAPSED: [(&str, usize, usize); 74] = [
         // The VCVC filler patch: the preview window (aperiodic span over
         // the mean side) shows the patch's core — the 16-gon star8, the
         // two distinct hexagon orbits and the kite/dart 4-gons share the
         // old key's 6-gon / 4-gon vertex-count slots; measured 3 old over
         // 5 geometric classes.
+        // M436 Hankin gap-grid rows (measured 2026-12-28 in this file's
+        // preview pipeline): orbit-shape pairs sharing old vertex counts.
+        ("hankin-hex-gap-grid", 3, 4),
+        ("hankin-hex-gap-grid-d0-g1", 2, 3),
+        ("hankin-hex-gap-grid-g1p5-d0p45-cross", 3, 4),
+        ("hankin-dod-gap-grid-sq", 3, 5),
+        ("hankin-dod-gap-grid-centred", 3, 5),
+        ("hankin-hex-oriented-gap-grid-phi30-cross", 3, 4),
+        ("hankin-hex-uniform-gap-grid", 2, 3),
+        ("hankin-dodec-sq-uniform-gap-grid", 3, 5),
         ("zellij-vcvc-filler-patch", 3, 5),
         ("ah-dec-20-72", 6, 13),
         ("ah-dec-k75", 3, 4),
@@ -398,7 +413,7 @@ const OVER_CAPACITY: [(&str, usize, usize); 8] = [
 /// ah-dec-85-20, ah-dec-k80): 20 → 13. Closed list: any other card
 /// with a shared tone fails the sweep, and a drift of the shared count here
 /// fails too.
-const PALETTE_COLLISIONS: [(&str, usize); 13] = [
+const PALETTE_COLLISIONS: [(&str, usize); 21] = [
     ("ah-col-35-60", 1),
     ("ah-col-45-60", 1),
     ("ah-check-45-60", 1),
@@ -453,6 +468,22 @@ const PALETTE_COLLISIONS: [(&str, usize); 13] = [
     // not forced — the ah-oct-sp-cb-50-70 pattern). SHAPE_SLOT_WEIGHTS
     // stays byte-for-byte untouched.
     ("zellij-vcvc-filler-patch", 2),
+    // M436 spaced-grid Hankin gap-grid registration (measured 2026-12-28
+    // in this file's preview pipeline): orbit shapes sharing tones under
+    // the byte-for-byte SHAPE_SLOT_WEIGHTS table (M273/M377 precedent —
+    // the table stays untouched; the within-capacity sharing is pinned
+    // here as closed exemptions). The hex/dodec rows show the regular
+    // polygon fold (triangle/quad/octagon slots) and the two-shape
+    // dodecagon rows show the 6-gon/quad slot fold; the oriented phi30
+    // cross row shows the triangle/tip fold.
+    ("hankin-hex-gap-grid", 1),
+    ("hankin-hex-gap-grid-d0-g1", 1),
+    ("hankin-dod-gap-grid", 1),
+    ("hankin-dod-gap-grid-sq", 2),
+    ("hankin-dod-gap-grid-centred", 1),
+    ("hankin-oct-gap-grid-g1", 1),
+    ("hankin-hex-oriented-gap-grid-phi30-cross", 1),
+    ("hankin-dodec-sq-uniform-gap-grid", 1),
 ];
 
 #[test]
@@ -553,3 +584,4 @@ fn collapsed_census_counts_are_exact() {
         );
     }
 }
+

@@ -182,14 +182,14 @@ fn rosette_transform_penrose_classifies_experimental_exactly_once() {
 }
 
 /// Gate (b): the new tab's contents and the tab the card left —
-/// `Experimental` is exactly the ten uniform star cards (wave 1:
+/// `Experimental` is the ten uniform star cards (wave 1:
 /// dodecagonal, octagonal, hexagram; wave 2: square-hexagon,
 /// tri-star; wave 3: the two {12/5} dodecagram forms; wave 4: the
 /// three 8*π/12 heavy-star forms) plus the re-homed Penrose rosette,
-/// the Fig. 3.42d Ammann–Beenker rosette and the periodic
-/// trihexagonal 3.6.3.6 rosette (registry order), the
-/// Quasiperiodic tab no longer lists the Penrose rosette and drops
-/// to 23.
+/// the Fig. 3.42d Ammann–Beenker rosette, the periodic trihexagonal
+/// 3.6.3.6 rosette, and the sixteen M436 spaced-grid Hankin gap-grid
+/// cards (registry order), the Quasiperiodic tab no longer lists the
+/// Penrose rosette and drops to 23.
 #[test]
 fn experimental_tab_houses_the_rehomed_rosette_card() {
     let tui = Tui::new();
@@ -215,6 +215,22 @@ fn experimental_tab_houses_the_rehomed_rosette_card() {
             "rosette-transform-penrose",
             "rosette-transform-ammann-beenker",
             "rosette-transform-trihexagonal",
+            "hankin-hex-gap-grid",
+            "hankin-hex-gap-grid-d0-g1",
+            "hankin-hex-gap-grid-g1p5-d0p45-cross",
+            "hankin-dod-gap-grid",
+            "hankin-dod-gap-grid-sq",
+            "hankin-dod-gap-grid-tri-g1",
+            "hankin-dod-gap-grid-centred",
+            "hankin-oct-gap-grid",
+            "hankin-oct-gap-grid-g1",
+            "hankin-hex-oriented-gap-grid",
+            "hankin-hex-oriented-gap-grid-phi25",
+            "hankin-hex-oriented-gap-grid-phi30-cross",
+            "hankin-hex-uniform-gap-grid",
+            "hankin-oct-uniform-gap-grid",
+            "hankin-dodec-tri-uniform-gap-grid",
+            "hankin-dodec-sq-uniform-gap-grid",
         ]
     );
     let qp = &tui.tabs[TilingCategory::ALL
@@ -345,7 +361,7 @@ fn tab_bar_shows_all_categories_with_counts() {
         ("Quasiperiodic", 23),
         ("Aperiodic", 6),
         ("Nonperiodic", 25),
-        ("Experimental", 15),
+        ("Experimental", 31),
     ] {
         assert!(
             row0.contains(&format!("{} ({n})", label)),
@@ -1922,10 +1938,10 @@ fn experimental_tab_bar_shows_the_marked_tab() {
     assert!(row0.contains("Uniform (12)"), "registry tabs intact: {row0}");
     assert!(row0.contains("Nonperiodic (25)"), "registry tabs intact: {row0}");
     assert!(
-        row0.contains("Experimental (15)"),
+        row0.contains("Experimental (31)"),
         "the staging registry tab must sit before the pane: {row0}"
     );
-    let exp_tab_at = row0.find("Experimental (15)").unwrap();
+    let exp_tab_at = row0.find("Experimental (31)").unwrap();
     let pane_at = row0.find("EXPERIMENTAL PANE (19)").unwrap();
     assert!(
         exp_tab_at < pane_at,
