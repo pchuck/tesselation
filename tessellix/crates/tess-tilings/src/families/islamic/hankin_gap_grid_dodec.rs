@@ -148,11 +148,82 @@ pub fn hankin_dod_gap_grid_with_params(g: f64, theta_e_deg: f64, delta: f64) -> 
 
 /// Certified square-lattice card: `g = 0.6`, `θ = 45°`, `δ = 0`
 /// (12 orbits, incl. the 16-gon corner interstice `3.856461709`).
-/// Symmetry unmeasured for this variant — `P1` placeholder on the
-/// square lattice, pending a measurement scan.
+/// Symmetry measured as `P4m` (90° rotation + both mirror families
+/// preserve the rep set modulo the square lattice — see
+/// `measured_symmetry_square`).
 pub fn hankin_dod_gap_grid_square() -> LatticeTiling {
     let (cells, report) = cells_square(GAP, THETA_E_DEG, DELTA);
-    card(cells, &report, lattice_square(GAP), GAP, THETA_E_DEG, DELTA, WallpaperGroup::P1, LatticeKind::Square)
+    card(cells, &report, lattice_square(GAP), GAP, THETA_E_DEG, DELTA, WallpaperGroup::P4m, LatticeKind::Square)
+}
+
+/// Centred-square lattice half-step for vertex gap `v`: the nearest
+/// centres are diagonal at distance `√2·s = 2R + v` (circumradius
+/// `R = 1/(2 sin15°)`), so `s = (2R + v)/√2`. At `v = 0.6`:
+/// `s = 3.1563148762808058`, basis `a = 2s = 6.3126297525616115`.
+pub fn centred_half_step(vertex_gap: f64) -> f64 {
+    (2.0 * 1.9318516525781368 + vertex_gap) / 2f64.sqrt()
+}
+
+/// Centred-square lattice for vertex gap `v`: basis `(2s, 0)`,
+/// `(0, 2s)`, two templates at offsets `(0, 0)` and `(s, s)`.
+/// `|det| = 4s² = 39.849294392926076` at `v = 0.6`.
+pub fn lattice_centred() -> [Vec2; 2] {
+    let a = 2.0 * centred_half_step(0.6);
+    [Vec2::new(a, 0.0), Vec2::new(0.0, a)]
+}
+
+/// The two centred-square templates: `TILE_DOD` and its translate
+/// by `(s, s)` (the centring offset).
+fn templates_centred() -> Vec<&'static [Vec2]> {
+    use std::sync::OnceLock;
+    static T: OnceLock<Vec<Vec<Vec2>>> = OnceLock::new();
+    T.get_or_init(|| {
+        let s = centred_half_step(0.6);
+        vec![
+            TILE_DOD.to_vec(),
+            TILE_DOD.iter().map(|v| Vec2::new(v.x + s, v.y + s)).collect(),
+        ]
+    })
+    .iter()
+    .map(|v| v.as_slice())
+    .collect()
+}
+
+/// Build the orbit cells for the certified centred-square row
+/// (θ = 40°, δ = 0, vertex gap 0.6): two templates, one field angle
+/// each, on the centred lattice. Anchor-mod-1 semantics: each
+/// representative is emitted once per lattice translate of its
+/// template anchor.
+pub fn cells_centred() -> (Vec<Cell>, OutwardGapReport) {
+    hankin::build_cells_outward_gap_grid(
+        &templates_centred(),
+        &[40.0, 40.0],
+        0.0,
+        lattice_centred(),
+        KMAX,
+    )
+}
+
+/// Certified centred-square card: θ = 40°, δ = 0, vertex gap 0.6
+/// (24 orbits: 2× 24-gon, 2× 8-gon 3.038383, 8× 8-gon 0.806910,
+/// 4× 8-gon 0.532588, 8× 4-gon 0.349323). Symmetry measured as
+/// `P4m` (90° rotation + both mirror families, plus the (s,s)
+/// centring translation — see `measured_symmetry_centred`): the
+/// centre set is the rotated square lattice with primitive basis
+/// `(s, s)`, `(s, −s)`, so the kind is `Square` even though the
+/// culling basis stays `(2s, 0)`, `(0, 2s)` with two templates.
+pub fn hankin_dod_gap_grid_centred() -> LatticeTiling {
+    let (cells, report) = cells_centred();
+    card(
+        cells,
+        &report,
+        lattice_centred(),
+        0.6,
+        40.0,
+        0.0,
+        WallpaperGroup::P4m,
+        LatticeKind::Square,
+    )
 }
 
 #[cfg(test)]
@@ -345,6 +416,82 @@ mod tests {
         );
     }
 
+    /// Certified centred-square census (θ = 40°, δ = 0, vertex
+    /// gap 0.6), from strong-dodec
+    /// `hankin-gap-dodec-centred-th40-vgap0.6.json`: 24 orbits.
+    #[test]
+    fn centred_census_matches_python() {
+        let (cells, report) = cells_centred();
+        assert_eq!(report.k, 3, "certified point closes at k = 3");
+        assert!(report.complete_interior && report.interior_stranded == 0);
+        assert!((report.det - 39.849294392926076).abs() < 1e-12);
+        assert!(report.area_err_rel <= 1e-12);
+        assert_census(
+            &cells,
+            &[
+                (24, 2, DOD_AREA),
+                (8, 2, 3.0383833811617507),
+                (8, 8, 0.8069102645767146),
+                (8, 4, 0.5325881905675587),
+                (4, 8, 0.34932348828817084),
+            ],
+        );
+    }
+
+    #[test]
+    fn centred_covers_region() {
+        check_covers(
+            &hankin_dod_gap_grid_centred(),
+            "hankin-dod-gap-grid(centred)",
+            BBox::new(v2(-10.0, -10.0), v2(10.0, 10.0)),
+        );
+        check_rotated(
+            &hankin_dod_gap_grid_centred(),
+            "hankin-dod-gap-grid(centred,rot30,scale2)",
+            BBox::new(v2(-14.0, -14.0), v2(14.0, 14.0)),
+            2.0,
+            30.0,
+        );
+        check_rotated(
+            &hankin_dod_gap_grid_centred(),
+            "hankin-dod-gap-grid(centred,rot-23,scale0.5)",
+            BBox::new(v2(-12.0, -12.0), v2(12.0, 12.0)),
+            0.5,
+            -23.0,
+        );
+        check_covers(
+            &hankin_dod_gap_grid_centred(),
+            "hankin-dod-gap-grid(centred,window+)",
+            BBox::new(v2(7.1, -12.4), v2(15.1, -4.4)),
+        );
+        check_det(
+            &hankin_dod_gap_grid_centred(),
+            "hankin-dod-gap-grid(centred)",
+            BBox::new(v2(-12.0, -12.0), v2(12.0, 12.0)),
+        );
+    }
+
+    /// Metadata: centred basis `a = 6.3126297525616115`, det, 24
+    /// cells; anchor dodecagon at the origin.
+    #[test]
+    fn centred_metadata_and_anchor() {
+        let t = hankin_dod_gap_grid_centred();
+        assert_eq!(t.id(), ID);
+        let basis = t.lattice_basis().unwrap();
+        assert!((basis[0].x - 6.3126297525616115).abs() < 1e-12);
+        assert!(basis[0].y.abs() < 1e-12);
+        assert!(basis[1].x.abs() < 1e-12);
+        assert!((basis[1].y - 6.3126297525616115).abs() < 1e-12);
+        assert!((basis[0].cross(basis[1]) - 39.849294392926076).abs() < 1e-12);
+        assert_eq!(t.cells.len(), 24);
+        let p = ParamSet::default_for(t.params());
+        let r = t.generate(&p, &Query { region: BBox::new(v2(-0.5, -0.5), v2(0.5, 0.5)) });
+        let dod: Vec<_> = r.tiles.iter().filter(|tl| tl.poly.contains(Vec2::ZERO)).collect();
+        assert_eq!(dod.len(), 1);
+        assert_eq!(dod[0].poly.len(), 24);
+        assert!((dod[0].poly.area().abs() - DOD_AREA).abs() < 1e-9);
+    }
+
     // --- symmetry measurement (see `measured_symmetry_p6m`) ---
     // Same centroid-floor-normalised rep-set invariance as the hex
     // prototype: an isometry preserves the tiling iff every
@@ -414,6 +561,15 @@ mod tests {
     fn mirror_x(p: Vec2) -> Vec2 {
         Vec2::new(p.x, -p.y)
     }
+    fn rot90(p: Vec2) -> Vec2 {
+        Vec2::new(-p.y, p.x)
+    }
+    fn rot180(p: Vec2) -> Vec2 {
+        Vec2::new(-p.x, -p.y)
+    }
+    fn mirror_diag(p: Vec2) -> Vec2 {
+        Vec2::new(p.y, p.x)
+    }
 
     /// Measured symmetry at the certified point: 60°/120° rotations
     /// and the x-axis mirror all preserve the rep set modulo the
@@ -427,5 +583,64 @@ mod tests {
         let (r60, r120, mir) = (preserves(&cells, l, rot60), preserves(&cells, l, rot120), preserves(&cells, l, mirror_x));
         eprintln!("dod gap-grid symmetry: rot60={r60} rot120={r120} mirror_x={mir}");
         assert!(r60 && r120 && mir, "expected p6m (rot60 && rot120 && mirror)");
+    }
+
+    /// Diagnostic symmetry scan for the square-lattice variant
+    /// (θ = 45°, δ = 0): 90° rotation and both mirror families of
+    /// the square lattice, modulo the lattice.
+    #[test]
+    fn measured_symmetry_square() {
+        let (cells, _) = cells_square(GAP, THETA_E_DEG, DELTA);
+        let l = lattice_square(GAP);
+        let (r90, r180, mx, md) = (
+            preserves(&cells, l, rot90),
+            preserves(&cells, l, rot180),
+            preserves(&cells, l, mirror_x),
+            preserves(&cells, l, mirror_diag),
+        );
+        eprintln!("dod square symmetry: rot90={r90} rot180={r180} mirror_x={mx} mirror_diag={md}");
+        assert!(r90 && r180 && mx && md, "expected p4m (rot90 && rot180 && both mirrors)");
+    }
+
+    /// Symmetry of the triangular two-point row (θ = 20°, δ = 0.6):
+    /// same D6 candidates as the default point.
+    #[test]
+    fn measured_symmetry_tri_20_06() {
+        let (cells, _) = cells(GAP, 20.0, 0.6);
+        let l = lattice(GAP);
+        let (r60, r120, mir) = (preserves(&cells, l, rot60), preserves(&cells, l, rot120), preserves(&cells, l, mirror_x));
+        eprintln!("dod tri th20 d0.6 symmetry: rot60={r60} rot120={r120} mirror_x={mir}");
+        assert!(r60 && r120 && mir, "expected p6m (rot60 && rot120 && mirror)");
+    }
+
+    /// Diagnostic symmetry scan for the centred-square variant
+    /// (θ = 40°, δ = 0): square-lattice candidates, modulo the
+    /// (2s,0),(0,2s) lattice (offsets (0,0),(s,s) are invariant
+    /// under these isometries up to lattice translates).
+    #[test]
+    fn measured_symmetry_centred() {
+        let (cells, _) = cells_centred();
+        let l = lattice_centred();
+        let (r90, r180, mx, md) = (
+            preserves(&cells, l, rot90),
+            preserves(&cells, l, rot180),
+            preserves(&cells, l, mirror_x),
+            preserves(&cells, l, mirror_diag),
+        );
+        eprintln!("dod centred symmetry: rot90={r90} rot180={r180} mirror_x={mx} mirror_diag={md}");
+        assert!(r90 && r180 && mx && md, "expected p4m (rot90 && rot180 && both mirrors)");
+        // The (s, s) centring translation also preserves the rep
+        // set (both templates fire θ = 40°): the centre set is a
+        // primitive square lattice, justifying LatticeKind::Square.
+        // (Checked through `preserves` so the ±1 floor search
+        // applies — base-tile centroids sit exactly on cell
+        // boundaries in u-coordinates.)
+        fn shift_centring(p: Vec2) -> Vec2 {
+            Vec2::new(p.x + 3.1563148762808058, p.y + 3.1563148762808058)
+        }
+        assert!(
+            preserves(&cells, l, shift_centring),
+            "centring translation (s, s) must preserve the rep set"
+        );
     }
 }

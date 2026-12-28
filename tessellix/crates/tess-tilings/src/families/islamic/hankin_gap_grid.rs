@@ -232,6 +232,17 @@ mod tests {
         assert!(r60 && r120 && mir, "expected p6m (rot60 && rot120 && mirror)");
     }
 
+    /// Symmetry of the δ = 0 family row (g = 1.0, θ = 57.526340873°,
+    /// diamond census, 6 orbits): same D6 candidates as the default.
+    #[test]
+    fn measured_symmetry_delta_zero() {
+        let (cells, _) = cells(1.0, 57.526340873, 0.0);
+        let l = lattice(1.0);
+        let (r60, r120, mir) = (preserves(&cells, l, rot60), preserves(&cells, l, rot120), preserves(&cells, l, mirror_x));
+        eprintln!("hex delta=0 symmetry: rot60={r60} rot120={r120} mirror_x={mir}");
+        assert!(r60 && r120 && mir, "expected p6m (rot60 && rot120 && mirror)");
+    }
+
     /// The full certified census at the default point, from
     /// `strong-hex/CELLS.md` §1–2 (areas to full precision; the
     /// octadecagon is `(det − A_hex − 6·A_tri − 3·A_quad)/2`).
