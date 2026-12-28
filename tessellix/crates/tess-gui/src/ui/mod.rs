@@ -116,10 +116,27 @@ pub struct GuiApp {
     /// changes (tiling, params, viewport, canvas size). Color mode is
     /// read live at paint time and never enters the key.
     render_cache: Option<RenderCache>,
-    /// Diagnostics: the number of canvas regenerations (one per cache
-    /// miss). Counted so tests can pin the cache behavior — production
-    /// only ever increments it.
+    /// Diagnostics: the number of canvas regenerations installed (one per
+    /// synchronous regeneration / landed off-thread result). Counted so
+    /// tests can pin the cache behavior — production only ever increments
+    /// it.
     render_cache_misses: usize,
+    /// The production canvas-generation worker (async render, same shape
+    /// as the preview pool): the job sender, the finished-`RenderCache`
+    /// receiver, and the latest [`RenderKey`] already submitted. All three
+    /// are `None` in tests (the worker start is `cfg!(test)`-gated at the
+    /// `draw_canvas` call site), so the headless cache tests keep their
+    /// synchronous regeneration contract. Dropping `render_tx` disconnects
+    /// the worker's receiver and exits its thread.
+    render_tx: Option<std::sync::mpsc::Sender<RenderJob>>,
+    render_rx: Option<std::sync::mpsc::Receiver<RenderCache>>,
+    /// The key of the most recent render job submitted to the worker
+    /// (whether still queued inside the channel or running). A frame whose
+    /// miss key equals this does not enqueue a duplicate; a result whose
+    /// key equals it clears the record. The worker coalesces its queue
+    /// (drains to the newest queued job before generating), so rapid slider
+    /// drags never build a backlog — the newest parameter value wins.
+    render_requested: Option<RenderKey>,
     /// The shared browser model (`tess_core::browse`), built once at
     /// startup: one bounded ±10-world-unit probe per tiling, the same
     /// cost the TUI pays for its tab bar.
@@ -556,6 +573,17 @@ impl ToggleCaps {
 struct RenderCache {
     key: RenderKey,
     result: tess_core::TilingResult,
+    /// The exact parameter set the result was generated with — the
+    /// paint-time hooks (`tile_marks` / `prototile_insets`) must read the
+    /// values that belong to these tiles, even while a newer slider value
+    /// is pending and this cached result is painted as the stale preview.
+    params: tess_core::params::ParamSet,
+    /// Per-tile ear-clipped triangulation index triples, aligned with
+    /// `result.tiles` and computed once alongside the generation (a
+    /// per-prototile-layout shared cache collapsed into the per-tile
+    /// alignment). Kept on the cache so a repaint on an unchanged key —
+    /// or a color-mode recolor — never re-fingerprints or re-triangulates.
+    tile_tris: Vec<Vec<[u32; 3]>>,
     strapwork: Option<std::result::Result<tess_core::strapwork::DecorationPlan, String>>,
     caps: ToggleCaps,
     /// The experimental wall-map / overlay / decoration / dual state,
@@ -597,8 +625,45 @@ struct ExpCache {
 /// Region-independent metadata shown in the side panel.
 struct Meta {
     key: String,
+    /// The tiling id this metadata belongs to (so a slider drag touching
+    /// only the parameter values can keep the metadata until the pending
+    /// canvas result lands — never a cross-card carry-over).
+    id: String,
     symmetry: tess_core::SymmetryMeta,
     periodic: Option<[tess_core::Vec2; 2]>,
+}
+
+/// The render-time display flags snapshotted into a [`RenderJob`] — the
+/// experimental wall-map/overlay flags plus the strapwork-bands toggle.
+/// Everything a worker needs besides the key, params and region; the
+/// paint-time toggles (`highlight_reflected`, `large_tile_outline`,
+/// `tile_marks`, `prototile_insets`) are deliberately absent — they read
+/// live every frame.
+#[derive(Clone, Default)]
+struct RenderFlags {
+    decoration: Option<tess_core::strapwork::Decoration>,
+    medallion_weave: bool,
+    interstitial_weave: Option<String>,
+    motif: Option<String>,
+    construction_lines: bool,
+    construction_classes: Option<Vec<u8>>,
+    symmetry_overlay: bool,
+    vertex_orbits: bool,
+    dual_overlay: bool,
+    strapwork: Option<f64>,
+    strapwork_bands: bool,
+}
+
+/// One canvas generation request: everything a worker thread (or the
+/// synchronous test path) needs to produce a [`RenderCache`] — the key
+/// (tiling id, params fingerprint, viewport, canvas size, flags), the
+/// exact parameter set, the world region, and the display-flag snapshot.
+#[derive(Clone)]
+struct RenderJob {
+    key: RenderKey,
+    params: tess_core::params::ParamSet,
+    region: tess_core::geometry::BBox,
+    flags: RenderFlags,
 }
 
 /// Layout fingerprint of a polygon's vertex list: equal exactly when two

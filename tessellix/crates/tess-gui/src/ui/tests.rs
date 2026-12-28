@@ -89,6 +89,9 @@
             meta: None,
             render_cache: None,
             render_cache_misses: 0,
+            render_tx: None,
+            render_rx: None,
+            render_requested: None,
             tabs,
             active_tab,
             tab_selected,
@@ -3300,10 +3303,13 @@
         assert!(gui.should_regen(&gui.cache_key(800, 600)), "empty cache: regen");
         let key = gui.cache_key(800, 600);
         let result = gui.app.result(800, 600);
+        let params = gui.app.params().clone();
         gui.render_cache =
             Some(super::RenderCache {
                 key: key.clone(),
                 result,
+                params,
+                tile_tris: Vec::new(),
                 strapwork: None,
                 caps: super::ToggleCaps::default(),
                 exp: None,
@@ -5547,6 +5553,78 @@
             "no overlay checkbox is emitted on the square: {:?}",
             gui.toggle_rects
         );
+    }
+
+    /// Flicker pin (async render): a parameter-only edit re-keys the canvas,
+    /// but the toggle row is gated by card identity (`current_caps`), so the
+    /// edit frame must still emit the card's toggles — the old contract
+    /// withheld them for exactly the frames where params differed from the
+    /// cached result, making the checkboxes blink during a slider drag
+    /// (user bug report 2026-12-28).
+    #[test]
+    fn param_change_keeps_toggle_row_visible_on_the_edit_frame() {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+        gui.select_card("ih1-p1-hexagon");
+        pane_out(&mut gui, &egui::Context::default(), screen, Vec::new());
+        pane_out(&mut gui, &egui::Context::default(), screen, Vec::new());
+        assert!(
+            gui.toggle_rects.iter().any(|(l, _)| l == "tile marks"),
+            "IH card emits its tile-marks toggle once cached: {:?}",
+            gui.toggle_rects
+        );
+        let id = tess_core::params::ParamId::new("ih1-p1");
+        let cur = gui
+            .app
+            .param_value(id)
+            .and_then(|v| v.as_f64())
+            .expect("ih1-p1 has a live default");
+        gui.app
+            .set_param_value(id, tess_core::params::ParamValue::Float(cur + 0.02));
+        // One pass: draw_render lays out the left margin BEFORE draw_canvas
+        // regenerates — this is the frame that used to lose the row.
+        pane_out(&mut gui, &egui::Context::default(), screen, Vec::new());
+        assert!(
+            gui.toggle_rects.iter().any(|(l, _)| l == "tile marks"),
+            "param edit frame must keep the toggle row (no flicker): {:?}",
+            gui.toggle_rects
+        );
+    }
+
+    /// Async render worker smoke test (the production path): with a
+    /// worker started, the first canvas pass submits the job and leaves
+    /// the cache empty (no synchronous generation), and the landed result
+    /// installs the cache through `poll_async_work` with the exact key.
+    #[test]
+    fn async_render_worker_installs_result_off_the_ui_thread() {
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 700.0));
+        let mut gui = fresh_gui();
+        gui.select_card("square");
+        gui.start_render_worker(&ctx);
+        pane_out(&mut gui, &ctx, screen, Vec::new());
+        assert!(
+            gui.render_cache.is_none(),
+            "async miss must not generate synchronously"
+        );
+        assert_eq!(gui.render_cache_misses, 0);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while gui.render_cache.is_none() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            gui.poll_async_work(&ctx);
+        }
+        let cache = gui.render_cache.as_ref().expect("worker result installed");
+        assert_eq!(cache.key.id, "square");
+        assert_eq!(cache.key.params, gui.params_fingerprint());
+        assert_eq!(
+            format!("{:?}", cache.params),
+            format!("{:?}", gui.app.params()),
+            "the cache carries the exact parameter set it was generated with"
+        );
+        assert_eq!(cache.tile_tris.len(), cache.result.tiles.len());
+        assert!(cache.tile_tris.iter().all(|t| t.is_empty() || t.len() >= 1));
+        assert_eq!(gui.render_cache_misses, 1, "one installed regeneration");
+        assert!(gui.render_requested.is_none(), "landed job clears the request");
     }
 
     /// Layout reorg pins: the top margin is ONE navigation row ordered

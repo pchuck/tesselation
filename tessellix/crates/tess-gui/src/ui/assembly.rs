@@ -5,7 +5,7 @@ use tess_core::params::{ParamKind, ParamSet, ParamValue};
 use tess_core::tiling::Tiling;
 use tess_core::view::ColorMode;
 
-use super::{ExpCache, GuiApp, GuiMode, Meta, RenderCache, RenderKey, ToggleCaps};
+use super::{ExpCache, GuiApp, GuiMode, Meta, RenderCache, RenderFlags, RenderJob, RenderKey, ToggleCaps};
 use super::layout_fingerprint;
 use tess_core::svg::line_bbox_endpoints;
 use super::cards::*;
@@ -80,6 +80,9 @@ impl GuiApp {
             meta: None,
             render_cache: None,
             render_cache_misses: 0,
+            render_tx: None,
+            render_rx: None,
+            render_requested: None,
             tabs: Vec::new(),
             active_tab: 0,
             tab_selected: Vec::new(),
@@ -239,6 +242,10 @@ impl GuiApp {
                     fresh.param_cursor = self.app.param_cursor;
                     self.app = fresh;
                     self.meta = None;
+                    // A render worker started against the seed registry
+                    // holds the WRONG registry clone: stop it; the next
+                    // canvas pass starts a fresh worker with the loaded one.
+                    self.stop_render_worker();
                     self.apply_tabs(tabs);
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
@@ -256,6 +263,22 @@ impl GuiApp {
                         egui::TextureOptions::LINEAR,
                     );
                     self.card_textures.insert(key, handle);
+                }
+            }
+        }
+        // Async canvas results (the render worker): install every landed
+        // result for the currently selected card as the canvas cache; the
+        // worker wakes the UI thread after sending, so this poll runs in
+        // the very next frame.
+        if let Some(rx) = self.render_rx.take() {
+            loop {
+                match rx.try_recv() {
+                    Ok(cache) => self.apply_render_result(cache),
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        self.render_rx = Some(rx);
+                        break;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
                 }
             }
         }
@@ -289,21 +312,62 @@ impl GuiApp {
     /// The cached metadata for the current tiling + parameters, refreshing
     /// it on a miss. The cache key is the tiling id plus every current
     /// parameter value. The probe region is a tiny box at the origin,
-    /// which every generator covers instantly (aperiodic patches grow
-    /// from the origin) — so a refresh can never kick off expensive
+    /// which every generator covers quickly (aperiodic patches grow
+    /// from the origin) — so a refresh never kicks off view-sized
     /// generation, and panning the view never touches this path.
+    ///
+    /// Slider-drag fast path (async render): when the canvas cache already
+    /// belongs to the current card, its freshest result carries the exact
+    /// same symmetry/periodic metadata the tiny probe would derive — read
+    /// it from the cache for free. While the parameters lag the cache (a
+    /// param-change render is pending), keep the last metadata for this
+    /// card rather than re-running the probe on every slider tick (the
+    /// IH cards' probe alone measured 15–170 ms in debug builds). Only a
+    /// selection change (or a first look with no cache for the card) pays
+    /// the one-off probe.
     pub(super) fn metadata(&mut self) -> &Meta {
-        let key = format!("{}{}", self.app.selected_id(), self.params_fingerprint());
+        let id = self.app.selected_id().to_string();
+        let fp = self.params_fingerprint();
+        let key = format!("{id}{fp}");
         if self.meta.as_ref().is_none_or(|m| m.key != key) {
-            let r = self.app.result_region(tess_core::BBox::new(
-                tess_core::Vec2::new(-0.5, -0.5),
-                tess_core::Vec2::new(0.5, 0.5),
-            ));
-            self.meta = Some(Meta {
-                key,
-                symmetry: r.symmetry,
-                periodic: r.periodic,
-            });
+            let cache_for_id = self.render_cache.as_ref().filter(|c| c.key.id == id);
+            if let Some(c) = cache_for_id {
+                if c.key.params == fp {
+                    self.meta = Some(Meta {
+                        key,
+                        id,
+                        symmetry: c.result.symmetry,
+                        periodic: c.result.periodic,
+                    });
+                } else if self.meta.as_ref().is_none_or(|m| m.id != id) {
+                    // No metadata for this card yet: one-off probe.
+                    let r = self.app.result_region(tess_core::BBox::new(
+                        tess_core::Vec2::new(-0.5, -0.5),
+                        tess_core::Vec2::new(0.5, 0.5),
+                    ));
+                    self.meta = Some(Meta {
+                        key,
+                        id,
+                        symmetry: r.symmetry,
+                        periodic: r.periodic,
+                    });
+                }
+                // Otherwise: keep this card's prior meta while the canvas
+                // worker computes the pending parameters.
+            } else {
+                // Selection changed / no canvas cache for this card: the
+                // one-off probe (the historical path).
+                let r = self.app.result_region(tess_core::BBox::new(
+                    tess_core::Vec2::new(-0.5, -0.5),
+                    tess_core::Vec2::new(0.5, 0.5),
+                ));
+                self.meta = Some(Meta {
+                    key,
+                    id,
+                    symmetry: r.symmetry,
+                    periodic: r.periodic,
+                });
+            }
         }
         self.meta.as_ref().unwrap()
     }
@@ -2640,6 +2704,232 @@ impl GuiApp {
         }
     }
 
+    /// Snapshot the render-time display flags that determine the canvas
+    /// cache content. Paint-time toggles (`highlight_reflected`,
+    /// `large_tile_outline`, `tile_marks`, `prototile_insets`) are
+    /// deliberately absent — they are read live every frame and never
+    /// regenerate geometry.
+    fn render_flags(&self) -> RenderFlags {
+        RenderFlags {
+            decoration: self.decoration,
+            medallion_weave: self.medallion_weave,
+            interstitial_weave: self.interstitial_weave.clone(),
+            motif: self.motif.clone(),
+            construction_lines: self.construction_lines,
+            construction_classes: self.construction_classes.clone(),
+            symmetry_overlay: self.symmetry_overlay,
+            vertex_orbits: self.vertex_orbits,
+            dual_overlay: self.dual_overlay,
+            strapwork: self.strapwork,
+            strapwork_bands: self.strapwork_bands,
+        }
+    }
+
+    /// Start the production canvas-generation worker (one coalescing
+    /// thread — latest request wins). Same shape as the preview pool: job
+    /// `Sender` held by the UI thread, results funneled over a channel the
+    /// UI polls in-frame, and each worker's `ctx` clone calls
+    /// `request_repaint` after sending so the event-driven loop wakes for
+    /// the result. The worker holds a `Registry` clone (shared
+    /// `Arc<dyn Tiling>` cards, cheap). Dropping `render_tx` disconnects
+    /// its receiver and exits the thread.
+    pub(super) fn start_render_worker(&mut self, ctx: &egui::Context) {
+        let (job_tx, job_rx) = std::sync::mpsc::channel::<RenderJob>();
+        let (res_tx, res_rx) = std::sync::mpsc::channel::<RenderCache>();
+        let registry = self.app.registry().clone();
+        let wake = ctx.clone();
+        std::thread::Builder::new()
+            .name("tess-render".into())
+            .spawn(move || {
+                while let Ok(mut job) = job_rx.recv() {
+                    'compute: loop {
+                        // Coalesce: skip straight to the newest queued job
+                        // before generating (latest-wins — rapid slider drags
+                        // never build a backlog).
+                        loop {
+                            match job_rx.try_recv() {
+                                Ok(newer) => job = newer,
+                                Err(
+                                    std::sync::mpsc::TryRecvError::Empty
+                                    | std::sync::mpsc::TryRecvError::Disconnected,
+                                ) => break,
+                            }
+                        }
+                        let cache = Self::build_render_cache(&registry, &job);
+                        // A request that arrived during generation
+                        // supersedes this result: drop it and compute the
+                        // newest instead of painting a stale intermediate.
+                        match job_rx.try_recv() {
+                            Ok(newer) => {
+                                job = newer;
+                                continue 'compute;
+                            }
+                            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                                if res_tx.send(cache).is_err() {
+                                    break 'compute;
+                                }
+                                wake.request_repaint();
+                                break 'compute;
+                            }
+                            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                                if res_tx.send(cache).is_ok() {
+                                    wake.request_repaint();
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+            })
+            .expect("render worker spawn");
+        self.render_tx = Some(job_tx);
+        self.render_rx = Some(res_rx);
+    }
+
+    /// Stop the canvas-generation worker and forget any pending request
+    /// (dropping the receiver ignores an in-flight result). Called at the
+    /// lazy registry swap — the worker holds the seed registry clone.
+    pub(super) fn stop_render_worker(&mut self) {
+        self.render_tx = None;
+        self.render_rx = None;
+        self.render_requested = None;
+    }
+
+    /// Build one full canvas cache entry for `job` against `registry`:
+    /// generation, capability detection, experimental passes, strapwork
+    /// plan, and the per-tile triangulation. Pure (no UI state), so the
+    /// production worker and the synchronous test path run the same code.
+    pub(super) fn build_render_cache(
+        registry: &tess_core::Registry,
+        job: &RenderJob,
+    ) -> RenderCache {
+        let (result, caps, exp, strapwork) = match registry.get(&job.key.id) {
+            Some(tiling) => {
+                let result =
+                    tiling.generate(&job.params, &tess_core::Query { region: job.region });
+                let caps = Self::capabilities(
+                    tiling,
+                    &job.params,
+                    &result,
+                    &job.key.id,
+                );
+                let exp = Self::compute_exp(
+                    &result,
+                    tiling,
+                    &job.params,
+                    &job.key.id,
+                    &job.region,
+                    &job.flags,
+                );
+                let strapwork = if job.flags.strapwork_bands
+                    && job.flags.decoration.is_none()
+                {
+                    Some(Self::compute_strapwork_plan(
+                        &result,
+                        &job.key.id,
+                        &job.region,
+                        tiling,
+                        &job.params,
+                    ))
+                } else {
+                    None
+                };
+                (result, caps, exp, strapwork)
+            }
+            None => (
+                tess_core::TilingResult {
+                    tiles: Vec::new(),
+                    symmetry: tess_core::symmetry::SymmetryMeta::new(
+                        tess_core::symmetry::WallpaperGroup::P1,
+                        tess_core::symmetry::LatticeKind::None,
+                    ),
+                    periodic: None,
+                    message: Some("unknown tiling"),
+                },
+                ToggleCaps::default(),
+                None,
+                None,
+            ),
+        };
+        let tile_tris = Self::triangulate_tiles(&result.tiles);
+        RenderCache {
+            key: job.key.clone(),
+            result,
+            params: job.params.clone(),
+            tile_tris,
+            strapwork,
+            exp,
+            caps,
+        }
+    }
+
+    /// Per-tile ear-clipped triangulation index triples, aligned with
+    /// `tiles`, computed once alongside generation. The cache key is the
+    /// same `(proto, vertex-count, layout fingerprint)` triple the canvas
+    /// historically built per frame: a triangulation transfers between two
+    /// copies of a prototile only when their vertex lists are directly
+    /// similar with index correspondence i↔i. The layout fingerprint
+    /// handles cyclic shifts, mirrors, and the concave classes; the first
+    /// two components separate 3-vertex boundary triangles from 4-vertex
+    /// rhombi on penrose (reusing the wrong one overfills / crashes).
+    fn triangulate_tiles(tiles: &[tess_core::Tile]) -> Vec<Vec<[u32; 3]>> {
+        let mut cache: HashMap<(u8, usize, u64), Vec<[u32; 3]>> = HashMap::new();
+        tiles
+            .iter()
+            .map(|tile| {
+                let pts = &tile.poly.pts;
+                if pts.len() < 3 {
+                    return Vec::new();
+                }
+                cache
+                    .entry((tile.proto, pts.len(), layout_fingerprint(pts)))
+                    .or_insert_with(|| tile.poly.triangulate())
+                    .clone()
+            })
+            .collect()
+    }
+
+    /// Install a canvas result sent by the render worker. Results for a
+    /// card the user already left are dropped; a selection/params change
+    /// resets any stale overlay toggle whose capability is false on the
+    /// new result (the same contract as the synchronous path, including
+    /// the strapwork-bands key repair).
+    pub(super) fn apply_render_result(&mut self, cache: RenderCache) {
+        if cache.key.id != self.app.selected_id() {
+            return;
+        }
+        let job_key = cache.key.clone();
+        let selection_or_params_changed = self.render_cache.as_ref().map_or(true, |c| {
+            c.key.id != cache.key.id || c.key.params != cache.key.params
+        });
+        let mut cache = cache;
+        if selection_or_params_changed {
+            let caps = cache.caps;
+            if !caps.strapwork_bands {
+                self.strapwork_bands = false;
+                cache.strapwork = None;
+            }
+            if !caps.large_tile_outline {
+                self.large_tile_outline = false;
+            }
+            if !caps.highlight_reflected {
+                self.highlight_reflected = false;
+            }
+            if !caps.tile_marks {
+                self.tile_marks = false;
+            }
+            if !caps.prototile_insets {
+                self.prototile_insets = false;
+            }
+            cache.key.strapwork_bands = self.strapwork_bands;
+        }
+        if self.render_requested.as_ref() == Some(&job_key) {
+            self.render_requested = None;
+        }
+        self.render_cache = Some(cache);
+        self.render_cache_misses += 1;
+    }
+
     /// The experimental render state — the fused wall map (or the
     /// named refusal), the symmetry overlay, the vertex orbits, the
     /// decoration plan (or the named refusal), and the dual tiles (or
@@ -2648,25 +2938,26 @@ impl GuiApp {
     /// (the authoritative flag→API map) one-for-one. `None` when no
     /// experimental flag is on — the canvas stays byte-identical.
     pub(super) fn compute_exp(
-        &self,
         result: &tess_core::TilingResult,
+        tiling: &dyn tess_core::Tiling,
+        params: &ParamSet,
         tiling_id: &str,
         region: &tess_core::BBox,
+        flags: &RenderFlags,
     ) -> Option<ExpCache> {
         // The full set of flags that drive the experimental passes.
-        let any = self.decoration.is_some()
-            || self.medallion_weave
-            || self.interstitial_weave.is_some()
-            || self.motif.is_some()
-            || self.construction_lines
-            || self.symmetry_overlay
-            || self.vertex_orbits
-            || self.dual_overlay
-            || self.strapwork.is_some();
+        let any = flags.decoration.is_some()
+            || flags.medallion_weave
+            || flags.interstitial_weave.is_some()
+            || flags.motif.is_some()
+            || flags.construction_lines
+            || flags.symmetry_overlay
+            || flags.vertex_orbits
+            || flags.dual_overlay
+            || flags.strapwork.is_some();
         if !any {
             return None;
         }
-        let tiling: &dyn tess_core::Tiling = self.app.tiling();
         let tiles = &result.tiles;
         // ── The fused wall map dispatch (main.rs 1290-1460, order:
         // construction → interstitial → motif → medallion-weave →
@@ -2676,7 +2967,7 @@ impl GuiApp {
         // parse-law and is filtered to `None` while construction is on
         // (the map is δ-free).
         let walls: Result<tess_tilings::medallion::weave::FusedWeave, String> =
-            if self.construction_lines {
+            if flags.construction_lines {
                 // The δ-free construction render (islamic expansion,
                 // phase 2): the medallion chord layer as full supporting
                 // lines, class-filtered. Non-carrier cards are a named
@@ -2684,7 +2975,7 @@ impl GuiApp {
                 // class-set refusal is the silent-no-op the census
                 // found: a class set entirely off the carrier's
                 // arrangement would render a blank page with exit 0.
-                let classes = self
+                let classes = flags
                     .construction_classes
                     .as_deref()
                     .unwrap_or(&tess_core::construction::DEFAULT_CLASSES);
@@ -2741,13 +3032,13 @@ impl GuiApp {
                     });
                 }
                 Ok(wv)
-            } else if let Some(raw) = &self.interstitial_weave {
+            } else if let Some(raw) = &flags.interstitial_weave {
                 // Declared interstitial secondary (islamic expansion,
                 // phase 1): the card's chosen interstice figure fused into
                 // the same medallion layer as the primary record. The
                 // raw token is validated upstream by `parse_pane_flags`;
                 // a non-carrier card is a named refusal.
-                let delta = match self.strapwork {
+                let delta = match flags.strapwork {
                     Some(d) => d,
                     None => {
                         return Some(ExpCache {
@@ -2826,10 +3117,10 @@ impl GuiApp {
                         tess_tilings::medallion::weave::interstitial_carriers().join(", ")
                     )),
                 }
-            } else if let Some(motif) = &self.motif {
+            } else if let Some(motif) = &flags.motif {
                 // The §22e motif layer: a tiling that carries no row for
                 // the motif is a named refusal (never a silent fall-back).
-                let delta = match self.strapwork {
+                let delta = match flags.strapwork {
                     Some(d) => d,
                     None => {
                         return Some(ExpCache {
@@ -2854,8 +3145,8 @@ impl GuiApp {
                         tess_tilings::medallion::weave::motif_carriers(motif).join(", ")
                     )),
                 }
-            } else if self.medallion_weave {
-                let delta = match self.strapwork {
+            } else if flags.medallion_weave {
+                let delta = match flags.strapwork {
                     Some(d) => d,
                     None => {
                         return Some(ExpCache {
@@ -2873,7 +3164,7 @@ impl GuiApp {
                     region,
                     delta,
                 ))
-            } else if let Some(delta) = self.strapwork {
+            } else if let Some(delta) = flags.strapwork {
                 Ok(tess_tilings::medallion::weave::FusedWeave {
                     walls: tess_core::strapwork::walls(tiles, delta),
                     med: None,
@@ -2890,7 +3181,7 @@ impl GuiApp {
         // `plan_decoration` / `plan_decoration_medallion` the CLI
         // decoration arm consumes, so the canvas and the SVG never drift.
         let decoration: Option<Result<tess_core::strapwork::DecorationPlan, String>> =
-            self.decoration.map(|style| {
+            flags.decoration.map(|style| {
                 let padded = region.padding(-1e-9);
                 match &walls {
                     Err(msg) => Err(msg.clone()),
@@ -2917,7 +3208,7 @@ impl GuiApp {
         // The C5 certified-symmetry overlay: derived from the rendered
         // patch when the flag is on and the tiling is periodic; a silent
         // no-op (None) on aperiodic tilings, mirroring the export's law.
-        let overlay = if self.symmetry_overlay {
+        let overlay = if flags.symmetry_overlay {
             result.periodic.map(|p| {
                 tess_core::symmetry::overlay::derive_overlay(
                     tiles,
@@ -2931,7 +3222,7 @@ impl GuiApp {
         };
         // The C1 vertex-figure-class orbit dots: derived purely from the
         // emitted tiles.
-        let orbits: Option<Vec<tess_core::svg::VertexOrbit>> = if self.vertex_orbits {
+        let orbits: Option<Vec<tess_core::svg::VertexOrbit>> = if flags.vertex_orbits {
             Some(tess_core::svg::vertex_orbits(tiles))
         } else {
             None
@@ -2941,10 +3232,10 @@ impl GuiApp {
         // only when decoration is NOT active — the CLI's decoration arm
         // never touches the dual (decoration wins), so the canvas skips
         // the (expensive) dual generation there too.
-        let dual: Option<Result<Vec<tess_core::Tile>, String>> = if self.dual_overlay
-            && self.decoration.is_none()
+        let dual: Option<Result<Vec<tess_core::Tile>, String>> = if flags.dual_overlay
+            && flags.decoration.is_none()
         {
-            Some(self.compute_dual(tiling_id, region))
+            Some(Self::compute_dual(tiling_id, region, params))
         } else {
             None
         };
@@ -2962,22 +3253,22 @@ impl GuiApp {
     /// Returns the named refusal string (the canvas twin of the export's
     /// exit-1), never a partial overlay.
     pub(super) fn compute_dual(
-        &self,
         tiling_id: &str,
         region: &tess_core::BBox,
+        params: &ParamSet,
     ) -> Result<Vec<tess_core::Tile>, String> {
         let card = tess_tilings::dual::dual_primal_for(tiling_id).ok_or_else(|| {
             format!(
                 "card '{tiling_id}' is not dualizable: --dual-overlay renders a card + its centroid dual, available for the 31 LatticeTiling cards (the Laves, dual-and-regular set — see `tess-tui list`) and all 81 isohedral cards; non-lattice cards (aperiodic, girih, hankin, non-lattice wallpaper families) carry no centroid dual"
             )
         })?;
-        let dual_tiling = tess_tilings::dual::dual(&card, self.app.params()).ok_or_else(|| {
+        let dual_tiling = tess_tilings::dual::dual(&card, params).ok_or_else(|| {
             format!(
                 "card '{tiling_id}': centroid dual is degenerate (no dual cells); refusing to emit a partial overlay"
             )
         })?;
         let dual_result = dual_tiling.generate(
-            self.app.params(),
+            params,
             &tess_core::Query {
                 region: *region,
             },
@@ -3074,16 +3365,18 @@ impl GuiApp {
     }
 
     /// The honest overlay capabilities for the CURRENT selection, from
-    /// the cached result — `Some` only when the cache was regenerated
-    /// for exactly this tiling id and parameter fingerprint (a
-    /// selection/param edit makes the cached caps stale, so the row is
-    /// withheld for the one frame before regeneration rather than
-    /// showing a checkbox the new card cannot honor). Derived from the
-    /// freshly regenerated result by [`GuiApp::capabilities`] — no new
-    /// trait API (E3).
+    /// the cached result. `Some` while the cache belongs to the selected
+    /// card: a parameter-only change keeps the cached caps (the capability
+    /// booleans are derived from the freshly generated tiles and refresh
+    /// when the new result lands — a slider drag must never flicker the
+    /// toggle row off between frames). A selection change withholds the
+    /// row until the new card's result is cached, so the previous card's
+    /// capabilities can never leak onto a card that cannot honor them.
+    /// Derived from the freshly regenerated result by
+    /// [`GuiApp::capabilities`] — no new trait API (E3).
     pub(super) fn current_caps(&self) -> Option<&ToggleCaps> {
         let cache = self.render_cache.as_ref()?;
-        if cache.key.id == self.app.selected_id() && cache.key.params == self.params_fingerprint() {
+        if cache.key.id == self.app.selected_id() {
             Some(&cache.caps)
         } else {
             None
@@ -3096,10 +3389,12 @@ impl GuiApp {
     /// the outline, observed `Tile.reflected` flags for the reflection
     /// highlight, and the non-emptiness of the existing `tile_marks` /
     /// `prototile_insets` hooks over this very result. Computed once per
-    /// regeneration and stored on [`RenderCache`], so visibility never
+    /// regeneration (inside the render job — on a worker thread for the
+    /// async path) and stored on [`RenderCache`], so visibility never
     /// pays a per-frame hook cost.
     pub(super) fn capabilities(
-        &self,
+        tiling: &dyn tess_core::Tiling,
+        params: &ParamSet,
         result: &tess_core::TilingResult,
         tiling_id: &str,
     ) -> ToggleCaps {
@@ -3111,16 +3406,8 @@ impl GuiApp {
                 && !tess_tilings::families::has_builtin_strapwork(tiling_id),
             large_tile_outline: result.tiles.iter().any(tess_core::svg::large_tile_outlined),
             highlight_reflected: result.tiles.iter().any(|t| t.reflected),
-            tile_marks: !self
-                .app
-                .tiling()
-                .tile_marks(&result.tiles, self.app.params())
-                .is_empty(),
-            prototile_insets: !self
-                .app
-                .tiling()
-                .prototile_insets(&result.tiles, self.app.params())
-                .is_empty(),
+            tile_marks: !tiling.tile_marks(&result.tiles, params).is_empty(),
+            prototile_insets: !tiling.prototile_insets(&result.tiles, params).is_empty(),
         }
     }
 
@@ -3203,72 +3490,150 @@ impl GuiApp {
         // queued X11 event during a slow-frame would kick off another
         // multi-second generation (the OS "not responding" storm).
         let mut key = self.cache_key(w, h);
-        if self.should_regen(&key) {
-            // Selection/params change: the stale-toggle reset trigger (a
-            // toggle that was live on the previous card must not survive
-            // into a card whose capability is false — never hidden stale
-            // state). A paint-time toggle flip alone is NOT a trigger:
-            // it does not change `id`/`params`, so the direct-state
-            // refusal paths (non-islamic bands, non-manifold map
-            // refusals) keep their honest responses unchanged.
-            let selection_or_params_changed = self.render_cache.as_ref().map_or(true, |c| {
-                c.key.id != key.id || c.key.params != key.params
-            });
-            let result = self.app.result(w, h);
-            self.render_cache_misses += 1;
-            // The experimental passes: the fused wall map, the symmetry
-            // overlay, the vertex orbits, the decoration plan, and the
-            // dual tiles — computed once per regeneration (the wall map
-            // + `plan_decoration` is expensive — never a per-frame
-            // recompute) and stored on the cache entry. `None` when no
-            // experimental flag is on — the canvas stays byte-identical.
-            let tiling_id = self.app.selected_id().to_string();
-            // Honest capability detection from the freshly regenerated
-            // result (zero new trait API — E3). Cached on the entry so
-            // the left control margin reads one stored record; a
-            // regeneration refreshes it by construction (same key).
-            let caps = self.capabilities(&result, &tiling_id);
-            if selection_or_params_changed {
-                // Reset every stale overlay toggle whose capability is
-                // false on the new tiling/params. `strapwork_bands` is
-                // the expensive keyed toggle, so the key is repaired to
-                // match (the reset itself is not a regeneration trigger).
-                if !caps.strapwork_bands {
-                    self.strapwork_bands = false;
-                }
-                if !caps.large_tile_outline {
-                    self.large_tile_outline = false;
-                }
-                if !caps.highlight_reflected {
-                    self.highlight_reflected = false;
-                }
-                if !caps.tile_marks {
-                    self.tile_marks = false;
-                }
-                if !caps.prototile_insets {
-                    self.prototile_insets = false;
-                }
-                key.strapwork_bands = self.strapwork_bands;
-            }
-            let region = self.app.viewport.world_bbox(w, h);
-            let exp = self.compute_exp(&result, &tiling_id, &region);
-            // M245 strapwork-bands (v4): the decoration plan is computed
-            // once per regeneration and stored on the cache entry, keyed
-            // by the toggle. The strand source is the base polygon edges
-            // of the cached rendered tiles (the v4 ruling — no fused
-            // wall map, no δ coupling; δ still drives the wall-map arms
-            // through `exp`). Decoration and bands are mutually exclusive
-            // (the CLI refuses the combo), so bands is not computed when
-            // the decoration arm is active.
-            let strapwork = if self.strapwork_bands && self.decoration.is_none() {
-                Some(Self::compute_strapwork_plan(&result, &tiling_id, &region, self.app.tiling(), self.app.params()))
-            } else {
-                None
-            };
-            self.render_cache =
-                Some(RenderCache { key, result, strapwork, exp, caps });
+        // A selection change invalidates the canvas immediately while the
+        // new card's result is pending on the worker: never paint the
+        // previous card's tiles under the new card's controls.
+        if self
+            .render_cache
+            .as_ref()
+            .is_some_and(|c| c.key.id != key.id)
+        {
+            self.render_cache = None;
         }
-        let cache = self.render_cache.as_ref().unwrap();
+        if self.should_regen(&key) {
+            // Production: off-thread canvas regeneration. One coalescing
+            // worker takes the latest [`RenderJob`] — slider drags coalesce
+            // latest-wins, so the UI thread never blocks on generation and
+            // never builds a backlog (see [`GuiApp::start_render_worker`]).
+            // Test builds (and an app whose worker could not start) fall
+            // through to the synchronous path below so the headless cache
+            // tests keep their exact regeneration contract.
+            if !cfg!(test) && self.render_tx.is_none() {
+                self.start_render_worker(ctx);
+            }
+            if self.render_tx.is_some() && self.render_requested.as_ref() != Some(&key) {
+                let job = RenderJob {
+                    key: key.clone(),
+                    params: self.app.params().clone(),
+                    region: self.app.viewport.world_bbox(w, h),
+                    flags: self.render_flags(),
+                };
+                let sent = self
+                    .render_tx
+                    .as_ref()
+                    .is_some_and(|tx| tx.send(job).is_ok());
+                if sent {
+                    self.render_requested = Some(key.clone());
+                } else {
+                    // Worker died: clean up and fall through to the
+                    // synchronous path this frame rather than stalling.
+                    self.stop_render_worker();
+                }
+            }
+            if self.render_tx.is_none() {
+                // Selection/params change: the stale-toggle reset trigger (a
+                // toggle that was live on the previous card must not survive
+                // into a card whose capability is false — never hidden stale
+                // state). A paint-time toggle flip alone is NOT a trigger:
+                // it does not change `id`/`params`, so the direct-state
+                // refusal paths (non-islamic bands, non-manifold map
+                // refusals) keep their honest responses unchanged.
+                let selection_or_params_changed = self.render_cache.as_ref().map_or(true, |c| {
+                    c.key.id != key.id || c.key.params != key.params
+                });
+                let result = self.app.result(w, h);
+                self.render_cache_misses += 1;
+                // The experimental passes: the fused wall map, the symmetry
+                // overlay, the vertex orbits, the decoration plan, and the
+                // dual tiles — computed once per regeneration (the wall map
+                // + `plan_decoration` is expensive — never a per-frame
+                // recompute) and stored on the cache entry. `None` when no
+                // experimental flag is on — the canvas stays byte-identical.
+                let tiling_id = self.app.selected_id().to_string();
+                let params = self.app.params().clone();
+                let flags = self.render_flags();
+                // Honest capability detection from the freshly regenerated
+                // result (zero new trait API — E3). Cached on the entry so
+                // the left control margin reads one stored record; a
+                // regeneration refreshes it by construction (same key).
+                let caps = Self::capabilities(
+                    self.app.tiling(),
+                    &params,
+                    &result,
+                    &tiling_id,
+                );
+                if selection_or_params_changed {
+                    // Reset every stale overlay toggle whose capability is
+                    // false on the new tiling/params. `strapwork_bands` is
+                    // the expensive keyed toggle, so the key is repaired to
+                    // match (the reset itself is not a regeneration trigger).
+                    if !caps.strapwork_bands {
+                        self.strapwork_bands = false;
+                    }
+                    if !caps.large_tile_outline {
+                        self.large_tile_outline = false;
+                    }
+                    if !caps.highlight_reflected {
+                        self.highlight_reflected = false;
+                    }
+                    if !caps.tile_marks {
+                        self.tile_marks = false;
+                    }
+                    if !caps.prototile_insets {
+                        self.prototile_insets = false;
+                    }
+                    key.strapwork_bands = self.strapwork_bands;
+                }
+                let region = self.app.viewport.world_bbox(w, h);
+                let exp = Self::compute_exp(
+                    &result,
+                    self.app.tiling(),
+                    &params,
+                    &tiling_id,
+                    &region,
+                    &flags,
+                );
+                // M245 strapwork-bands (v4): the decoration plan is computed
+                // once per regeneration and stored on the cache entry, keyed
+                // by the toggle. The strand source is the base polygon edges
+                // of the cached rendered tiles (the v4 ruling — no fused
+                // wall map, no δ coupling; δ still drives the wall-map arms
+                // through `exp`). Decoration and bands are mutually exclusive
+                // (the CLI refuses the combo), so bands is not computed when
+                // the decoration arm is active.
+                let strapwork = if self.strapwork_bands && self.decoration.is_none() {
+                    Some(Self::compute_strapwork_plan(
+                        &result,
+                        &tiling_id,
+                        &region,
+                        self.app.tiling(),
+                        &params,
+                    ))
+                } else {
+                    None
+                };
+                let tile_tris = Self::triangulate_tiles(&result.tiles);
+                self.render_cache = Some(RenderCache {
+                    key,
+                    result,
+                    params,
+                    tile_tris,
+                    strapwork,
+                    exp,
+                    caps,
+                });
+            }
+        }
+        // Stale-frame and first-frame guard: with off-thread regeneration
+        // the cache can be absent on the very first production frame (or
+        // carry the previous selection's result while the new job runs).
+        // A stale cache paints as a stale preview; with no cache at all,
+        // paint the paper background and wait for the worker wake-up.
+        let Some(cache) = self.render_cache.as_ref() else {
+            let (ar, ag, ab) = paint::rgb(paint::BACKGROUND);
+            painter.rect_filled(rect, 0.0, egui::Color32::from_rgb(ar, ag, ab));
+            return;
+        };
         let result = &cache.result;
 
         let (br, bg_, bb) = paint::rgb(paint::BORDER);
@@ -3529,32 +3894,15 @@ impl GuiApp {
             }
             return;
         }
-        // One ear-clipped triangulation per (proto, vertex-count, layout)
-        // triple: the index triples transfer between two copies of a
-        // prototile only when their vertex lists are *directly similar
-        // with the index correspondence i↔i* — same polygon up to
-        // translation, rotation, and uniform scale, starting at the same
-        // structural vertex, traversed the same way. The first two key
-        // components handle penrose, whose unpaired boundary triangles
-        // (3 vertices) share proto 0/1 with 4-vertex rhombi; reusing a
-        // 4-vertex triangulation on a 3-vertex mesh yields an
-        // out-of-range index (epaint asserts in Mesh::is_valid → crash),
-        // and reusing a 3-vertex one on a rhombus leaves it half
-        // unfilled (dark background shows through). The layout
-        // fingerprint handles everything else: the chair tiling emits
-        // four rotation classes that all share proto 0 and 6 vertices,
-        // but whose vertex lists start at different structural corners —
-        // reusing one class's triangulation on another overfilled the
-        // notch (concave reflex vertex) and the fill bled across the
-        // tile walls into the neighboring chairs. The fingerprint is
-        // invariant under translation/rotation/scale but changes under
-        // cyclic shifts and mirrors, so every genuinely distinct vertex
-        // layout gets its own triangulation. (egui's `convex_polygon`
-        // fans the fill from vertex 0, which overfills concave tiles
-        // such as the star-cross 16-gons; the mesh fill + line-loop
-        // outline below is concave-safe.)
-        let mut tri_cache: std::collections::HashMap<(u8, usize, u64), Vec<[u32; 3]>> =
-            std::collections::HashMap::new();
+        // The per-tile triangulation rides the cached result
+        // (`cache.tile_tris`, built once alongside generation with the
+        // (proto, vertex-count, layout-fingerprint) cache — see
+        // [`GuiApp::triangulate_tiles`]), so a repaint never re-fingerprints
+        // or re-triangulates the primal tiles. The dual pass below still
+        // builds its own per-frame map over the cached dual set. (egui's
+        // `convex_polygon` fans the fill from vertex 0, which overfills
+        // concave tiles such as the star-cross 16-gons; the mesh fill +
+        // line-loop outline below is concave-safe.)
         // Two passes, all fills before all outlines (the same fix SVG
         // export documents at `crates/tess-core/src/svg.rs` L15-31):
         // egui paints shapes in add order, and a `closed_line` stroke
@@ -3574,7 +3922,7 @@ impl GuiApp {
         // Inactive unless this is a `Pattern` view in which every tile lands on
         // palette slot 0, so every other canvas frame colors exactly as before.
         let collapse = tess_core::paint::PatternGuard::detect(self.app.color_mode, &result.tiles);
-        for tile in &result.tiles {
+        for (tile_idx, tile) in result.tiles.iter().enumerate() {
             let pts = &tile.poly.pts;
             if pts.len() < 3 {
                 continue;
@@ -3587,14 +3935,17 @@ impl GuiApp {
                 collapse,
             ));
             let color = egui::Color32::from_rgb(r, g, b);
-            let tris = tri_cache
-                .entry((tile.proto, pts.len(), layout_fingerprint(pts)))
-                .or_insert_with(|| tile.poly.triangulate());
+            let tris: std::borrow::Cow<'_, [[u32; 3]]> = match cache.tile_tris.get(tile_idx) {
+                Some(v) if !v.is_empty() || pts.len() < 3 => {
+                    std::borrow::Cow::Borrowed(v.as_slice())
+                }
+                _ => std::borrow::Cow::Owned(tile.poly.triangulate()),
+            };
             let mut mesh = egui::Mesh::with_texture(egui::TextureId::default());
             for p in &screen {
                 mesh.colored_vertex(*p, color);
             }
-            for t in tris {
+            for t in tris.iter() {
                 mesh.add_triangle(t[0], t[1], t[2]);
             }
             painter.add(egui::Shape::Mesh(mesh));
@@ -3627,6 +3978,10 @@ impl GuiApp {
                         self.app.color_mode,
                         dual_tiles,
                     );
+                    let mut dual_tri_cache: std::collections::HashMap<
+                        (u8, usize, u64),
+                        Vec<[u32; 3]>,
+                    > = std::collections::HashMap::new();
                     for tile in dual_tiles {
                         let pts = &tile.poly.pts;
                         if pts.len() < 3 {
@@ -3640,7 +3995,7 @@ impl GuiApp {
                             dual_collapse,
                         ));
                         let color = egui::Color32::from_rgb(r, g, b);
-                        let tris = tri_cache
+                        let tris = dual_tri_cache
                             .entry((tile.proto, pts.len(), layout_fingerprint(pts)))
                             .or_insert_with(|| tile.poly.triangulate());
                         let mut mesh = egui::Mesh::with_texture(egui::TextureId::default());
@@ -3701,7 +4056,13 @@ impl GuiApp {
         // grout width, each in its own mark color, trailing every grout.
         // Off adds no shape at all; non-isohedral cards emit an empty list.
         if self.tile_marks && !self.dual_overlay {
-            let marks = self.app.tiling().tile_marks(&result.tiles, self.app.params());
+            // The hook must read the parameter set that belongs to these
+            // cached tiles (a stale preview while a newer value is pending
+            // still carries the tiles it was generated with).
+            let marks = match self.app.registry().get(&cache.key.id) {
+                Some(tiling) => tiling.tile_marks(&result.tiles, &cache.params),
+                None => Vec::new(),
+            };
             for m in marks {
                 // Same law as the SVG's `deco_d`: any non-finite coordinate
                 // drops the whole mark (never a partial polyline).
@@ -3730,8 +4091,10 @@ impl GuiApp {
         // shared violet accent, trailing every grout line. Off adds no
         // shape at all; degenerate / non-shape cards emit an empty list.
         if self.prototile_insets && !self.dual_overlay {
-            let insets =
-                self.app.tiling().prototile_insets(&result.tiles, self.app.params());
+            let insets = match self.app.registry().get(&cache.key.id) {
+                Some(tiling) => tiling.prototile_insets(&result.tiles, &cache.params),
+                None => Vec::new(),
+            };
             for ins in insets {
                 let pts = &ins.poly.pts;
                 // Same law as the SVG's inset pass: fewer than 3 vertices
@@ -3934,7 +4297,7 @@ impl GuiApp {
         // centered error in the `result.message` style instead of
         // painting — never a silent fallback. Off adds no shape at all
         // (byte-identical canvas).
-        if !self.dual_overlay {
+        if self.strapwork_bands && !self.dual_overlay {
           if let Some(outcome) = &cache.strapwork {
             match outcome {
                 Err(msg) => {
